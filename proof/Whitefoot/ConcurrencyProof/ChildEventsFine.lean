@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ConcurrencyProof.ReplaySides
+public import Whitefoot.StampedRow
 
 /-! # What a step of a member's run alone appends at a frozen value or a word (#1600)
 
@@ -236,29 +237,21 @@ theorem rowSplit {env' : Env} {x u : Machine P} {t : Strand P} {e : List Effect}
     (raw : rowStep c env' x { t with steps := t.steps + 1 } = .next u e) :
     ∃ f fs store evs ctl, t.frames = f :: fs ∧
       execRow t.reach (Code.rowAt c f.point f.act) x.store [] = .ok store evs ctl ∧
-      applyControl env' (x.afterRow t.id store evs) { t with steps := t.steps + 1 } f fs ctl
+      applyControl env' (x.afterStampedRow t.id store evs
+          (rowStamp c x store { t with steps := t.steps + 1 } f fs ctl))
+        (windowStrand { t with steps := t.steps + 1 } fs ctl
+          (windowBoundary c x.store store { t with steps := t.steps + 1 } f fs ctl)) f fs ctl
         (RowEvent.accesses evs)
         (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) = .next u e := by
-  cases frames : t.frames with
-  | nil => simp [rowStep, frames] at raw
-  | cons f fs =>
-    cases row : execRow t.reach (Code.rowAt c f.point f.act) x.store [] with
-    | stuck why =>
-      have stuck : rowStep c env' x { t with steps := t.steps + 1 } = .stop (.stuck why) := by
-        simp only [rowStep, frames, Strand.reach] at row ⊢
-        rw [row]
-      rw [stuck] at raw
-      cases raw
-    | ok store evs ctl =>
-      have eqn : rowStep c env' x { t with steps := t.steps + 1 } =
-          applyControl env' (x.afterRow t.id store evs) { t with steps := t.steps + 1 } f fs ctl
-            (RowEvent.accesses evs)
-            (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
-        simp only [rowStep, frames, Strand.reach] at row ⊢
-        rw [row] <;> rfl
-      rw [eqn] at raw
-      refine ⟨f, fs, store, evs, ctl, rfl, row, ?_⟩
-      rw [← frames]
+  unfold rowStep at raw
+  split at raw
+  · cases raw
+  · rename_i f fs frames
+    split at raw
+    · cases raw
+    · rename_i store evs ctl row
+      refine ⟨f, fs, store, evs, ctl, frames, row, ?_⟩
+      rw [Machine.afterStampedRow_eq]
       exact raw
 
 end ChildEvents

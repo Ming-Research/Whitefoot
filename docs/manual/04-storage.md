@@ -4,11 +4,11 @@
 
 - `Array`：槽永远是满的，只有 `len`（槽数）。
 - `Slots`：前缀窗口，前 `len` 个槽有值，度量是 `len` 和 `cap`。
-- `Ring`：环形窗口，度量是 `len`、`cap` 和 `head`（窗口起点）。
+- `Ring`：环形窗口，度量是 `len`、`cap` 和 `head`（起点，至多等于容量，容量为零时也为零）。
 - `Segments`：一整块元素按段计数，外层 `len` 是段数，每一段有自己的 `len`。
 - `Paged`：元素按页存放的窗口，度量是 `len` 和 `cap`。
 
-前三种有两种形式：容量写在类型里的内联形式（`Slots<u8, 4>`，直接放在栈帧或所有者里），和运行时才定容量的堆上形式（`Slots<u8>`）。`Segments` 和 `Paged` 只有堆上形式。
+前三种可内联（`Slots<u8, 4>`）或在堆上运行时定容量（`Slots<u8>`）。`Segments` 和 `Paged` 只有堆上形式。
 
 `Box<T>` 不是形状：它是装单个值的堆单元，没有度量，内容是字段 `inner`。运行时容量的形式、`Segments` 和 `Paged` 只能住在 `Box` 里。
 
@@ -491,10 +491,122 @@ fn length_of(bytes: &[u8]) -> result: u64 reads(bytes.len) {
 }
 ```
 
+## 运行时长度的数组不能满足复制界
+
+即使只传引用，类型实参仍须满足界。
+
+能过：
+
+```whitefoot
+fn look<T>(a: &T) -> r: unit pure {
+  return unit;
+}
+
+fn test(b: &Box<Array<u8>>) -> r: unit pure {
+  look::<Array<u8>>(a: &b^.inner);
+  return unit;
+}
+```
+
+被拒：要求数组能整体复制。
+
+```whitefoot reject FN-2
+fn look<T: copy>(a: &T) -> r: unit pure {
+  return unit;
+}
+
+fn test(b: &Box<Array<u8>>) -> r: unit pure {
+  look::<Array<u8>>(a: &b^.inner);
+  return unit;
+}
+```
+
+## 非空才有第零页
+
+页数不超过长度。要读后续页，先查页数；装了 512 个元素也未必有两页。
+
+能过：
+
+```whitefoot
+fn probe() -> result: unit pure {
+  let p = box_paged_new::<u64>(capacity: 512_u64);
+  for (
+    i in 0_u64..512_u64,
+    invariant filled: p.inner.len == i
+  ) {
+    place_back(window: &p.inner, value: i);
+  }
+  let first = &p.inner.pages[0_u64];
+  return unit;
+}
+```
+
+被拒：不能由元素个数推算页边界。
+
+```whitefoot reject OP-4
+fn probe() -> result: unit pure {
+  let p = box_paged_new::<u64>(capacity: 512_u64);
+  for (
+    i in 0_u64..512_u64,
+    invariant filled: p.inner.len == i
+  ) {
+    place_back(window: &p.inner, value: i);
+  }
+  let first = &p.inner.pages[1_u64];
+  return unit;
+}
+```
+
+## 带不变式的分页元素按区间交接
+
+`&Run<T>` 对应原位置。用页号取一页，无法从原下标推出页内元素的不变式。
+
+能过：
+
+```whitefoot
+struct Id {
+  n: u8;
+  invariant low(v): v.n < 4_u8;
+}
+
+fn need(p: &Run<Id>) -> r: unit pure {
+  return unit;
+}
+
+fn send(a: &Paged<Id>) -> r: unit reads(a.len) contract {
+  requires 0_u64 < a^.len;
+} {
+  let n = a^.len;
+  need(p: &a^[0_u64..1_u64]);
+  return unit;
+}
+```
+
+被拒：改传一页。
+
+```whitefoot reject REL-6
+struct Id {
+  n: u8;
+  invariant low(v): v.n < 4_u8;
+}
+
+fn need(p: &[Id]) -> r: unit pure {
+  return unit;
+}
+
+fn send(a: &Paged<Id>) -> r: unit reads(a.len) contract {
+  requires 0_u64 < a^.len;
+} {
+  let n = a^.len;
+  need(p: &a^.pages[0_u64]);
+  return unit;
+}
+```
+
 ## 接受了也要看
 
 - 静默（占栈）：固定容量的窗口把整个容量内联在栈帧或所有者里，`Slots<u8, 65536>` 就占 64 KiB；接受不证明栈够用，用 `whitefootc --stack-ledger` 看。
-- 静默（逻辑错误）：下标在 `len` 以内只说明槽里有值，不说明还是原来那个元素。`take_back`、`remove_at`、`insert_at` 之后同一个下标可能换了元素；要认出过期的句柄，把代数（generation）和元素存在一起。
+- 下标仍在界内，元素却可能因 `take_back`、`remove_at`、`insert_at` 换过。用代际数识别过期句柄。
 - 静默（慢）：`insert_at` 和 `remove_at` 每次都搬动后面所有已填的槽，在中间反复做是平方级。
 
 ## 怎样选

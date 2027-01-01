@@ -63,19 +63,19 @@ theorem freeStep (listed : RefersAsListed c env m L) (past : Followed c env m L)
     exact moves
 
 /-- No restriction on the control of an ordinary outer row is needed. -/
-theorem outerStep (listed : RefersAsListed c env m L) (past : Followed c env m L)
+theorem outerStep (ok : ReferenceSource c.code) (listed : RefersAsListed c env m L) (past : Followed c env m L)
     (run : Launch.Running c env m t f fs store evs ctl)
     (step : stepBy c env m t.id = some n) (live : n.ended = none)
     (away : c.code.siteAt f.point = none) (outer : f.point.inside = none)
-    (free : L.owed f.act = none) (rows : c.code.hasRunRows = true)
-    (texts : OwedRows.TargetEntries c.code.base.params c.code.base.source) :
+    (free : L.owed f.act = none) :
     RefersAsListed c env n (L.step c.code m (.strand t.id) n) := by
   refine listed.freeStep past run step live free
-    (listed.ordinaryMoves past run live away ?_ (SiteCode.hasRunRows.rows rows) texts ?_)
+    (listed.ordinaryMoves past run live away ?_ ok.rows ok.targets ?_)
   · intro v role
     simp [SourcePt.inside, role] at outer
   · intro _ _ _ _ unused
-    obtain ⟨_, _, _, _, inside, _⟩ := unused
+    obtain ⟨_, _, _, _, copy⟩ := unused
+    have inside := copy.inside
     rw [outer] at inside
     cases inside
 
@@ -97,27 +97,9 @@ theorem freeReturn {v : MemberAt} (listed : RefersAsListed c env m L) (past : Fo
   rw [ret]
   trivial
 
-/-- Local member steps, including the leave phase of a nested run,
-use the actual row to supply the unmodified destination. -/
-theorem localMember {v : MemberAt} {fn : SourceFn}
-    (listed : RefersAsListed c env m L) (past : Followed c env m L)
-    (run : Launch.Running c env m t f fs store evs ctl)
-    (step : stepBy c env m t.id = some n) (live : n.ended = none)
-    (away : c.code.siteAt f.point = none) (role : f.point.caller = some (.member v))
-    (member : c.code.hasMember v = true) (ordinary : f.point.phase ≠ memberReturnPhase)
-    (rows : c.code.hasRunRows = true)
-    (texts : OwedRows.TargetEntries c.code.base.params c.code.base.source)
-    (known : c.code.base.source.fn? f.point.fn = some fn)
-    (goes : (∃ p, ctl = .goto p) ∨ ∃ ends rel p, ctl = .scopeExit ends rel p) :
-    RefersAsListed c env n (L.step c.code m (.strand t.id) n) := by
-  obtain ⟨q, transfer, plain, edge⟩ :=
-    memberRowEdge rows texts known run away role member ordinary goes
-  exact listed.memberNext past run step live away role ordinary transfer plain edge
-
 #print axioms freeStep
 #print axioms outerStep
 #print axioms freeReturn
-#print axioms localMember
 
 end Kernel.RefersAsListed
 
@@ -255,31 +237,25 @@ end Kernel
 
 namespace Kernel
 
-/-- At every strictly enclosing member, an output of a nested site belongs to
-that member's own output list. Check resolved names in the same function. -/
-def SiteCode.nestedOutputs (code : SiteCode) : Bool :=
-  code.sites.all fun s => (code.base.source.fn? s.fn).any fun fn =>
-    let reads := FnReads.of code.base.params code.base.source fn
-    code.sites.all fun outer => outer.fn != s.fn || outer.solo.all fun parent =>
-      parent.region == s.first || !parent.region.isPrefixOf s.first || s.solo.all fun child =>
-        (reads.outputs child).all fun r => (reads.outputs parent).contains r
-
-/-- Source information to carry with a run member, even if it owes
+/-- Source information to carry with a member, even if it owes
 nothing. In particular the bound names do not change at a nested site. -/
 def MemberAt.RunOrigin (v : MemberAt) (code : SiteCode) : Prop :=
   ∃ s ∈ code.sites, s.fn = v.fn ∧ ∃ m ∈ s.solo, m.region = v.region ∧
     ∃ fn, code.base.source.fn? v.fn = some fn ∧
-      v.bound = (FnReads.of code.base.params code.base.source fn).outputs m
+      v.bound = (FnReads.of code.base.params code.base.source fn).outputs m ∧
+      ∀ r, (FnReads.of code.base.params code.base.source fn).hides m r = true → v.seen.lookup r = none
 
+/-- A nested group hands its references back to the member that launches it:
+the member keeps each of them or declares it. -/
 theorem MemberAt.RunOrigin.parent {v : MemberAt} {code : SiteCode} {s : SourceSite}
     {fn : SourceFn} {child : SoloMember} {r : String}
     (origin : v.RunOrigin code) (checked : code.nestedOutputs = true)
     (here : s ∈ code.sites) (found : code.base.source.fn? s.fn = some fn)
     (same : v.fn = s.fn) (within : v.region <+: s.first) (strict : v.region ≠ s.first)
     (member : child ∈ s.solo)
-    (out : r ∈ (FnReads.of code.base.params code.base.source fn).outputs child) :
-    r ∈ v.bound := by
-  obtain ⟨outer, group, name, parent, listed, region, source, lookup, bound⟩ := origin
+    (out : r ∈ (FnReads.of code.base.params code.base.source fn).outputs child) (act : ActId) :
+    v.home act r = act := by
+  obtain ⟨outer, group, name, parent, listed, region, source, lookup, bound, hides⟩ := origin
   rw [same, found] at lookup
   cases Option.some.inj lookup
   have all := List.all_eq_true.mp checked s here
@@ -290,8 +266,16 @@ theorem MemberAt.RunOrigin.parent {v : MemberAt} {code : SiteCode} {s : SourceSi
   have different : (v.region == s.first) = false := beq_eq_false_iff_ne.mpr strict
   simp only [region, different, List.isPrefixOf_iff_prefix.mpr within, Bool.not_true,
     Bool.false_or] at included
-  rw [bound]
-  exact List.contains_iff_mem.mp (List.all_eq_true.mp (List.all_eq_true.mp included child member) r out)
+  have one := List.all_eq_true.mp (List.all_eq_true.mp included child member) r out
+  unfold MemberAt.home
+  rcases Bool.or_eq_true_iff.mp one with kept | hidden
+  · have keeps : v.keeps r = true := by
+      unfold MemberAt.keeps
+      rw [bound, kept, Bool.or_true]
+    rw [keeps]
+    rfl
+  · rw [hides r hidden]
+    split <;> rfl
 
 /-- A preparation keeps the exclusion that siteAt checked on the
 member row. The launch row itself no longer tests the region. -/
@@ -342,16 +326,37 @@ theorem prepare (point : pt.RunPoint code) (site : code.siteAt pt = some s)
 
 theorem next {v : MemberAt} (origin : v.RunOrigin code) (plain : pt.caller = none) :
     (v.next pt).RunPoint code := by
-  unfold MemberAt.next
-  split
-  · next within =>
-    rw [plain]
-    intro w inside
-    cases Option.some.inj (show some v = some w from inside)
-    exact ⟨origin, rfl, List.isPrefixOf_iff_prefix.mp within, fun _ h => by cases h⟩
-  · intro w inside
-    cases Option.some.inj (show some v = some w from inside)
+  have facts := v.next_plain plain
+  intro w inside
+  have same : v = w := by simpa [SourcePt.inside, facts.1] using inside
+  subst same
+  exact ⟨origin, facts.2.1.symm, facts.2.2.1, fun _ role => by rw [facts.1] at role; cases role⟩
+
+/-- Inside a member every row goes on inside it. -/
+theorem onward {v : MemberAt} {reads : FnReads} {node : FlowNode} (origin : v.RunOrigin code)
+    (lead : reads.Onward node pt) (name : v.fn = reads.f.name) :
+    (v.next pt).RunPoint code ∧ (v.next pt).inside = some v := by
+  cases within : v.region.isPrefixOf pt.pos with
+  | false =>
+    have shape : v.next pt =
+        { fn := v.fn, pos := v.region, phase := memberReturnPhase, caller := some (.member v) } := by
+      simp only [MemberAt.next, within, Bool.false_eq_true, ↓reduceIte]
+    rw [shape]
+    refine ⟨fun w inside => ?_, rfl⟩
+    cases inside
     exact ⟨origin, rfl, List.prefix_refl _, fun _ h => by cases h⟩
+  | true =>
+    obtain ⟨inside, fn, pos, _, apart, _⟩ := v.next_onward lead name within
+    refine ⟨fun w here => ?_, inside⟩
+    cases Option.some.inj (inside.symm.trans here)
+    exact ⟨origin, name.trans fn.symm, by rw [pos]; exact List.isPrefixOf_iff_prefix.mp within,
+      fun _ role => (apart _ _ role).elim⟩
+
+/-- Outside any member there is nothing to record. -/
+theorem outer (none_ : pt.inside = none) : pt.RunPoint code := by
+  intro v inside
+  rw [none_] at inside
+  cases inside
 
 end SourcePt.RunPoint
 
@@ -388,7 +393,13 @@ theorem ReferenceChecks.runOrigin {c : Started SiteCode} {env : Env} {m n : Mach
   have indexed : s.solo[if s.form == .run then j else 0]? = some member := by
     simpa only [form, beq_self_eq_true, ↓reduceIte] using source
   have owed := (Ledger.atLaunchEntry past run step live entry here found indexed).2.2.2.2
-  refine ⟨⟨s, mem, rfl, member, child, rfl, fn, found, bound⟩, ?_⟩
+  have hides : ∀ r, (FnReads.of c.code.base.params c.code.base.source fn).hides member r = true →
+      (runMember s.fn fn f.point.inside f.act p pi (f.point.refs.map (·.1))).seen.lookup r = none := by
+    intro r hidden
+    change (posInfo fn p).any _ = true at hidden
+    rw [info, Option.any_some] at hidden
+    exact outerNames.lookup_none (by simp at hidden; exact hidden) f.point.inside f.act
+  refine ⟨⟨s, mem, rfl, member, child, rfl, fn, found, bound, hides⟩, ?_⟩
   intro d due
   rw [owed] at due
   split at due
@@ -400,18 +411,120 @@ theorem ReferenceChecks.runOrigin {c : Started SiteCode} {env : Env} {m n : Mach
     f.act (f.origin ++ [(m.counts f.origin).started + j], 0) (f.point.refs.map (·.1)) out (by
       intro v inside
       obtain ⟨origin, same, within, strict⟩ := point.enclosing here form v inside
-      exact origin.parent nested mem found same within strict child out)
+      exact origin.parent nested mem found same within strict child out f.act)
   exact ⟨owner, plain⟩
 
+/-- An iteration of a counted loop owes nothing. -/
+theorem ReferenceChecks.loopOrigin {code : SiteCode} {s : SourceSite} {fn : SourceFn} {pi : PosInfo}
+    (checks : ReferenceChecks code) (mem : s ∈ code.sites) (found : code.base.source.fn? s.fn = some fn)
+    (source : s.solo = [.iteration s.first]) (info : posInfo fn s.first = some pi)
+    (inside : Option MemberAt) (act : ActId) (given : List String) :
+    (FnReads.of code.base.params code.base.source fn).outputs (.iteration s.first) = [] ∧
+      (loopMember s.fn fn inside act s.first pi given).RunOrigin code := by
+  have agrees := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp (checks.atSite mem found).1
+    (SoloMember.iteration s.first, 0) (List.mk_mem_zipIdx_iff_getElem?.mpr (by rw [source]; rfl)))).1
+  have quiet := FnReads.agreesOnOutputs.loop agrees
+  refine ⟨quiet.1, s, mem, rfl, .iteration s.first, by rw [source]; exact List.mem_singleton.mpr rfl, rfl, fn,
+    found, ?_, ?_⟩
+  · rw [quiet.1]
+    exact quiet.2 pi info
+  · intro r hidden
+    change (posInfo fn s.first).any _ = true at hidden
+    rw [info, Option.any_some] at hidden
+    exact outerNames.lookup_none (by simp at hidden; exact hidden) inside act
+
 #print axioms ReferenceChecks.runOrigin
+#print axioms ReferenceChecks.loopOrigin
+
+end Kernel
+
+namespace Kernel
+
+/-- A counted loop that is a site launches its iterations alone. -/
+theorem SourceSite.solo_loop {s : SourceSite} (form : s.form ≠ .run) : s.solo = [.iteration s.first] := by
+  unfold SourceSite.solo
+  split
+  · rename_i isRun
+    exact (form isRun).elim
+  · rfl
+
+/-- What holds of the next point of a frame at a site: where it has read the
+values that its members are given, where it goes on after a group and after a
+loop, and at the entry of each member. -/
+theorem SiteCode.siteMoves {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {store : Store} {evs : List RowEvent} {ctl : Control SourcePt} {s : SourceSite}
+    (run : Launch.Running c env m t f fs store evs ctl) (here : c.code.siteAt f.point = some s)
+    {K : ActId → SourcePt → Prop} {old : List ActId} {count : Counts} {added : List (StrandId × MemberKey)}
+    (prepare : ∀ refs, s.form = .run →
+      ctl = .goto { f.point with caller := some (.launch none refs f.point.inside) } →
+      K f.act { f.point with caller := some (.launch none refs f.point.inside) })
+    (group : ∀ fn (es : Launch.Entries SourcePt) cells q, c.code.base.source.fn? s.fn = some fn → s.form = .run →
+      s.ready fn f.point = true →
+      s.positions.mapM (siteMember c.code.base.params c.code.base.source s fn f.point.inside f.act f.point.refs) =
+        .ok es →
+      ctl = .overlap es cells (backTo f.point.inside q) → q.caller = none →
+      K f.act (backTo f.point.inside q) ∧ ∀ (j : Nat) e, es[j]? = some e →
+        K (f.origin ++ [count.started + j], 0) e.1)
+    (loop : ∀ fn (es : Launch.Entries SourcePt) cells pi (a : Arrival), c.code.base.source.fn? s.fn = some fn →
+      s.form ≠ .run → posInfo fn s.first = some pi →
+      ctl = .overlap es cells (backTo f.point.inside { fn := s.fn, pos := s.first, phase := loopLaunchPhase }) →
+      K f.act (backTo f.point.inside { fn := s.fn, pos := s.first, phase := loopLaunchPhase }) ∧
+        ∀ (j : Nat) e, es[j]? = some e →
+          e.1 = (loopMember s.fn fn f.point.inside f.act s.first pi (f.point.refs.map (·.1))).next
+            { fn := s.fn, pos := a.1.1, phase := a.1.2 } →
+          K (f.origin ++ [count.started + j], 0) e.1) :
+    StandingFrames.LeadsAt K f count old added ctl := by
+  have row := run.row
+  change execRow t.reach (c.code.rowAt f.point f.act) m.store [] = .ok store evs ctl at row
+  cases found : c.code.base.source.fn? s.fn with
+  | none =>
+    simp only [SiteCode.rowAt, here, siteRow, found, execRow] at row
+    cases row
+  | some fn =>
+    by_cases counted : s.form ≠ .run
+    · simp only [SiteCode.rowAt, here] at row
+      obtain ⟨cells, pi, a, _, _, _, info, _, _, es, eq, members⟩ :=
+        own_execRow_finishes t.reach (ReferenceChecks.loopLaunch found counted) row
+      have both := loop fn es cells pi a found counted info eq
+      rw [eq]
+      exact ⟨both.1, fun j e entry _ _ => both.2 j e entry (members e (List.mem_of_getElem? entry))⟩
+    have form : s.form = .run := Classical.not_not.mp counted
+    cases ready : s.ready fn f.point with
+    | false =>
+      simp only [SiteCode.rowAt, here, siteRow, found, form, ready, Bool.false_eq_true, ↓reduceIte] at row
+      have prep : ∃ refs, ctl = .goto { f.point with caller := some (.launch none refs f.point.inside) } :=
+        own_execRow_finishes (Q := fun k => ∃ refs,
+          k = .goto { f.point with caller := some (.launch none refs f.point.inside) }) t.reach
+          (readRefs_finishes (homeIn f.point.inside f.act)
+            (k := fun refs => .finish (.goto { f.point with caller := some (.launch none refs f.point.inside) }))
+            (fun refs => .finish _ ⟨refs, rfl⟩) (usedRefs fn s.positions) []) row
+      obtain ⟨refs, eq⟩ := prep
+      have next := prepare refs form eq
+      rw [eq]
+      exact next
+    | true =>
+      simp only [SiteCode.rowAt, here, siteRow, found, form, ready, ↓reduceIte] at row
+      split at row
+      · cases row
+      · rename_i es made
+        split at row
+        · cases row
+        · simp only [execRow] at row
+          injection row with _ _ eq
+          have both := group fn es _ _ found form ready made eq.symm rfl
+          rw [← eq]
+          exact ⟨both.1, fun j e entry _ _ => both.2 j e entry⟩
+
+#print axioms SiteCode.siteMoves
 
 end Kernel
 
 namespace Kernel.RefersAsListed
 
 /-- At a member return, the launch data account for the destination and
-the names. The remaining obligations concern the stored value and the
-target at each actual continuation of the recipient. -/
+the names. The remaining obligations concern the recorded target, which
+must outlive the member, and each actual continuation of the recipient. -/
 theorem memberReturn {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
     {L : Ledger} {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
     {store : Store} {evs : List RowEvent} {ctl : Control SourcePt} {v : MemberAt}
@@ -420,11 +533,9 @@ theorem memberReturn {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
     (step : stepBy c env m t.id = some n) (live : n.ended = none)
     (away : c.code.siteAt f.point = none) (role : f.point.caller = some (.member v))
     (member : c.code.hasMember v = true) (last : f.point.phase = memberReturnPhase)
-    (clean : c.code.noAccumulations = true) (origin : v.RunOrigin c.code)
+    (origin : v.RunOrigin c.code)
     (delivery : ∀ d, L.owed f.act = some d → v.DueTo f.act d d.recipient ∧
-      ∀ name ∈ d.names,
-        (∀ value, m.store.root? (.binding f.act name) = some value →
-          ∀ p ∈ value.places, ∀ x, p.root ≠ .binding f.act x) ∧
+      ∀ name ∈ d.names, L.sends v f.act name = true ∧
         ∀ y ∈ m.strands, ∀ g ∈ y.facing, g.act = d.recipient → Fits L f.act c.code g.point name) :
     RefersAsListed c env n (L.step c.code m (.strand t.id) n) := by
   have facing : f ∈ t.facing := by
@@ -440,12 +551,11 @@ theorem memberReturn {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
     rw [← same, found]
     rfl
   apply listed.returnStep past run step live away role member last flow
-    (SiteCode.noAccumulations.direct clean past run.lookup v f.act _)
   intro d due
   obtain ⟨⟨_, names, direct⟩, facts⟩ := delivery d due
   refine ⟨names, ?_⟩
   intro name mem
-  exact ⟨(direct name mem).1, (direct name mem).2, facts name mem⟩
+  exact ⟨(direct name mem).1, facts name mem⟩
 
 #print axioms memberReturn
 

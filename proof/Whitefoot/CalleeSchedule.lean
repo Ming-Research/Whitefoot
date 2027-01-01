@@ -39,10 +39,10 @@ inductive Scheduled (st : Strand SourcePt) (f : Frame SourcePt) (fs : Frames)
 
 private theorem schedule {m n u : Machine SourcePt} {env : Env} {st : Strand SourcePt}
     {f : Frame SourcePt} {fs : Frames} {ctl : Control SourcePt} {accs : List Access} {eff e : List Effect}
-    (look : u.strand? s = some st) (run : st.mode = .run) (empty : st.pending = [])
+    {windows : List (ActId × List WindowExtent)} (look : u.strand? s = some st) (run : st.mode = .run) (empty : st.pending = [])
     (counts : u.counts f.origin = m.counts f.origin)
     (out : n.strand? s = some X)
-    (ok : applyControl env u {st with steps := st.steps + 1} f fs ctl accs eff = .next n e)
+    (ok : applyControl env u {st with steps := st.steps + 1, windows} f fs ctl accs eff = .next n e)
     (busy : Busy X) : Scheduled st f fs ctl X m u := by
   have id := found_id look
   have set : ∀ {Z : Strand SourcePt}, n.strands = Strands.setL u.strands Z → Z.id = s → X = Z :=
@@ -101,7 +101,7 @@ private theorem schedule {m n u : Machine SourcePt} {env : Env} {st : Strand Sou
         (u.counts f.origin).sites cells st.reach es (Launch.incrementSite u f.origin) 0
       let ids := (startMembers (Launch.incrementSite u f.origin) st.id f.origin
         (u.counts f.origin).sites cells st.reach 0 es).2
-      let Z := {st with steps := st.steps + 1, mode := Mode.joining ids cells q}
+      let Z := {st with steps := st.steps + 1, windows, mode := Mode.joining ids cells q}
       have eq : X = Z := appended (more := more) (Z := Z)
         (congrArg (fun xs => Strands.setL xs Z) wide) id
       rw [eq]
@@ -135,12 +135,26 @@ private theorem schedule {m n u : Machine SourcePt} {env : Env} {st : Strand Sou
 theorem Issued.scheduled (i : Issued c E y a s v X) (busy : Busy X) :
     Scheduled i.st i.head i.rest i.ctl X i.before
       (ReplaySteps.rowMachine i.before i.st.id i.store i.events) := by
-  obtain ⟨n, eff, ok, done⟩ := ReplaySteps.rowNextOf i.step i.look i.ran.owes i.ran.mode
-    i.ran.frames i.ran.row
   have out := i.result
-  rw [done] at out
-  exact schedule ((strand?_same (ReplaySteps.rowMachine_strands _ _ _ _) s).trans i.look)
-    i.ran.mode i.ran.owes (ReplaySteps.rowMachine_counts _ _ _ _ _) (n := n) out ok busy
+  cases ends : i.ctl.endsWindow with
+  | false =>
+    obtain ⟨n, eff, ok, done⟩ := ReplaySteps.rowNextOfPlain i.step i.look i.ran.owes i.ran.mode
+      i.ran.frames i.ran.row ends
+    rw [done] at out
+    exact schedule (windows := i.st.windows)
+      ((strand?_same (ReplaySteps.rowMachine_strands _ _ _ _) s).trans i.look)
+      i.ran.mode i.ran.owes (ReplaySteps.rowMachine_counts _ _ _ _ _) (n := n) out ok busy
+  | true =>
+    -- Such a control leaves a queue, which names no machine after the row.
+    obtain ⟨stamp, windows, n, eff, ok, done⟩ := ReplaySteps.rowNextOfWith i.step i.look i.ran.owes i.ran.mode
+      i.ran.frames i.ran.row
+    rw [done] at out
+    cases schedule ((strand?_same (ReplaySteps.stamped_strands _ _ _ _ stamp) s).trans i.look)
+        i.ran.mode i.ran.owes (ReplaySteps.stamped_counts _ _ _ _ _ _) (n := n) out ok busy with
+    | queue run source => exact .queue run source
+    | join q is | one d q z is | group es cells q is | host fn args d ws q k is | atomic o hd q is =>
+      rw [is] at ends
+      cases ends
 
 /-- If a nonempty queue belongs to someone other than the current head,
 the queue was installed by the retiring frame's tail transfer. The new

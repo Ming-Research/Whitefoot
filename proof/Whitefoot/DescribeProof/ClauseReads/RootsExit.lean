@@ -106,9 +106,10 @@ theorem located_root {tc : TypeCells Ty} {v : Valuation} {s : Store} {act : ActI
     · rw [← eq]
       exact place q (atRoot.1 q hq)
     · rw [← eq]
-      rcases atRoot.2 q hq with under | ⟨es, elems⟩
+      rcases atRoot.2 q hq with under | ⟨_, es, elems, hp, _⟩
       · exact place _ under
-      · exact RowComparison.root_base outside _ elems
+      · rw [← hp]
+        exact RowComparison.root_base outside _ elems
   rwa [Joins.known_root] at ok
 
 /-- Where a row has made its last access, what a reference valid at the event

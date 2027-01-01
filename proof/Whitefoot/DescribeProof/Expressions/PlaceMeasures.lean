@@ -45,7 +45,7 @@ structure MeasureFacts (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks) →
       referenceValid st c v ref = true ∧
         (R.setting src).typed (.int 64 false (Int.ofNat es.length)) ((R.setting src).int 64 false) = true ∧
-          ∀ p : Place, rb = ⟨p, true⟩ → ∀ u, c.store.get? (p.below [Layout.lengths, es.length]) = some u →
+          ∀ p : Place, rb = ⟨p, none⟩ → ∀ u, c.store.get? (p.below [Layout.lengths, es.length]) = some u →
             u = .owned (.int 64 false (Int.ofNat es.length))
 
 section Measures
@@ -214,7 +214,7 @@ theorem count_named (given : OperandPremises env start received m prior s f K fn
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks)) {row : Row Q} {acc : List RowEvent}
     (stands : K.Stands row acc st c) {h : Held}
     (is : h = .owned (.int 64 false (Int.ofNat es.length)) ∨
-      ∃ p : Place, rb = ⟨p, true⟩ ∧ c.store.get? (p.below [Layout.lengths, es.length]) = some h) :
+      ∃ p : Place, rb = ⟨p, none⟩ ∧ c.store.get? (p.below [Layout.lengths, es.length]) = some h) :
     (st.applyAll [.lengthOf name ref]).roots = st.roots ∧
       ∃ last, ActsTaken (R.setting src) st [.lengthOf name ref] c c out last ∧
         ∀ w, last w → CoversUnder (R.setting src) (st.applyAll [.lengthOf name ref]) c w →
@@ -271,7 +271,7 @@ theorem entries_evaluated (given : OperandPremises env start received m prior s 
     (stands : K.Stands (withEntriesLength (fun p _ => .read p k) y) acc st c) :
     Evaluated K (fun k => withEntriesLength (fun p _ => .read p k) x) k [.lengthOf name ref]
       (fun st _ v h => StandsFor rd st e name v h) (Alike E) target acc st c out := by
-  have other : (∀ p es ks, x ≠ .range ⟨p, true⟩ es ks) →
+  have other : (∀ p es ks, x ≠ .range ⟨p, none⟩ es ks) →
       (fun k : Held → Row Q => withEntriesLength (fun p _ => .read p k) x) =
         fun _ => .outside "a length of a value that is no reference to selected entries" := by
     intro no
@@ -290,10 +290,10 @@ theorem entries_evaluated (given : OperandPremises env start received m prior s 
   | range rb es ks =>
     obtain ⟨p, keyed⟩ := rb
     cases keyed with
-    | false =>
+    | some _ =>
       rw [other fun _ _ _ is => by cases is]
       exact .outside (by decide +kernel)
-    | true =>
+    | none =>
       have same := alike.leaf rfl
       subst same
       show Evaluated K (fun k => .read (p.below [Layout.lengths, es.length]) k) k _ _ _ _ _ _ _ _

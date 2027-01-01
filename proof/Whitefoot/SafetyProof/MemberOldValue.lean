@@ -91,7 +91,7 @@ theorem firstOld {code : Started SiteCode} {env : Env} {ms : Nat → Machine Sou
   have below : (dest : CellPlaces).below dest = some [] := by
     simp [CellPlaces.below, ov_covers_refl]
   rw [below] at get
-  refine ⟨get, firstAdmission L lookup ⟨.read,dest,false,false⟩ ?_, ?_⟩
+  refine ⟨get, firstAdmission L lookup ⟨.read,dest,false,false,[]⟩ ?_, ?_⟩
   · intro miss
     exact absurd (miss.symm.trans hit) (by simp)
   · obtain ⟨actual,here,_,cells,_⟩ := batch.source

@@ -285,8 +285,9 @@ theorem deferred_returns {pi : PosInfo} {rd : ActReads (R.setting src)} {written
     exact noExit
   have member : leaving g.point gone ed ∈
       symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn g.point := by
-    rw [opened.edges _ rfl (OpenAt.edge_sources opened here.stands)]
-    exact List.mem_map.2 ⟨ed, mem, rfl⟩
+    refine opened.calls ed mem (OpenAt.edge_sources opened here.stands ed mem) ?_
+    rw [shape]
+    exact Option.some_ne_none _
   obtain ⟨actual, called⟩ : ∃ actual, (leaving g.point gone ed).call = some actual := by
     simp [leaving, shape]
   have phase : g.point.phase = 0 ∨ g.point.phase = afterPartMove := by

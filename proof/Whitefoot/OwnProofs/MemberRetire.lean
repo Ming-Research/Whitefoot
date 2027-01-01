@@ -33,7 +33,7 @@ theorem retire_objects {Q : Type} (u : Machine Q) (s : StrandId) (a : ActId) :
 omit [PointReading P] in
 theorem empty_return
     (running : Launch.Running c env m t f (below :: tail) m.store [] (.ret []))
-    (ds : f.dests = []) (cs : f.children = []) (step : stepBy c env m t.id = some w) :
+    (plain : RowUnapplied c m t f (below :: tail)) (ds : f.dests = []) (cs : f.children = []) (step : stepBy c env m t.id = some w) :
     (m.store.held f.act (t.redirect.map (·.2))).any Held.releaseWork = false ∧
     w = (retireBase m t.id f.act).setStrand
       { t with frames := below :: tail, steps := t.steps + 1 } := by
@@ -46,7 +46,7 @@ theorem empty_return
     rw [List.map_nil, Machine.emit_nil]
     rfl
   rw [stepBy, running_at running.live running.lookup running.active running.room
-    running.empty running.mode, row_control frames ran, unchanged] at step
+    running.empty running.mode, row_control frames (.inr plain) ran, unchanged] at step
   cases clean : (m.store.held f.act (t.redirect.map (·.2))).any Held.releaseWork with
   | true =>
     simp [applyControl, tick, ds, cs, clean] at step
@@ -78,14 +78,14 @@ theorem project_retire (clock : Numbering) (n : NodeMap P Ty) (u : Machine P)
 has the destinations and children of the waiting activation. -/
 theorem projected_return
     (running : Launch.Running c env m t f (below :: tail) m.store [] (.ret []))
-    (exposed : Exposes n f below tail)
+    (plain : RowUnapplied c m t f (below :: tail)) (exposed : Exposes n f below tail)
     (ends : MemberControl.ends n f below (Code.rowAt c f.point f.act) = true)
     (timed : Timed c env extra m (.strand t.id) w) :
     let view := project (ofExtra extra) n
     let st := strand Point.own (stack n) (boundary extra) t
     view w = (retireBase (view m) t.id f.act).setStrand
       { st with frames := stack n (below :: tail), steps := st.steps + 1 + 1 } := by
-  obtain ⟨_, eq⟩ := empty_return running exposed.1 exposed.2.1 timed.1
+  obtain ⟨_, eq⟩ := empty_return running plain exposed.1 exposed.2.1 timed.1
   have count := return_count running (MemberControl.handover ends).2.2.1 timed
   dsimp only
   rw [eq, project_set, project_retire]

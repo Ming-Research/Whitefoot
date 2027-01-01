@@ -342,8 +342,8 @@ example :
     let a := Place.binding ([], 0) "a"
     let b := Place.binding memberFrame.act "a"
     LaunchTarget.named (LaunchFrame.rename memberFrame)
-      (.elems ⟨a, true⟩ [a.below (Layout.slotPath 3), a.below (Layout.slotPath 1)]) =
-      .elems ⟨b, true⟩ [b.below (Layout.slotPath 3), b.below (Layout.slotPath 1)] := by
+      (.elems a.keyedBase [a.below (Layout.slotPath 3), a.below (Layout.slotPath 1)]) =
+      .elems b.keyedBase [b.below (Layout.slotPath 3), b.below (Layout.slotPath 1)] := by
   rfl
 
 /-- Requiring a statement view at a pending counted launch rules out both
@@ -387,7 +387,7 @@ def emptyAt (n : Nat) : Bool :=
   let s : Store := { roots := [(a.root, .owned (.fullArray [.int 64 false 0]))] }
   let L := empty n
   let x := headerTarget L s ([], 0) (targetName [0] "r")
-  (x.map (·.capture [])) == some (.range a.run []) &&
+  (x.map (·.capture [])) == some (.range (a.run.advance n) []) &&
     [0, 1].all fun i => launchOffset L ([], 0) (.header [0] "r" (.binding "a") i) == some n
 
 #guard emptyAt 0 && emptyAt 1
@@ -548,7 +548,7 @@ theorem boundary :
 
 private def slots (indices : List Nat) : Sel :=
   let a := Place.binding ([], 0) (binderName "a" [0])
-  .elems a.run (indices.map fun i => a.below (Layout.slotPath i))
+  .elems (a.run.advance (indices.headD 0)) (indices.map fun i => a.below (Layout.slotPath i))
 
 private def holder := binderName "r" [3]
 

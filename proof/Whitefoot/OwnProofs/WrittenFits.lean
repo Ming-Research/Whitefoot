@@ -40,14 +40,14 @@ theorem written_fits {callers : List (Frame P)} {fn' j' : Nat} {store₀ store :
     (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
     (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
     (called : e.callee = some (callee, writes)) (body : R.prog[callee]? = some b)
-    (path : RunDirectPath R s st₀.frames.length m₁ n) (reach : R.Reached n)
+    (path : R.PassesAbove s st₀.frames.length m₁ n) (reach : R.Reached n)
     (run : R.Running n s st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = (g₀.origin, (m₀.counts g₀.origin).acts))
     {x : String} {t : Ty} {v : Held} {ts : List Place}
     (param : (x, t, BindMode.ref) ∈ b.params) (passed : (entryName x, v) ∈ args)
     (ht : v.targets = some ts) (written : b.writesParam x = true) :
     FitsAcross R.tc store₀ store dests t v ts := by
-  have after := reach.earlier made.next_reached.2.2.1 (CallScope.reaches_of_above path.above)
+  have after := reach.earlier made.next_reached.2.2.1 (CallScope.reaches_of_above path)
   obtain ⟨pos, begun, checked, clear, _⟩ :=
     call_checked_with_destinations made after pending mode stack row point caller node last called body
   have fits := begun.fits checked path reach run res ours param passed ht
@@ -65,7 +65,7 @@ theorem written_held {callers : List (Frame P)} {fn' j' : Nat} {store₀ store :
     (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
     (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
     (called : e.callee = some (callee, writes)) (body : R.prog[callee]? = some b)
-    (path : RunDirectPath R s st₀.frames.length m₁ n) (reach : R.Reached n)
+    (path : R.PassesAbove s st₀.frames.length m₁ n) (reach : R.Reached n)
     (run : R.Running n s st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = (g₀.origin, (m₀.counts g₀.origin).acts))
     {x : String} {t : Ty} {v : Held} {ts : List Place}
@@ -75,7 +75,7 @@ theorem written_held {callers : List (Frame P)} {fn' j' : Nat} {store₀ store :
       holdsFitExcept R.tc store₀ A q [] = true ∧ holdsFitExcept R.tc store A q [] = true := by
   have fits := written_fits made pending mode stack row point caller node last called body path reach run res ours
     param passed ht written
-  have after := reach.earlier made.next_reached.2.2.1 (CallScope.reaches_of_above path.above)
+  have after := reach.earlier made.next_reached.2.2.1 (CallScope.reaches_of_above path)
   obtain ⟨_, _, checked, _⟩ :=
     call_checked_with_destinations made after pending mode stack row point caller node last called body
   obtain ⟨u, one, two, _⟩ := entry_pair checked.bind.names checked.bind.copies param
@@ -83,6 +83,30 @@ theorem written_held {callers : List (Frame P)} {fn' j' : Nat} {store₀ store :
   exact hole_typed (checked.values.reference x t param v one).1
     (fun p ks eq => checked.values.parts x t param written p ks (by rw [← eq]; exact one)) fits.atEnd
     (by rw [ht]; exact hq)
+
+/-- The original write boundary preserves the shape of strict ancestors
+through replacements. The final frame need not own the initial binding. -/
+theorem ReadyArgs.written_shape {w : Ongoing R} {store₀ store : Store} {args : List (String × Held)}
+    {rt : Root → Option Ty} {evs : List RowEvent} {ctl : Control P}
+    (begun : ReadyArgs w m₁ store₀ args) (checked : Checked w store₀ args rt)
+    (path : R.PassesAbove w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
+    (run : R.Running n w.call.strand st f)
+    (res : R.result n st f = .ok store evs ctl) (empty : ctl.pendingDest = [])
+    (current : ∃ k le, (w.atNumber k le).At n ∧ f.act = (w.atNumber k le).call.act)
+    {x : String} {v : Held} {ts : List Place}
+    (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts) (written : w.body.writesParam x = true)
+    {q z : Place} (hq : q ∈ ts) (present : store₀.holds q = true)
+    (above : z.covers q = true) (strict : q.covers z = false) :
+    (store.get? z).map Held.shape = (store₀.get? z).map Held.shape := by
+  obtain ⟨_, _, run₁, act₁⟩ := begun.running
+  have older := (begun.under.passed_old begun.first begun.reached run₁ act₁ (begun.root passed) ht).1 q hq
+  obtain ⟨edits, _⟩ := begun.edits_above path reach run res empty current older present
+    (begun.selected passed ht q hq older)
+  have cover := ov_covers_iff.mp above
+  refine WritesUnder.shape_after edits cover.1.symm fun c hc =>
+    checked.written_apart passed ht written c hc q hq z above (Nat.lt_of_not_le fun back => ?_)
+  have eq : z.path = q.path := cover.2.eq_of_length (Nat.le_antisymm cover.2.length_le back)
+  exact Bool.false_ne_true (strict.symm.trans (ov_covers_iff.mpr ⟨cover.1.symm, by rw [eq]; exact List.prefix_refl _⟩))
 
 /-- The callee writes nothing that covers a value above such a place, so each has its
 shape after the callee's last row. -/
@@ -95,7 +119,7 @@ theorem written_above {callers : List (Frame P)} {fn' j' : Nat} {store₀ store 
     (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
     (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
     (called : e.callee = some (callee, writes)) (body : R.prog[callee]? = some b)
-    (path : RunDirectPath R s st₀.frames.length m₁ n) (reach : R.Reached n)
+    (path : R.PassesAbove s st₀.frames.length m₁ n) (reach : R.Reached n)
     (run : R.Running n s st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = (g₀.origin, (m₀.counts g₀.origin).acts))
     {x : String} {t : Ty} {v : Held} {ts : List Place}
@@ -105,22 +129,17 @@ theorem written_above {callers : List (Frame P)} {fn' j' : Nat} {store₀ store 
     (store.get? z).map Held.shape = (store₀.get? z).map Held.shape := by
   obtain ⟨_, _, fit, _⟩ := written_held made pending mode stack row point caller node last called body path reach run
     res ours param passed ht written hq
-  have after := reach.earlier made.next_reached.2.2.1 (CallScope.reaches_of_above path.above)
+  have after := reach.earlier made.next_reached.2.2.1 (CallScope.reaches_of_above path)
   obtain ⟨_, begun, checked, _⟩ :=
     call_checked_with_destinations made after pending mode stack row point caller node last called body
-  obtain ⟨_, _, run₁, act₁⟩ := begun.running
-  have older := (begun.under.passed_old begun.reached run₁ act₁ (begun.root passed) ht).1 q hq
   have present : store₀.holds q = true := by
     obtain ⟨value, there⟩ := EntriesTyped.occupied fit
     unfold Store.holds
     rw [there]
     rfl
-  obtain ⟨edits, _⟩ := begun.edits path reach run res ours older present
-  have cover := ov_covers_iff.mp above
-  refine WritesUnder.shape_after edits cover.1.symm fun c hc =>
-    checked.written_apart passed ht written c hc q hq z above (Nat.lt_of_not_le fun back => ?_)
-  have eq : z.path = q.path := cover.2.eq_of_length (Nat.le_antisymm cover.2.length_le back)
-  exact Bool.false_ne_true (strict.symm.trans (ov_covers_iff.mpr ⟨cover.1.symm, by rw [eq]; exact List.prefix_refl _⟩))
+  obtain ⟨atEnd, _⟩ := begun.under.through_same begun.reached path reach run res ours
+  exact begun.ready.written_shape checked path reach run res rfl ⟨_, Nat.le_refl _, atEnd, ours⟩
+    passed ht written hq present above strict
 
 end CallWrites
 end Kernel

@@ -34,7 +34,7 @@ theorem callsUnderCuts_at (covered : RunsCovered) (roots : SourceRootsTyped) (wa
     (hg : g ∈ (R.source src).fns) {body : Body R.BodyTy} (row : FnRow R w src g body) :
     CallsUnderCuts R src s id g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior) := by
   intro ms p a inputs within trace name q a1 args a2 ended pre post info st into state taken alive lasts before
-    params result each v hv cover
+    params result view each v hv cover
   have know := runsKnown covered acceptedCodeFormed h.static
   have ret := (each v hv cover).1
   obtain ⟨_, other, begins⟩ := traced_start h covered free so trace within hg name
@@ -57,7 +57,7 @@ theorem callsUnderCuts_at (covered : RunsCovered) (roots : SourceRootsTyped) (wa
       (ways R w permits src env start received h free m prior so) row hg trace within name)
   refine S.return_writes (last := a2.store) h.laws (row.selected h hg listed name) call cover ret (before v hv cover)
     (row.windowCuts h.static hg trace name into state taken v hv cover) (fun _ _ => rfl)
-    (S.measures_kept h.static row hg listed name types call cover ret.1.1 physical after) ?_
+    (S.measures_kept (b := a2) h.static row hg listed name types call cover ret.1.1 physical after) ?_
   intro r d held old _ ty formal tracked cap root type _ _
   have rooted := StateProof.mem_of_lookup _ root
   obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (r, old) rooted
@@ -74,7 +74,7 @@ theorem callsUnderCuts_at (covered : RunsCovered) (roots : SourceRootsTyped) (wa
       h free m prior so s id g hg _ row ms p a inputs within trace name q a1 args a2 ended pre post info _ into state taken
       ⟨v, hv, cover⟩ ret.1.2.1 r d used (S.formal formal) valid
     obtain ⟨n, later, rfl⟩ := traced_some trace
-    exact called_there h covered (refs covered acceptedCodeFormed roots ways selects R w permits src env start received h free n later
+    exact called_there (a2 := a2) (view := view) h covered (refs covered acceptedCodeFormed roots ways selects R w permits src env start received h free n later
       (so_at so within)) (ways R w permits src env start received h free n later (so_at so within)) trace name state ended
       into taken each hv cover used earlier valid formal F.entryTy F.capture
   exact spots.there ret.1.1 h.laws S cover (transfer_params h.accepts h.reads h.laws listed)

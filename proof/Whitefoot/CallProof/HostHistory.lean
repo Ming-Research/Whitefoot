@@ -805,20 +805,22 @@ theorem strand [Code K P] {c : K} {env : Env} (record : m.record = true) (h : Li
         · cases ok
         · rename_i store evs ctl exec
           have frames : x.frames = f :: callers := frames
-          have row := rowTally record store x.id evs
+          obtain ⟨stamp, windows, ok⟩ := Machine.stamped ok
+          have row : StepCounts.Tally x.id m (m.afterStampedRow x.id store evs stamp)
+              (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
+            rw [Machine.afterStampedRow_eq]
+            exact StepCounts.rowTally record store x.id evs stamp
           have none : Effect.host ∉ ((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared := by
             intro mem
             obtain ⟨_, _, eq⟩ := List.mem_map.mp mem
             cases eq
-          have calm : Calm m ((({ m with store := store } : Machine P).emit x.id
-              (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)) :=
-            (Calm.refl m).same (ReplaySteps.rowMachine_strands m x.id store evs)
-              fun o => congrArg Counts.hostCalls (ReplaySteps.rowMachine_counts m x.id store evs o)
+          have calm : Calm m (m.afterStampedRow x.id store evs stamp) :=
+            (Calm.refl m).same (ReplaySteps.stamped_strands m x.id store evs stamp)
+              fun o => congrArg Counts.hostCalls (ReplaySteps.stamped_counts m x.id store evs stamp o)
           refine control (row.record.trans record) (h.calm calm (history_same row none)) (by rfl) ?_ none ok
-          have look' : ((({ m with store := store } : Machine P).emit x.id
-              (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)).strand? x.id = some x := by
+          have look' : (m.afterStampedRow x.id store evs stamp).strand? x.id = some x := by
             have look : m.strand? x.id = some x := by rw [id_]; exact look
-            exact (congrArg (List.find? fun y : Strand P => y.id == x.id) (ReplaySteps.rowMachine_strands m x.id store evs)).trans look
+            exact (congrArg (List.find? fun y : Strand P => y.id == x.id) (ReplaySteps.stamped_strands m x.id store evs stamp)).trans look
           show Machine.originOf _ x.id = f.origin
           rw [originOf_found look']
           unfold Strand.origin

@@ -41,7 +41,8 @@ set_option maxHeartbeats 4000000 in
 /-- At phase 0, each edge of a return of one expression, or of a propagation,
 has the call that the expression is. -/
 theorem expression_calls (zero : pt.phase = 0)
-    (form : s.prod = "return_stmt" ∧ s.kids.filter (·.prod == "expr") = [e] ∧ objectOf prm src e = none ∨
+    (form : s.prod = "return_stmt" ∧ s.kids.filter (·.prod == "expr") = [e] ∧ objectOf prm src e = none ∧
+        declaredTail? prm sp src f e = none ∨
       s.prod = "let_stmt" ∧ formOf s = none ∧ valueForm? s = none ∧ propagated? s = some e)
     (calls : ¬ (callOf prm src e = none ∧ declaredCall? prm sp src f.name e = none)) :
     AllCall prm sp src f.name e (stmtEdges prm sp src f pt s rd fuel) := by
@@ -49,9 +50,9 @@ theorem expression_calls (zero : pt.phase = 0)
   | none =>
     have never := no_acts (rd := rd) (fuel := fuel) calls declared
     have empty : stmtEdges prm sp src f pt s rd fuel = [] := by
-      rcases form with ⟨kind, one, object⟩ | ⟨kind, shape, noValue, passed⟩
+      rcases form with ⟨kind, one, object, transfer⟩ | ⟨kind, shape, noValue, passed⟩
       · have test : testKind? s = none := by simp [testKind?, valueForm?, kind]
-        simp only [stmtEdges, early0, zero, test, kind, one, declared, object, never, Option.getD_none, ↓reduceIte]
+        simp only [stmtEdges, early0, zero, test, kind, one, transfer, declared, object, never, Option.getD_none, ↓reduceIte]
       · have test : testKind? s = none := by simp [testKind?, noValue, kind]
         simp only [stmtEdges, early0, zero, test, kind, shape, passed, declared, never, Option.getD_none,
           Option.any_none, Bool.false_eq_true, ↓reduceIte]
@@ -75,7 +76,7 @@ theorem expression_calls (zero : pt.phase = 0)
     have hReturn : ∀ k after, ∀ ed ∈ returningCall k dc after, ed.call ≠ none := by
       intro k after ed mem
       simp only [returningCall] at mem
-      by_cases none_ : returned.isEmpty = true
+      by_cases none_ : (dc.endsRow || returned.isEmpty) = true
       · rw [ite_eq_left none_] at mem
         split at mem
         · simp only [ending] at mem
@@ -88,9 +89,9 @@ theorem expression_calls (zero : pt.phase = 0)
     have whole : formOf s = none → apart = none := fun shape => by simp only [apart, shape]
     clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
       startEdge edge apart site listed discarding alone
-    rcases form with ⟨kind, one, _⟩ | ⟨kind, shape, noValue, passed⟩
+    rcases form with ⟨kind, one, _, transfer⟩ | ⟨kind, shape, noValue, passed⟩
     · have test : testKind? s = none := by simp [testKind?, valueForm?, kind]
-      simp only [early0, zero, test, kind, one, declared, Option.getD_none, ↓reduceIte]
+      simp only [early0, zero, test, kind, one, transfer, declared, Option.getD_none, ↓reduceIte]
       split
       · exact hCall _ _ _
       · exact hReturn _ _
@@ -152,7 +153,7 @@ theorem Here.first_call (h : Here R src m prior s f strand fn s0 st0 inputs) (ac
   · refine h.call_step accepts reads (e := e) (by rw [← read.kind, kind]; decide) ?_ stops
     rw [read.edges]
     exact expression_calls zero
-      (.inl ⟨kind, one, ((returning_opening opening).1 e (by simp [rowExprs, kind, one])).1⟩) calls
+      (.inl ⟨kind, one, ((returning_opening opening).1 e (by simp [rowExprs, kind, one])).1, no_transfer calls⟩) calls
   · obtain ⟨k, x, o, rhs, tree, _, _, form, noValue, _⟩ :=
       propagation_shape reads h.mem h.stands statement passed
     have kind : pi.stmt.prod = "let_stmt" := by rw [tree]; rfl
@@ -189,7 +190,7 @@ theorem Here.second_call (h : Here R src m prior s f strand fn s0 st0 inputs) (a
   · refine h.call_step accepts reads (e := e) (by rw [← same, kind]; decide) ?_ stops
     rw [h.second_edges none_ moves second]
     exact all (expression_calls rfl
-      (.inl ⟨kind, one, ((returning_opening opening).1 e (by simp [rowExprs, kind, one])).1⟩) calls)
+      (.inl ⟨kind, one, ((returning_opening opening).1 e (by simp [rowExprs, kind, one])).1, no_transfer calls⟩) calls)
   · obtain ⟨k, x, o, rhs, tree, _, _, form, noValue, _⟩ :=
       propagation_shape reads h.mem h.stands (rowStmt_some moves) passed
     have kind : move.stmt.prod = "let_stmt" := by rw [tree]; rfl

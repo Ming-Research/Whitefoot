@@ -58,7 +58,9 @@ def entering (c : SiteCode) (m n : M) (s : StepSource) (act : ActId) (r : String
 
 /-- The pre-step holder can change only on a member birth, a delivery
 or a new binding. For preservation even a change to the subscript's
-variable cannot justify re-evaluating the original expression. -/
+variable cannot justify re-evaluating the original expression. A return
+writes the binding by the stored places and the record by the recorded target.
+`returnedEdge` proves both for the members that the checks admit. -/
 inductive RowChange (c : SiteCode) (m n : M) (s : StepSource) (L : Ledger)
     (before : Request → Prop) : Request → Prop
   | kept (old : Request) (home : Homes) (prior : before old)
@@ -71,10 +73,10 @@ inductive RowChange (c : SiteCode) (m n : M) (s : StepSource) (L : Ledger)
       (call : firstAmong (n.members.drop m.members.length) act = false)
       (arg : Argument n.store ⟨.binding act r, home, ⟨.refParam r, []⟩, []⟩) :
       RowChange c m n s L before ⟨.binding act r, home, ⟨.refParam r, []⟩, []⟩
-  | entered (act : ActId) (r : String) (home : Homes) (o : ObjId) (ks : List Place)
+  | entered (act : ActId) (r : String) (home : Homes) (o : ObjId)
       (entry : entering c m n s act r = true)
       (opening : home.opened (referentName r) = some ⟨.state o, []⟩)
-      (read : n.store.root? (.binding act r) = some (.ref ⟨.state o, []⟩ ks)) :
+      (read : n.store.root? (.binding act r) = some (.ref ⟨.state o, []⟩)) :
       RowChange c m n s L before ⟨.binding act r, home, ⟨.state (referentName r), []⟩, []⟩
   | copied (old : Request) (act : ActId) (r : String) (home : Homes)
       (prior : before old) (fresh : act ∉ m.store.acts)
@@ -87,7 +89,7 @@ inductive RowChange (c : SiteCode) (m n : M) (s : StepSource) (L : Ledger)
       (p : RPlace String) (ds : List Place)
       (row : rowFrame? m s = some f) (role : f.point.caller = some (.member v))
       (phase : f.point.phase = memberReturnPhase) (due : (L.owed f.act).isSome = true)
-      (writes : v.delivers f.act m.store r = true)
+      (writes : v.delivers f.act m.store r = true) (sent : L.sends v f.act r = true)
       (prior : before ⟨.binding f.act r, home, p, ds⟩)
       (back : ReturnRow c f.point v f.act m.store n.store r L p)
       (root : KeepsRoot m.store n.store home dest p.root) :
@@ -116,9 +118,9 @@ theorem RowChange.change {c : SiteCode} {m n : M} {s : StepSource} {L : Ledger}
   cases row with
   | kept old home prior _ read root => exact .transfer old _ home prior read root
   | argument _ _ _ _ _ _ arg => exact .argument arg
-  | entered _ _ _ _ _ _ opening read => exact .opened _ _ _ _ _ opening read
+  | entered _ _ _ _ _ opening read => exact .opened _ _ _ _ opening read
   | copied old _ _ home prior _ _ _ read root => exact .transfer old _ home prior read root
-  | returned _ _ _ _ _ _ _ _ _ _ _ writes prior back root => exact back.change writes prior root
+  | returned _ _ _ _ _ _ _ _ _ _ _ writes sent prior back root => exact back.change writes sent prior root
   | form _ _ _ _ _ _ _ _ _ _ ops written => exact .form _ _ _ _ _ _ ops written
   | project old _ _ _ _ _ _ _ _ prior read _ ops written root =>
     exact .project old _ _ _ _ _ _ prior read ops written root

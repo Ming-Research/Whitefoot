@@ -90,7 +90,7 @@ variable {st : State σ} {v : SValuation} {tg : RefTarget} {x : String}
 def KeyedRoot (st : State σ) (v : SValuation) (tg : RefTarget) (m : Place) : Prop :=
   tg.path = [] ∧ v.place tg.root = some m ∧
     ∃ c es ks, st.projectionOf tg.root = some c ∧
-      contentIn (evalAll σ v st) c = some (.range ⟨m, true⟩ es ks) ∧
+      contentIn (evalAll σ v st) c = some (.range ⟨m, none⟩ es ks) ∧
       ∀ y ∈ es, ∃ k, y = m.below [Layout.slots, k]
 
 theorem KeyedRoot.move {T : State σ} {w : SValuation} (was : KeyedRoot st v tg m)
@@ -99,13 +99,13 @@ theorem KeyedRoot.move {T : State σ} {w : SValuation} (was : KeyedRoot st v tg 
   exact ⟨nil, alike.place.trans addr, c, es, ks, alike.proj.trans proj, (alike.parent _ proj).trans cap, slots⟩
 
 def TracksRun (st : State σ) (v : SValuation) (s : Store) (A : Place → σ.Ty → Prop) (x : String) : Prop :=
-  ∀ m es ks t ty, contentIn (evalAll σ v st) x = some (.range ⟨m, true⟩ es ks) →
+  ∀ m es ks t ty, contentIn (evalAll σ v st) x = some (.range ⟨m, none⟩ es ks) →
     st.tyOf x = some t → σ.referent t = some ty → st.placesKnown x = true →
     ∀ tg ∈ (st.targetsOf st.nodes.length x).filter (RefTarget.selected v (evalAll σ v st)),
       KeyedRoot st v tg m ∧ MapSafe σ s A m
 
 theorem TracksRun.change (was : TracksRun st v s A x)
-    (move : ∀ m es ks, contentIn (evalAll σ v st) x = some (.range ⟨m, true⟩ es ks) →
+    (move : ∀ m es ks, contentIn (evalAll σ v st) x = some (.range ⟨m, none⟩ es ks) →
       ∀ u ty, st.tyOf x = some u → σ.referent u = some ty → st.placesKnown x = true →
       MapSafe σ s A m → MapSafe σ t B m) : TracksRun st v t B x := by
   intro m es ks u ty val type ref known tg mem

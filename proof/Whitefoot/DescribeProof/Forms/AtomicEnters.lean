@@ -33,7 +33,7 @@ section Machines
 /-- An event of this kind puts no reference and ends none. -/
 def QuietKind : EvKind → Prop
   | .access a => a.kind = .read
-  | .refBind .. | .scopeEnd _ | .atomicEnd _ => False
+  | .refBind .. | .scopeEnd _ | .atomicEnd _ | .window _ => False
   | _ => True
 
 theorem valid_after_all {r : Root} : ∀ (new : List Event) (t : History), (∀ e ∈ new, QuietKind e.kind) →
@@ -51,6 +51,9 @@ theorem valid_after_all {r : Root} : ∀ (new : List Event) (t : History), (∀ 
         rw [kind] at one
         simp only [show a.kind = .read from one]
       · next rs kind =>
+        rw [kind] at one
+        exact one.elim
+      · next b kind =>
         rw [kind] at one
         exact one.elim
       · rfl

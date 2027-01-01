@@ -309,12 +309,18 @@ theorem statement_sources (reads : StateReading src prm sp consts) (laws : State
   · split
     · split
       · split
-        · exact hCall _ _ _ _ .nil
-        · exact hReturningCall _ _ _ .nil
-      · exact hObject _ _ _ _ _ .nil
-      · split
-        · next made => exact hReturning _ _ (expr_sources source made)
         · exact .nil
+        · split
+          · exact hEdge _ _ _ _ .nil
+          · exact hReturningCall _ _ _ .nil
+      · split
+        · split
+          · exact hCall _ _ _ _ .nil
+          · exact hReturningCall _ _ _ .nil
+        · exact hObject _ _ _ _ _ .nil
+        · split
+          · next made => exact hReturning _ _ (expr_sources source made)
+          · exact .nil
     · split
       · next parts made =>
         dsimp only
@@ -322,6 +328,13 @@ theorem statement_sources (reads : StateReading src prm sp consts) (laws : State
         exact Formed.gives_mapM (P := fun x : List (Act σ) × String => PathSources f x.1) _
           (fun ⟨_, _⟩ _ ⟨_, _⟩ h => expr_sources source h) parts made
       · exact .nil
+  · split
+    · split
+      · split
+        · exact hReturningCall _ _ _ (by unfold heldAtTransfer; exact leaves_sources _ _)
+        · exact .nil
+      · exact .nil
+    · exact .nil
   -- Conditions, scrutinees and payloads.
   · split
     · split

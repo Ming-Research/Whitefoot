@@ -41,7 +41,7 @@ def WentWithSlots (r : StrandReach) (es : List (SymEdge (R.setting src))) (t : S
             f.readAct) = true
 
 theorem Leads.store {own roots : List String} {dst : SourcePt} (leads : Leads own roots dst c)
-    (recording : m.record = true) (ready : Ready m s f) (running : m.strand? s = some strand)
+    (recording : m.record = true) (bare : m.unrecorded = m) (ready : Ready m s f) (running : m.strand? s = some strand)
     (plain : strand.reach.redirect = [])
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
     (step : stepBy (R.code src) env m s = some m1) (found : m1.strand? s = some st1) :
@@ -55,7 +55,7 @@ theorem Leads.store {own roots : List String} {dst : SourcePt} (leads : Leads ow
     have eq : st1 = st := Option.some.inj (found.symm.trans at_)
     rw [store, eq, Strand.owedPlaces, pending]
     rfl
-  · obtain ⟨st, _, at_, _, _, pending, store, _⟩ := exit_step recording ready running row step
+  · obtain ⟨st, _, at_, _, _, pending, store, _⟩ := exit_step recording bare ready running row step
     have eq : st1 = st := Option.some.inj (found.symm.trans at_)
     have owed : st.owedPlaces = rel.map (·.1) := by
       unfold Strand.owedPlaces
@@ -84,9 +84,9 @@ theorem WentWithSlots.taken {w : Witness R} {permits : HostPermits} {start : Ent
   have recording := ExitHistory.recording (premises.runsAt free reach).source
   have agrees : EdgeSlots R src s f st0 out e made a m1 := by
     intro st found' v holds covers
-    rw [going.leads.store recording h.ready h.at_ h.reach_plain row step found']
+    rw [going.leads.store recording (reached_bare reach) h.ready h.at_ h.reach_plain row step found']
     exact slots v holds covers
-  have took := went_taken premises.validity recording h.ready h.at_ h.reach_plain h.own row
+  have took := went_taken premises.validity recording (reached_bare reach) h.ready h.at_ h.reach_plain h.own row
     ((stepBy_started (R.started src start received) env m s).trans step) h.fn_ mem call exit opens h.started going
     (edge_closes_with_slots h (premises.runsAt free reach)
       (reached_plain premises free reach)

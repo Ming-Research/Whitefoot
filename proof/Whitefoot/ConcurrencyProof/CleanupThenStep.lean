@@ -4,6 +4,7 @@ public import Whitefoot.ConcurrencyProof.CleanupBeside
 public import Whitefoot.ConcurrencyProof.CleanupSettle
 public import Whitefoot.ConcurrencyProof.CleanupsAfterStep
 public import Whitefoot.ConcurrencyProof.CleanupsDone
+public import Whitefoot.ConcurrencyProof.DrainedSquare
 public import Whitefoot.ConcurrencyProof.HostWaits
 public import Whitefoot.ConcurrencyProof.StepReadings
 
@@ -180,7 +181,7 @@ theorem own_strip (names : Names E a) (sound : Sound a) (entry : g.entry = clean
     have queue : (t.pending.filter fun p => !a.cleanupEntry p) = t.pending.filter fun p => !g.entry p :=
       List.filter_congr fun p hp => by
         rw [entry, entry_is sound.other names (mem_owedAll.mpr ⟨t, List.mem_of_find?_eq_some found, hp⟩)]
-    exact congrArg (fun l => some ({ t with steps := 0, pending := l } : Strand P)) queue
+    exact congrArg (fun l => some ({ t with steps := 0, windows := [], pending := l } : Strand P)) queue
 
 /-! ## A step at both machines -/
 
@@ -467,10 +468,11 @@ theorem good : n'.Cleanable := by
           cases root
 
 omit B in
-theorem events : ∃ es : List Event, m'.trace.toList = m.trace.toList ++ es ∧
-    n'.trace.toList = n.trace.toList ++ es := by
-  obtain ⟨es, hn, hm⟩ := b.after.trace
-  exact ⟨es.toList, by rw [hm, Array.toList_append], by rw [hn, Array.toList_append]⟩
+theorem events : ∃ es es' : List Event, m'.trace.toList = m.trace.toList ++ es ∧
+    n'.trace.toList = n.trace.toList ++ es' ∧ EventsAlike es es' := by
+  obtain ⟨es, es', hn, hm, same⟩ := b.after.trace
+  exact ⟨es'.toList, es.toList, by rw [hm, Array.toList_append], by rw [hn, Array.toList_append],
+    eventsAlike_iff.mpr (congrArg (List.map Event.shape) same.symm)⟩
 
 /-- What the cleanups lead to from the machine after the earlier step is the
 view of the machine after the later one. -/
@@ -498,7 +500,7 @@ theorem viewed : w = view n' := by
       · rw [due_owed b.soundN' good ((objs y).trans at'.obj) at'.kind at'.zero at'.live, ← owes, at'.owed]
       · obtain rfl := Option.some.inj (owes.symm.trans at'.owed)
         exact (owed_stays b.total.sound b.stepN b.open_ b.headN good (B.release y _ _ owes)).symm
-  · obtain ⟨es, hm, hn⟩ := b.events
+  · obtain ⟨es, es', hm, hn, _⟩ := b.events
     have one : (view m').seen k = (view m).seen k :=
       (after_events b.soundM.frame.record b.soundM.other b.goodM.lives b.stepM b.open_ b.headM hm).2 k
     have two : (view n').seen k = (view n).seen k :=
@@ -519,10 +521,12 @@ theorem same : m'.SameBesideCleanup n' := by
   · rw [own_strip b.names b.soundM' b.total.entry, own_strip (fewer_names h b.names) b.soundN' b.total.entry]
     exact (h.look s).symm
   · rw [show n'.members = m'.members from h.view fun k => k.members]
-  · obtain ⟨es, hm, hn⟩ := b.events
+  · obtain ⟨es, es', hm, hn, alike⟩ := b.events
     rw [(after_events b.soundM.frame.record b.soundM.other b.goodM.lives b.stepM b.open_ b.headM hm).1 s,
       (after_events b.total.sound.frame.record b.total.sound.other b.total.good.lives b.stepN b.open_ b.headN hn).1 s]
-    exact FrameReads.alike_append (b.total.same.events s) (EventsAlike.refl _)
+    exact FrameReads.alike_append (b.total.same.events s) (eventsAlike_iff.mpr (by
+      rw [shapes, shapes, unrecorded_unrecorded, unrecorded_unrecorded]
+      exact eventsAlike_iff.mp (alike.source (.strand s))))
 
 /-- The cleanups can be done of the machine after the later step. -/
 theorem cleanable : n'.Cleanable := by
@@ -639,14 +643,14 @@ theorem acts (lined : ∀ x y, n.strand? src.concerns = some x → m.strand? src
   have after : n'.store.acts = m'.store.acts := by
     rw [b.after.store]
     rfl
-  rcases b.total.fewer.lookup src.concerns with ⟨hx, hy⟩ | ⟨y, k, ps, hx, hy, _⟩
+  rcases b.total.fewer.lookup src.concerns with ⟨hx, hy⟩ | ⟨y, k, _, ps, hx, hy, _⟩
   · unfold Machine.stepActs
     rw [hx, hy, before, after]
   · have stay : stayed n' src.concerns = stayed m' src.concerns := by
       funext f
       unfold stayed
       rw [show n'.ended = m'.ended from b.after.view fun k => k.ended, after]
-      rcases b.after.lookup src.concerns with ⟨hx, hy⟩ | ⟨y, k, ps, hx, hy, _⟩
+      rcases b.after.lookup src.concerns with ⟨hx, hy⟩ | ⟨y, k, _, ps, hx, hy, _⟩
       · rw [hx, hy]
       · rw [hx, hy]
     rw [stepActs_is hx, stepActs_is hy, before, after, stay]
@@ -662,7 +666,7 @@ theorem acts (lined : ∀ x y, n.strand? src.concerns = some x → m.strand? src
 theorem guards {s : StrandId} (lined : ∀ x y, n.strand? s = some x → m.strand? s = some y →
     MoreHandles.Lined g x y) (clear : MoreHandles.SourceClear c g n m (.strand s)) :
     n.guardReads s = m.guardReads s := by
-  rcases b.total.fewer.lookup s with ⟨hx, hy⟩ | ⟨y, k, ps, hx, hy, _⟩
+  rcases b.total.fewer.lookup s with ⟨hx, hy⟩ | ⟨y, k, _, ps, hx, hy, _⟩
   · unfold Machine.guardReads
     rw [hx, hy]
   · rw [guardReads_is hx, guardReads_is hy]
@@ -694,21 +698,19 @@ theorem guards {s : StrandId} (lined : ∀ x y, n.strand? s = some x → m.stran
 theorem labels (lined : ∀ x y, n.strand? src.concerns = some x → m.strand? src.concerns = some y →
     MoreHandles.Lined g x y) (clear : MoreHandles.SourceClear c g n m src) :
     (drainedLabelOf n n' src).Alike (drainedLabelOf m m' src) := by
-  obtain ⟨es, hm, hn⟩ := b.events
-  have events : stepEvents n n' = stepEvents m m' :=
-    (StepCounts.stepEvents_append hn).trans (StepCounts.stepEvents_append hm).symm
+  obtain ⟨es, es', hm, hn, alike⟩ := b.events
+  have events : EventsAlike (stepEvents n n') (stepEvents m m') := by
+    rw [StepCounts.stepEvents_append hn, StepCounts.stepEvents_append hm]
+    exact alike.symm
   refine ⟨⟨rfl, ?_, ?_, fun act => ?_⟩, ?_⟩
-  · show EventsAlike (stepEvents n n') (stepEvents m m')
-    rw [events]
-    exact EventsAlike.refl _
+  · exact events
   · cases src with
     | strand s => exact b.guards lined clear
     | host s => rfl
     | terminate => rfl
   · show act ∈ n.stepActs n' src.concerns ↔ act ∈ m.stepActs m' src.concerns
     rw [b.acts lined]
-  · show lastSharedEnds n n' = lastSharedEnds m m'
-    simp only [lastSharedEnds, events, fewer_last b.after]
+  · exact DrainedSquare.last_same events fun o _ => fewer_last b.after o
 
 end Both
 
@@ -758,7 +760,7 @@ theorem CleanupThenStep.beside {C P : Type} [Code C P] {c : C} {env : Env} {m n 
       | strand s =>
         refine CleanupBeside.clear premises reached h.fewer ⟨h.zero, fun o => Nat.le_of_eq (h.less o)⟩
           h.good.owned.live h.good.counted (fun y p ps hy owes => ?_) step
-        rcases h.fewer.lookup s with ⟨_, none_⟩ | ⟨z, k, qs, hx, hz, _⟩
+        rcases h.fewer.lookup s with ⟨_, none_⟩ | ⟨z, k, _, qs, hx, hz, _⟩
         · cases none_.symm.trans hy
         · rcases lined s rfl _ _ hx hy with ⟨_, e⟩ | ⟨p', _, _, _, e, _, shown, _⟩
           · rw [owes] at e

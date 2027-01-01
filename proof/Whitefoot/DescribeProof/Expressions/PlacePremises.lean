@@ -273,7 +273,7 @@ map stores the number of those entries (#2259). -/
 def EntriesCounted : Prop :=
   ∀ {recorded name ref later st c out}, InRow R src m prior s f recorded (.lengthOf name ref :: later) st c out →
     ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ p es ks,
-      contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range ⟨p, true⟩ es ks) →
+      contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range ⟨p, none⟩ es ks) →
         ∀ u, c.store.get? (p.below [Layout.lengths, es.length]) = some u → u = .owned (.int 64 false (Int.ofNat es.length))
 
 /-- A binding of its own whose constant measure is read has not been moved from [OWN-17].

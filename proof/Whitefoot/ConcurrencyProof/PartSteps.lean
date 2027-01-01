@@ -114,7 +114,7 @@ theorem returning {g : Frame P} (base : I) (clear : f.children = []) (dests : f.
 
 /-- Common events fix the effects and claims before control is transferred.
 In particular a change of a sibling under the same root is allowed. -/
-theorem row [Code C P] {c : C} {y : StrandId} {events : List RowEvent}
+theorem row [Code C P] [RecordFree C P] {c : C} {y : StrandId} {events : List RowEvent} (bare : m.unrecorded = m)
     (running : m.ended = none) (found : m.strand? y = some st) (active : st.completed = false)
     (room : m.exhausted env = false) (pending : st.pending = []) (mode : st.mode = .run)
     (stack : st.frames = f :: fs)
@@ -132,8 +132,9 @@ theorem row [Code C P] {c : C} {y : StrandId} {events : List RowEvent}
       (space : z.exhausted env = false) :
       stepStrand c env z y = rowStep c env z {st with steps := st.steps + 1} := by
     simp only [stepStrand, on_, at_, active, space, Bool.false_eq_true, ↓reduceIte, pending, mode]
-  rw [runRow {m with store := s i} running atY ex, rowStep_ok (m := {m with store := s i}) (c := c) (st := {st with steps := st.steps + 1})
-    (f := f) (fs := fs) (s₁ := t i) (evs := events) (ctl := ctl) stack (runs i)]
+  rw [runRow {m with store := s i} running atY ex, rowStep_ok (m := {m with store := s i}) (c := c)
+    (st := {st with steps := st.steps + 1}) (Machine.bare_members (m := m) bare)
+    (Machine.bare_strand (st := st) bare found) (f := f) (fs := fs) (s₁ := t i) (evs := events) (ctl := ctl) stack (runs i)]
   change applyControl env ((({m with store := t i} : Machine P).emit st.id
     (events.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses events)) _ _ _ _ _ _ = _
   rw [Vary.emit_on, claims]

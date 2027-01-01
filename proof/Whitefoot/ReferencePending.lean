@@ -38,7 +38,7 @@ def Writes (c : SiteCode) (m : Machine SourcePt) (L : Ledger) (src : StepSource)
   ∃ f v d, rowFrame? m src = some f ∧ c.siteAt f.point = none ∧
     f.point.caller = some (.member v) ∧ c.hasMember v = true ∧
     f.point.phase = memberReturnPhase ∧ L.owed f.act = some d ∧
-    b = v.owner f.act r ∧ v.delivers f.act m.store r = true
+    b = v.owner f.act r ∧ L.sends v f.act r = true
 
 theorem keepsBeside (alive : a ∈ m.store.acts)
     (other : ∀ f, rowFrame? m src = some f → a ≠ f.act)
@@ -99,11 +99,11 @@ inductive Pending (c : Started SiteCode) (env : Env) (r : String) :
       (writes : r ∈ (FnReads.of c.code.base.params c.code.base.source fn).outputs member)
       (position : Waiting n (f.origin ++ [(m.counts f.origin).started + j], 0)
         ⟨⟨f.origin, (m.counts f.origin).sites, j, env.overlap f.origin (m.counts f.origin).sites⟩,
-          f.act, (FnReads.of c.code.base.params c.code.base.source fn).outputs member⟩ u) :
+          f.act, (FnReads.of c.code.base.params c.code.base.source fn).outputs member, site⟩ u) :
       Pending c env r n (L.step c.code m (.strand t.id) n)
         (f.origin ++ [(m.counts f.origin).started + j], 0)
         ⟨⟨f.origin, (m.counts f.origin).sites, j, env.overlap f.origin (m.counts f.origin).sites⟩,
-          f.act, (FnReads.of c.code.base.params c.code.base.source fn).outputs member⟩ u
+          f.act, (FnReads.of c.code.base.params c.code.base.source fn).outputs member, site⟩ u
         ((L.atLaunch c.code.base.params c.code.base.source f).refs f.act r)
   | during {m n : Machine SourcePt} {L : Ledger} {a : ActId} {d : ReferenceDelivery}
       {u : StrandId} {input : Option LastBound} {src : StepSource}
@@ -160,28 +160,9 @@ theorem Pending.not_launching (h : Pending c env r m L a d u input)
     {f : Frame SourcePt} (launch : LaunchingAt c env m f) : f.act ≠ d.recipient :=
   h.facts.2.1.not_launching launch
 
-theorem delivers_of_safe {v : MemberAt} {f : Frame SourcePt}
-    (bound : r ∈ v.bound) (plain : (Place.binding f.act r).outsideCopies = true)
-    (present : (m.store.root? (.binding f.act r)).isSome = true)
-    (safe : ∀ value, m.store.root? (.binding f.act r) = some value →
-      ∀ p ∈ value.places, ∀ name, p.root ≠ .binding f.act name) :
-    v.delivers f.act m.store r = true := by
-  obtain ⟨value, got⟩ := Option.isSome_iff_exists.mp present
-  unfold MemberAt.delivers
-  refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨List.contains_iff_mem.mpr bound, plain⟩, ?_⟩
-  change (m.store.root? (.binding f.act r)).any _ = true
-  rw [got, Option.any_some, Bool.not_eq_true']
-  apply List.any_eq_false.mpr
-  intro p mem
-  cases root : p.root with
-  | binding b name =>
-    have ne : b ≠ f.act := fun eq => safe value got p mem name (by rw [root, eq])
-    simp [ne]
-  | _ => simp
-
 /-- Compare the actual return row and the ledger step for the same
-outstanding name. The test for a short-lived root covers support places
-as well as the selected targets. -/
+outstanding name. The row tests every stored place, support places
+included, and the ledger tests the recorded target. -/
 theorem Pending.returned {f : Frame SourcePt} {t : Strand SourcePt} {fs : List (Frame SourcePt)}
     {store : Store} {evs : List RowEvent} {ctl : Control SourcePt} {v : MemberAt} {w : RefFlow}
     (h : Pending c env r m L f.act d u input)
@@ -191,15 +172,13 @@ theorem Pending.returned {f : Frame SourcePt} {t : Strand SourcePt} {fs : List (
     (away : c.code.siteAt f.point = none) (role : f.point.caller = some (.member v))
     (member : c.code.hasMember v = true) (last : f.point.phase = memberReturnPhase)
     (direct : v.Direct f.act t.reach (v.bound.filter fun x => (Place.binding f.act x).outsideCopies))
-    (owner : v.owner f.act r = d.recipient) (bound : r ∈ v.bound)
-    (plain : (Place.binding f.act r).outsideCopies = true)
-    (safe : ∀ value, m.store.root? (.binding f.act r) = some value →
-      ∀ p ∈ value.places, ∀ name, p.root ≠ .binding f.act name) :
+    (owner : v.owner f.act r = d.recipient) (stored : v.delivers f.act m.store r = true)
+    (sent : L.sends v f.act r = true) :
     let next := L.step c.code m (.strand t.id) n
     Followed c env n next ∧ next.owed f.act = none ∧
       next.refs d.recipient r = L.refs f.act r ∧
       store.root? (.binding d.recipient r) = m.store.root? (.binding f.act r) ∧
-      ∀ k, next.headers d.recipient k = if L.sendsHeader v f.act m.store d.recipient k
+      ∀ k, next.headers d.recipient k = if L.sendsHeader v f.act d.recipient k
         then L.headers f.act k else L.headers d.recipient k := by
   obtain ⟨past, wait, due, _, _⟩ := h.facts
   obtain ⟨writer, recipient⟩ := wait.alive past.reached
@@ -208,14 +187,12 @@ theorem Pending.returned {f : Frame SourcePt} {t : Strand SourcePt} {fs : List (
   have row := run.row
   change execRow t.reach (c.code.rowAt f.point f.act) m.store [] = .ok store evs ctl at row
   simp only [SiteCode.rowAt, away, role, member, last, beq_self_eq_true, ↓reduceIte] at row
-  obtain ⟨present, written⟩ := MemberAt.handBack_lookup direct row d.recipient r
-  have sends : v.delivers f.act m.store r = true := by
-    exact delivers_of_safe (f := f) (m := m) bound plain (present bound plain) safe
+  have written := (MemberAt.handBack_lookup direct row d.recipient r).2
   have cleared := (Ledger.atReturn live frame flow away role member last due writer).1
   obtain ⟨_, refs, headers⟩ := Ledger.atReturn live frame flow away role member last due recipient
   refine ⟨.step (s := .strand t.id) past step, by simpa using cleared, ?_, ?_, headers⟩
-  · exact (refs r).trans (ite_eq_left ⟨owner.symm, sends⟩)
-  · exact written.trans (ite_eq_left ⟨owner.symm, sends⟩)
+  · exact (refs r).trans (ite_eq_left ⟨owner.symm, sent⟩)
+  · exact written.trans (ite_eq_left ⟨owner.symm, stored⟩)
 
 #print axioms Pending.returned
 #print axioms Pending.facts

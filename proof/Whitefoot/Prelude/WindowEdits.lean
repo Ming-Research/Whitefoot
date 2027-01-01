@@ -38,17 +38,15 @@ private theorem staging_keeps {a : ActId} {work : List (String × Owned)} {last 
     exact (ih (fun y hy => apart y (List.mem_cons_of_mem _ hy)) rest).trans
       (StateProof.get?_put_apart put (apart x (by simp)))
 
-/-- A clear can still write temporary owners after replacing the window.
-Check separation after redirection, including for an overlap member. -/
-theorem whole_window_written {tc : TypeCells Ty} {row : WindowRow} {tys : List Ty}
-    {a : ActId} {vs : List Owned} {q : Place} {old v : Owned} {out : WinResult} {next : P}
-    (whole : (row.op.endsRefs 0 || row.op == .grow || row.op == .growPaged) = true)
-    (one : out.windows = [v])
-    (apart : (row.op == .clear) = true → ∀ x ∈ clearedOwners out.released,
+/-- A clear can still write temporary owners after its one write to the
+window. Check separation after redirection, including for an overlap member. -/
+theorem single_edit_written {tc : TypeCells Ty} {row : WindowRow} {tys : List Ty}
+    {a : ActId} {vs : List Owned} {q : Place} {v result : Owned} {next : P}
+    (apart : (row.op == .clear) = true → ∀ x ∈ clearedOwners (vs.filter Owned.releaseWork),
       ((Place.binding a x.1).redirectBy r.redirect).overlaps (q.redirectBy r.redirect) = false)
-    (ran : execRow r (windowEdits tc row tys a vs [(q, old)] out next) s acc = .ok t events ctl) :
+    (ran : execRow r (windowWrites tc row tys a vs [(q, v)] result next) s acc = .ok t events ctl) :
     ownedAt t (q.redirectBy r.redirect) = some v := by
-  simp only [windowEdits, one, writeWindows, whole, ↓reduceIte] at ran
+  simp only [windowWrites, List.foldr_cons, List.foldr_nil] at ran
   obtain ⟨u, es, put, rest⟩ := written_step ran
   have kept : t.get? (q.redirectBy r.redirect) = u.get? (q.redirectBy r.redirect) := by
     split at rest
@@ -61,6 +59,28 @@ theorem whole_window_written {tc : TypeCells Ty} {row : WindowRow} {tys : List T
       cases rest
       rfl
   simp only [ownedAt, kept, StateProof.get?_put_self put]
+
+/-- An operation that reads and replaces its whole window asks the evaluator
+itself, so its one write and its result are the evaluator's. -/
+theorem whole_edit {row : WindowRow} {tys : List Ty} {p : Place} {ks : List Place} {args : List Held}
+    {edit : WindowEdit} {vs : List Owned} {writes : List (Place × Owned)} {result : Owned}
+    (whole : row.op = .placeFront ∨ row.op = .takeFront ∨ row.op = .grow ∨ row.op = .growPaged)
+    (edited : windowEdit row tys (.ref p ks :: args) [] = some edit)
+    (finished : edit.finish vs = some (writes, result)) :
+    edit.inputs = [(p, false)] ∧ ∃ ws out v, row.eval Layouts.machine tys (vs ++ ws) = some out ∧
+      out.windows = [v] ∧ writes = [(p, v)] ∧ result = out.result := by
+  unfold windowEdit at edited
+  rcases whole with op | op | op | op
+  all_goals
+    simp only [op] at edited
+    obtain ⟨ws, _, made⟩ := Option.bind_eq_some_iff.mp edited
+    cases Option.some.inj made
+    obtain ⟨out, evaluated, made⟩ := Option.bind_eq_some_iff.mp finished
+    split at made
+    · rename_i v one
+      cases Option.some.inj made
+      exact ⟨rfl, ws, out, v, evaluated, one, rfl, rfl⟩
+    · cases made
 
 private theorem staging_writes {a : ActId} {work : List (String × Owned)} {last : Control P}
     (apart : placesApart (work.map fun x => (Place.binding a x.1).redirectBy r.redirect) = true)
@@ -93,29 +113,23 @@ theorem clear_owners_written {a : ActId} {vs : List Owned} {walk : Owned → Lis
   unfold clearExit at ran
   exact staging_writes apart ran
 
-/-- At the end of the edit row, before any pending releases. The count comes
-from the execution, independently of the zip in rowExecuted. -/
+/-- At the end of the row of an operation that replaces its whole window
+(`whole_edit`), before any pending releases. -/
 theorem whole_window_executed {σ : StateSetting} {params : List (RootEntry σ.toRelSetting)}
     {result : RootEntry σ.toRelSetting} {callee : String} {before : Store}
     {tc : TypeCells Ty} {row : WindowRow} {tys : List Ty} {a : ActId} {vs : List Owned}
-    {q : Place} {old : Owned} {out : WinResult} {next : P}
+    {q : Place} {v given : Owned} {next : P}
     (op : σ.rowOp callee = some row.op.spelling)
-    (gives : storeGives σ row.op.spelling before params = some (out.windows, out.result))
+    (gives : storeGives σ row.op.spelling before params = some ([v], given))
     (places : windowPlaces (σ := σ) params = [q])
     (target : q.redirectBy r.redirect = q)
-    (held : ownedOf (some result.held) = some out.result)
-    (whole : (row.op.endsRefs 0 || row.op == .grow || row.op == .growPaged) = true)
-    (apart : (row.op == .clear) = true → ∀ x ∈ clearedOwners out.released,
+    (held : ownedOf (some result.held) = some given)
+    (apart : (row.op == .clear) = true → ∀ x ∈ clearedOwners (vs.filter Owned.releaseWork),
       ((Place.binding a x.1).redirectBy r.redirect).overlaps (q.redirectBy r.redirect) = false)
-    (ran : execRow r (windowEdits tc row tys a vs [(q, old)] out next) s acc = .ok t events ctl) :
-    out.windows.length = 1 ∧ rowExecuted σ callee params result before t = true := by
-  have count : out.windows.length = 1 := by
-    unfold windowEdits at ran
-    exact writeWindows_count ran
-  obtain ⟨v, one⟩ := List.length_eq_one_iff.mp count
-  have written := whole_window_written whole one apart ran
+    (ran : execRow r (windowWrites tc row tys a vs [(q, v)] given next) s acc = .ok t events ctl) :
+    rowExecuted σ callee params result before t = true := by
+  have written := single_edit_written apart ran
   rw [target] at written
-  refine ⟨count, ?_⟩
-  simp [rowExecuted, op, gives, held, places, one, written]
+  simp [rowExecuted, op, gives, held, places, written]
 
 end Kernel.Prelude

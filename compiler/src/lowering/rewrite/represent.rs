@@ -3108,18 +3108,17 @@ impl Representation<'_, '_> {
         } else {
             IrOperation::SliceFromRun {
                 run: address,
-                measured: false,
+                length: crate::ir::IrRunLength::Unstated,
             }
         };
         Ok((self.define(out, ty, operation)?, ty))
     }
 
-    /// How root `root`, whose content at a split is in `state`, is captured:
-    /// a root held as a value by its content, a `Box` owner kept in a slot by
-    /// the owner, a `Box` of a runtime array by its element base, and any
-    /// other root kept in a slot by the slot's address. So is an owner the
-    /// loop may replace, as `replaced` says: what follows the loop goes on
-    /// with the owner the loop leaves in the slot [PAR-1].
+    /// Capture a value root by its content in `state` and a slot by its
+    /// address. A `Box` slot can instead supply the owner pointer, or the
+    /// element base for a runtime array, when `replaced` is false. If this
+    /// loop or an enclosing loop may replace the owner, passing the slot
+    /// address avoids reading the pointer before its guarded use [PAR-1].
     fn capture(
         &self,
         root: IrRootId,
