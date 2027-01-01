@@ -4,6 +4,7 @@ import Whitefoot.TypeProof.Storage
 import Fixtures.ProgramCallables
 import Fixtures.ProgramRows
 import Whitefoot.ReadProgram.Calls
+import Whitefoot.ReadProgram.Control
 import Whitefoot.ReadProgram.Functions
 import Fixtures.ProgramStates
 import Fixtures.FirstCaseCalls
@@ -528,17 +529,22 @@ def loopEdges (transfer : String) : Option (List (List RecordTarget)) := do
 #guard loopEdges "continue" == some [
   [.block [0]], [.block [0, 1], .stmt 3], [.block [0]], [.sink], [.sink]]
 
-/-- An atomic statement gives no control, so its body is left unread. The
-record holds the statement, its guard and its block [SHARE-2]. -/
-def atomicEdges : Option (Nat × List Bool) := do
+/-- The guard is the first record inside the atomic block. On completion
+the block rejoins the outer statement list [SHARE-2]. -/
+def atomicEdges (body : String) : Option (List (List RecordTarget)) := do
   let src := bundle ("fn main(c: Shared<u64>) -> result: unit pure waits {\n" ++
-    "  atomic v = &c when v^ == 0_u64 {\n    set v^ = 1_u64;\n  }\n  return unit;\n}\n")
+    "  atomic v = &c " ++ body ++ "\n  return unit;\n}\n")
   let b := builtOf given src
   let r ← recordBody b (← b.source.fn? "main")
   let ss := r.scope.d.stmts
-  return (ss.length, (List.range ss.length).map fun i => (recordTargets ss i).isSome)
+  let targets := controlTargets ss
+  guard (targets.contains (.block [0]) && targets.contains (.exit [0]))
+  let rows ← (List.range ss.length).mapM (recordTargets ss)
+  return rows ++ [← recordEdges ss (.block [0]), ← recordEdges ss (.exit [0])]
 
-#guard atomicEdges == some (4, [false, false, true, true])
+#guard atomicEdges "when v^ == 0_u64 { set v^ = 1_u64; }" == some [
+  [.block [0]], [.stmt 2], [.exit [0]], [.sink], [.stmt 1], [.stmt 3]]
+#guard atomicEdges "{}" == some [[.block [0]], [.sink], [.exit [0]], [.stmt 1]]
 
 end Kernel.ReadProgram.Fixtures
 
