@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.OwnProofs.ReadsTyped
+public import Whitefoot.OwnProofs.MemberRows
 public import Whitefoot.OwnProofs.Strands
 public import Whitefoot.SafetyProof.HeaderFrames
 
@@ -50,10 +51,16 @@ private theorem beforeHeaderEvent (d : RowPart C P T)
       have size := congrArg List.length rest
       simp at size
 
+/-- Each event of the node starts in the header's initial store. -/
+def HeaderStores (d : RowPart C P T) : Prop :=
+  ∀ {pre post : List (Ev T)} {e : Ev T} {row : Row P} {u : Store} {acc : List RowEvent},
+    d.node.evs = pre ++ e :: post →
+    RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row u acc →
+    (RowEvent.accesses acc).length = (nodeAccesses d.widths d.context d.input pre).length →
+    u = d.m.store
+
 theorem projectedHeaderRow (d : RowPart C P T) {runs : String → Option Bool}
-    {i top : String} {p : Place} {next : Held → Row P}
-    (shape : Code.rowAt d.R.code d.f.point d.f.act = .read p next)
-    (events : d.node.evs = [.read (wholeOf i), .branch (wholeOf top)])
+    (stable : HeaderStores d)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (held : ReferenceKinds.HeldSo d.b runs d.m.store d.f.act)
     (counts : ∀ loc h, d.m.store.get? loc = some h → h.counted)
@@ -62,7 +69,7 @@ theorem projectedHeaderRow (d : RowPart C P T) {runs : String → Option Bool}
       (nodeTape (keyWidths (d.R.val d.m d.f)).key d.context runs d.input d.node) d.m.store := by
   have refs : ReadsTyped.RowKinded d runs := by
     intro pre post e row u acc split cut atEvent
-    rw [beforeHeaderEvent d shape events split cut atEvent]
+    rw [stable split cut atEvent]
     intro x kind v sel given ref get chosen
     obtain ⟨_, ty, decl⟩ := ReferenceKinds.kind_slot given ref
     have value : DescribeProof.Loop.ReturnValue d.b runs x v :=
@@ -90,9 +97,7 @@ theorem endpointTape {c : Ctx T} {node : Node T} {i top : String}
 Reference formation uses only that prefix, including the retained names. -/
 private theorem headerBoundary (d : RowPart C P T) {x : SourceTypes T}
     {m : Machine SourcePt} {b : Machine P} {k : InOrder.Kept}
-    {i top : String} {p : Place} {next : Held → Row P}
-    (shape : Code.rowAt d.R.code d.f.point d.f.act = .read p next)
-    (events : d.node.evs = [.read (wholeOf i), .branch (wholeOf top)])
+    (stable : HeaderStores d)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (formed : referencesFormed d.R.prog x.runs (Code.entryStart (P := P) d.R.code).args = true)
     (prior : ∀ u, d.R.StrictlyBefore d.m u → ∀ loc h, u.store.get? loc = some h → h.counted)
@@ -121,7 +126,7 @@ private theorem headerBoundary (d : RowPart C P T) {x : SourceTypes T}
     found stack d.fn d.j d.b d.point d.body
   have live : d.f.act ∈ d.m.store.acts := by
     exact d.reached.2.2.1.frameLive (f := d.f) found (by rw [stack]; exact List.mem_cons_self)
-  have answers := projectedHeaderRow d shape events named held current word
+  have answers := projectedHeaderRow d stable named held current word
   exact ⟨straight, live, current, held, answers⟩
 
 /-- The original two-word tape for the earlier turn of a counted
@@ -141,8 +146,10 @@ theorem headerTurn (d : RowPart C P T) {K : Type} {x : SourceTypes T} {started :
     (shape : Code.rowAt d.R.code d.f.point d.f.act =
       .read (Place.binding d.f.act (loopBinder pi.stmt f.point.pos)) fun v =>
         .read (Place.binding d.f.act (hiddenName "upper" f.point.pos)) (rest v))
-    (events : d.node.evs = [.read (wholeOf (loopBinder pi.stmt f.point.pos)),
-      .branch (wholeOf (hiddenName "upper" f.point.pos))])
+    (stable : HeaderStores d)
+    (expand : ∀ (kw : KeyWidths), ∃ widths,
+      expandBlocks (nodeTape sourceWidths d.context (x.runs d.fn) d.input d.node) widths =
+        some (nodeTape kw d.context (x.runs d.fn) d.input d.node))
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (formed : referencesFormed d.R.prog x.runs (Code.entryStart (P := P) d.R.code).args = true)
     (prior : ∀ u, d.R.StrictlyBefore d.m u → ∀ loc h, u.store.get? loc = some h → h.counted)
@@ -163,13 +170,15 @@ theorem headerTurn (d : RowPart C P T) {K : Type} {x : SourceTypes T} {started :
   rw [act] at mapped
   have checked := typed.rows _ f.act _ _ _ _ _ point d.nodeAtRow
   have header := headerPlan x d.R.tc f.act absent role body phase loop info
-  have words := (headerKinds checked header).1
+  have words (kw : KeyWidths) : nodeTape kw d.context (x.runs d.fn) d.input d.node =
+      [some (.value d.R.tc.word), some (.value d.R.tc.word)] := by
+    obtain ⟨_, expanded⟩ := expand kw
+    exact (headerWords checked header expanded).2
   obtain ⟨straight, live, _, _, answers⟩ :=
-    headerBoundary (x := x) d shape events named formed prior physicalCounts kept view carry typed.sound.word
+    headerBoundary (x := x) d stable named formed prior physicalCounts kept view carry typed.sound.word
   obtain ⟨_, _, row⟩ := headerLocations f.act absent role body phase loop info
-  have widths := endpointTape (c := d.context) events (x.runs d.fn) d.input
-  rw [shape, widths _ sourceWidths, words] at answers
-  rw [row, widths _ sourceWidths, words]
+  rw [shape, words] at answers
+  rw [row, words]
   exact headerEndpoints view carry mapped straight live answers
 
 #print axioms headerTurn
@@ -217,7 +226,7 @@ theorem headerWithCopies (d : RowPart C P T) {K : Type} {x : SourceTypes T}
   have word := typed.sound.word
   rw [cells] at word
   obtain ⟨straight, live, counts, held, answers⟩ :=
-    headerBoundary (x := x) d shape events named formed prior physicalCounts kept view carry word
+    headerBoundary (x := x) d (beforeHeaderEvent d shape events) named formed prior physicalCounts kept view carry word
   have read : (m.statementFrame f).readAct = (m.statementFrame f).act := by
     rcases role with bare | ⟨w, member, _⟩
     · simp [Frame.readAct, PointReading.act, Machine.statementFrame, Frame.asStatement,
@@ -242,35 +251,84 @@ theorem headerWithCopies (d : RowPart C P T) {K : Type} {x : SourceTypes T}
 
 #print axioms headerWithCopies
 
-/-- The projected edge starts with the two reads. Only these indices
-can occur in the node, so the continuation need not be inspected for
-claims in order to apply attempts_of_realized. -/
-private theorem headerAttemptsOnEdge {S : SeqRun C P T}
-    {q : Machine P} {s : StrandId} {z : Strand P} {g : Frame P}
-    {out : Store} {es : List RowEvent} {ctl : Control P}
-    {p u : Place} {rest : Held → Held → Row P} {i top : String}
-    (reached : S.Reached q) (running : S.Running q s z g)
-    (ran : execRow z.reach (Code.rowAt S.code g.point g.act) q.store [] = .ok out es ctl)
-    (shape : Code.rowAt S.code g.point g.act = .read p fun v => .read u (rest v))
-    (events : ∀ n j c a node, S.nodeOf g.point = some (n, j) →
-      nodeAt? S.tc S.prog S.pr n j = some (c, a, node) →
-      node.evs = [.read (wholeOf i), .branch (wholeOf top)]) :
-    RowPart.FrameAttempts S q z g := by
-  intro n j c a node point found
-  apply attempts_of_realized S reached running point found ran
-  intro index access sa atAccess atNode claim
-  obtain ⟨limit, _⟩ := List.getElem?_eq_some_iff.mp atNode
-  rw [headerAccessCount c a (S.val q g) (events n j c a node point found)] at limit
-  rw [shape, execRow] at ran
-  split at ran
-  · rw [execRow] at ran
+private theorem refEvents {home : String → ActId} {s out : Store} {r : StrandReach}
+    {names : List String} {vs : List (String × Held)} {next : List (String × Held) → SourcePt}
+    {acc es : List RowEvent} {ctl : Control SourcePt}
+    (before : ∀ a ∈ RowEvent.accesses acc, a.kind = .read ∧ a.claim = false)
+    (ran : execRow r (readRefs home names vs fun xs => .finish (.goto (next xs))) s acc =
+      .ok out es ctl) :
+    ∀ a ∈ RowEvent.accesses es, a.kind = .read ∧ a.claim = false := by
+  induction names generalizing vs acc with
+  | nil =>
+    rw [readRefs, execRow] at ran
+    cases ran
+    exact before
+  | cons name names ih =>
+    rw [readRefs, execRow] at ran
     split at ran
-    · obtain ⟨tail, rfl⟩ := own_execRow_extends _ _ _ _ _ _ _ ran
-      have two : index = 0 ∨ index = 1 := by omega
-      rcases two with rfl | rfl <;>
-        simp [RowEvent.accesses] at atAccess <;> subst access <;> cases claim
+    · refine ih ?_ ran
+      rw [RowEvent.accesses_append]
+      intro a mem
+      rcases List.mem_append.mp mem with old | last
+      · exact before a old
+      · simp [RowEvent.accesses] at last
+        subst a
+        exact ⟨rfl, rfl⟩
     · cases ran
-  · cases ran
+
+/-- Both endpoints and all optional reference reads are ordinary reads,
+including after the projection has changed the final control. -/
+theorem headerEdgeReads {r : StrandReach} {s out : Store} {es : List RowEvent}
+    {ctl : Control P} {k : Control SourcePt → Control P} {lo hi : Place}
+    {home : String → ActId} {names : List String}
+    {next : Int → Int → List (String × Held) → SourcePt} {leave : SourcePt}
+    (ran : execRow r (InOrder.row k (headerReads lo hi home names next leave)) s [] =
+      .ok out es ctl) :
+    ∀ a ∈ RowEvent.accesses es, a.kind = .read ∧ a.claim = false := by
+  rw [InOrder.exec] at ran
+  cases h : execRow r (headerReads lo hi home names next leave) s [] with
+  | stuck => rw [h, InOrder.result] at ran; cases ran
+  | ok t events control =>
+    rw [h, InOrder.result] at ran
+    cases ran
+    rw [headerReads, execRow] at h
+    split at h
+    · rw [execRow] at h
+      split at h
+      · split at h
+        · split at h
+          · refine refEvents ?_ h
+            simp [RowEvent.accesses]
+          · rw [execRow] at h
+            cases h
+            simp [RowEvent.accesses]
+        · cases h
+      · cases h
+    · cases h
+
+#print axioms headerEdgeReads
+
+private theorem storeOfReads {r : StrandReach} {start row : Row P} {initial u : Store}
+    {acc : List RowEvent} (path : RowPrefix r start initial row u acc)
+    (reads : ∀ a ∈ RowEvent.accesses acc, a.kind = .read) : u = initial := by
+  induction path with
+  | entry => rfl
+  | step pre move ih =>
+    rw [RowEvent.accesses_append, move.one_access] at reads
+    exact (move.read_store (reads _ (List.mem_append_right _ List.mem_cons_self))).trans
+      (ih fun a mem => reads a (List.mem_append_left _ mem))
+
+/-- A successful read-only projection preserves the store at every cut,
+even for a node with events that have no corresponding access. -/
+theorem headerStoresOnEdge (d : RowPart C P T) {out : Store} {es : List RowEvent} {ctl : Control P}
+    (ran : execRow d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store [] = .ok out es ctl)
+    (reads : ∀ a ∈ RowEvent.accesses es, a.kind = .read) : HeaderStores d := by
+  intro pre post e row u acc _ cut _
+  obtain ⟨more, eq⟩ := own_execRow_extends _ _ _ _ _ _ _ (cut.runs.symm.trans ran)
+  rw [eq, RowEvent.accesses_append] at reads
+  exact storeOfReads cut (fun a mem => reads a (List.mem_append_left _ mem))
+
+#print axioms headerStoresOnEdge
 
 /-- Recover the node and its original tape at an earlier header edge.
 Only the projected header has taken a step. The subsequent launch may
@@ -293,10 +351,10 @@ theorem savedHeaderTurn {S : SeqRun C P T} {K : Type} {x : SourceTypes T} {start
     (shape : Code.rowAt S.code g.point g.act =
       .read (Place.binding g.act (loopBinder pi.stmt f.point.pos)) fun v =>
         .read (Place.binding g.act (hiddenName "upper" f.point.pos)) (rest v))
-    (events : ∀ n j c a node, nodes f.point = some (n, j) →
-      nodeAt? S.tc S.prog S.pr n j = some (c, a, node) →
-      node.evs = [.read (wholeOf (loopBinder pi.stmt f.point.pos)),
-      .branch (wholeOf (hiddenName "upper" f.point.pos))])
+    (reads : ∀ a ∈ RowEvent.accesses es, a.kind = .read ∧ a.claim = false)
+    (expand : ∀ (kw : KeyWidths) (c : Ctx T) (runs : String → Option Bool)
+      (a : AState T) (node : Node T), ∃ widths,
+        expandBlocks (nodeTape sourceWidths c runs a node) widths = some (nodeTape kw c runs a node))
     (named : programPlacesNamed S.tc S.pr S.prog = true)
     (formed : referencesFormed S.prog x.runs (Code.entryStart (P := P) S.code).args = true)
     (prior : ∀ u, S.StrictlyBefore q u → ∀ loc h, u.store.get? loc = some h → h.counted)
@@ -314,16 +372,18 @@ theorem savedHeaderTurn {S : SeqRun C P T} {K : Type} {x : SourceTypes T} {start
       nodeAt? S.tc S.prog S.pr n j = some (c, a, node) ∧
       RowAnswers S.tc st.reach (started.code.rowAt f.point f.act)
       (nodeTape (keyWidths physical).key c (x.runs n) a node) m.store := by
-  have attempts := headerAttemptsOnEdge (i := loopBinder pi.stmt f.point.pos)
-    (top := hiddenName "upper" f.point.pos) reached running ran shape
-    (fun n j c a node pt => events n j c a node (same.symm.trans pt))
+  have attempts : RowPart.FrameAttempts S q z g := by
+    intro n j c a node point found
+    apply attempts_of_realized S reached running point found ran
+    intro index access sa atAccess _ claim
+    exact absurd claim (by rw [(reads access (List.mem_of_getElem? atAccess)).2]; decide)
   obtain ⟨n, j, fnBody, node, input, point, lookup, atNode, state⟩ := RowPart.node_of reached running
   let d := RowPart.ofFramePrefix reached attempts running point lookup atNode state .entry
   have physicalPoint := same.symm.trans point
-  have pair := events n j d.context input node physicalPoint d.nodeAtRow
+  have stable := headerStoresOnEdge d ran (fun a mem => (reads a mem).1)
   exact ⟨n, j, d.context, input, node, physicalPoint, d.nodeAtRow,
-    headerTurn d physical typed physicalPoint role body phase loop info shape pair named formed
-      prior physicalCounts kept view carry accepts sitesFormed texts once run act⟩
+    headerTurn d physical typed physicalPoint role body phase loop info shape stable
+      (fun kw => expand kw _ _ _ _) named formed prior physicalCounts kept view carry accepts sitesFormed texts once run act⟩
 
 #print axioms savedHeaderTurn
 
