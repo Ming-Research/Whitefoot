@@ -23,7 +23,7 @@ open FormedRows (AtomShape PlaceShape StepShape)
 the steps of the row and those of the reading agree, and the place ends in no
 measure, no key set and no descriptor. -/
 structure Plain (c : FnReads) (p : SPos) (entry : Bool) (t : Tree) : Prop where
-  agree : PlaceAgrees c p t
+  agree : PlaceWalk.PlaceAgrees c p t
   last : ∀ target r, c.readFrom p t target entry = some r → measured? c.prm c.src t = none ∧
     entriesBorrow? (c.prm.key c.src) t = none ∧ descriptorBorrow? (c.prm.storage c.src) t = none
 
@@ -96,12 +96,12 @@ theorem through_more {b t : Tree} {more : List Tree} (kids : t.kids = b.kids ++ 
 
 /-- **The reads of a place are told**, where the list names the place. -/
 theorem place_seen {Q : Type} {s : Store} {t : Tree} {target : Option TargetPlace} {r : ResolvedPlace}
-    (read : x.readFrom p t target entry = some r) (agree : PlaceAgrees x.toFnReads p t)
+    (read : x.readFrom p t target entry = some r) (agree : PlaceWalk.PlaceAgrees x.toFnReads p t)
     (unkeyed : ∀ y b es keys, through? x.f p t = some y →
       s.get? (N (Place.binding act y)) = some (.range b es keys) → b.keyed = false)
     (steps : StepsTold N x p act now L entry t) (through : ∀ u ∈ x.throughRead p t, u ∈ L) {fuel : Nat}
     {k : KeyedPlace → Row Q}
-    (go : Goes (fun d => s.get? (N d)) (withPlace x.prm x.src act (scopeAt x.f p) fuel t k)) :
+    (go : PlaceWalk.Goes (fun d => s.get? (N d)) (withPlace x.prm x.src act (scopeAt x.f p) fuel t k)) :
     ∃ kp ps, Seen (fun d => s.get? (N d)) (withPlace x.prm x.src act (scopeAt x.f p) fuel t k) ps (k kp) ∧
       (∀ d ∈ ps, ToldBy N x p act now L ⟨false, d, s⟩) ∧
       Nonempty (Selected (fun d => s.get? (N d)) x.toFnReads p act t target r kp.place) := by
@@ -297,8 +297,7 @@ theorem follows_direct {P : Act → Prop} {sub? : Option Subscript} (direct : �
   repeat' first
     | exact .stop
     | exact next _
-    | (rename_i is reads _ _; rw [no _ is] at reads; exact absurd reads (by decide))
-    | (rename_i is reads; rw [no _ is] at reads; exact absurd reads (by decide))
+    | (rename_i reads; rw [no _ rfl] at reads; exact absurd reads (by decide))
     | split
 
 /-- What the walk of a place needs of the references it goes through: `now` is
@@ -313,7 +312,7 @@ structure Given (I : Store → Prop) (N : Place → Place) (x : MemberCtx) (p : 
 
 theorem run_told {t : Tree} {run : RunBorrow} (is : runBorrow? t = some run) {target : Option TargetPlace}
     {r : ResolvedPlace} (given : Given I N x p act entry now) (read : x.readFrom p t target entry = some r)
-    (agree : PlaceAgrees x.toFnReads p t) (steps : StepsTold N x p act now L entry t)
+    (agree : PlaceWalk.PlaceAgrees x.toFnReads p t) (steps : StepsTold N x p act now L entry t)
     (through : ∀ u ∈ x.throughRead p t, u ∈ L) {fuel : Nat} {k : Held → Row Q}
     (next : ∀ h, Follows I N V (ToldBy N x p act now L) (k h) s R) :
     Follows I N V (ToldBy N x p act now L) (withRunOf x.prm x.src act (scopeAt x.f p) fuel run k) s R := by
@@ -424,7 +423,7 @@ theorem run_told {t : Tree} {run : RunBorrow} (is : runBorrow? t = some run) {ta
                     unfold FnReads.readFrom
                     simp only [Tree.kids, scope, Option.bind_some, referent, ↓reduceIte, to]
                     exact base
-                  have agree' : PlaceAgrees x.toFnReads p (.node t.prod (.node "pbase" [.leaf y] :: e :: e' :: above)) := by
+                  have agree' : PlaceWalk.PlaceAgrees x.toFnReads p (.node t.prod (.node "pbase" [.leaf y] :: e :: e' :: above)) := by
                     intro y' ss' b' kids' scope'
                     cases kids'
                     cases scope.symm.trans scope'
@@ -473,7 +472,7 @@ theorem run_told {t : Tree} {run : RunBorrow} (is : runBorrow? t = some run) {ta
                   · exact (no _ rfl).elim
                   · exact (unread _ rfl).elim
                   · exact base
-                have agree' : PlaceAgrees x.toFnReads p (.node t.prod (.node "pbase" [.leaf y] :: e :: above)) := by
+                have agree' : PlaceWalk.PlaceAgrees x.toFnReads p (.node t.prod (.node "pbase" [.leaf y] :: e :: above)) := by
                   intro y' ss' b' kids' scope'
                   cases kids'
                   cases scope.symm.trans scope'
@@ -505,7 +504,7 @@ theorem measured_kids {prm : RowParams} {src : Source} {t b : Tree} {how : Measu
     split at last
     · cases last
       obtain ⟨before, kids⟩ := List.getLast?_eq_some_iff.mp at_
-      refine ⟨_, ?_⟩
+      refine ⟨e, ?_⟩
       rw [kids]
       simp only [Tree.kids, List.dropLast_concat]
     · cases last
@@ -550,8 +549,11 @@ theorem captured_told {ts : List Tree} (captured : x.capturedLength p (.node "pl
           unfold referentHolder?
           rw [kids]
           simp [step]
-        rw [withAtom]
-        simp only [Tree.kids, is, no_run, held]
+        have row : withAtom x.prm x.src act (scopeAt x.f p) (n + 1) (.node "atom" [.node "place" ts]) k =
+            withPlace x.prm x.src act (scopeAt x.f p) n (.node b.prod [.node "pbase" [.leaf y]])
+              fun q => .read q.place (withCount k) := by
+          simp [withAtom, Tree.kids, is, no_run, held]
+        rw [row]
         exact follows_whole rfl by_ (.read (.binding r y' found' .read (fun no => by cases no) told rfl) fun _ _ =>
           follows_count next _)
       · cases by_
@@ -622,7 +624,7 @@ theorem atom_told {a : Tree} (shape : AtomShape a) (given : Given I N x p act en
       rw [read] at candidate
       have open_ : AnyRead L := ⟨{ use := .read, place := none },
         accesses _ (by rw [list]; exact List.mem_flatMap.mpr ⟨none, candidate, List.mem_cons_self⟩), rfl, rfl⟩
-      refine (all_reads open_.told given.keep (n + 1)).atom ⟨fun _ _ no => by cases no, fun q' of => ?_⟩ next
+      refine (all_reads open_.told given.keep (n + 1)).atom ⟨(fun _ _ no => by cases no), fun q' of => ?_⟩ next
       cases of with
       | moved kids => cases kids
       | borrowed kids =>
@@ -634,8 +636,10 @@ theorem atom_told {a : Tree} (shape : AtomShape a) (given : Given I N x p act en
     | some r =>
       rw [read] at candidate
       have rows := plain _ (.read rfl) place
-      rw [withAtom]
-      simp only [Tree.kids, (rows.last target r read).1]
+      have row : withAtom x.prm x.src act (scopeAt x.f p) (n + 1) (.node "atom" [.node "place" ts]) k =
+          withPlace x.prm x.src act (scopeAt x.f p) n (.node "place" ts) fun q => .read q.place k := by
+        simp [withAtom, Tree.kids, (rows.last target r read).1]
+      rw [row]
       refine .given fun holds => .goes fun go => ?_
       obtain ⟨kp, ps, seen, told, selected⟩ := place_seen (L := L) (now := now) read rows.agree
         (fun y b es keys thr got => given.unkeyed s holds _ _ _ y b es keys read thr got)
@@ -656,7 +660,7 @@ theorem atom_told {a : Tree} (shape : AtomShape a) (given : Given I N x p act en
       rw [read] at candidate
       have open_ : AnyRead L := ⟨{ use := .read, place := none },
         accesses _ (List.mem_flatMap.mpr ⟨none, candidate, List.mem_cons_self⟩), rfl, rfl⟩
-      refine (all_reads open_.told given.keep (n + 1)).atom ⟨fun _ _ no => by cases no, fun q' of => ?_⟩ next
+      refine (all_reads open_.told given.keep (n + 1)).atom ⟨(fun _ _ no => by cases no), fun q' of => ?_⟩ next
       cases of with
       | moved kids => cases kids
       | borrowed kids =>
