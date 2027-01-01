@@ -238,6 +238,11 @@ theorem laws (b : Bool) : StateLaws (setting b) where
   window_parts := by intro _ _ _ _ _ _ _ _ h; cases h
   row_keeps := by intro _ _ _ _ _ _ _ _ _ _ _ h; cases h
   row_changes := by intro _ _ _ _ _ _ _ _ _ _ _ h; cases h
+  end_rows :=
+    { layout := by intro _ _ h; cases h
+      take := by intro _ _ _ _ h; cases h
+      place := by intro _ _ _ _ _ _ h; cases h
+      elements := ⟨fun _ _ => [], (by intro _ _ _ _ _ _ _ h; cases h), (by intro _ _ _ _ _ h; cases h)⟩ }
   count_range := by
     intro z h
     change (decide (0 ≤ z) && decide (z ≤ 2^64 - 1)) = true at h
@@ -369,7 +374,7 @@ theorem taken (b d : Bool) (v : SValuation) :
   refine ⟨rfl, ?_⟩
   intro fact hf _
   have facts : ((merged b).perform (test b d)).facts =
-      [⟨"a", [], .rel (.cmp .eq (.name "x") (term d)), .arm, none⟩] := by kernel_rfl
+      [{ id := "a", cond := [], stated := .rel (.cmp .eq (.name "x") (term d)), source := .arm }] := by kernel_rfl
   change fact ∈ ((merged b).perform (test b d)).facts at hf
   rw [facts] at hf
   obtain rfl := List.mem_singleton.mp hf
@@ -441,8 +446,8 @@ theorem untyped (v : SValuation) : ¬ MeasuresTyped (setting true) (closed true 
 
 theorem no_cover (v : SValuation) : ¬ CoversUnder (setting false) (closed false true) (arrived false) v := by
   intro cov
-  let linkFact : Fact := ⟨"measure len of x:measure0", [],
-    .rel (.cmp .le (.name "measure len of x") (.measure (.name "x") "cap")), .measure, none⟩
+  let linkFact : Fact := { id := "measure len of x:measure0", cond := [],
+    stated := .rel (.cmp .le (.name "measure len of x") (.measure (.name "x") "cap")), source := .measure }
   have mem : linkFact ∈ (closed false true).facts := List.mem_of_getElem? (i := 3) (by kernel_rfl)
   have bad := (cov.2.2.2.2 linkFact mem rfl).1 True.intro
   have failed : evalRel (setting false).toRelSetting
