@@ -337,7 +337,7 @@ def graphVerdict (src : SourceProgram) (selected : Option DeclRef) : Modules.Ver
   check fixtureParams given.fuel (selectFor p) (chapter6Judgments fixtureParams l3Fixture)
     (perFunction (chapter6InstanceCheck fixtureParams l3Fixture)) fixtureSupplied p selected
 
-def privateVerdict (selected : Option DeclRef) : Modules.Verdict :=
+def privateVerdict (selected : Option Modules.DeclRef) : Modules.Verdict :=
   graphVerdict (entryGraph "std::process::ExitStatus"
     "\nfn main() -> result: unit pure {\n  return unit;\n}\n") selected
 
