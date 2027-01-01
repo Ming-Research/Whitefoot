@@ -114,7 +114,7 @@ private theorem entry_placements (reads : R.Reads src)
     obtain ⟨_, fromCall⟩ := admitted
     obtain ⟨v, held, covers, _⟩ := fromCall.1
     have same := (acts_back taken ⟨v, held, covers⟩).2.2.2
-    exact fun r => .inl (same r (unplaced (WaysKept.call_operands reads into).rootless r))
+    exact fun r => .inl (same r (FormsProof.unplaced (WaysKept.call_operands reads into).rootless r))
 
 theorem OperandPremises.projected_after_local {env : Env} {start : EntryStart}
     {received : start.Formed} {Q : Type} {E : Prop}
@@ -134,7 +134,8 @@ theorem OperandPremises.projected_after_local {env : Env} {start : EntryStart}
     ⟨S, a, [], [], inputs, by simpa using listed, rfl, origin, .nil _ _ _⟩
   have found := given.fn_
   unfold Source.fn? at found
-  have here : fn.name = f.point.fn := eq_of_beq (List.find?_some found)
+  have matchesName := List.find?_some found
+  have here : fn.name = f.point.fn := eq_of_beq matchesName
   exact local_prefix_empty prem.accepts prem.reads prem.laws (List.mem_of_find?_eq_some found)
     here.symm begin_ taken steps admitted (entry_placements prem.reads origin ⟨v, hv⟩)
     (edge_keep_empty prem.reads origin ⟨v, hv⟩ (given.projectedEmpty name))
