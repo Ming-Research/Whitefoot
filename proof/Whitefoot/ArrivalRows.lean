@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.OwnProofs.ExitControlSame
+public import Whitefoot.OwnProofs.RowPrefixBindings
 public import Whitefoot.ConcurrencyProof.ReplaySteps
 public import Whitefoot.ConcurrencyProof.FrameReach
 
@@ -325,14 +326,60 @@ theorem rowInfo {r : StrandReach} {row : Row P} {s t : Store} {evs : List RowEve
     exact (partInfo put (whole a mem nr rfl)).trans ih
   · exact (congrArg rangeInfo (put_same put same : u.root? root = prior.root? root)).trans ih
 
-/-- Edits through a caller's fields can change its owned value. Only
-whole-slot edits could install or erase a saved range there. -/
+/-- Whole-root writes are also allowed when the initial slot carries
+no endpoint readings and the prefix has introduced no reference there.
+Claims can install a value without producing a refBind record. -/
+structure NoRangeWrite (s : Store) (root : Root) (evs : List RowEvent) : Prop where
+  initial : rangeInfo (s.root? root) = none
+  bindings : ∀ ts support, RowEvent.refBind root ts support ∉ evs
+  claims : ∀ a v, RowEvent.access a v ∈ evs → a.claim = true → (v.bind Held.targets).isNone = true
+
+theorem NoRangeWrite.prefixInfo {r : StrandReach} {start row : Row P} {s t : Store}
+    {evs : List RowEvent} {root : Root} (safe : NoRangeWrite s root evs)
+    (path : RowPrefix r start s row t evs) : rangeInfo (t.root? root) = none := by
+  cases got : t.root? root with
+  | none => rfl
+  | some held =>
+    cases targets : held.targets with
+    | none => cases held <;> first | rfl | cases targets
+    | some ts =>
+      rcases path.reference_origin safe.claims got targets with prior | bound
+      · rw [← prior]
+        exact safe.initial
+      · exact (safe.bindings _ _ bound).elim
+
+theorem NoRangeWrite.finishInfo {r : StrandReach} {row : Row P} {s t : Store}
+    {evs : List RowEvent} {root : Root} {ctl : Control P} (safe : NoRangeWrite s root evs)
+    (ok : execRow r row s [] = .ok t evs ctl) :
+    rangeInfo (t.root? root) = rangeInfo (s.root? root) := by
+  have path : ∃ last, RowPrefix r row s last t evs := by
+    refine execRow_induction r row s t evs ctl ok
+      (fun u acc => ∃ last, RowPrefix r row s last u acc) ⟨_, .entry⟩ ?_
+    intro _ _ _ _ _ _ _ pre move _ _
+    exact ⟨_, pre.step move⟩
+  obtain ⟨_, pre⟩ := path
+  exact (safe.prefixInfo pre).trans safe.initial.symm
+
+/-- At a saved slot, inspect non-read paths. At a slot initially
+without a range, the binding and claim records suffice instead. -/
+def RangeEdits (s : Store) (root : Root) (evs : List RowEvent) : Prop :=
+  (∀ access ∈ RowEvent.accesses evs, access.kind ≠ .read →
+    access.place.root = root → access.place.path ≠ []) ∨ NoRangeWrite s root evs
+
+theorem RangeEdits.info {r : StrandReach} {row : Row P} {s t : Store}
+    {evs : List RowEvent} {root : Root} {ctl : Control P} (safe : RangeEdits s root evs)
+    (ok : execRow r row s [] = .ok t evs ctl) :
+    rangeInfo (t.root? root) = rangeInfo (s.root? root) :=
+  safe.elim (rowInfo ok) (fun plain => plain.finishInfo ok)
+
+#print axioms NoRangeWrite.prefixInfo
+#print axioms RangeEdits.info
+
 def PartTurn (c : C) (env : Env) (m u : Machine P) (a : ActId) (x : String) : Prop :=
   ∃ s st k fs store evs ctl, stepBy c env m s = some u ∧ m.strand? s = some st ∧
     st.pending = [] ∧ st.mode = .run ∧ st.frames = k :: fs ∧
     execRow st.reach (Code.rowAt c k.point k.act) m.store [] = .ok store evs ctl ∧
-    (∀ access ∈ RowEvent.accesses evs, access.kind ≠ .read →
-      access.place.root = .binding a x → access.place.path ≠ []) ∧
+    RangeEdits m.store (.binding a x) evs ∧
     controlAway m st k a x ctl
 
 theorem PartTurn.info {c : C} {env : Env} {m u : Machine P} {a : ActId} {x : String}
@@ -349,7 +396,7 @@ theorem PartTurn.info {c : C} {env : Env} {m u : Machine P} {a : ActId} {x : Str
   have after := controlBinding (st := next) (stamp := stamp) (store := store) (evs := evs) safe taken
   rw [ReplaySteps.stamped_store] at after
   exact (congrArg rangeInfo (show w.store.root? (.binding a x) = store.root? (.binding a x) from after)).trans
-    (rowInfo row whole)
+    (whole.info row)
 
 #print axioms PartTurn.info
 

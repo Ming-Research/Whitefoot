@@ -244,6 +244,73 @@ def emptyStore (lo : Nat) : Store :=
 #guard !holderSelected OwnFixture.cells (emptyAt 1) (emptyStore 0) a
   { name := "r", targets := [.path HeaderIdentity.range] }
 
+namespace SlotEdits
+
+open Histories
+
+private def slot := Place.binding a "r"
+private def initial (h : Held) : Store := { acts := [a], roots := [(slot.root, h)] }
+private def emptyRange (i : Nat) : Held := .range (xs.run.advance i) []
+private def changeSlot (claim : Bool) (h : Held) : Row Unit :=
+  if claim then .claim slot (fun _ => some h) (fun _ => .finish (.goto ()))
+  else .write slot h (.finish (.goto ()))
+
+private def edits (claim : Bool) (old new : Held) : Prop :=
+  match execRow {} (changeSlot claim new) (initial old) [] with
+  | .ok _ es _ => RangeEdits (initial old) slot.root es
+  | _ => False
+
+/-- Include successful execution in the negative controls. -/
+private def changed (claim : Bool) (old new : Held) : Bool :=
+  match execRow {} (changeSlot claim new) (initial old) [] with
+  | .ok st _ _ => st.root? slot.root == some new
+  | _ => false
+
+#guard [false, true].all fun claim =>
+  changed claim (.owned (u8 1)) (.owned (u8 2)) &&
+  changed claim (.owned (u8 1)) (emptyRange 0) &&
+  changed claim (emptyRange 0) (emptyRange 1) &&
+  changed claim (emptyRange 1) (.owned (u8 1))
+
+example (claim : Bool) : edits claim (.owned (u8 1)) (.owned (u8 2)) := by
+  have plain (flag : Bool) (v : Option Held) (safe : (v.bind Held.targets).isNone = true) :
+      RangeEdits (initial (.owned (u8 1))) slot.root
+        [.access { kind := .write, place := slot, claim := flag } v] := by
+    right
+    refine ⟨rfl, ?_, ?_⟩
+    · intro ts support mem
+      cases List.mem_singleton.mp mem
+    · intro acc value mem _
+      cases List.mem_singleton.mp mem
+      exact safe
+  cases claim
+  · exact plain false none rfl
+  · exact plain true (some (.owned (u8 2))) rfl
+
+private theorem refused (claim : Bool) (old new : Held)
+    (diff : rangeInfo (some new) ≠ rangeInfo (some old)) : ¬ edits claim old new := by
+  unfold edits
+  cases ok : execRow {} (changeSlot claim new) (initial old) [] with
+  | ok st es ctl =>
+    intro safe
+    have same := RangeEdits.info safe ok
+    have got : st.root? slot.root = some new := by
+      cases claim <;> cases ok <;> exact Store.root?_setRoot_self _ _ _
+    rw [got] at same
+    exact diff same
+  | stuck => exact id
+
+example (claim : Bool) : ¬ edits claim (.owned (u8 1)) (emptyRange 0) :=
+  refused claim _ _ (by decide)
+
+example (claim : Bool) : ¬ edits claim (emptyRange 0) (emptyRange 1) :=
+  refused claim _ _ (by decide)
+
+example (claim : Bool) : ¬ edits claim (emptyRange 1) (.owned (u8 1)) :=
+  refused claim _ _ (by decide)
+
+end SlotEdits
+
 /-- Even an empty capture determines both inputs for a direct slice. -/
 theorem empty_agree (n : Nat) (v w : Valuation)
     (left : holderSelected OwnFixture.cells v (emptyStore n) a
