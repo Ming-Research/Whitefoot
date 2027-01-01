@@ -67,7 +67,7 @@ class Run {
       fs.copyFileSync(sources, path.join(own, 'proof-sources.pl'));
       if (speeds[one] !== null) fs.writeFileSync(path.join(own, 'speed'), `${speeds[one]}\n`);
       await (typeof starts[one] === 'function' ? starts[one]() : new Promise((done) => setTimeout(done, starts[one] ?? 0)));
-      await exchange(own, this.client((name) => upload(one, name), download, () => list(one)), 95, { pieceEvery: 100, decideAfter, callLimit: 500, lookEvery: 50 });
+      await exchange(own, this.client((name) => upload(one, name), download, () => list(one)), { pieceEvery: 100, decideAfter, callLimit: 500, lookEvery: 50 });
     });
     const divided = () => machines.every((one) => fs.existsSync(path.join(place(one), 'plan')));
     const late = Date.now() + Math.min(until, 30000);
@@ -209,7 +209,7 @@ fs.writeFileSync(at('machine'), '0');
 fs.mkdirSync(at('out/00000'), { recursive: true });
 fs.writeFileSync(at('out/00000/status'), '0');
 process.env.GITHUB_RUN_ATTEMPT = '2';
-const running = exchange(directory, client, 95, { pieceEvery: 100 });
+const running = exchange(directory, client, { pieceEvery: 100 });
 // The first look finds the division, the second counts, the third takes, and the
 // fourth comes after that.
 const late = Date.now() + 30000;
@@ -226,61 +226,82 @@ assert.deepEqual(fs.readdirSync(at('out')), [], 'a product was not given');
 const gave = stored.slice(3).map(({ name, listed }) => `${names(plan).read(name)?.kind} ${listed?.split('/')[0] ?? ''}`.trim());
 assert.deepEqual(gave, ['piece 00000', 'end'], 'what was given after failed uploads');
 
-// A machine that makes 470 modules for others at even steps and gives a piece
-// when it has one and the pause is over. Its room lasts to the end of a build that
-// takes up to three times the estimate, within the time a part may take, 95
-// minutes in proof.yml and 155 in fast.yml.
-for (const [minutes, rooms] of [[95, [79, 118, 158]], [155, [3, 6, 8].map((all) => Math.floor(950 / all))]]) {
-  const lasts = 60 * minutes;
-  for (const room of rooms) {
-    for (const estimate of [300, 1000, 3000]) {
-      for (const slowness of [1, 2, 3]) {
-        const build = estimate * slowness;
-        let count = 0;
-        let last = 0;
-        let given = 0;
-        let longest = 0;
-        for (let time = 0; time <= Math.min(build, lasts); time += 0.5) {
-          const made = Math.floor((470 * time) / build);
-          const wait = pause({ elapsed: 1000 * time, estimate: 1000 * estimate, done: made / 470, remaining: 470 - made, left: room - count, lasts: 1000 * lasts }, 5000);
-          if (made === given || 1000 * (time - last) < wait) continue;
-          longest = Math.max(longest, wait);
-          given = made;
-          last = time;
-          count++;
-        }
-        const what = `a machine with room for ${room} and an estimate of ${estimate} s that takes ${build} s of ${minutes} minutes`;
-        assert.ok(count < room, `${what} gave ${count} pieces`);
-        // The last pieces are kept for pauses of 200 s until the part's time is over.
-        const most = (room - 12) * 60 >= Math.min(build, lasts) ? 60000 : 200000;
-        assert.ok(longest <= most, `${what} paused ${longest} ms`);
-        if (room === 118 && build === 1000) assert.ok(longest <= 20000, `${what} paused ${longest} ms`);
-      }
+// Two machines that make a module every 100 ms for each other. What one gave is
+// deleted once the other has had time to take it, and not before the other was
+// heard of; where nothing can be deleted, the machines stop giving so often.
+async function trade(what, { deletes = true, late = 0 } = {}) {
+  const root = at(what.replaceAll(' ', '-'));
+  const count = 60;
+  const lines = [...Array(2 * count).keys()].map((id) => `${String(id).padStart(5, '0')} ${id % 2} shared M${id}.lean`);
+  const two = ['machines 2', ...lines.map((line) => `1000 ${line.split(' ')[3]}`), ''].join('\n');
+  let listed = [];
+  const files = [];
+  let most = 0;
+  let early = 0;
+  const division = path.join(root, 'plan.json');
+  fs.mkdirSync(root);
+  fs.writeFileSync(division, JSON.stringify({ speeds: ['1', '1'], plan: `${lines.join('\n')}\n`, targets: ['', ''], estimates: ['1', '1'] }));
+  const add = (name, file) => { files.push(file); listed.push({ name, id: files.length - 1, size: 1 }); most = Math.max(most, listed.length); };
+  add(openings(two).plan(1, 1), division);
+  process.env.GITHUB_RUN_ATTEMPT = '1';
+  const began = Date.now();
+  await Promise.all([0, 1].map(async (one) => {
+    const own = path.join(root, String(one));
+    fs.mkdirSync(path.join(own, 'out'), { recursive: true });
+    fs.writeFileSync(path.join(own, 'base'), two);
+    fs.writeFileSync(path.join(own, 'machine'), String(one));
+    if (one) await new Promise((done) => setTimeout(done, late));
+    const ending = exchange(own, {
+      listArtifacts: async () => ({ artifacts: [...listed] }),
+      downloadArtifact: async (id, { path: into }) => { fs.copyFileSync(files[id], path.join(into, path.basename(files[id]).replace(/^\d+-\d+-/, ''))); return {}; },
+      uploadArtifact: async (name, [from]) => {
+        const file = path.join(root, `${one}-${files.length}-${path.basename(from)}`);
+        fs.copyFileSync(from, file);
+        add(name, file);
+        return { size: 1 };
+      },
+      deleteArtifact: async (name) => {
+        if (!deletes) throw new Error('cannot be deleted');
+        if (Date.now() - began < late) early++;
+        listed = listed.filter((other) => other.name !== name);
+        return {};
+      },
+    }, { pieceEvery: 100, lookEvery: 50, keepFor: 500 });
+    for (const id of [...Array(count).keys()].map((n) => 2 * n + one)) {
+      const made = path.join(own, `making-${id}`);
+      fs.mkdirSync(made);
+      fs.writeFileSync(path.join(made, 'status'), '0');
+      fs.renameSync(made, path.join(own, 'out', String(id).padStart(5, '0')));
+      await new Promise((done) => setTimeout(done, 100));
     }
-  }
+    const until = Date.now() + 5000;
+    while (deletes && fs.readdirSync(path.join(own, 'in')).length < count && Date.now() < until) await new Promise((done) => setTimeout(done, 50));
+    fs.writeFileSync(path.join(own, 'end'), '');
+    await ending;
+    if (deletes) assert.equal(fs.readdirSync(path.join(own, 'in')).length, count, `${what}: machine ${one} did not get every module`);
+  }));
+  return { most, early };
 }
+const [kept, held] = await Promise.all([trade('both are there'), trade('one comes late', { late: 1500 })]);
+assert.ok(kept.most < 16, `${kept.most} artifacts were there at once`);
+assert.equal(held.early, 0, 'a piece was deleted before the other machine was there');
+assert.equal(pause(5, 118, 5000), 5000);
+assert.equal(pause(88, 118, 5000), 200000, 'a machine that can delete nothing uses up its room');
 
-// The bundle that the workflows run hands the minutes to the process it leaves
-// behind. That process has no service to reach here, so no division comes to it.
+// The bundle that the workflows run leaves a process behind. It has no service to
+// reach here, so no division comes to it.
 const bundle = fileURLToPath(new URL('dist/index.js', import.meta.url));
 const left = at('bundle');
 fs.mkdirSync(left);
 fs.writeFileSync(path.join(left, 'base'), base);
 fs.writeFileSync(path.join(left, 'machine'), '0');
-const start = (minutes) => spawnSync(process.execPath, [bundle],
-  { env: { PATH: process.env.PATH, GITHUB_RUN_ATTEMPT: '1', INPUT_DIRECTORY: left, ...minutes }, encoding: 'utf8' });
-for (const minutes of [{}, ...['', '0', '-5', '1.5', 'long'].map((one) => ({ INPUT_MINUTES: one }))]) {
-  const refused = start(minutes);
-  assert.notEqual(refused.status, 0, `the bundle took ${JSON.stringify(minutes)}`);
-  assert.match(refused.stderr, /not a positive whole number/);
-}
-assert.ok(!fs.existsSync(path.join(left, 'exchange.log')), 'a refused start left a process');
-const begun = start({ INPUT_MINUTES: '155' });
+const begun = spawnSync(process.execPath, [bundle],
+  { env: { PATH: process.env.PATH, GITHUB_RUN_ATTEMPT: '1', INPUT_DIRECTORY: left }, encoding: 'utf8' });
 assert.equal(begun.status, 0, begun.stderr);
 const log = () => fs.readFileSync(path.join(left, 'exchange.log'), 'utf8');
 const until = Date.now() + 30000;
-while (!log().includes('minutes') && Date.now() < until) await new Promise((done) => setTimeout(done, 50));
+while (!log().includes(' s: ') && Date.now() < until) await new Promise((done) => setTimeout(done, 50));
 fs.writeFileSync(path.join(left, 'end'), '');
 while (!fs.existsSync(path.join(left, 'ended')) && Date.now() < until) await new Promise((done) => setTimeout(done, 50));
-assert.match(log(), /: a part may take 155 minutes$/m, `the process of the bundle said: ${log()}`);
+assert.match(log(), / s: /, `the process of the bundle said: ${log()}`);
 assert.ok(fs.existsSync(path.join(left, 'ended')), 'the process of the bundle did not end');

@@ -181,11 +181,9 @@ before = ['Take the scripts of the exchange', "Measure this machine's speed",
           'Divide the build and exchange products with the other machines', "Take the workflow's restore action",
           'Restore the kept Lake build directory', 'Send the starting difference to the join',
           'Wait for the division', "Put the exchange in Lean's place", "Build this machine's modules"]
-# The time a part may take, `minutes`, differs too: each workflow's is compared
-# with its own stage below.
 def told(step):
     lines = [line for line in step if line.strip() and not line.strip().startswith('#')]
-    return [line for line in lines if not re.match(r' +(if: .*hashFiles|WHITEFOOT_PROOF_BUILD_TIMEOUT:|id: division|env:$|minutes: [0-9]+$)', line)]
+    return [line for line in lines if not re.match(r' +(if: .*hashFiles|WHITEFOOT_PROOF_BUILD_TIMEOUT:|id: division|env:$)', line)]
 for name, steps in (('proof', proof_part), ('fast', fast_part)):
     if [step for step in sorted(steps, key=lambda one: steps[one][0]) if step in before] != before:
         raise SystemExit(f'{name}: a machine of a divided build does not run {before} in this order')
@@ -3449,17 +3447,6 @@ workflow=$(dirname "$script")/workflows/fast.yml
 serial=$(( $(job_minutes proof-start) + $(job_minutes proof-part) + $(job_minutes proof) + $(job_minutes results) ))
 [ "$(wait_limit fast)" = 435 ] && [ "$serial" = 415 ] && [ "$(job_minutes proof-part)" = 160 ] && [ "$(job_minutes proof)" = 240 ] \
     || fail "fast workflow has the wrong wait or serial path ($serial minutes)"
-# The exchange spreads a machine's artifacts over the stage of a part.
-part_step() {
-    sed -n '/^  \(proof-\)\{0,1\}part:$/,/^  [a-z]/p' "$(dirname "$script")/workflows/$1"
-}
-stage=$(part_step fast.yml | sed -n 's/.*WHITEFOOT_PROOF_DEADLINE=.* + \([0-9]*\) \* 60.*/\1/p')
-[ "$stage" = 155 ] && [ "$(part_step fast.yml | sed -n 's/^          minutes: //p')" = "$stage" ] \
-    || fail "the exchange of fast.yml does not last the $stage minutes of its part's stage"
-stage=$(part_step proof.yml | sed -n 's/.*WHITEFOOT_PROOF_DEADLINE=.* + \([0-9]*\) \* 60.*/\1/p')
-[ "$stage" = 95 ] && ! part_step proof.yml | grep -q '^          minutes:' \
-    && [ "$(sed -n "s/^    default: '\([0-9]*\)'$/\1/p" "$(dirname "$script")/actions/proof-share/action.yml")" = "$stage" ] \
-    || fail "the exchange of proof.yml does not last the $stage minutes of its part's stage"
 fast_deadline() {
     sed -n "/^  $1:$/,/^  [a-z]/s/^        run: \(echo .*WHITEFOOT_PROOF_DEADLINE=.*\)$/\1/p" "$workflow" > "$work/set-fast.sh"
     GITHUB_ENV=$work/fast-env bash -e "$work/set-fast.sh"
@@ -3776,10 +3763,8 @@ for job in $pending; do
 done
 [ -z "$failed" ] || fail "failed groups:$failed"
 # The exchange between the machines of a divided build where the artifact service
-# holds up a call or keeps what cannot be read, and where the build's work is
-# uneven. "A fault of the exchange costs time and no result" (exchange.mjs), so
-# every machine still gets the one division, and no machine gives more artifacts
-# than its room. The other cases are in actions/proof-share/test.mjs.
+# holds up a call or keeps what cannot be read. "A fault of the exchange costs time and no result" (exchange.mjs), so
+# every machine still gets the one division. The other cases are in actions/proof-share/test.mjs.
 if command -v node > /dev/null; then
     mkdir -p "$work/faults/tree/proof"
     cat > "$work/faults/faults.mjs" <<'JS'
@@ -3789,7 +3774,7 @@ import path from 'path';
 import { pathToFileURL } from 'url';
 
 const [github, work] = process.argv.slice(2);
-const { exchange, openings, pause } = await import(pathToFileURL(path.join(github, 'actions/proof-share/exchange.mjs')).href);
+const { exchange, openings } = await import(pathToFileURL(path.join(github, 'actions/proof-share/exchange.mjs')).href);
 // What the cases find is told together, so that one does not hide another.
 const wrong = [];
 const noting = (check) => { try { check(); } catch (error) { wrong.push(error.message); } };
@@ -3834,7 +3819,7 @@ async function divided(what, upload) {
         if (fate === 'unread') throw new Error('no answer');
         return { size: 1 };
       },
-    }, 95, { pieceEvery: 100, decideAfter: 500, lookEvery: 50 });
+    }, { pieceEvery: 100, decideAfter: 500, lookEvery: 50 });
   });
   const late = Date.now() + 6000;
   while (![0, 1, 2].every(plan) && Date.now() < late) await new Promise((done) => setTimeout(done, 50));
@@ -3858,28 +3843,6 @@ await Promise.all([
     (one, name) => (isPlan(name) && !failed++ ? 'unread' : '')),
 ]);
 
-// A machine that makes three fifths of its 470 modules for others in the first
-// tenth of the build and the rest at even steps, as where a long chain comes last.
-for (const room of [79, 118, 158]) {
-  for (const estimate of [300, 1000, 3000]) {
-    for (const slowness of [1, 2, 3]) {
-      const build = estimate * slowness;
-      let count = 0;
-      let last = 0;
-      let given = 0;
-      for (let time = 0; time <= Math.min(build, 5700); time += 0.5) {
-        const gone = time / build;
-        const made = Math.floor(470 * (gone < 0.1 ? 6 * gone : 0.6 + (0.4 * (gone - 0.1)) / 0.9));
-        const wait = pause({ elapsed: 1000 * time, estimate: 1000 * estimate, done: made / 470, remaining: 470 - made, left: room - count, lasts: 5700000 }, 5000);
-        if (made === given || 1000 * (time - last) < wait) continue;
-        given = made;
-        last = time;
-        count++;
-      }
-      noting(() => assert.ok(count < room, `a machine with room for ${room} and an estimate of ${estimate} s that makes most modules early in ${build} s gave ${count} pieces`));
-    }
-  }
-}
 // The exchange keeps most lines from the standard output.
 for (const one of wrong) console.error(`wrong: ${one}`);
 process.exit(wrong.length ? 1 : 0);

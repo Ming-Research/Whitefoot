@@ -856,8 +856,6 @@ jobs:
         uses: ./.github/actions/proof-share
         with:
           directory: ${{ runner.temp }}/share
-          # The stage's deadline above.
-          minutes: 155
 
       - name: Take the workflow's restore action
         run: git archive "$GITHUB_SHA" .github/actions/proof-restore | tar -xf -
