@@ -229,15 +229,18 @@ theorem atomic_brings (stands : stmtAt f.body pt.pos = some t) (kind : t.stmt.pr
 /-! ## A statement that moves a part, and a result list -/
 
 /-- The first row of a part move gives roots only to the values it holds. -/
-theorem part_named {rd : ActReads σ} {fuel : Nat} {pos : SPos} {m : PartMove} {nm : String → String}
-    {acts : List (Act σ)} (h : partMoveActs rd fuel pos m nm = some acts) (n : RootTypes.Numbered m.held) :
+theorem part_named (item : Nat) {rd : ActReads σ} {fuel : Nat} {pos : SPos} {m : PartMove} {nm : String → String}
+    {acts : List (Act σ)} (h : partMoveActs rd fuel pos (m.saved (some item)) nm = some acts) (n : RootTypes.Numbered m.held) :
     Named f pt est acts := by
   obtain ⟨holds, held, rfl⟩ := FormsProof.partMoveActs_some h
   refine named_append (fun a mem => ?_) (named_map fun _ _ => trivial)
   obtain ⟨x, there, mem⟩ := List.mem_flatten.mp mem
   refine gives_mapM (P := Named f pt est) _ (fun ⟨z, a⟩ hz => ?_) holds held x there a mem
-  obtain ⟨i, at_⟩ := List.getElem?_of_mem hz
-  have slot : RootTypes.Slot (binderName z pos) := ⟨(i, none), pos, congrArg (binderName · pos) (n i (z, a) at_)⟩
+  have slot : RootTypes.Slot (binderName z pos) := by
+    obtain ⟨⟨x, t⟩, mem, eq⟩ := List.mem_map.mp hz
+    have same : listedKey item x = z := congrArg Prod.fst eq
+    rw [← same]
+    exact RootTypes.saved_slot n mem (some item) pos
   unfold FormsProof.heldActs
   dsimp only
   refine gives_bind (gives_any _) fun _ _ => ?_
@@ -282,6 +285,7 @@ theorem list_brings (stands : stmtAt f.body pt.pos = some t) (kind : t.stmt.prod
   split
   · exact bring_nil
   · next e at_ =>
+    dsimp only [listedItem, ListedItem.resume]
     split
     · exact hValue _ _ _ named_nil
     · next m moves =>
@@ -290,7 +294,7 @@ theorem list_brings (stands : stmtAt f.body pt.pos = some t) (kind : t.stmt.prod
       · split
         · next made =>
           exact mk_brings reads hf stands (aims_own quiet _ (by omega)) no_est
-            (part_named reads hf made (numbered e m at_ moves)) fun _ e => by cases e
+            (part_named reads hf i (m := m) made (numbered e m at_ moves)) fun _ e => by cases e
         · exact bring_nil
 
 /-- The second row of a binding that starts a call is one of a binding that
@@ -328,7 +332,7 @@ theorem symEdges_brings (accepts : sourceRejections prm src ty = []) (pt : Sourc
     dsimp only
     rw [stage]
     dsimp only
-    rw [he, Option.bind_some, moves]
+    simp only [he, Option.bind_some, listedItem, moves]
     exact List.mem_singleton_self _
   have self := (same_after reads hf stands).1
   have again : spawnBinding? s0.stmt = spawnBinding? s0 := by
@@ -341,7 +345,8 @@ theorem symEdges_brings (accepts : sourceRejections prm src ty = []) (pt : Sourc
     · exact atomic_brings reads hf stands atomic.2 atomic.1 _ _
     exact row_brings reads hf stands self rfl id (fun h => again ▸ h)
       (fun zero => ⟨fun is => loop ⟨zero, is⟩, fun is => atomic ⟨zero, is⟩⟩) _ _
-  next m moves =>
+  next m chosen =>
+  have moves := statementMove_some chosen
   have prod := partMove_prod moves
   have bare : m.stmt.stmt = m.stmt := RootTypes.stmt_same (by
     rw [prod]

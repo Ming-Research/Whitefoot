@@ -86,7 +86,8 @@ private theorem list_call {σ : StateSetting} {prm : RowParams} {sp : SourceStat
   split at mem
   · cases mem
   · rename_i x there
-    simp only [there, Option.bind_some] at listed
+    simp only [there, Option.bind_some, listedItem] at listed
+    dsimp only [listedItem] at mem
     split at mem
     · rename_i whole
       simp only [whole, Option.some.injEq] at listed

@@ -1049,13 +1049,13 @@ theorem listEdges_kept (real : z ∈ bindingRoots f) (stands : stmtAt f.body pt.
         rw [stage]
         dsimp only
         rw [names] at moves
-        rw [he, Option.bind_some, moves]
+        simp only [he, Option.bind_some, listedItem, moves]
         exact List.mem_singleton.2 rfl
       split
       · refine hValue _ _ _ (off_pairs fun x mem eq => ?_)
         obtain ⟨⟨x, atom⟩, there, rfl⟩ := List.mem_map.mp mem
-        have eq := Act.leave.inj eq
-        exact RootTypes.slot_no_binding reads hf (RootTypes.saved_slot held there (some i) pt.pos) (eq.symm ▸ real)
+        have eq : binderName (saveKey (some i) x) pt.pos = z := Act.leave.inj eq
+        exact RootTypes.slot_no_binding reads hf (RootTypes.saved_slot held there (some i) pt.pos) (by rw [← eq] at real; exact real)
       · split
         · next made =>
           exact kept_mk (on _ (by omega)) (off_within (_root_.Kernel.FormsProof.partMoveActs_within made))

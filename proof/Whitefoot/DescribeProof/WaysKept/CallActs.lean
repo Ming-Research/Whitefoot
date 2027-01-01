@@ -216,7 +216,8 @@ theorem listEdges_read (fuel : Nat) (es : List Tree) (i : Nat) (second : Bool) :
       · exact reads_nil
   split
   · exact reads_nil
-  · split
+  · dsimp only [listedItem]
+    split
     · exact hValue _ _ _
     · split
       · exact hValue _ _ _

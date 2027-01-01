@@ -89,7 +89,8 @@ theorem call_keeps (premises : DescribePremises w permits program env start rece
     cases form with
     | direct => exact sc
     | held move moves later =>
-      exact (SourceNames.heldNames (SourceNames.partMove_plain sc (SourceNames.single single) moves).2.1
+      let entry := listedItem (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point).names i e
+      exact (SourceNames.listedNames entry (SourceNames.partMove_plain sc (SourceNames.single single) moves).2.1
         f.point.pos).append sc
   have straight : strand.reach.redirect = [] := here.reach_plain
   have plain := (reached_plain premises free reach).store
