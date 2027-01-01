@@ -550,9 +550,10 @@ theorem attributed_kept {S T : State σ} {a b : ArrivalAt σ} {root va vb : Stri
   have path : ∃ tail, placeOf h (part.path ++ tail) = some p := by
     obtain ⟨sameRoot, tail, eq⟩ := ov_covers_iff.1 covers
     refine ⟨tail, (placeOf_append physical tail).trans ?_⟩
-    cases p
-    simp only at sameRoot eq
-    rw [← eq, ← sameRoot]
+    obtain ⟨pr, pp⟩ := p
+    have here : pr = z.root := sameRoot
+    have ends : z.path ++ tail = pp := eq
+    rw [here, ← ends]
   obtain ⟨tail, at_⟩ := path
   have K := kept row listed unmeasured _ at_
   have shown : Shows (row.parts σ (fun x => eval (.name x)) ty (some w) (heldRange h)) part := by
@@ -580,6 +581,8 @@ theorem attributed_kept {S T : State σ} {a b : ArrivalAt σ} {root va vb : Stri
   have good : ∀ x ∈ row.parts σ (fun x => eval (.name x)) ty (some w) (heldRange h), x.typed = true := by
     intro x hx
     refine typed x (List.mem_flatten.2 ⟨_, List.mem_map.2 ⟨_, OwnEntry.region_mem listed _, rfl⟩, ?_⟩)
+    show x ∈ observePath σ (fun y => frozenIndex T b.entry (b.inputs d) d (.name y))
+      (row.region (frozenIndex T b.entry (b.inputs d) d)) [] ty (captureContents b.store h) d.mode.isSome
     rw [frozen, new, ← mode]
     exact hx
   obtain ⟨ps, places, among⟩ := row_placed (row := row) (idx := fun x => eval (.name x)) (ty := ty) (h := h)
