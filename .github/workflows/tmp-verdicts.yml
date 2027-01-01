@@ -38,24 +38,53 @@ jobs:
           path: proof/.lake
           key: none-${{ github.sha }}
           restore-keys: |
-            ${{ matrix.side == 'after' && 'fast-proof-v3-Linux-' || 'proof-lake-v2-Linux-' }}
+            ${{ matrix.side == 'after' && 'fast-proof-v3-Linux-555511418b966b3755e69f78cc155626e59e3bec7f83316f8ee1b0ee7809a1c4-6c276c09856cb4e7e0e06a1f1473042b3c26a293-' || 'proof-lake-v2-Linux-' }}
             proof-lake-v2-Linux-
-      - name: Build
+      - name: Build imports
         working-directory: proof
         run: |
-          printf '\nlean_exe tmpverdicts where\n  root := `TmpVerdicts\n' >> lakefile.lean
-          WHITEFOOT_CHECK_TIMEOUT=5400 perl ../.github/run-check.pl build lake build tmpverdicts > "$RUNNER_TEMP/build.log" 2>&1 || { tail -60 "$RUNNER_TEMP/build.log"; exit 1; }
+          perl ../.github/run-check.pl build lake build +Fixtures.ProgramCalls +Fixtures.GraphReader +Cases > "$RUNNER_TEMP/build.log" 2>&1 || { tail -60 "$RUNNER_TEMP/build.log"; exit 1; }
           tail -3 "$RUNNER_TEMP/build.log"
-      - name: Verdicts
-        working-directory: proof
-        run: |
-          ulimit -s unlimited || true
-          for k in 0 1 2 3; do
-            timeout 1500 ./.lake/build/bin/tmpverdicts $k 4 > "$RUNNER_TEMP/v$k" 2>&1 &
-          done
-          wait
-          cat "$RUNNER_TEMP"/v?
       - name: Dependencies
         if: ${{ matrix.side == 'after' }}
         working-directory: proof
-        run: lake env lean TmpDependencies.lean
+        run: |
+          perl ../.github/run-check.pl imports lake build +Whitefoot.DescribeStatements.Premises +Whitefoot.ReadProgram.Referents > "$RUNNER_TEMP/deps.log" 2>&1 || { tail -60 "$RUNNER_TEMP/deps.log"; exit 1; }
+          perl ../.github/run-check.pl dependencies lake env lean TmpDependencies.lean
+      - name: Verdicts
+        working-directory: proof
+        run: |
+          sudo sysctl -w kernel.core_pattern=core
+          ulimit -s unlimited || true
+          pids=()
+          for k in 0 1 2 3; do
+            perl ../.github/run-check.pl "verdicts-$k" lake env lean --run TmpVerdicts.lean "$k" 4 > "$RUNNER_TEMP/v$k" 2>&1 &
+            pids+=("$!")
+          done
+          failed=0
+          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+          if ((failed)); then head -40 "$RUNNER_TEMP"/v?; tail -10 "$RUNNER_TEMP"/v?; exit 1; fi
+          awk -F '\t' 'NF == 3' "$RUNNER_TEMP"/v? | LC_ALL=C sort > "${{ matrix.side }}.tsv"
+          python3 - "${{ matrix.side }}.tsv" <<'PY'
+          import json, sys
+          ids = sorted(json.loads(l)["id"] for l in open("../tests/conformance/manifest.jsonl") if l.strip() and not l.startswith("#"))
+          assert ids and ids == [l.split("\t")[0] for l in open(sys.argv[1])]
+          print(len(ids), "cases")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.side }}
+          path: proof/${{ matrix.side }}.tsv
+  compare:
+    needs: verdicts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - run: |
+          for side in before after; do
+            echo "$side"
+            awk -F '\t' '{split($3,a," "); n[a[1]]++} END {for(k in n) print k,n[k]}' "$side.tsv"
+          done
+          diff -U0 before.tsv after.tsv || test $? = 1

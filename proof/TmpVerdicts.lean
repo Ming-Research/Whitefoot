@@ -1,30 +1,35 @@
 import Cases
 import Fixtures.ProgramCalls
+import Fixtures.GraphReader
 
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 
-def has (s t : String) : Bool := (s.splitOn t).length > 1
+namespace Kernel.Modules
+
+def verdictInput (c : Conformance.Case) : IO SourceProgram := do
+  let path : System.FilePath := "../" ++ c.source
+  let single := c.source.endsWith ".wf"
+  let host : Host ← if single then pure { dirs := [[]], files := [([], "main.wf")] } else Reader.readTree path []
+  let mut records := []
+  for f in host.files do
+    unless f.2.endsWith ".wf" || f.2 == "module.wfm" || f.2 == "modules.wfg" do continue
+    let k := if f.2 == "modules.wfg" then RecordKind.graph else .source
+    let bs ← Reader.readBytes (if single then path else Reader.hostPath path [] f)
+    records := records ++ [(f, k, bs)]
+  return { host, records, stdRoot := Reader.stdDir, main := if single then .bundle host.files else .graph [] }
+
+end Kernel.Modules
 
 def main (args : List String) : IO UInt32 := do
   let [k, n] := args.filterMap String.toNat? | return 2
   let .ok cases ← Conformance.load | return 3
-  let out ← IO.getStdout
-  let mut i := 0
-  for c in cases do
-    unless c.source.endsWith ".wf" do continue
-    let text ← IO.FS.readFile s!"../{c.source}"
-    unless has text "&" && (["requires", "ensures", "invariant", ".pages"].any (has text)) do continue
-    i := i + 1
+  for (c, i) in cases.zipIdx do
     unless i % n == k do continue
-    let start ← IO.monoMsNow
-    out.putStr s!"VERDICT {c.id}\t{c.kind}\t"
-    out.flush
-    let v := match callVerdicts (bundle text) with
-      | none => "unread"
+    let src ← Kernel.Modules.verdictInput c
+    let v := if !(unreadData given src).isEmpty then "unread-source" else
+      match callVerdicts src with
+      | none => "unread-body"
       | some [] => "ok"
       | some vs => "|".intercalate vs
-    out.putStr s!"{v.replace "\n" " "}"
-    out.putStrLn s!"\t{(← IO.monoMsNow) - start}"
-    out.flush
-  out.putStrLn s!"END {i} cases chosen"
+    IO.println s!"{c.id}\t{c.kind}\t{v.replace "\n" " "}"
   return 0
