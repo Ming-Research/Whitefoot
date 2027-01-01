@@ -25,7 +25,12 @@ element itself or of the entire range to recover its current type.
 The index is relative to the parameter's original capture. -/
 def ElementObserved (st : State σ) (root : String) (path : SPath) : Prop :=
   ∀ i rest, path = .index i :: rest →
-    rest = [] ∨ st.versionRead root [] = true ∨ st.versionRead root [.index i] = true
+    rest.all SStep.isPayload = true ∨ st.versionRead root [] = true ∨ st.versionRead root [.index i] = true
+
+/-- Paths for which the tags above the selected storage can be checked
+without first typing the whole parameter in the current store. -/
+def SliceWalk (st : State σ) (root : String) (d : FormalReads) (path : SPath) : Prop :=
+  if d.mode.isSome then ElementObserved st root path else path.all SStep.isPayload = true
 
 /-- The version and its occupied slots are about the same formal. -/
 structure SliceVersion (st : State σ) (v : SValuation) (r : String) (d : FormalReads) : Prop where

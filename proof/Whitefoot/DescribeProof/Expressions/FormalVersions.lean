@@ -94,7 +94,7 @@ theorem version_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
     {u : Owned}
     (there : ∀ h, contentIn (evalAll σ v st) d.capture = some h →
       ReferentThere σ a.store base h ∨
-        (d.mode.isSome = true ∧ ElementObserved st root (path.canonical st.canon) ∧ σ.typed u t = true))
+        (SliceWalk st root d (path.canonical st.canon) ∧ σ.typed u t = true))
     (subs : path.subscripts.all st.readsVal = true) {q : Place} (under : placeUnder σ st v root path = some q)
     (place : formalPlace σ st v a root path = some q) (got : ownedAt a.store q = some u) :
     ∃ V W x k, VersionPart st a v root ver path q t V W x u k := by
@@ -170,14 +170,7 @@ theorem version_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
         exact ⟨sel, by rw [captureOf.1.2]⟩
       | range _ _ => simp at captureOf
       | owned _ => cases captureOf
-    obtain ⟨W, isW, typedW⟩ := (there _ content).resolve_right (fun h => by
-      have projected := h.1
-      rw [mode] at projected
-      cases projected)
-    have typedW : typedHeld σ (.owned W) base = true := typedW
-    have atW : ownedAt a.store p = some W := isW
-    obtain ⟨W', k, t', atW', is_, walkW, partW⟩ := selected_ref selected got
-    obtain rfl := Option.some.inj (atW.symm.trans atW')
+    obtain ⟨W, k, t', atW, is_, walkW, partW⟩ := selected_ref selected got
     obtain rfl := Option.some.inj ((Writes.walk_type walkW).symm.trans pathType)
     have typedV : σ.typed V base = true := by
       rw [none_] at fits
@@ -202,10 +195,17 @@ theorem version_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
           exact walk
         · cases under
     obtain ⟨x, atX, typedX⟩ := LedAlike.walk_present laws typedV walkV
-    obtain ⟨u', atU, typedU⟩ := LedAlike.walk_present laws (typedHeld_owned typedW) walkW
-    obtain rfl := Option.some.inj (partW.symm.trans atU)
-    refine ⟨V, W, x, k, version, stored_ W isW, ?_, atX, partW, typedX, typedU,
-      LedAlike.walk_tags laws (typedHeld_owned typedW) typedV walkW walkV, ?_, fun yes => ?_, fun yes z long => ?_⟩
+    have stored : σ.typed W base = true ∨
+        ((path.canonical st.canon).all SStep.isPayload = true ∧ σ.typed u t' = true) := by
+      rcases there _ content with ⟨W', isW, typedW⟩ | ⟨steps, typed⟩
+      · have atW' : ownedAt a.store p = some W' := isW
+        cases Option.some.inj (atW.symm.trans atW')
+        exact .inl (typedHeld_owned typedW)
+      · rw [SliceWalk, mode] at steps
+        exact .inr ⟨steps, typed⟩
+    obtain ⟨typedU, tags⟩ := LedAlike.selected_tags laws stored typedV walkW walkV partW
+    refine ⟨V, W, x, k, version, stored_ W atW, ?_, atX, partW, typedX, typedU,
+      tags, ?_, fun yes => ?_, fun yes z long => ?_⟩
     · rw [none_]
       exact ⟨p, placeV, is_⟩
     · by_cases bare : path.canonical st.canon = []
@@ -261,25 +261,20 @@ theorem version_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
       exact each _ _ hereV
     -- Only the enclosing element is needed in the current store.
     -- A read of that element identifies it at its original ordinal.
-    have typedC : σ.typed c el = true := by
-      rcases there _ content with ⟨_, _, _, _, el', element', each⟩ | ⟨_, observed, typed⟩
+    have stored : σ.typed c el = true ∨
+        (rest.all SStep.isPayload = true ∧ σ.typed u t' = true) := by
+      rcases there _ content with ⟨_, _, _, _, el', element', each⟩ | ⟨observed, typed⟩
       · obtain rfl := Option.some.inj (element.symm.trans element')
         obtain ⟨c0, atC0, typedC⟩ := each q0 (List.mem_of_getElem? slot)
         obtain rfl := Option.some.inj (atC.symm.trans atC0)
-        exact typedHeld_owned typedC
+        exact .inl (typedHeld_owned typedC)
+      rw [SliceWalk, if_pos isSome_] at observed
       rcases observed y rest isPath with tail | allRead | oneRead
-      · subst rest
-        simp only [pathTy, Option.some.injEq] at restType
-        rw [← restType] at typed
-        have nilPath : r0 = [] := (Prod.mk.inj (Option.some.inj walkC)).1.symm
-        subst r0
-        simp only [Owned.at?, Option.some.injEq] at partC
-        cases partC
-        exact typed
+      · exact .inr ⟨tail, typed⟩
       · have same := whole_slots (t := st) holds typeVer formal isSome_ rfl (.inr allRead)
           content version z.toNat q0 slot
         cases Option.some.inj (hereV.symm.trans (same.trans atC))
-        exact typedC'
+        exact .inl typedC'
       · have selectedSlot : selectedPlace σ a.store (contentIndex (evalAll σ v st)) base
             (.range ⟨p, keyed⟩ es ks) [.index y] = some q0 := by
           simp [selectedPlace, index, positive, element, guard, derefStep, slot]
@@ -295,7 +290,7 @@ theorem version_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
         have empty : r = [] := (Prod.mk.inj (Option.some.inj walk)).1.symm
         subst r
         cases Option.some.inj (hereV.symm.trans partU)
-        exact typedC'
+        exact .inl typedC'
     rw [some_] at under
     dsimp only at under
     obtain ⟨⟨q', k⟩, address, same⟩ := Option.map_eq_some_iff.1 under
@@ -313,8 +308,7 @@ theorem version_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
     obtain rfl : r0 = r := List.append_cancel_left (congrArg Place.path lands)
     obtain rfl := Option.some.inj ((Writes.walk_type walkV).symm.trans restType)
     obtain ⟨x, partX, typedX⟩ := LedAlike.walk_present laws typedC' walkV
-    obtain ⟨u', partU, typedU⟩ := LedAlike.walk_present laws typedC walkC
-    obtain rfl := Option.some.inj (partC.symm.trans partU)
+    obtain ⟨typedU, tags⟩ := LedAlike.selected_tags laws stored typedC' walkC walkV partC
     have atX : V.at? (z.toNat :: r0) = some x := by
       rw [at_cons, hereV]
       exact partX
@@ -331,7 +325,7 @@ theorem version_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
     · refine LedAlike.tags_append (p := [z.toNat]) (q := r0) (LedAlike.tags_one tagV) ?_
       show TagsKept ((projectRange a.store es).at? [z.toNat]) (V.at? [z.toNat]) r0
       rw [atCapture, hereV]
-      exact LedAlike.walk_tags laws typedC typedC' walkC walkV
+      exact tags
     · refine SavedPlaces.stands_of_present (fun w same => ?_) ?_
       · cases same
         exact partAt_unmapped inside

@@ -266,12 +266,9 @@ theorem SliceAt.observed {σ : StateSetting} (laws : StateLaws σ) {S : State σ
     · exact full
     · exact False.elim (Bool.false_ne_true (no.symm.trans (Bool.and_eq_true_iff.1 special).2))
 
-/-- For an empty target path the copy supplies the storage directly.
-For a longer path a whole observation identifies the enclosing value
-with its typed version. For a single index into a range parameter the
-selected storage supplies the type of that element. A longer path
-can also start from a read of just the original element. None of
-these arguments uses the current binding. -/
+/-- The selected storage supplies its own type. Payload steps check
+the tags above it. Other paths use an observation of the enclosing
+value or range element. No case requires the current binding. -/
 theorem SliceAt.whole_slots {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
     (well : S.WellFormed = true) {c : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ S c v)
     {b el : σ.Ty} (A : SliceAt S c v ref p ks b) {t : RefTarget}
@@ -351,16 +348,10 @@ theorem SliceAt.whole_slots {σ : StateSetting} (laws : StateLaws σ) {S : State
     simp only [formal, current, Option.bind_some, typed, captured, content, Option.bind_eq_bind, fixed]
     exact fromParent
   have there : ReferentThere σ c.store baseTy h ∨
-      (d.mode.isSome = true ∧ ElementObserved S t.root (t.path.canonical S.canon) ∧ σ.typed w b = true) := by
-    split at scope
-    · rename_i projected
-      exact .inr ⟨projected, by rw [fixed]; exact scope, storage.typed⟩
+      (SliceWalk S t.root d (t.path.canonical S.canon) ∧ σ.typed w b = true) := by
+    rcases scope with walk | ⟨mode', wholeRead⟩
+    · exact .inr ⟨by rw [fixed]; exact walk, storage.typed⟩
     left
-    rename_i unprojected
-    have mode' : d.mode = none := by
-      cases eq : d.mode with
-      | none => rfl
-      | some m => exact (unprojected (by rw [eq]; rfl)).elim
     have proj : S.projectionOf t.root = none := by rw [projection_of_formal formal, mode']; rfl
     rw [mode'] at entry
     obtain ⟨keys, rfl⟩ : ∃ keys, h = .ref q keys := by
@@ -370,26 +361,19 @@ theorem SliceAt.whole_slots {σ : StateSetting} (laws : StateLaws σ) {S : State
       | ref q0 keys =>
         simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at entry
         exact ⟨keys, by rw [entry.1.2]⟩
-    rcases scope with empty | wholeRead
-    · rw [empty] at fromParent pathType
-      have samePlace := Option.some.inj (show some q = some p from fromParent)
-      have sameType := Option.some.inj (show some baseTy = some b from pathType)
-      subst q
-      subst baseTy
-      exact A.known.there
-    · obtain ⟨_, _, agree⟩ := covers.2.2.2.1 (t.root, ver) (mem_of_lookup _ current)
-      dsimp only at agree
-      unfold RootAgreement at agree
-      rw [formal] at agree
-      obtain ⟨_, _, F⟩ := Iterations.formalParts_of laws agree
-      have now := Returns.whole_observed F (by rw [mode']; rfl) wholeRead
-      rw [← Option.some.inj (content.symm.trans F.capture)] at now
-      obtain ⟨_, _, V, root, type, value, fits⟩ := version.content
-      cases Option.some.inj (current.symm.trans root)
-      cases Option.some.inj (typed.symm.trans type)
-      rw [proj] at fits
-      have good : σ.typed V baseTy = true := (show ReadBase σ baseTy (some V) false from fits) V rfl
-      exact ⟨V, now.symm.trans value, Bool.and_eq_true_iff.mpr ⟨inTypeRange_of_typed laws good, good⟩⟩
+    obtain ⟨_, _, agree⟩ := covers.2.2.2.1 (t.root, ver) (mem_of_lookup _ current)
+    dsimp only at agree
+    unfold RootAgreement at agree
+    rw [formal] at agree
+    obtain ⟨_, _, F⟩ := Iterations.formalParts_of laws agree
+    have now := Returns.whole_observed F (by rw [mode']; rfl) wholeRead
+    rw [← Option.some.inj (content.symm.trans F.capture)] at now
+    obtain ⟨_, _, V, root, type, value, fits⟩ := version.content
+    cases Option.some.inj (current.symm.trans root)
+    cases Option.some.inj (typed.symm.trans type)
+    rw [proj] at fits
+    have good : σ.typed V baseTy = true := (show ReadBase σ baseTy (some V) false from fits) V rfl
+    exact ⟨V, now.symm.trans value, Bool.and_eq_true_iff.mpr ⟨inTypeRange_of_typed laws good, good⟩⟩
   have got : ownedAt c.store p = some w := by unfold ownedAt; rw [storage.stored]
   obtain ⟨V, W, x, k, part⟩ := version_part laws well covers formal current typed pathType version captured
     (fun h held => by
