@@ -268,6 +268,39 @@ fn main() -> status: std::process::ExitStatus pure waits {
 "#,
         ],
     },
+    // [REP-1, WIN-3] a payload move that leaves a box behind, with no box opened.
+    RepairPair {
+        name: "repeatable-leaves-a-payload-behind.wf",
+        rejected: include_bytes!(
+            "../../../../tests/conformance/cases/rep1-neg-a-payload-move-releases-its-sibling.wf"
+        ),
+        rule: "REP-1",
+        sentences: &[
+            "]: NotRepeatable\n",
+            "\n  operation: a release of `Box<u64>`, which frees storage or ends a handle\n",
+            "\n  mechanical_fix: read data that already exists, or do this in a function that does not declare `repeatable`, outside the guard, and pass the result to this one\n",
+        ],
+        repaired: &[
+            // Done in a function that does not declare it.
+            br#"enum Both {
+  Pair(first: Box<u64>, second: Box<u64>);
+}
+
+fn first_of(both: Both) -> result: Box<u64> pure {
+  match &both {
+    Pair(..) => {
+      let one = move both.Pair.first;
+      return move one;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
     // [REP-1] a value the host gives.
     RepairPair {
         name: "repeatable-asks-the-host.wf",

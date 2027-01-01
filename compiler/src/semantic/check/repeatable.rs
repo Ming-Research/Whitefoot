@@ -5,8 +5,8 @@ use std::cell::Cell;
 use std::collections::HashMap;
 
 use super::super::model::{
-    CheckedDrop, CheckedExpression, CheckedNominalKind, CheckedShared, CheckedStatement,
-    CheckedType, expression_children,
+    CheckedDrop, CheckedExpression, CheckedNominalKind, CheckedOwnedTakeCleanup, CheckedShared,
+    CheckedStatement, CheckedType, expression_children,
 };
 use super::super::places::{PlaceStep, Places};
 use super::control::SHARE2_WAIT_FOR_THE_TIME_OUTSIDE_THE_GUARD;
@@ -405,12 +405,25 @@ impl TypeContext<'_> {
         expression: &CheckedExpression,
     ) -> Result<(), CheckStop> {
         match expression {
-            CheckedExpression::BoxTake { .. } => {
-                return self.not_repeatable(
-                    self.released_at(at)?,
-                    "a move out of a box, which frees the box's storage".to_owned(),
-                    REP1_KEEP_EXISTING_STORAGE,
-                );
+            // The path may pass through a box's content or only through an
+            // enum's payload: the first frees the box's cell [WIN-3], and
+            // either releases the parts it leaves behind.
+            CheckedExpression::BoxTake { cleanup, .. } => {
+                let opens_a_box = cleanup
+                    .iter()
+                    .any(|action| matches!(action, CheckedOwnedTakeCleanup::BoxShell { .. }));
+                if opens_a_box {
+                    return self.not_repeatable(
+                        self.released_at(at)?,
+                        "a move out of a box, which frees the box's storage".to_owned(),
+                        REP1_KEEP_EXISTING_STORAGE,
+                    );
+                }
+                let left = cleanup.iter().filter_map(|action| match action {
+                    CheckedOwnedTakeCleanup::Drop { ty, .. } => Some(*ty),
+                    CheckedOwnedTakeCleanup::BoxShell { .. } => None,
+                });
+                self.reject_releases(check_context, at, left)?;
             }
             CheckedExpression::Project { residual_drops, .. } => {
                 let residual = residual_drops.iter().map(|drop| drop.ty);
