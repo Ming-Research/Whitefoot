@@ -391,6 +391,20 @@ def evaluatedEach : Terms → List String
   | .cons t r => evaluated t ++ evaluatedEach r
 end
 
+mutual
+/-- The measures of names a term reads where `evaluated` has the names. -/
+def measuredIn : Term → List (String × String)
+  | .measure (.name x) m => [(x, m)]
+  | .field t _ | .payload t _ _ | .measure t _ => measuredIn t
+  | .index t i | .add t i | .sub t i | .mul t i => measuredIn t ++ measuredIn i
+  | .row _ _ args => measuredEach args
+  | .name _ | .lit .. | .flt .. | .entry _ | .deref _ => []
+
+def measuredEach : Terms → List (String × String)
+  | .nil => []
+  | .cons t r => measuredIn t ++ measuredEach r
+end
+
 /-- That an atom is 1, where the problem has it. -/
 def madeAtom : Tr σ Der.Atom → List Lit
   | .ok a => [isOne a]
@@ -409,17 +423,41 @@ def Env.checkedIn (E : Env σ) (t : Term) : List (String × String × String) :=
       if E.st.scalarBase x m = x then none else some (x, m, E.st.scalarBase x m)
     | _ => none
 
-/-- A term with each checked measure read of its version. A row's term is one
-atom by its spelling, so a forwarded row and the direct one need one spelling.
-An observation may be absent where the version is not, so what a row needs
-(`opaqueNeed`) asks for the observation as well. -/
+/-- Whether a value is a read of a place, which every node that states it has
+alike. -/
+def readsPlace : SVal → Bool
+  | .read .. | .slot .. | .projection .. => true
+  | _ => false
+
+/-- The one name of a read: a state may have a node for each time a place is
+read, and the first of the same read and type stands for them all. -/
+def Env.alike (E : Env σ) (x : String) : String :=
+  match E.st.node? x with
+  | some ⟨_, .val sv, ty⟩ =>
+    if readsPlace sv then
+      match E.st.nodes.find? fun n => decide (n.kind = .val sv) && σ.sameTy n.ty ty with
+      | some n => n.name
+      | none => x
+    else x
+  | _ => x
+
+/-- The measures a term reads of names: the name, the measure, and the one name
+of the version or the read it is a measure of. -/
+def Env.rowReads (E : Env σ) (t : Term) : List (String × String × String) :=
+  (measuredIn t).map fun c => (c.1, c.2, E.alike (E.st.scalarBase c.1 c.2))
+
+/-- A term with each measure read by one name: a checked measure of its
+version, and a measure of a place read again of the first such read. A row's
+term is one atom by its spelling, so a forwarded row and each direct one need
+one spelling. An observation may be absent where the version is not, so what a
+row needs (`opaqueNeed`) asks for the observation as well. -/
 def Env.rowKey (E : Env σ) (t : Term) : Term :=
-  ContractMeasures.number ((E.checkedIn t).map fun c => ⟨.name c.1, c.2.1, c.2.2⟩) t
+  ContractMeasures.number ((E.rowReads t).map fun c => ⟨.name c.1, c.2.1, c.2.2⟩) t
 
 /-- A term no part of which has another translation, as one atom; a term
 under a bound variable has none. -/
 def opaqueTerm (E : Env σ) (C : Ctx) (t : Term) : Tr σ Affine :=
-  if ((E.rowKey t).names ++ (E.checkedIn t).flatMap fun c => [c.1, c.2.2]).any fun x => (C.bound.lookup x).isSome then
+  if ((E.rowKey t).names ++ (E.checkedIn t ++ E.rowReads t).flatMap fun c => [c.1, c.2.2]).any fun x => (C.bound.lookup x).isSome then
     .error .none
   else (E.key (.term (E.rowKey t))).map Affine.var
 

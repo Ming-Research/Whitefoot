@@ -456,7 +456,7 @@ theorem madeOf_hold (R : Reading E C f I) (hb : C.bound = []) : ∀ (t : Term) (
         refine (R.made (a := a) (by unfold Env.key; rw [ha])
           (by rw [List.any_eq_false]; intro x _ h; rw [free x] at h; cases h)).2 ?_
         unfold evalInt
-        rw [R.rowKey_value (fun c _ => ⟨free c.1, free c.2.2⟩) there, hz]
+        rw [R.rowKey_value (fun c _ => ⟨free c.1, free c.2.2⟩) (fun c _ => ⟨free c.1, free c.2.2⟩) there, hz]
         rfl
     · obtain ⟨c, hc, hl⟩ := List.mem_flatMap.1 hl
       unfold madeAtom at hl
