@@ -111,6 +111,15 @@ theorem Follows.all {row : Row Q} {t : Store} {m : List Act} {c : Control Q}
   rw [List.append_nil]
   exact each
 
+/-- The row has come to its control. -/
+abbrev Ended : Row Q → Store → Prop := fun r _ => ∃ d, r = .finish d
+
+/-- A row is followed to its control where every access is admitted. -/
+theorem Follows.every {row : Row Q} (all : ∀ x, P x) : Follows I N V P row s Ended := by
+  intro _ ends
+  obtain ⟨l, c, t, run⟩ := ends
+  exact ⟨l, _, t, run, fun x _ => all x, c, rfl⟩
+
 end Follows
 
 /-! ## The trees a row evaluates -/

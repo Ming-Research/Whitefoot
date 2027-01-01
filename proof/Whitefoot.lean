@@ -2100,6 +2100,7 @@ public import Whitefoot.RowFollows
 public import Whitefoot.AtomTold
 public import Whitefoot.AtomRow
 public import Whitefoot.ExprRow
+public import Whitefoot.StatementRow
 public import Whitefoot.OperandOrdered
 public import Whitefoot.ReferencePrefixes
 public import Whitefoot.ReferenceEdges

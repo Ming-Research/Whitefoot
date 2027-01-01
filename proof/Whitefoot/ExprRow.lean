@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.AtomRow
+public import Whitefoot.OperandReads
 public import Whitefoot.FormedRows.Expressions
 
 /-!
@@ -96,7 +97,7 @@ theorem exchange_any {x : MemberCtx} {p : SPos} {entry : Bool} {L : List (FootAc
   | zero => exact .of_zero sub
   | succ m =>
     refine ⟨{ use := .write, place := none }, sub _ ?_, rfl, rfl, rfl⟩
-    rw [MemberCtx.treeAccesses]
+    unfold MemberCtx.treeAccesses
     simp only [show isProofNode "call" = false from rfl, show ("call" == "atom") = false from rfl,
       beq_self_eq_true, Bool.false_eq_true, ite_false, ite_true, is, calleeClass?, exchange_kind tail start]
     exact List.mem_append_left _ (List.mem_append_left _ List.mem_cons_self)
@@ -163,15 +164,14 @@ theorem expr_told {size : Nat} {e : Tree} (shape : Expression size e) (given : G
     (marks : ∀ ck, e.kids = [.node "call" ck] → resolveCall x.prm x.src (.node "call" ck) = .exchange →
       hasLeaf ck "musttail" = false ∧ hasLeaf ck "spawn" = false)
     {fuel : Nat} {k : Held → Row Q}
-    (next : ∀ h t, Follows (fun _ => True) N V (ToldBy N O x p act now L) (k h) t R) :
-    Follows I N V (ToldBy N O x p act now L) (withExpr x.prm x.src act (scopeAt x.f p) fuel e k) s R := by
+    (next' : ∀ h t, Follows I N V (ToldBy N O x p act now L) (k h) t Ended) :
+    Follows I N V (ToldBy N O x p act now L) (withExpr x.prm x.src act (scopeAt x.f p) fuel e k) s Ended := by
   have passes : passesThrough "expr" = true := by decide +kernel
-  have next' : ∀ h t, Follows I N V (ToldBy N O x p act now L) (k h) t R := fun h t => (next h t).free
   have operate : ∀ {row : String} {targs : List String} {hs : List Held} {t : Store},
       Follows I N V (ToldBy N O x p act now L)
         (match ownedAll hs with
           | some vs => fromResult (x.prm.operation row targs vs) k
-          | none => .outside "an operation on a reference") t R := by
+          | none => .outside "an operation on a reference") t Ended := by
     intro row targs hs t
     split
     · exact follows_result fun h => next' h t
@@ -212,7 +212,6 @@ theorem expr_told {size : Nat} {e : Tree} (shape : Expression size e) (given : G
       exact atoms_in given plain all (args fun _ no => by rw [is] at no; cases no) fun _ _ => operate
     · rename_i is
       refine atoms_in given plain all (args fun _ no => by rw [is] at no; cases no) fun _ _ => ?_
-      dsimp only
       split
       · exact .stop
       · split
@@ -220,12 +219,8 @@ theorem expr_told {size : Nat} {e : Tree} (shape : Expression size e) (given : G
         · exact .stop
     · rename_i is
       obtain ⟨tail, start⟩ := marks ck rfl is
-      have any := exchange_any is tail start (all.part whole)
-      refine atoms_in given plain all (args fun _ no => by rw [is] at no; cases no) fun _ _ => ?_
-      split
-      · refine .free (.read (any.told _) fun _ _ => .read (any.told _) fun _ _ => ?_)
-        exact .write (any.told _) (fun _ h _ => h) fun _ _ => .write (any.told _) (fun _ h _ => h) fun _ _ => next _ _
-      · exact .stop
+      exact .every (exchange_any is tail start (all.part whole)).told
+    · exact .stop
     · exact .stop
     · exact .stop
     · exact .stop
