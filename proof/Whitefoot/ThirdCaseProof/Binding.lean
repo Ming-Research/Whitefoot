@@ -19,17 +19,19 @@ open Modules
 
 set_option maxHeartbeats 4000000
 
-private def formed : Formed BoundUnit → Option BoundUnit
+def formedUnit : Formed BoundUnit → Option BoundUnit
   | .ok u => some u
   | _ => none
 
-def heapUnit : BoundUnit := (formed (boundUnit typedProgram)).get (by decide +kernel)
+theorem unitPresent : (formedUnit (boundUnit typedProgram)).isSome := by decide +kernel
 
-theorem boundUnit_eq : boundUnit typedProgram = .ok heapUnit := by
-  have h : formed (boundUnit typedProgram) = some heapUnit := (Option.some_get _).symm
-  cases he : boundUnit typedProgram <;> rw [he] at h
-  · exact congrArg Formed.ok (Option.some.inj h)
-  · contradiction
-  · contradiction
+def heapUnit : BoundUnit := (formedUnit (boundUnit typedProgram)).get unitPresent
+
+private theorem recoverUnit (result : Formed BoundUnit) (h : (formedUnit result).isSome) :
+    result = .ok ((formedUnit result).get h) := by
+  cases result <;> simp [formedUnit] at *
+
+theorem boundUnit_eq : boundUnit typedProgram = .ok heapUnit :=
+  recoverUnit (boundUnit typedProgram) unitPresent
 
 end Kernel.HeapCase

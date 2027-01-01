@@ -32,7 +32,7 @@ theorem sourceTrees : ReadRecords.treesOf bundle .source = [(file, thirdCaseTree
   obtain ⟨tokens, derived⟩ := parses
   exact singletonTree thirdCaseBytes thirdCaseTree tokens derived
 
-private def projectHeapRecords (trees : List (FileId × Tree)) : Program :=
+def projectHeapRecords (trees : List (FileId × Tree)) : Program :=
   let frame := ReadRecords.frameOf bundle
   let own := L3.SourceRecord.projectRecords ReadRecords.readItem
     (trees.filter fun a => ReadRecords.belongs bundle frame a.1)
@@ -41,8 +41,9 @@ private def projectHeapRecords (trees : List (FileId × Tree)) : Program :=
 
 def projected := projectHeapRecords [(file, thirdCaseTree)]
 
-theorem projected_eq : program = projected :=
-  congrArg projectHeapRecords sourceTrees
+theorem projected_eq : program = projected := by
+  change projectHeapRecords (ReadRecords.treesOf bundle .source) = projected
+  exact congrArg projectHeapRecords sourceTrees
 
 def typedProgram := projected.typed moduleParams types
 
