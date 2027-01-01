@@ -60,7 +60,8 @@ theorem Blocks.steps (blocks : Blocks xs) : Steps xs := by
   | @ordinary as steps =>
     induction as with
     | nil => exact .nil
-    | cons a as ih => exact .step (steps a List.mem_cons_self)
+    | cons a as ih =>
+      exact .step (steps a List.mem_cons_self)
         (ih fun b mem => steps b (List.mem_cons_of_mem _ mem))
   | openings made own => exact bindings made own
   | append _ _ left right => exact left.append right
@@ -173,7 +174,8 @@ theorem OperandPremises.projected_at_slice {R : Reader} {src : SourceProgram}
   obtain ⟨u, hu, _⟩ := (acts_back taken ⟨v, hv, cover⟩).1
   have found := given.fn_
   unfold Source.fn? at found
-  have here : fn.name = f.point.fn := eq_of_beq (List.find?_some found)
+  have matchesName := List.find?_some found
+  have here : fn.name = f.point.fn := eq_of_beq matchesName
   exact steps.vacant prem.accepts prem.reads prem.laws (List.mem_of_find?_eq_some found)
     here.symm given.projectedApart begin_ taken ⟨v, hv, cover⟩ final
     (projected_entry_placements prem.reads origin ⟨u, hu⟩)

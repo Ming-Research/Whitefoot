@@ -1105,4 +1105,8 @@ theorem RunActsOf.of_bare (given : OperandPremises env start received m prior s 
     (ref := ref) (mode := made.mode) parts.forms final (.nil _ _ _) words bound cells kind elems
     resultTy element ordinary at_ same (P.captures cut.stands) slots
 
+#print axioms projected_apart
+#print axioms OperandPremises.projected_at_slice
+#print axioms SliceAt.projected
+
 end Kernel.DescribeProof
