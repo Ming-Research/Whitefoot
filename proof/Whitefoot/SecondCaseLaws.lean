@@ -573,7 +573,7 @@ theorem plain_tags (ty el : MT) (a : Owned) (typed : secondCaseTyped a ty = true
     ((∃ f i, secondCaseStateSetting.field ty f = some (i, el)) → a.tag? = some 0) ∧
     (secondCaseStateSetting.element ty = some el → ∀ (k : Nat) (r : Path) (i : Nat) (s : Path),
       secondCaseStateSetting.toRelSetting.slotPath ty k = r ++ i :: s → (a.at? r).bind Owned.tag? = some 0) := by
-  refine ⟨fun ⟨_, _, field⟩ => nomatch field, fun element k r i s split_ => ?_⟩
+  refine ⟨fun ⟨_, _, field⟩ => (by cases field), fun element k r i s split_ => ?_⟩
   obtain ⟨_, ps, _, plain, _, rfl, _⟩ := typed_array typed element
   rw [slotPath_array plain] at split_
   cases r with

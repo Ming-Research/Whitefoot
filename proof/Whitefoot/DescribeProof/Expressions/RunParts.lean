@@ -1,7 +1,8 @@
 module
 
-public import Whitefoot.DescribeProof.Expressions.RunForms
-public import Whitefoot.DescribeProof.Expressions.Evaluated
+public import Whitefoot.DescribeProof.Expressions.ActParts
+public import Whitefoot.DescribeProof.Expressions.RunTaken
+public import Whitefoot.DescribeProof.Forms.Held
 
 /-!
 # The acts of a run and where its walk may stop (part L8, #2200)

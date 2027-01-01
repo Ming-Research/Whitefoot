@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.DescribeProof.KnownReferents.Source
+public import Whitefoot.DescribeProof.RootTypes.Shapes
+public import Whitefoot.DescribeProof.RootTypes.Taken
 
 /-!
 # The one declaration of a binding with a known referent (part L8, #2272)
