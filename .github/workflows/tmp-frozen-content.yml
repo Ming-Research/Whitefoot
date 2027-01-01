@@ -1,0 +1,26 @@
+name: tmp-frozen-content
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  verdicts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the compiler
+        run: |
+          sh .github/host-toolchain.sh start
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sh .github/host-toolchain.sh wait
+          perl .github/run-check.pl frozen-content cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc
+      - name: Check the programs
+        run: |
+          bin=$(find compiler/target -type f -name whitefootc -perm -u+x | head -1)
+          for f in tmp-frozen-content/*.wf; do
+            echo "=== $(basename "$f")"; cat "$f"
+            set +e; timeout 60 "$bin" --check "$f"; code=$?; set -e
+            echo "--- exit $code"
+          done

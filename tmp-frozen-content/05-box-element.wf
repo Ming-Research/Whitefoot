@@ -1,0 +1,8 @@
+fn main() -> result: unit pure {
+  let r = slots_new::<u64, 4>();
+  place_back(window: &r, value: 5_u64);
+  let k = box_new::<Slots<u64, 4>>(value: move r);
+  let rows = &k.inner;
+  let x = rows^[0_u64];
+  return unit;
+}

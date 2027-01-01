@@ -1,0 +1,14 @@
+fn require_byte(value: u8) -> result: u8 pure contract {
+  requires value >= 1_u8;
+} {
+  return value;
+}
+
+fn shared(v: u8) -> result: u8 pure {
+  let root = frozen_new::<u8>(value: v);
+  if root.inner >= 1_u8 {
+    let peer = frozen_share::<u8>(frozen: &root);
+    return require_byte(value: peer.inner);
+  }
+  return 1_u8;
+}

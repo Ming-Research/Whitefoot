@@ -1,0 +1,5 @@
+fn main() -> result: unit pure {
+  let k = box_new::<u8>(value: 7_u8);
+  invariant seven: k.inner == 7_u8;
+  return unit;
+}

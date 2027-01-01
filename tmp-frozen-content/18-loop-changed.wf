@@ -1,0 +1,17 @@
+fn require_byte(value: u8) -> result: u8 pure contract {
+  requires value >= 1_u8;
+} {
+  return value;
+}
+
+fn looped(v: u8) -> result: u8 pure {
+  let k = frozen_new::<u8>(value: v);
+  let out = 1_u8;
+  if k.inner >= 1_u8 {
+    for (i in 0_u64..4_u64) {
+      set out = require_byte(value: k.inner);
+      set k = frozen_new::<u8>(value: 0_u8);
+    }
+  }
+  return out;
+}

@@ -1,0 +1,13 @@
+fn require_byte(value: u8) -> result: u8 pure contract {
+  requires value >= 1_u8;
+} {
+  return value;
+}
+
+fn joined(c: Bool) -> result: u8 pure {
+  let k = box_new::<u8>(value: 7_u8);
+  if c {
+    set k = box_new::<u8>(value: 9_u8);
+  }
+  return require_byte(value: k.inner);
+}
