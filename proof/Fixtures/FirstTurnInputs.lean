@@ -1,3 +1,4 @@
+import Whitefoot.SitePoints
 import Whitefoot.SafetyProof.FirstStop
 import Whitefoot.SafetyProof.SiteSource
 import Whitefoot.SafetyProof.FirstTurnInputs
@@ -62,5 +63,27 @@ example (d : ActInput ctx)
       ((d.pre ++ d.rest) ++ d.act :: d.post))
     (cut : Measured (siteActs d.start d.pre) a prior v) : d.LocalModel v :=
   ActInput.modelAtCut d reads laws hf starts formed edge cut
+
+open SiteSteps
+variable {m b : Machine SourcePt} {row : Row SourcePt}
+
+example (c : FirstCut w src start received env m b y k row)
+    {st : SiteState ctx.src} {pre post : List (Act (siteStateSetting ctx.src))}
+    {pt : SPt} {table : List RowEntry} {alive : String → Prop}
+    {finish : ArrivalAt (siteStateSetting ctx.src)} {out : SValuation → Prop}
+    (reads : SiteReads ctx.src ctx.prm bound) (rules : SiteRules ctx.src)
+    (hf : ctx.f ∈ ctx.src.fns)
+    (starts : ∀ sig, (siteStateParams ctx.src ctx.prm).entry ctx.f = some sig → sig.formed = true)
+    (formed : PointsFormed (soloCode ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]))
+      (siteJudge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member])) D)
+    (edge : SiteEdges.SiteEdge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D pt st (pre ++ post))
+    (initial : SitePoint table alive st a prior v)
+    (ran : SiteSteps.SiteEdge table c.f.act st pre a { finish with store := c.t } prior out) :
+    ∃ z, SitePoint table alive (siteActs st pre) { finish with store := c.t } out z ∧
+      KeepsInputs st v z ∧ (∀ n ∈ st.nodes, n ∈ (siteActs st pre).nodes) ∧
+      (∀ d : OperationInput ctx, d.here = siteActs st pre → d.LocalModel z) ∧
+      (∀ d : RangeInput ctx, d.here = siteActs st pre → d.toAct.LocalModel z) ∧
+      (∀ d : ActInput ctx, siteActs d.start d.pre = siteActs st pre → d.LocalModel z) :=
+  FirstCut.modelsAfter c reads rules hf starts formed edge initial ran
 
 end Kernel.MemberEntry
