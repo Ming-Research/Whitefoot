@@ -698,8 +698,7 @@ theorem resume_tables {m n : Machine P} {order : List StrandId} {eff es : List E
   unfold resumeCaller at ok
   split at ok
   · split at ok
-    · split at ok <;> try contradiction
-      exact finish_tables ok
+    · exact finish_tables ok
     · cases ok
       exact ⟨rfl, rfl⟩
   · cases ok
@@ -987,7 +986,6 @@ theorem resume (w : ControlWalk c env s R Q) (h : R a m)
       obtain ⟨both, dest⟩ := Bool.and_eq_true_iff.mp deciding
       obtain ⟨owner, pair⟩ := Bool.and_eq_true_iff.mp both
       have origins := beq_iff_eq.mp (Bool.and_eq_true_iff.mp pair).2
-      split at ok <;> try contradiction
       exact w.guardReturn h hs hid current attempt e hp steps mode release held
         (by simpa using owner) origins dest ok
     · cases ok; exact ordinary

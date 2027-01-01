@@ -922,9 +922,7 @@ theorem Congr.resume (h : R a b) (order : List StrandId) (es : List Effect)
   simp only [resumeCaller]
   split
   · split
-    · split
-      · exact c.finishTest h _ _ _ hid _ _ hk hw _
-      · exact .stop _
+    · exact c.finishTest h _ _ _ hid _ _ hk hw _
     · exact c.install h ⟨_, _, rfl, hk, hw⟩ hid
   · exact c.install h ⟨_, _, rfl, hk, hw⟩ hid
 

@@ -875,8 +875,7 @@ inductive Resumes (xs : List (Strand P)) (st : Strand P) : List (Strand P) → P
       (acts : st.frames.map Frame.act = a.frames.map Frame.act)
       (origins : st.frames.map Frame.origin = a.frames.map Frame.origin)
       (privateOnly : ∀ t ∈ xs, a.child t.id = true → t.member = true)
-      (states : Option (List (Option Held))) (turn : Option Nat)
-      (held : st.holding = a.header.held a.target) (outside : a.child st.id = false) :
+      (states : Option (List (Option Held))) (turn : Option Nat) :
       Resumes xs st (setL (xs.filter fun t => !a.child t.id) { st with
         attempt := none
         frames := a.frames
@@ -897,7 +896,7 @@ theorem Resumes.update {xs ys : List (Strand P)} {st : Strand P} (h : Resumes xs
   cases h with
   | ordinary => exact ⟨xs, _, rfl, fun _ hz => hz, rfl, rfl, .inl rfl⟩
   | success a active => exact ⟨xs, _, rfl, fun _ hz => hz, rfl, rfl, .inl rfl⟩
-  | retry a active _ _ _ _ _ _ _ =>
+  | retry a active _ _ _ _ _ =>
     exact ⟨_, _, rfl, fun _ hz => (List.mem_filter.mp hz).1, rfl, rfl, .inr ⟨a, active, rfl⟩⟩
 
 theorem resume_strandList {order : List StrandId} {ds : List Place}
@@ -910,8 +909,6 @@ theorem resume_strandList {order : List StrandId} {ds : List Place}
     · rename_i test
       have pair := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp test).1).2
       obtain ⟨acts, origins⟩ := Bool.and_eq_true_iff.mp pair
-      split at h <;> try contradiction
-      rename_i held
       unfold finishGuard at h
       split at h
       · cases h
@@ -931,12 +928,7 @@ theorem resume_strandList {order : List StrandId} {ds : List Place}
             have filtered : (a.retire u).strands = m1.strands.filter (fun t => !a.child t.id) :=
               congrArg (List.filter (fun t : Strand P => !a.child t.id)) same
             rw [filtered]
-            have outside : a.child st.id = false := by
-              cases hit : a.child st.id with
-              | false => rfl
-              | true => simp [GuardAttempt.canRetire, hit] at ready
             refine .retry a active (beq_iff_eq.mp acts) (beq_iff_eq.mp origins) ?_ _ _
-              (beq_iff_eq.mp held) outside
             intro t ht child
             cases mem : t.member with
             | true => rfl
@@ -1522,7 +1514,7 @@ theorem ShapeL.returned {xs ys : List (Strand P)} {st : Strand P} {f g : Frame P
   | success a active =>
     exact shape.step found mem rfl rfl rfl rfl rfl live live rfl last tail (.inl running) kids
       rfl (fun _ eq => by cases eq)
-  | retry a active _ _ privateOnly states turn _ _ =>
+  | retry a active _ _ privateOnly states turn =>
     rw [shape.keepContexts a privateOnly]
     have saved := old.saved a active (by rw [← last]; exact lastFn_present tail)
     obtain ⟨p, ps, stack, wait⟩ := saved.wait

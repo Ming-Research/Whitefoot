@@ -990,7 +990,6 @@ theorem resume_cases {order : List StrandId} {ds : List Place} {w : Machine P}
     split at run
     · rename_i test
       simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at test
-      split at run <;> try contradiction
       unfold finishGuard at run
       split at run
       · cases run

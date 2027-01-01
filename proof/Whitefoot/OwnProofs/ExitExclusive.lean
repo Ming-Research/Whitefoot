@@ -228,7 +228,7 @@ theorem FramesKept.returned {xs ys : List (Strand P)} {st : Strand P}
   cases resume with
   | ordinary => exact inv.set (st := st) rfl own
   | success a active => exact inv.set (st := st) rfl own
-  | retry a active acts origins privateOnly states turn _ _ =>
+  | retry a active acts origins privateOnly states turn =>
     have kept : FramesKept ord (xs.filter fun t => !a.child t.id) :=
       fun t ht => inv t (List.mem_filter.mp ht).1
     exact kept.set (st := st) rfl (own.restore acts origins)

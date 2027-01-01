@@ -1071,7 +1071,6 @@ private theorem resumed {order : List StrandId} {dests : List Place} {caller : S
     · rename_i test
       simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at test
       have origins : caller.frames.map Frame.origin = g.frames.map Frame.origin := test.1.2.2
-      split at step <;> try contradiction
       unfold finishGuard at step
       split at step
       · cases step

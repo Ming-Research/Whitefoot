@@ -275,8 +275,7 @@ private theorem resumeSets {m n : Machine P} {st : Strand P} {ds : List Place}
   unfold resumeCaller at h
   split at h
   · split at h
-    · split at h <;> try contradiction
-      exact guardSets h
+    · exact guardSets h
     · cases h
       exact .inr ⟨_, _, rfl, rfl, rfl⟩
   · cases h
