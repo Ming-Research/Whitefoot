@@ -99,7 +99,7 @@ theorem one_token_place {x : String} (d : Each RootTypes.Derived target) (is : t
       cases one
 
 theorem path_write {F : Fixes} {A : Tree → Prop} (read : PathInput F rd A true p)
-    (bare : ∀ x : Tok, p.kids = [.node "pbase" [.leaf x]] → ∀ r, rd.names.lookup x.text = some r → ¬F.Whole r) :
+    (bare : ∀ x : Tok, p.kids = [.node "pbase" [.leaf x]] → ∀ r, rd.base x.text = some r → ¬F.Whole r) :
     PathInput F rd A false p := by
   intro x steps hk
   obtain ⟨start, offsets⟩ := read x steps hk
@@ -115,6 +115,9 @@ theorem set_path (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
     (tokens : p.tokens.map (·.text) = target.tokens.map (·.text)) :
     PathInput (sourceFixes sp f) rd (Operand f q m) false p := by
   refine path_write read fun x hk r name => ?_
+  rcases ActReads.base_cases name with name | ⟨_, constant, rfl⟩
+  rotate_left
+  · exact names.constants _ constant
   have d := (stmt_derived reads hf hs).kid (List.mem_of_find?_eq_some left)
   have one : target.tokens.map (·.text) = [x.text] := by
     rw [← tokens]

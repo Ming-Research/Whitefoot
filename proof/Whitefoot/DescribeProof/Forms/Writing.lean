@@ -48,7 +48,8 @@ theorem writing_place {q : PlaceAt} {v ver : String} {act : Act σ} (h : q.writi
 /-- What the walk of a place says gives the write there its place, and what else
 it has. -/
 theorem writing_written {q : PlaceAt} {x ver : String} {act : Act σ} (writes : q.writing x ver = some act)
-    {st : State σ} {a : ArrivalAt σ} {v : SValuation} {p : Place} (is : q.Is st a v p) {h : Held}
+    {st : State σ} (formed : act.formedIn st = true) {a : ArrivalAt σ} {v : SValuation} {p : Place} (is : q.Is st a v p)
+    {h : Held}
     (value : contentIn (evalAll σ v st) (st.canon x) = some h ∧ ValueTyped st v x) :
     WrittenAt st v a p (some h) act ∧ WriteStands st v a act := by
   obtain ⟨value, typed⟩ := value
@@ -68,7 +69,14 @@ theorem writing_written {q : PlaceAt} {x ver : String} {act : Act σ} (writes : 
       simp only [PlaceAt.writing, through, root, Option.map_some, Option.some.injEq] at writes
       subst writes
       obtain ⟨goes, own⟩ := is.1 r root
-      exact ⟨⟨goes, by simp [WriteGives, value]⟩, own through, by simp, typed⟩
+      have kept : st.writtenKept r = true := by
+        simp only [Act.formedIn, Bool.and_eq_true] at formed
+        exact formed.1.2.2
+      exact ⟨⟨goes, by simp [WriteGives, value]⟩,
+        (own through).resolve_right fun ⟨c, is_⟩ => by
+          have plain := State.writtenKept_plain kept
+          rw [is_, constantOfRoot_name] at plain
+          cases plain, by simp, typed⟩
 
 /-- The act that writes at a place the value of an evaluated expression writes a
 value of the place's type, where the reading gives the expression that type
@@ -170,7 +178,7 @@ theorem target_written (laws : StateLaws (R.setting src)) (wf : st0.WellFormed =
   rw [actsFormed_append, Bool.and_eq_true] at formed
   have used : act.formedIn (st0.applyAll (done ++ as)) = true := by
     simpa only [State.actsFormed, Bool.and_true] using last
-  refine writing_written writes ((is w holds covers there (writing_inUse writes used)).written writes used) ?_
+  refine writing_written writes used ((is w holds covers there (writing_inUse writes used)).written writes used) ?_
   rw [State.applyAll_append] at covers ⊢
   exact valued_kept laws walked (acts_wellFormed laws wf formed.1) formed.2
     (place_rootless found) value w holds covers

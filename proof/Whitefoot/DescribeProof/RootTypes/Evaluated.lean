@@ -842,7 +842,7 @@ theorem atom_value (hl : StateLaws σ) {rd : ActReads σ} {B : String → Option
           obtain ⟨w', f, e⟩ := last_formed hl w hf
           have reading : q.reading (σ := σ) name = some (.read name root []) := by
             unfold PlaceAt.reading
-            rw [hr, List.isEmpty_iff.1 empty]
+            rw [hr, List.isEmpty_iff.1 (Bool.and_eq_true_iff.1 empty).1]
           obtain ⟨u, value, same⟩ := place_value hl hp reading w (formed_append hf).1 rooted (typed.moved word p hk)
           rw [e]
           exact ⟨u, (keeps_act hl w' f).value value, same⟩

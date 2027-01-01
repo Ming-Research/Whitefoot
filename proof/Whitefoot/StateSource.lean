@@ -152,8 +152,8 @@ type of a literal's value; the type of an expression there; and, for a place
 that ends in a measure, the base it is taken of and how it is read
 (`measured?`) [MSR-1]; how a subscript selects of a map (`RowParams.key`)
 [OP-4]; whether a root is a reference binding whose referent the source fixes
-(`knownReference`); and the root of each constant a place may name where no
-binding has the name (`constantRoots`), which the body's entry gave its
+(`knownReference`); and whether a place may name a constant where no
+binding has the name (`usesConstant`), whose root the body's entry gave its
 version. -/
 structure ActReads (σ : StateSetting) where
   names : List (String × String)
@@ -165,12 +165,12 @@ structure ActReads (σ : StateSetting) where
   key : Tree → Option KeyOffset := fun _ => none
   storage : Tree → Option SelectorCells := fun _ => none
   fixed : String → Bool := fun _ => false
-  constant : String → Option String := fun _ => none
+  constant : String → Bool := fun _ => false
 
 /-- The root a place's base names: the binding in scope, else the constant of
 that name, as a row finds its storage (`Rows.withPlace`). -/
 def ActReads.base {σ : StateSetting} (rd : ActReads σ) (x : String) : Option String :=
-  (List.lookup x rd.names).or (rd.constant x)
+  (List.lookup x rd.names).or (if rd.constant x then some (State.constRootName x) else none)
 
 theorem ActReads.base_bound {σ : StateSetting} {rd : ActReads σ} {x r : String} (scope : List.lookup x rd.names = some r) :
     rd.base x = some r := by
@@ -179,7 +179,7 @@ theorem ActReads.base_bound {σ : StateSetting} {rd : ActReads σ} {x r : String
   rfl
 
 theorem ActReads.base_cases {σ : StateSetting} {rd : ActReads σ} {x r : String} (base : rd.base x = some r) :
-    List.lookup x rd.names = some r ∨ List.lookup x rd.names = none ∧ rd.constant x = some r := by
+    List.lookup x rd.names = some r ∨ List.lookup x rd.names = none ∧ rd.constant x = true ∧ r = State.constRootName x := by
   unfold ActReads.base at base
   cases scope : List.lookup x rd.names with
   | some r' =>
@@ -187,7 +187,20 @@ theorem ActReads.base_cases {σ : StateSetting} {rd : ActReads σ} {x r : String
     exact .inl base
   | none =>
     rw [scope] at base
-    exact .inr ⟨rfl, base⟩
+    change (if rd.constant x then some (State.constRootName x) else none) = some r at base
+    split at base
+    · next known =>
+      cases base
+      exact .inr ⟨rfl, known, rfl⟩
+    · cases base
+
+/-- The root of a name that is not a constant's is the scope's. -/
+theorem ActReads.base_own {σ : StateSetting} {rd : ActReads σ} {x r : String} (base : rd.base x = some r)
+    (own : constantOfRoot r = none) : List.lookup x rd.names = some r := by
+  rcases rd.base_cases base with scope | ⟨_, _, rfl⟩
+  · exact scope
+  · rw [constantOfRoot_name] at own
+    cases own
 
 /-- A place as acts reach it: its root, the path below the root, and the
 name of the reference value it is reached through, where its first step
@@ -395,7 +408,7 @@ def atomActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tr
       (placeActs rd name fuel p).bind fun (as, q) =>
         match q.root, q.through with
         | some root, none =>
-          if q.path.isEmpty then some (as ++ [.read name root [], .write root [] .consumed (name ++ " consumed")], name)
+          if q.path.isEmpty && writableRoot root then some (as ++ [.read name root [], .write root [] .consumed (name ++ " consumed")], name)
           else none
         | _, _ => none
     | [p] =>

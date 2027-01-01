@@ -199,7 +199,7 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src 
 /-- A place that is the whole of a root, reached through no reference, is a
 binding's name alone. -/
 theorem whole_binding {q : PlaceAt} (place : placeActs rd tag fuel (.node "place" ps) = some (acts, q))
-    (direct : q.through = none) (whole : q.path = []) :
+    (direct : q.through = none) (whole : q.path = []) (own : ∀ r, q.root = some r → constantOfRoot r = none) :
     ∃ x b, ps = [.node "pbase" [.leaf x]] ∧ rd.names.lookup x.text = some b := by
   cases fuel with
   | zero => simp [placeActs] at place
@@ -223,7 +223,8 @@ theorem whole_binding {q : PlaceAt} (place : placeActs rd tag fuel (.node "place
           · obtain ⟨⟨_, _⟩, below, eq⟩ := Option.map_eq_some_iff.1 place
             cases eq
             exact absurd whole (stepsActs_some below)
-        · exact ⟨x, b, rfl, look⟩
+        · cases place
+          exact ⟨x, b, rfl, ActReads.base_own look (own b rfl)⟩
     · cases place
 
 /-- A scrutinee that moves a place names a binding. -/
@@ -241,9 +242,13 @@ theorem moved_binding {w : Tok} (kids : c.kids = [.node "atom" [.leaf w, .node "
     obtain ⟨⟨as, q⟩, place, atom⟩ := Option.bind_eq_some_iff.1 atom
     dsimp only at atom
     split at atom
-    · next direct =>
+    · next root rooted direct =>
       split at atom
-      · next empty => exact whole_binding place direct (List.isEmpty_iff.1 empty)
+      · next empty =>
+        obtain ⟨empty, own⟩ := Bool.and_eq_true_iff.1 empty
+        exact whole_binding place direct (List.isEmpty_iff.1 empty) fun r is => by
+          cases rooted.symm.trans is
+          exact writableRoot_iff.1 own
       · cases atom
     · cases atom
 

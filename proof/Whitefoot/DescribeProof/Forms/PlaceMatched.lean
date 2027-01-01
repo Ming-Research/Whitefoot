@@ -53,7 +53,7 @@ theorem place_scrutinee (is : ScrutineeOf c moved (.node "place" ps)) (measure :
         split at atom
         · next empty =>
           cases atom
-          have empty := List.isEmpty_iff.1 empty
+          have empty := List.isEmpty_iff.1 (Bool.and_eq_true_iff.1 empty).1
           exact ⟨rfl, n, as, q, .read tag root [], [.write root [] .consumed (tag ++ " consumed")], rfl, place,
             by simp [PlaceAt.reading, atRoot, empty], rfl, .inr ⟨rfl, root, _, atRoot, direct, empty, rfl⟩⟩
         · cases atom

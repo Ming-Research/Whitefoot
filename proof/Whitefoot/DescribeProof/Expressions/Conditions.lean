@@ -61,12 +61,13 @@ namespace Kernel
 
 namespace DescribeProof
 
-/-- Each name in scope is at the binding it stands for in the activation `act`,
-where a run admits a valuation at the arrival. -/
+/-- Each name in scope is at the binding it stands for in the activation `act`, and each
+constant at its own storage, where a run admits a valuation at the arrival. -/
 def NamesPlaced {σ : StateSetting} (names : List (String × String)) (act : ActId) (st : State σ) (a : ArrivalAt σ)
     (held : SValuation → Prop) : Prop :=
   ∀ v, held v → CoversUnder σ st a v →
-    ∀ x r, List.lookup x names = some r → a.place r = some (Place.binding act r)
+    (∀ x r, List.lookup x names = some r → a.place r = some (Place.binding act r)) ∧
+      ∀ c, a.place (State.constRootName c) = some ⟨.constant c, []⟩
 
 end DescribeProof
 

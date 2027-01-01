@@ -881,7 +881,7 @@ structure WalksMoved (prm : RowParams) (src : Source) (rd : ActReads σ) (root :
     MovedAmong root x → PlaceMoves prm src rd.names root b
   place : ∀ name p, Gives (placeActs rd name fuel p) fun x => (∃ x steps, p.kids = .node "pbase" [.leaf x] :: steps) ∧
     (MovedAmong root x.1 → PlaceMoves prm src rd.names root p) ∧
-      (x.2.through = none → x.2.path = [] → ∀ r, x.2.root = some r →
+      (x.2.through = none → x.2.path = [] → ∀ r, x.2.root = some r → constantOfRoot r = none →
         ∃ y : Tok, p.kids = [.node "pbase" [.leaf y]] ∧ List.lookup y.text rd.names = some r)
   steps : ∀ name j ss, Gives (stepsActs rd name fuel j ss) fun x =>
     (MovedAmong root x.1 → ∃ s ∈ ss, StepMoves prm src rd.names root s) ∧ (x.2 = [] → ss = [])
@@ -954,7 +954,8 @@ theorem walks_moved {rd : ActReads σ} (measure : rd.measure = measured? prm src
                 · cases List.mem_singleton.1 mem
                   rfl
               subst same
-              obtain ⟨y, base, at_⟩ := h.2.2 ht (List.isEmpty_iff.1 empty) _ hr
+              obtain ⟨empty, own⟩ := Bool.and_eq_true_iff.1 empty
+              obtain ⟨y, base, at_⟩ := h.2.2 ht (List.isEmpty_iff.1 empty) _ hr (writableRoot_iff.1 own)
               exact whole_moves kids base at_
           · exact gives_none
         · exact gives_none
@@ -1032,7 +1033,7 @@ theorem walks_moved {rd : ActReads σ} (measure : rd.measure = measured? prm src
     · unfold placeActs
       split
       · rename_i x steps kids
-        refine gives_bind (Q := fun r => List.lookup x.text rd.names = some r) (fun _ h => h) fun r named => ?_
+        refine gives_bind (Q := fun r => rd.base x.text = some r) (fun _ h => h) fun r named => ?_
         dsimp only
         split
         · rename_i s rest dropped
@@ -1063,9 +1064,9 @@ theorem walks_moved {rd : ActReads σ} (measure : rd.measure = measured? prm src
               · obtain ⟨t, mem, moves⟩ := h.1 m
                 exact ⟨x, _, kids, t, mem, moves⟩
               · cases h.2 none_
-          · refine gives_some ⟨⟨x, _, kids⟩, fun m => absurd m moved_nil, fun _ _ r' is => ⟨x, kids, ?_⟩⟩
+          · refine gives_some ⟨⟨x, _, kids⟩, fun m => absurd m moved_nil, fun _ _ r' is own => ⟨x, kids, ?_⟩⟩
             cases is
-            exact named
+            exact ActReads.base_own named own
       · exact gives_none
     · cases ss with
       | nil => unfold stepsActs; exact gives_some ⟨fun m => absurd m moved_nil, fun _ => rfl⟩

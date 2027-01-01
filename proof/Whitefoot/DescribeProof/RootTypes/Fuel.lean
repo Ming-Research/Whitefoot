@@ -145,7 +145,7 @@ theorem scrutinee_acts {prm : RowParams} {sp : SourceStateParams σ} {src : Sour
     · have h : ((placeActs rd name fuel p).bind fun (as, q) =>
           match q.root, q.through with
           | some root, none =>
-            if q.path.isEmpty then
+            if q.path.isEmpty && writableRoot root then
               some (as ++ [Act.read name root [], .write root [] .consumed (name ++ " consumed")], name)
             else none
           | _, _ => none) = some (acts, v) := by
@@ -160,7 +160,7 @@ theorem scrutinee_acts {prm : RowParams} {sp : SourceStateParams σ} {src : Sour
           cases h
           refine ⟨rfl, .inl ⟨as, q, .read name root [], (walks_more rd fuel).place _ _ _ hp, ?_, .inr ⟨root, ?_, rfl⟩⟩⟩
           · unfold PlaceAt.reading
-            rw [ht, hr, List.isEmpty_iff.1 whole] <;> rfl
+            rw [ht, hr, List.isEmpty_iff.1 (Bool.and_eq_true_iff.1 whole).1] <;> rfl
           · rw [← hr, ← ht]
         · cases h
       · cases h

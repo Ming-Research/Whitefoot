@@ -210,7 +210,7 @@ theorem move_evaluated (laws : StateLaws σ) (wf : st.WellFormed = true) {n : Tr
     rw [withAtom_move kids, withPlace_name scope]
   have acts_ : acts = [.read name r [], .write r [] .consumed (name ++ " consumed")] ∧ x = name := by
     rw [atomActs, kids] at gives
-    simp [placeActs_name scope] at gives
+    simp [placeActs_name scope, writableRoot, constantOfRoot_own named] at gives
     exact ⟨gives.1.symm, gives.2.symm⟩
   obtain ⟨rfl, rfl⟩ := acts_
   rw [walk] at row ⊢

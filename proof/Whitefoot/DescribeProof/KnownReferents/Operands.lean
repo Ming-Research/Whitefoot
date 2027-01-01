@@ -62,7 +62,7 @@ structure RowNames (sp : SourceStateParams σ) (f : SourceFn) (q : SPos) (m : Pa
   place : ∀ r rp, rd.place r = some rp → ¬(sourceFixes sp f).Whole rp.root
   measure : ∀ p b how, rd.measure p = some (b, how) → ∃ s, p.kids = b.kids ++ [s] ∧ isReferentStep s = false
   fixed : ∀ r, (sourceFixes sp f).Whole r → rd.fixed r = true
-  constants : ∀ x r, rd.constant x = some r → RootsMade.PlainRoot r ∧ ¬(sourceFixes sp f).Whole r
+  constants : ∀ x, rd.constant x = true → ¬(sourceFixes sp f).Whole (State.constRootName x)
 
 theorem RowNames.scope (w : RowNames sp f q m rd) {y : String} (source : y.toList.head? ≠ some '#') :
     rd.names.lookup y = (scopeAt f q).lookup y := by
@@ -114,9 +114,9 @@ theorem source_path (w : RowNames sp f q m rd) (seen : Seen f q (m.written p))
   intro x steps hk
   obtain ⟨_, prods, shape, plain⟩ := place_shape w.atoms (seen.derived.imp fun _ h => h.fit) hk
   refine ⟨fun r hr known => ?_, seen_offsets w.atoms seen hk⟩
-  rcases ActReads.base_cases hr with hr | ⟨_, constant⟩
+  rcases ActReads.base_cases hr with hr | ⟨_, constant, rfl⟩
   rotate_left
-  · exact absurd known (w.constants _ _ constant).2
+  · exact absurd known (w.constants _ constant)
   obtain ⟨R, points⟩ := known
   replace hr := (w.scope plain).symm.trans hr
   rcases use with use | ⟨on, one⟩
@@ -152,9 +152,9 @@ theorem held_path (w : RowNames sp f q m rd) {a : Tree} (held : m.held.lookup x.
   intro y ss hk
   cases hk
   refine ⟨fun r hr known => ?_, fun s hs => by cases hs⟩
-  rcases ActReads.base_cases hr with hr | ⟨_, constant⟩
+  rcases ActReads.base_cases hr with hr | ⟨_, constant, rfl⟩
   rotate_left
-  · exact absurd known (w.constants _ _ constant).2
+  · exact absurd known (w.constants _ constant)
   replace hr := (w.names _).symm.trans hr
   rw [RootTypes.lookup_append] at hr
   unfold PartMove.names at hr
@@ -178,9 +178,9 @@ theorem read_input (w : RowNames sp f q m rd) (seen : Seen f q (m.written p)) (i
 their input conditions. -/
 theorem source_inputs (w : RowNames sp f q m rd) : Inputs (sourceFixes sp f) rd (Operand f q m) := by
   refine ⟨w.refers, w.place, fun x r hr => ?_, w.measure, w.fixed, ?_, ?_, ?_⟩
-  · rcases ActReads.base_cases hr with hr | ⟨_, constant⟩
+  · rcases ActReads.base_cases hr with hr | ⟨_, _, rfl⟩
     rotate_left
-    · exact (w.constants _ _ constant).1
+    · exact .inr ⟨x, rfl⟩
     replace hr := (w.names _).symm.trans hr
     rw [RootTypes.lookup_append] at hr
     unfold PartMove.names at hr

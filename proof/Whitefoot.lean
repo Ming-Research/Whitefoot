@@ -3452,6 +3452,7 @@ public import Whitefoot.DescribeProof.Expressions.LengthsCounted
 public import Whitefoot.DescribeProof.Expressions.MeasureTypes
 public import Whitefoot.DescribeProof.Expressions.PlaceMeasures
 public import Whitefoot.DescribeProof.Expressions.PlacesNext
+public import Whitefoot.DescribeProof.Expressions.Bases
 public import Whitefoot.DescribeProof.Expressions.BeginResolution
 public import Whitefoot.DescribeProof.Expressions.ResolutionWalk
 public import Whitefoot.DescribeProof.Expressions.WaitingEdge

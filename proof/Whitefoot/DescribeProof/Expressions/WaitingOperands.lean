@@ -133,7 +133,7 @@ theorem walks_quiet (rd : ActReads σ) (ordinary : Ordinary rd) : ∀ fuel, Walk
         rw [size, atomActs] at moved
         rw [show (Tree.node "atom" [.leaf o, .node pr [.node "pbase" [.leaf t]]]).kids =
           [.leaf o, .node pr [.node "pbase" [.leaf t]]] from rfl] at moved
-        simp [placeActs_name scope] at moved
+        simp [placeActs_name scope, writableRoot, constantOfRoot_own (ordinary _ _ scope)] at moved
         change Quiet as
         rw [← moved.1]
         exact quiet_cons rfl (quiet_one (by simp [allowed, ordinary _ _ scope]))

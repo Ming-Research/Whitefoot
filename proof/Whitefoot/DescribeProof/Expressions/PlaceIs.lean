@@ -287,11 +287,11 @@ typed value, that the setting takes the steps, and that acceptance settled them.
 structure OwnBase (σ : StateSetting) (prm : RowParams) (source : Source) (act : ActId) (r : String) (steps : List Tree)
     (path : SPath) (st : State σ) (a : ArrivalAt σ) (v : SValuation) (ver : String) (base : σ.Ty) (w : Owned) : Prop where
   own : st.formal? r = none
-  direct : referentBinding r = none
+  direct : RootsMade.PlainRoot r
   version : st.rootVer r = some ver
   type : st.tyOf ver = some base
-  placed : v.place r = some (Place.binding act r)
-  here : ownedAt a.store (Place.binding act r) = some w
+  placed : v.place r = some (rootPlace act r)
+  here : ownedAt a.store (rootPlace act r) = some w
   typed : σ.typed w base = true
   selects : StepsSelected prm source σ base steps
   leads : (pathTy σ base path).isSome = true
@@ -371,16 +371,16 @@ def PlaceThere (s : Store) (p : Place) : Prop := s.placeExists p = true ∨ ∃ 
 been moved from, a place that is there and starts from it is the root itself. -/
 theorem StepsSay.whole {σ : StateSetting} {prm : RowParams} {source : Source} {act : ActId} {r : String}
     {steps : List Tree} {path : SPath} {st : State σ} {a : ArrivalAt σ} {v : SValuation} {kp : KeyedPlace}
-    (says : StepsSay prm source { place := Place.binding act r } steps path st a v kp)
-    (there : PlaceThere a.store kp.place) (empty : ownedAt a.store (Place.binding act r) = none) :
-    path = [] ∧ kp.place = Place.binding act r := by
+    (says : StepsSay prm source { place := rootPlace act r } steps path st a v kp)
+    (there : PlaceThere a.store kp.place) (empty : ownedAt a.store (rootPlace act r) = none) :
+    path = [] ∧ kp.place = rootPlace act r := by
   obtain ⟨_, more, place, whole, _⟩ := says
   rw [place] at there
   have none_ : more = [] := by
     cases more with
     | nil => rfl
     | cons i rest =>
-      obtain ⟨w, here⟩ : ∃ w, a.store.get? (Place.binding act r) = some (.owned w) := by
+      obtain ⟨w, here⟩ : ∃ w, a.store.get? (rootPlace act r) = some (.owned w) := by
         rcases there with there | ⟨u, got⟩
         · exact RowLastBinding.owned_prefix (p := i :: rest) there 0 (Nat.zero_lt_succ _)
         · obtain ⟨w, here, _⟩ := rel_get?_owned got
@@ -396,9 +396,9 @@ theorem Reached.is (laws : StateLaws (R.setting src)) {prm : RowParams}
     {at_ : PlaceAt} {steps : List Tree} {st : State (R.setting src)} (well : st.WellFormed = true)
     {a : ArrivalAt (R.setting src)} {v : SValuation} (covers : CoversUnder (R.setting src) st a v) {kp : KeyedPlace}
     (says : Reached prm source act at_ steps st a v kp) (there : PlaceThere a.store kp.place)
-    (root_ : at_.through = none → ∀ r, at_.root = some r → st.formal? r = none ∧ referentBinding r = none ∧
-      (st.rootVer r).isSome = true ∧ v.place r = some (Place.binding act r))
-    (direct : at_.through = none → ∀ r, at_.root = some r → ∀ w, ownedAt a.store (Place.binding act r) = some w →
+    (root_ : at_.through = none → ∀ r, at_.root = some r → st.formal? r = none ∧ RootsMade.PlainRoot r ∧
+      (st.rootVer r).isSome = true ∧ v.place r = some (rootPlace act r))
+    (direct : at_.through = none → ∀ r, at_.root = some r → ∀ w, ownedAt a.store (rootPlace act r) = some w →
       ∃ ver base, OwnBase (R.setting src) prm source act r steps at_.path st a v ver base w)
     (through : ∀ ref h, at_.through = some ref → contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h →
       ∃ refTy ty, RefBase (R.setting src) prm source at_ ref steps st a v h refTy ty) : at_.Is st a v kp.place := by
@@ -417,7 +417,7 @@ theorem Reached.is (laws : StateLaws (R.setting src)) {prm : RowParams}
       exact is_through laws well covers content base.type base.refers base.valid base.selected base.kept base.there base.paths selected got
         (fun t one => base.alike t _ u one selected got) fun t one other => ⟨base.address t _ u one other selected got, base.within t one other⟩
   rcases says with ⟨r, none_, root, says⟩ | ⟨ref, goes, ⟨p, ks, content, says⟩ | ⟨b, es, ks, content, says⟩⟩
-  · cases empty : ownedAt a.store (Place.binding act r) with
+  · cases empty : ownedAt a.store (rootPlace act r) with
     | none =>
       obtain ⟨own, plain, version, placed⟩ := root_ none_ r root
       obtain ⟨ver, at_ver⟩ := Option.isSome_iff_exists.1 version
@@ -427,7 +427,7 @@ theorem Reached.is (laws : StateLaws (R.setting src)) {prm : RowParams}
         cases root'
         refine ⟨?_, fun _ => plain⟩
         rw [path, place]
-        show placeAtPath (R.setting src) st v r [] = some (Place.binding act r)
+        show placeAtPath (R.setting src) st v r [] = some (rootPlace act r)
         unfold placeAtPath
         rw [placed, at_ver]
         dsimp only

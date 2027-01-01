@@ -190,7 +190,7 @@ theorem moved_name {fuel : Nat} {name x : String} {o : Tok} {p : Tree} {acts : L
     have h : ((placeActs rd name fuel p).bind fun (as, q) =>
         match q.root, q.through with
         | some root, none =>
-          if q.path.isEmpty then
+          if q.path.isEmpty && writableRoot root then
             some (as ++ [Act.read name root [], .write root [] .consumed (name ++ " consumed")], name)
           else none
         | _, _ => none) = some (acts, x) := by
@@ -202,7 +202,8 @@ theorem moved_name {fuel : Nat} {name x : String} {o : Tok} {p : Tree} {acts : L
     · next root rooted direct =>
       split at h
       · next whole =>
-        have whole := List.isEmpty_iff.1 whole
+        have own := writableRoot_iff.1 (Bool.and_eq_true_iff.1 whole).2
+        have whole := List.isEmpty_iff.1 (Bool.and_eq_true_iff.1 whole).1
         cases fuel with
         | zero =>
           unfold placeActs at found
@@ -232,7 +233,9 @@ theorem moved_name {fuel : Nat} {name x : String} {o : Tok} {p : Tree} {acts : L
                 | node pr ks =>
                   have kids : ks = [.node "pbase" [.leaf t]] := kids
                   subst kids
-                  exact ⟨pr, t, r, fuel, rfl, rfl, scope⟩
+                  cases found
+                  cases rooted
+                  exact ⟨pr, t, r, fuel, rfl, rfl, ActReads.base_own scope own⟩
           · cases found
       · cases h
     · cases h

@@ -62,12 +62,13 @@ def PlaceAt.paths (q : PlaceAt) : List ActPath :=
 
 /-- A place as the acts reach it is the storage `p`: the root's path selects
 it, and so does the one target the reference has, whichever the code knows. A
-place reached through no reference is of a binding of the function's own, and
+place reached through no reference is of a binding of the function's own or of a
+constant, and
 the reference another is reached through is valid at the arrival and resolves
 in its store [REF-2]. The walk that found the place says so of the reference:
 it read the binding, or an act of the walk made the value. -/
 def PlaceAt.Is (q : PlaceAt) (st : State σ) (a : ArrivalAt σ) (v : SValuation) (p : Place) : Prop :=
-  (∀ r, q.root = some r → placeUnder σ st v r q.path = some p ∧ (q.through = none → referentBinding r = none)) ∧
+  (∀ r, q.root = some r → placeUnder σ st v r q.path = some p ∧ (q.through = none → referentBinding r = none ∨ ∃ c, r = State.constRootName c)) ∧
     ∀ ref, q.through = some ref → (∃ t,
       (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
         throughPlace σ st v a.store ref t q.path = some p) ∧
@@ -147,7 +148,7 @@ theorem PlaceAt.Reads.written {q : PlaceAt} {st : State σ} {a : ArrivalAt σ} {
     have mem : t ∈ st.targetsOf st.nodes.length ref :=
       (List.mem_filter.1 (found.one.symm ▸ List.mem_singleton.2 rfl :
         t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)))).1
-    have ordinary := (formed.1.1.1.2 t mem).2.2
+    have ordinary := RefTarget.written_writable (formed.1.1.1.2 t mem).2.2
     rw [number] at ordinary
     cases ordinary
 
@@ -185,7 +186,7 @@ def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
     let rd : ActReads σ :=
       { names := scopeAt f pt.pos, referent := referentAt f pt.pos, place := selectedReferent (prm.storage src) f pt.pos,
         litTy := sp.litTy, exprTy := sp.exprTy f pt.pos, measure := measured? prm src, key := prm.key src, storage := prm.storage src,
-        fixed := knownReference f, constant := constantRoots σ prm src f }
+        fixed := knownReference f, constant := usesConstant σ prm src f }
     (s, rd, fuel, pt.pos, id) ::
       ((heldMoves prm src f pt.pos (SPt.of pt).phase).map fun m =>
         (m.stmt, { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) },

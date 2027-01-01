@@ -191,7 +191,7 @@ structure PlaceNeeds (K : Walking (R.setting src) Q f.readAct E) (rd : ActReads 
   past : ∀ r, BasePast K rd T name r acts later at_ target st b held
   /-- The same of the base of the run a range step forms, that run, and its elements. -/
   run : ∀ x above step rest r run fuel bs q ls lo us hi ty made form tail,
-    p.kids = .node "pbase" [.leaf x] :: (above ++ step :: rest) → List.lookup x.text rd.names = some r →
+    p.kids = .node "pbase" [.leaf x] :: (above ++ step :: rest) → rd.base x.text = some r →
     runBorrow? (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [step])) = some run →
     RunActsOf rd (name ++ " run") fuel run (borrowOf (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [step])))
       bs q ls lo us hi ty made form →
@@ -214,7 +214,7 @@ structure PlaceNeeds (K : Walking (R.setting src) Q f.readAct E) (rd : ActReads 
 /-- A place below what its binding refers to. -/
 theorem referent_taken (given : OperandPremises env start received m prior s f K fn rd q written) {n : Nat}
     (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n) {x r name : String}
-    (scope : List.lookup x rd.names = some r) {k0 : Tree} {t : Tok} {mid : List Tree} (kids : k0.kids = [.leaf t])
+    (scope : rd.base x = some r) {k0 : Tree} {t : Tok} {mid : List Tree} (kids : k0.kids = [.leaf t])
     {fuel' : Nat} {as : List (Act (R.setting src))} {at_ : PlaceAt}
     (gives : stepsActs rd name fuel' 0 mid = some (as, at_.path)) (through : at_.through = some (name ++ " reference"))
     (typed : ∀ k ∈ mid, ∀ a ∈ k.kids, a.prod = "atom" → ((q, written (atomExpr a)) ∈ typedExprs fn ∧ RowOrigin R src f fn rd q written a))
@@ -223,14 +223,14 @@ theorem referent_taken (given : OperandPremises env start received m prior s f K
     (placed : NamesPlaced rd.names f.readAct st b held)
     (past : BasePast K rd (TypedAt fn q written) name r (.read (name ++ " reference") r [] :: as) later at_ target st b held)
     (stands : K.Stands (withSteps (R.params src) (R.source src) f.readAct rd.names fuel
-      { place := Place.binding f.readAct r } (k0 :: mid) k) acc st b) :
+      { place := rootPlace f.readAct r } (k0 :: mid) k) acc st b) :
     Evaluated K (withSteps (R.params src) (R.source src) f.readAct rd.names fuel
-      { place := Place.binding f.readAct r } (k0 :: mid)) k (.read (name ++ " reference") r [] :: as)
+      { place := rootPlace f.readAct r } (k0 :: mid)) k (.read (name ++ " reference") r [] :: as)
       (Reached (R.params src) (R.source src) f.readAct at_ mid) Eq target acc st b held := by
   obtain ⟨w, permits, prem⟩ := given.premises
   cases fuel with
   | zero =>
-    have walk : (withSteps (R.params src) (R.source src) f.readAct rd.names 0 { place := Place.binding f.readAct r }
+    have walk : (withSteps (R.params src) (R.source src) f.readAct rd.names 0 { place := rootPlace f.readAct r }
         (k0 :: mid) : (KeyedPlace → Row Q) → Row Q) = fun _ => .outside "a place nested deeper than its tokens" :=
       funext fun k => withSteps_zero _ _ k
     rw [walk]
@@ -239,8 +239,8 @@ theorem referent_taken (given : OperandPremises env start received m prior s f K
   let more : Held → (KeyedPlace → Row Q) → Row Q := fun h k =>
     afterReferent (R.params src) (R.source src) f.readAct rd.names fuel mid h k
   have walk : (withSteps (R.params src) (R.source src) f.readAct rd.names (fuel + 1)
-      { place := Place.binding f.readAct r } (k0 :: mid) : (KeyedPlace → Row Q) → Row Q) =
-      fun k => .read (Place.binding f.readAct r) fun h => more h k := funext fun k => withSteps_referent kids fuel _ mid k
+      { place := rootPlace f.readAct r } (k0 :: mid) : (KeyedPlace → Row Q) → Row Q) =
+      fun k => .read (rootPlace f.readAct r) fun h => more h k := funext fun k => withSteps_referent kids fuel _ mid k
   rw [walk] at stands ⊢
   have edge_ : K.Edge ([.read (name ++ " reference") r []] ++ (as ++ later)) st b held := edge
   have rootless : Formed.Rootless ([.read (name ++ " reference") r []] : List (Act (R.setting src))) :=
@@ -309,7 +309,7 @@ theorem place_taken (given : OperandPremises env start received m prior s f K fn
   rw [tail_]
   have walk : (withPlace (R.params src) (R.source src) f.readAct rd.names (fuel + 1) p :
       (KeyedPlace → Row Q) → Row Q) = withSteps (R.params src) (R.source src) f.readAct rd.names fuel
-        { place := Place.binding f.readAct r } steps := funext fun k => withPlace_steps kids scope fuel k
+        { place := rootPlace f.readAct r } steps := funext fun k => withPlace_steps kids (given.based.starts scope f.readAct) fuel k
   rw [walk] at stands ⊢
   rcases cases_ with ⟨fl, gives, root, direct, _⟩ | ⟨t, s0, rest, as, rfl, one, gives, rfl, _, through, _⟩ |
     ⟨above, step, rest, run, as, made, tail, rfl, plain, range, borrows, formed, gives, rfl, root, through, _⟩
@@ -374,9 +374,9 @@ theorem place_taken (given : OperandPremises env start received m prior s f K fn
       · have none_ := plain step' (by rw [is_]; exact List.mem_append_right _ List.mem_cons_self)
         rw [range'] at none_
         cases none_
-    have walk1 : (withSteps (R.params src) (R.source src) f.readAct rd.names fuel { place := Place.binding f.readAct r }
+    have walk1 : (withSteps (R.params src) (R.source src) f.readAct rd.names fuel { place := rootPlace f.readAct r }
         (above ++ run.step :: rest) : (KeyedPlace → Row Q) → Row Q) = fun k =>
-        withBase (R.params src) (R.source src) f.readAct rd.names (Place.binding f.readAct r) fuel above
+        withBase (R.params src) (R.source src) f.readAct rd.names (rootPlace f.readAct r) fuel above
           (withRanged (R.params src) (R.source src) f.readAct rd.names run.step rest k) :=
       funext fun k => withSteps_ranged baseParts.steps ends rest _ k fuel
     rw [walk1] at stands ⊢
@@ -584,9 +584,9 @@ theorem run_taken (given : OperandPremises env start received m prior s f K fn r
         rw [← whole]
         exact found
       have walk : (withRunOf (R.params src) (R.source src) f.readAct rd.names (fuel + 2) run : (Held → Row Q) → Row Q) =
-          fun k => withBase (R.params src) (R.source src) f.readAct rd.names (Place.binding f.readAct r) fuel steps
+          fun k => withBase (R.params src) (R.source src) f.readAct rd.names (rootPlace f.readAct r) fuel steps
             fun h => withEnds (R.params src) (R.source src) f.readAct rd.names (fuel + 1) run.step run.lo run.hi k h.1 :=
-        funext fun k => withRunOf_base borrows baseParts.steps scope fuel k
+        funext fun k => withRunOf_base borrows baseParts.steps (given.based.starts scope f.readAct) fuel k
       rw [walk] at stands ⊢
       obtain ⟨typed, _⟩ := walkedOn_steps given basePlace (.of_walked basePlace baseTyped baseOrigin) kids
       refine (base_taken given atoms (by omega) scope baseParts typed edge0 placed (needs.base.past r) stands).bind_late

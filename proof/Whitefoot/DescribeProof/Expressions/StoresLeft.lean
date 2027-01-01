@@ -106,11 +106,11 @@ theorem one {act : Act σ} (h : Empties names act) : EmptiesAll names [act] := c
 
 end EmptiesAll
 
-/-- A place found with no reference, below a root the acts know, has the root of a name
-of the scope. -/
+/-- A place found with no reference, below a root the acts know, has the root a name
+stands for. -/
 theorem direct_root {rd : ActReads σ} {fuel : Nat} {name root : String} {p : Tree} {acts : List (Act σ)} {q : PlaceAt}
     (gives : placeActs rd name fuel p = some (acts, q)) (direct : q.through = none) (known : q.root = some root) :
-    ∃ x, List.lookup x rd.names = some root := by
+    ∃ x, rd.base x = some root := by
   cases fuel with
   | zero => unfold placeActs at gives; cases gives
   | succ fuel =>
@@ -212,7 +212,7 @@ theorem operands_empty (rd : ActReads σ) : ∀ fuel, WalksEmpty rd fuel
       · exact gives_none
       · rename_i o p _
         have both : Gives (placeActs rd name fuel p) fun x => EmptiesAll rd.names x.1 ∧
-            ∀ root, x.2.root = some root → x.2.through = none → ∃ y, List.lookup y rd.names = some root :=
+            ∀ root, x.2.root = some root → x.2.through = none → ∃ y, rd.base y = some root :=
           fun x eq => ⟨ih.place _ _ x eq, fun root known direct => direct_root (q := x.2) eq direct known⟩
         refine gives_bind both fun ⟨_, q⟩ h => ?_
         obtain ⟨h, scope⟩ := h
@@ -220,7 +220,9 @@ theorem operands_empty (rd : ActReads σ) : ∀ fuel, WalksEmpty rd fuel
         split
         · rename_i root known direct
           split
-          · obtain ⟨y, scope⟩ := scope root known direct
+          · next whole =>
+            obtain ⟨y, scope⟩ := scope root known direct
+            have scope := ActReads.base_own scope (writableRoot_iff.1 (Bool.and_eq_true_iff.1 whole).2)
             exact gives_some (h.append (.cons (leaves rfl rfl) (.one ⟨rfl, .inr ⟨y, root, _, scope, rfl⟩⟩)))
           · exact gives_none
         · exact gives_none

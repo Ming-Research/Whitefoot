@@ -465,11 +465,21 @@ theorem withSteps_ranged {above : List Tree} (base : BaseSteps above) {s lo hi :
           rw [less]
           exact withSteps_range range rest k _ q
 
-theorem withPlace_steps {p : Tree} {x : Tok} {steps : List Tree} {r : String}
-    (kids : p.kids = .node "pbase" [.leaf x] :: steps) (scope : List.lookup x.text names = some r) (fuel : Nat)
+/-- The row of a place whose name is `x` starts at `p`: the binding the name has in scope,
+or else the storage of the constant of that name. -/
+def Starts (prm : RowParams) (source : Source) (act : ActId) (names : List (String × String)) (x : String)
+    (p : Place) : Prop :=
+  (∃ r, List.lookup x names = some r ∧ p = Place.binding act r) ∨
+    List.lookup x names = none ∧ (prm.constant source x).isSome = true ∧ p = ⟨.constant x, []⟩
+
+theorem withPlace_steps {p : Tree} {x : Tok} {steps : List Tree} {from_ : Place}
+    (kids : p.kids = .node "pbase" [.leaf x] :: steps) (scope : Starts prm source act names x.text from_) (fuel : Nat)
     (k : KeyedPlace → Row Q) : withPlace prm source act names (fuel + 1) p k =
-      withSteps prm source act names fuel { place := Place.binding act r } steps k := by
-  simp only [withPlace, kids, scope]
+      withSteps prm source act names fuel { place := from_ } steps k := by
+  rcases scope with ⟨r, scope, rfl⟩ | ⟨free, known, rfl⟩
+  · simp only [withPlace, kids, scope]
+  · obtain ⟨w, known⟩ := Option.isSome_iff_exists.1 known
+    simp only [withPlace, kids, free, known]
 
 theorem withPlace_zero (p : Tree) (k : KeyedPlace → Row Q) :
     withPlace prm source act names 0 p k = .outside "a place nested deeper than its tokens" := by
@@ -488,11 +498,11 @@ theorem withRangeStep_ends {s lo hi : Tree} (range : RunStep s lo hi) (fuel : Na
   rw [withRangeStep, range.ends] <;> rfl
 
 /-- The row of a borrowed run walks its base and then its endpoints. -/
-theorem withRunOf_base {pr : String} {x : Tok} {above : List Tree} {s : Tree} {run : RunBorrow} {r : String}
+theorem withRunOf_base {pr : String} {x : Tok} {above : List Tree} {s : Tree} {run : RunBorrow} {from_ : Place}
     (borrows : runBorrow? (.node pr ((.node "pbase" [.leaf x] :: above) ++ [s])) = some run) (base : BaseSteps above)
-    (scope : List.lookup x.text names = some r) (fuel : Nat) (k : Held → Row Q) :
+    (scope : Starts prm source act names x.text from_) (fuel : Nat) (k : Held → Row Q) :
     withRunOf prm source act names (fuel + 2) run k =
-      withBase prm source act names (Place.binding act r) fuel above
+      withBase prm source act names from_ fuel above
         fun h => withEnds prm source act names (fuel + 1) run.step run.lo run.hi k h.1 := by
   obtain ⟨_, _, is, holds⟩ := run_borrow_parts borrows
   have front : (Tree.node pr ((.node "pbase" [.leaf x] :: above) ++ [s])).kids.dropLast =
@@ -505,7 +515,7 @@ theorem withRunOf_base {pr : String} {x : Tok} {above : List Tree} {s : Tree} {r
   have whole : run.holder = none → (withPlace prm source act names (fuel + 1)
       (run.holder.getD (.node pr (.node "pbase" [.leaf x] :: above))) fun q => withRunBase run.holder.isSome q fun base =>
         withEnds prm source act names (fuel + 1) run.step run.lo run.hi k base) =
-      withSteps prm source act names fuel { place := Place.binding act r } above fun q =>
+      withSteps prm source act names fuel { place := from_ } above fun q =>
         withEnds prm source act names (fuel + 1) run.step run.lo run.hi k q.borrowed := by
     intro none_
     rw [none_]

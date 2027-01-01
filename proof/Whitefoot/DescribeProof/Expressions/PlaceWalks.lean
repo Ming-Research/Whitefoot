@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.Expressions.Bases
 public import Whitefoot.DescribeProof.Expressions.PlaceRows
 public import Whitefoot.DescribeProof.Expressions.PlaceOffsets
 public import Whitefoot.DescribeProof.Expressions.Atoms
@@ -183,7 +184,7 @@ below its binding, below the reference it goes through, or below the run that na
 def Reached (prm : RowParams) (source : Source) (act : ActId) (at_ : PlaceAt) (steps : List Tree) :
     Says (R.setting src) KeyedPlace := fun st b v kp =>
   (∃ r, at_.through = none ∧ at_.root = some r ∧
-      StepsSay prm source { place := Place.binding act r } steps at_.path st b v kp) ∨
+      StepsSay prm source { place := rootPlace act r } steps at_.path st b v kp) ∨
     ∃ ref, at_.through = some ref ∧
       ((∃ p ks, contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.ref p ks) ∧
           StepsSay prm source { place := p, keys := ks } steps at_.path st b v kp) ∨
@@ -387,19 +388,19 @@ theorem walkedOn_steps (given : OperandPremises env start received m prior s f K
 
 /-- The walk reads the whole of a binding, which its act names. -/
 theorem binding_read (given : OperandPremises env start received m prior s f K fn rd q written) {x r name : String}
-    (scope : List.lookup x rd.names = some r) {later : List (Act (R.setting src))} {st : State (R.setting src)}
+    (scope : rd.base x = some r) {later : List (Act (R.setting src))} {st : State (R.setting src)}
     {b : ArrivalAt (R.setting src)} {held : SValuation → Prop} {acc : List RowEvent} {k : Held → Row Q}
     {target : List ActPath} (edge : K.Edge ([.read name r []] ++ later) st b held)
     (placed : NamesPlaced rd.names f.readAct st b held)
-    (stands : K.Stands (.read (Place.binding f.readAct r) k) acc st b) :
-    Evaluated K (fun k => .read (Place.binding f.readAct r) k) k [.read name r []]
+    (stands : K.Stands (.read (rootPlace f.readAct r) k) acc st b) :
+    Evaluated K (fun k => .read (rootPlace f.readAct r) k) k [.read name r []]
       (fun st _ v h => contentIn (evalAll (R.setting src) v st) (st.canon name) = some h) (Alike E) target acc st b
       held := by
   obtain ⟨w, permits, prem⟩ := given.premises
   obtain ⟨tree, top, listed⟩ := given.reads
   have next := (given.edge edge).next
   obtain ⟨wf, formed⟩ := next.formed prem.accepts prem.reads prem.laws
-  have own := (next.named prem.accepts prem.reads prem.laws given.fn_ listed scope).1
+  have own := (next.based prem.accepts prem.reads prem.laws given.based scope).1
   have formed : (Act.read (σ := R.setting src) name r []).formedIn st = true := by
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     exact formed.1
@@ -411,10 +412,11 @@ theorem binding_read (given : OperandPremises env start received m prior s f K f
   refine .read stands ?_ fun old there valid => ?_
   · exact (readPlace_named prem.laws (readable_of_wf wf) new (Option.isNone_iff_eq_none.mp alias_)
       (ne_entry_of_made made) r []).spec.kept.roots
-  · rw [K.own r] at there
+  · rw [K.stays] at there valid
     obtain ⟨taken, holds⟩ := named_after (prior := held) fun u ⟨v, before, first, _⟩ covers =>
-      whole_named prem.laws wf formed own at_ covers (placed v before first x r scope) there
-        (valid r [] (K.own r) ⟨ver, StateProof.mem_of_lookup _ at_⟩ (placed v before first x r scope))
+      have here := placed.base given.based before first scope
+      whole_named prem.laws wf formed own at_ covers here there (given.base_valid next before scope here fun below is =>
+        valid r below is ⟨ver, StateProof.mem_of_lookup _ at_⟩)
     exact ⟨_, taken, fun u out _ => (holds u out).1⟩
 
 /-- The source types the expression the atom is at the position. -/
@@ -465,7 +467,7 @@ theorem left_below (fuel : Nat) (h : Held) : leftBelow fuel h ≤ fuel := by
 binding refers to, `past` says of the acts what the stop asks. -/
 theorem base_taken (given : OperandPremises env start received m prior s f K fn rd q written) {n : Nat}
     (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n) {x r name : String}
-    (scope : List.lookup x rd.names = some r) {above : List Tree} {acts : List (Act (R.setting src))} {at_ : PlaceAt}
+    (scope : rd.base x = some r) {above : List Tree} {acts : List (Act (R.setting src))} {at_ : PlaceAt}
     (parts : BaseActs rd name r above acts at_)
     (typed : ∀ k ∈ above, ∀ a ∈ k.kids, a.prod = "atom" → ((q, written (atomExpr a)) ∈ typedExprs fn ∧ RowOrigin R src f fn rd q written a))
     {later st b held acc} {J : Held × Nat → Row Q} {target : List ActPath} (edge : K.Edge (acts ++ later) st b held)
@@ -479,15 +481,15 @@ theorem base_taken (given : OperandPremises env start received m prior s f K fn 
           ((st.applyAll [.read (name ++ " reference") r []]).canon (name ++ " reference")) =
             some (.range base es ks)) →
       ElementPast rd (TypedAt fn q written) es as at_.path (st.applyAll [.read (name ++ " reference") r []]) c out target)
-    (stands : K.Stands (withBase (R.params src) (R.source src) f.readAct rd.names (Place.binding f.readAct r) fuel above J)
+    (stands : K.Stands (withBase (R.params src) (R.source src) f.readAct rd.names (rootPlace f.readAct r) fuel above J)
       acc st b) :
-    Evaluated K (withBase (R.params src) (R.source src) f.readAct rd.names (Place.binding f.readAct r) fuel above) J acts
+    Evaluated K (withBase (R.params src) (R.source src) f.readAct rd.names (rootPlace f.readAct r) fuel above) J acts
       (fun st b v h => BaseSays (R.params src) (R.source src) f.readAct at_ above st b v h.1)
       (fun x y => Alike E x.1 y.1 ∧ x.2 = y.2 ∧ x.2 ≤ fuel) target acc st b held := by
   obtain ⟨w, permits, prem⟩ := given.premises
   cases fuel with
   | zero =>
-    have walk : (withBase (R.params src) (R.source src) f.readAct rd.names (Place.binding f.readAct r) 0 above :
+    have walk : (withBase (R.params src) (R.source src) f.readAct rd.names (rootPlace f.readAct r) 0 above :
         (Held × Nat → Row Q) → Row Q) = fun _ => .outside "a place nested deeper than its tokens" := rfl
     rw [walk]
     exact .outside (by decide +kernel)
@@ -506,20 +508,20 @@ theorem base_taken (given : OperandPremises env start received m prior s f K fn 
           injection gives with one two
           exact ⟨one.symm, two.symm⟩
       obtain ⟨rfl, path⟩ := none_
-      have walk : (withBase (R.params src) (R.source src) f.readAct rd.names (Place.binding f.readAct r) (fuel + 1) [] :
-          (Held × Nat → Row Q) → Row Q) = fun J => J (.ref (Place.binding f.readAct r) [], fuel) := rfl
+      have walk : (withBase (R.params src) (R.source src) f.readAct rd.names (rootPlace f.readAct r) (fuel + 1) [] :
+          (Held × Nat → Row Q) → Row Q) = fun J => J (.ref (rootPlace f.readAct r) [], fuel) := rfl
       rw [walk] at stands ⊢
       exact .here stands ⟨.refl _, rfl, Nat.le_succ _⟩ (.nil _ _ _) rfl fun v _ _ =>
-        .inr ⟨{ place := Place.binding f.readAct r }, rfl, .inl ⟨r, direct, root, rfl, [],
+        .inr ⟨{ place := rootPlace f.readAct r }, rfl, .inl ⟨r, direct, root, rfl, [],
           by rw [List.append_nil], fun _ => path, fun _ _ => ⟨path, rfl⟩,
           fun x mem => by rw [path] at mem; cases mem⟩⟩
     | cons k mid =>
       have no : ¬ isReferentStep k = true := by
         rw [(steps_shapes gives k List.mem_cons_self).not_referent]
         decide
-      have walk : (withBase (R.params src) (R.source src) f.readAct rd.names (Place.binding f.readAct r) (fuel + 1)
+      have walk : (withBase (R.params src) (R.source src) f.readAct rd.names (rootPlace f.readAct r) (fuel + 1)
           (k :: mid) : (Held × Nat → Row Q) → Row Q) = fun J =>
-          withSteps (R.params src) (R.source src) f.readAct rd.names (fuel + 1) { place := Place.binding f.readAct r }
+          withSteps (R.params src) (R.source src) f.readAct rd.names (fuel + 1) { place := rootPlace f.readAct r }
             (k :: mid) fun q => J (q.borrowed, fuel - mid.length - 1) := funext fun J => ite_eq_right no
       have below : belowSteps (k :: mid) = k :: mid := ite_eq_right no
       rw [walk] at stands ⊢
@@ -553,8 +555,8 @@ theorem base_taken (given : OperandPremises env start received m prior s f K fn 
           injection gives with one two
           exact ⟨one.symm, two.symm⟩
       obtain ⟨rfl, path⟩ := none_
-      have walk : (withBase (R.params src) (R.source src) f.readAct rd.names (Place.binding f.readAct r) (fuel + 1) [k] :
-          (Held × Nat → Row Q) → Row Q) = fun J => .read (Place.binding f.readAct r) fun h => J (h, leftBelow fuel h) :=
+      have walk : (withBase (R.params src) (R.source src) f.readAct rd.names (rootPlace f.readAct r) (fuel + 1) [k] :
+          (Held × Nat → Row Q) → Row Q) = fun J => .read (rootPlace f.readAct r) fun h => J (h, leftBelow fuel h) :=
         funext fun J => ite_eq_left is
       rw [walk] at stands ⊢
       refine (binding_read given scope edge_ placed stands).bind (V := fun h J => J (h, leftBelow fuel h)) ?_
@@ -570,9 +572,9 @@ theorem base_taken (given : OperandPremises env start received m prior s f K fn 
       let more : Held → (Held × Nat → Row Q) → Row Q := fun h J =>
         afterReferent (R.params src) (R.source src) f.readAct rd.names fuel (t1 :: ts) h fun q =>
           J (q.borrowed, fuel - ts.length - 1 - 1)
-      have walk : (withBase (R.params src) (R.source src) f.readAct rd.names (Place.binding f.readAct r) (fuel + 1)
+      have walk : (withBase (R.params src) (R.source src) f.readAct rd.names (rootPlace f.readAct r) (fuel + 1)
           (k :: t1 :: ts) : (Held × Nat → Row Q) → Row Q) =
-          fun J => .read (Place.binding f.readAct r) fun h => more h J := funext fun J => ite_eq_left is
+          fun J => .read (rootPlace f.readAct r) fun h => more h J := funext fun J => ite_eq_left is
       rw [walk] at stands ⊢
       refine (binding_read given scope edge_ placed stands).bind (V := more) ?_
       intro evs y y' c out taken left value alike stands1

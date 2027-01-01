@@ -342,33 +342,28 @@ def usedConstantNames (σ : StateSetting) (prm : RowParams) (src : Source) (f : 
   (prm.installed src).filterMap fun (x, _) =>
     if used.contains x && (σ.constant x).isSome && constantRootFree f x then some x else none
 
-/-- The root of each constant the body's places may name. -/
-def constantRoots (σ : StateSetting) (prm : RowParams) (src : Source) (f : SourceFn) (x : String) : Option String :=
-  if (usedConstantNames σ prm src f).contains x then some (State.constRootName x) else none
+/-- Whether the body's places may name the constant. -/
+def usesConstant (σ : StateSetting) (prm : RowParams) (src : Source) (f : SourceFn) (x : String) : Bool :=
+  (usedConstantNames σ prm src f).contains x
 
-theorem constantRoots_some {σ : StateSetting} {prm : RowParams} {src : Source} {f : SourceFn} {x r : String}
-    (h : constantRoots σ prm src f x = some r) :
-    r = State.constRootName x ∧ (σ.constant x).isSome = true ∧ constantRootFree f x = true ∧
+theorem usesConstant_known {σ : StateSetting} {prm : RowParams} {src : Source} {f : SourceFn} {x : String}
+    (has : usesConstant σ prm src f x = true) :
+    (σ.constant x).isSome = true ∧ constantRootFree f x = true ∧
       (prm.constant src x).isSome = true := by
-  unfold constantRoots at h
-  split at h
-  · next has =>
-    cases h
-    have mem := List.contains_iff_mem.1 has
-    unfold usedConstantNames at mem
-    dsimp only at mem
-    obtain ⟨⟨y, v⟩, listed, is⟩ := List.mem_filterMap.1 mem
-    dsimp only at is
-    split at is
-    · next all =>
-      cases is
-      simp only [Bool.and_eq_true] at all
-      refine ⟨rfl, all.1.2, all.2, ?_⟩
-      unfold RowParams.constant
-      rw [Option.isSome_map, List.find?_isSome]
-      exact ⟨_, listed, beq_self_eq_true _⟩
-    · cases is
-  · cases h
+  have mem := List.contains_iff_mem.1 has
+  unfold usedConstantNames at mem
+  dsimp only at mem
+  obtain ⟨⟨y, v⟩, listed, is⟩ := List.mem_filterMap.1 mem
+  dsimp only at is
+  split at is
+  · next all =>
+    cases is
+    simp only [Bool.and_eq_true] at all
+    refine ⟨all.1.2, all.2, ?_⟩
+    unfold RowParams.constant
+    rw [Option.isSome_map, List.find?_isSome]
+    exact ⟨_, listed, beq_self_eq_true _⟩
+  · cases is
 
 -- spec SHARE-2 68d11f1e3039559a
 /-- The edges of the row of the statement `s` at a point, as `stmtRow` makes
@@ -940,7 +935,7 @@ def symEdgesOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
     let rd : ActReads σ :=
       { names := scope, referent := referentAt f pt.pos, place := selectedReferent (prm.storage src) f pt.pos, litTy := sp.litTy, exprTy := sp.exprTy f pt.pos,
         measure := measured? prm src, key := prm.key src, storage := prm.storage src,
-        fixed := knownReference f, constant := constantRoots σ prm src f }
+        fixed := knownReference f, constant := usesConstant σ prm src f }
     if let some (es, i, second) := listStage? prm src f.name s pt.phase then
       listEdges prm sp src f pt rd fuel es i second
     else

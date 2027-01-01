@@ -836,7 +836,7 @@ theorem steps_named : ∀ (ss : List Tree) (n j : Nat) (as : List (Act σ)) (pat
 /-- A place whose acts name a root and no path below it is that root's name. -/
 theorem whole_place {n : Nat} {t : Tree} {as : List (Act σ)} {q : PlaceAt}
     (found : placeActs rd name n t = some (as, q)) (rooted : q.root = some r) (direct : q.through = none)
-    (whole : q.path = []) :
+    (whole : q.path = []) (own : constantOfRoot r = none) :
     ∃ x, t.kids = [.node "pbase" [.leaf x]] ∧ List.lookup x.text rd.names = some r := by
   cases n with
   | zero =>
@@ -858,7 +858,7 @@ theorem whole_place {n : Nat} {t : Tree} {as : List (Act σ)} {q : PlaceAt}
         | nil =>
           cases found
           cases rooted
-          exact ⟨x, kids, scope⟩
+          exact ⟨x, kids, ActReads.base_own scope own⟩
         | cons s rest =>
           dsimp only at found
           split at found
@@ -1012,7 +1012,8 @@ theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measure
             · rcases List.mem_cons.1 mem with no | mem
               · cases no
               · cases List.mem_singleton.1 mem
-                obtain ⟨x, named, scope⟩ := whole_place found rooted direct (List.isEmpty_iff.1 whole)
+                obtain ⟨whole, own⟩ := Bool.and_eq_true_iff.1 whole
+                obtain ⟨x, named, scope⟩ := whole_place found rooted direct (List.isEmpty_iff.1 whole) (writableRoot_iff.1 own)
                 exact Taking.moved_binding kids named (names ▸ scope) (at_ _ (names ▸ scope))
           · exact gives_none
         · exact gives_none

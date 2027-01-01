@@ -254,6 +254,17 @@ theorem _root_.Kernel.EdgeFrom.formals (accepts : R.Accepts src) (reads : R.Read
     have args := applyAll_referents laws before initial formed (referents_known R src accepts reads laws _ _ state)
     exact ⟨well, args.of_known roots.known⟩
 
+/-- At any prefix of the edge, a binding's root and a constant's is no parameter's
+referent. -/
+theorem _root_.Kernel.OnEdge.plain (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (edge : OnEdge R src m prior s f acts st a held) {r : String} (root : RootsMade.PlainRoot r) :
+    st.formal? r = none := by
+  obtain ⟨st0, _, before, after, _, transfer, rfl, origin, _⟩ := edge
+  have all := transfers_formed R src accepts reads _ st0 _ transfer
+  rw [FormsProof.actsFormed_append, FormsProof.actsFormed_append, Bool.and_eq_true, Bool.and_eq_true] at all
+  obtain ⟨well, initial⟩ := origin.formals accepts reads laws
+  exact (applyAll_referents laws before well all.1.1 initial).ordinary fun y => root.no_referent y
+
 /-- At any prefix of the edge, a name in scope gives an ordinary root
 whose name does not designate a parameter's referent. -/
 theorem _root_.Kernel.OnEdge.named (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
@@ -263,13 +274,8 @@ theorem _root_.Kernel.OnEdge.named (accepts : R.Accepts src) (reads : R.Reads sr
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {x r : String}
     (scope : List.lookup x rd.names = some r) : st.formal? r = none ∧ referentBinding r = none := by
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
-  have root := reading_root reads hf listed scope
-  obtain ⟨st0, _, before, after, _, transfer, rfl, origin, _⟩ := edge
-  have all := transfers_formed R src accepts reads _ st0 _ transfer
-  rw [FormsProof.actsFormed_append, FormsProof.actsFormed_append, Bool.and_eq_true, Bool.and_eq_true] at all
-  obtain ⟨well, initial⟩ := origin.formals accepts reads laws
-  have known := applyAll_referents laws before well all.1.1 initial
-  exact ⟨known.ordinary fun y => root.no_referent reads hf y, root.own reads hf⟩
+  have own := (reading_root reads hf listed scope).own reads hf
+  exact ⟨edge.plain accepts reads laws (.inl own), own⟩
 
 end DescribeProof
 end Kernel
