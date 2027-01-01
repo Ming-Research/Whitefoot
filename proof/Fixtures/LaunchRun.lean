@@ -1656,6 +1656,19 @@ example {σ τ : StateSetting} (f : SourceFn) (left right : SPos → Option Loca
       x.2.2.1.1 = y.2.2.1.1 ∧ x.2.2.2 = y.2.2.2 :=
   SiteSteps.chainDependencies f left right a b source ordinal passed call same
 
+/-- Discharge the dependency test for every passed entry invariant and
+the step into the first machine point in the actual two tables. -/
+example {R : Reader} {src : SourceProgram} (read : R.Reads src)
+    {bound : List (String × Owned)} {fn : SourceFn}
+    (sites : SiteReads (R.source src) (R.params src) bound) (listed : fn ∈ (R.source src).fns) :
+    let c := siteSym (R.params src) (R.source src) fn
+    let a := entryChain (σ := siteStateSetting (R.source src))
+      ((siteStateParams (R.source src) (R.params src)).localInvariant fn) fn
+    ∀ x ∈ a.1 ++ [(SPt.of (entryOf fn), Into.step a.2.1.1 a.2.1.2)],
+      x ∈ c.table ∧ ∀ d ∈ x.2.deps, d ∈ c.table.map (·.1) ∧
+        ∃ i, (x.1, i) ∈ (R.symbolic src).table ∧ d ∈ i.deps :=
+  SiteSteps.entryTable read sites listed
+
 /-- Recover the guard turn and the whole batch from the strict predecessors. -/
 example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
     {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
