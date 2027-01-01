@@ -26,10 +26,7 @@ def Direct (v : MemberAt) (own : ActId) (reach : StrandReach) (names : List Stri
   ∀ r ∈ names, (Place.binding own r).redirectBy reach.redirect = .binding own r ∧
     (Place.binding (v.owner own r) r).redirectBy reach.redirect = .binding (v.owner own r) r
 
-def short (own : ActId) (h : Held) : Bool :=
-  h.places.any fun p => match p.root with
-    | .binding a _ => a == own
-    | _ => false
+abbrev short := HandBack.departing
 
 private theorem written {a : ActId} {r : String} {h : Held} {row : Row SourcePt}
     (direct : (Place.binding a r).redirectBy reach.redirect = .binding a r)
@@ -43,23 +40,23 @@ private theorem written {a : ActId} {r : String} {h : Held} {row : Row SourcePt}
   exact ⟨_, ok⟩
 
 private theorem each {names : List String} (direct : v.Direct own reach names)
-    (ok : execRow reach (v.handBackEach own names) s acc = .ok t evs ctl) (a : ActId) (r : String) :
+    (ok : execRow reach (Row.handBackEach (P := SourcePt) own (v.owner own) names) s acc = .ok t evs ctl) (a : ActId) (r : String) :
     (r ∈ names → (s.root? (.binding own r)).isSome = true) ∧
     t.root? (.binding a r) =
       if a = v.owner own r ∧ r ∈ names ∧ (s.root? (.binding own r)).any (fun h => !short own h) = true
       then s.root? (.binding own r) else s.root? (.binding a r) := by
   induction names generalizing s acc with
   | nil =>
-    simp only [handBackEach, execRow] at ok
+    simp only [Row.handBackEach, execRow] at ok
     cases ok
     simp
   | cons x xs ih =>
     obtain ⟨rd, wr⟩ := direct x List.mem_cons_self
     have tail : v.Direct own reach xs := fun y hy => direct y (List.mem_cons_of_mem _ hy)
-    rw [handBackEach] at ok
+    rw [Row.handBackEach] at ok
     obtain ⟨_, h, got, rest⟩ := Varied.of_read rd ok
-    change execRow reach (if short own h then v.handBackEach own xs else
-      .write (.binding (v.owner own x) x) h (v.handBackEach own xs)) s _ = _ at rest
+    change execRow reach (if short own h then Row.handBackEach (P := SourcePt) own (v.owner own) xs else
+      .write (.binding (v.owner own x) x) h (Row.handBackEach (P := SourcePt) own (v.owner own) xs)) s _ = _ at rest
     cases life : short own h with
     | true =>
       rw [ite_eq_left life] at rest

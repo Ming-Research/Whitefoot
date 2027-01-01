@@ -590,11 +590,11 @@ theorem fed {z : Machine P} {src : StepSource} (stays : RowsStayLocalIn c env z)
             exact found
           have how := from_ ((receives_counts (ReplaySteps.rowMachine_counts _ _ _ _ _) ctl).trans value) R h found' ne
           rw [ReplaySteps.rowMachine_store] at how
-          rcases how with old | ⟨⟨v, passed, same⟩, b, i, root, fresh⟩
+          rcases how with old | ⟨b, i, root, fresh, bound⟩
           · exact ((row_recorded valid ran).2 R h old ne).imp id fun bound =>
               ⟨st.id, st, f, fs, u, evs, ctl, rfl, look, mode, owes, frames', ran, .inl bound⟩
           · exact .inr ⟨st.id, st, f, fs, u, evs, ctl, rfl, look, mode, owes, frames', ran,
-              .inr ⟨same ▸ passed, b, i, root, fresh⟩⟩
+              .inr ⟨FrameReach.binds_passes bound, b, i, root, fresh⟩⟩
     · have good : Good (fun R h => m.store.root? R ≠ some h) n' :=
         own (fun st _ _ _ _ _ look mode owes _ _ => absurd ⟨st, look, mode, owes⟩ row) refs.plain refs.result refs.host
           next base

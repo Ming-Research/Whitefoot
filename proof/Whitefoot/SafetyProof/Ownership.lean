@@ -28,7 +28,7 @@ theorem orderedOwnership {c : Started SiteCode} {e : Env}
     (checks : ∀ m xs, Execution c e (m :: xs) → NoneTaken m → OrderedChecks c e m) :
     OwnershipStopsIn c e NoneTaken := by
   intro m s why reach limit step owned
-  obtain ⟨xs, run⟩ := execution_of_reaches reach
+  obtain ⟨xs, run⟩ := ReadyArrivalsProof.execution_of_reaches reach
   have h := checks m xs run limit
   obtain ⟨site, here⟩ := Stops.site_of_stop step owned
   by_cases machine : siteGroup site why = .machine
