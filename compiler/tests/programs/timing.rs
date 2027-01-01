@@ -97,8 +97,20 @@ pub(super) struct Case<'a> {
 /// A run the host held is skipped, with a line a passing case shows too.
 pub(super) fn require(
     case: &Case<'_>,
+    run: impl FnMut() -> (Output, Duration),
+    qualifies: impl Fn(&Output) -> bool,
+) -> Option<String> {
+    // Written past libtest's capture, so that the batch check can repeat the
+    // lines from a passing job.
+    require_noting(case, run, qualifies, &mut std::io::stderr())
+}
+
+/// [`require`], writing the line of each skipped run to `skipped`.
+fn require_noting(
+    case: &Case<'_>,
     mut run: impl FnMut() -> (Output, Duration),
     qualifies: impl Fn(&Output) -> bool,
+    skipped: &mut impl std::io::Write,
 ) -> Option<String> {
     let Case {
         name,
@@ -147,10 +159,9 @@ pub(super) fn require(
             match timing {
                 Timing::Late => return failure(&format!("a run ended with {code:?}")),
                 Timing::HostHeld => {
-                    // Written past libtest's capture, in the form the batch
-                    // check repeats from a passing job.
+                    // The form the batch check looks for.
                     writeln!(
-                        std::io::stderr(),
+                        skipped,
                         "a timing run of {name} is skipped: {} ms late, {measured}",
                         late.unwrap_or_default()
                     )
@@ -216,9 +227,13 @@ mod tests {
 
     /// Runs `require` for two runs over outputs that ended with the statuses
     /// of `runs`, in turn, each with its reported wait in milliseconds.
-    fn required(runs: &[(i32, u64)], not_begun: Option<(i32, i32)>) -> Option<String> {
+    fn required(
+        runs: &[(i32, u64)],
+        not_begun: Option<(i32, i32)>,
+        skipped: &mut Vec<u8>,
+    ) -> Option<String> {
         let mut next = runs.iter().cycle();
-        require(
+        require_noting(
             &Case {
                 name: "synthetic",
                 wanted: 2,
@@ -236,14 +251,28 @@ mod tests {
                 (output, Duration::ZERO)
             },
             |_| true,
+            skipped,
         )
     }
 
     #[test]
     fn skipped_runs_do_not_count_toward_a_case() {
-        assert_eq!(required(&[(46, 10), (3, 0), (3, 0)], None), None);
-        let failure = required(&[(46, 10), (46, 10), (46, 10), (3, 0)], None)
-            .expect("one counted run of four");
+        let mut skipped = Vec::new();
+        assert_eq!(
+            required(&[(46, 10), (3, 0), (3, 0)], None, &mut skipped),
+            None
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&skipped),
+            "a timing run of synthetic is skipped: 46 ms late, its threads waited 10 ms, \
+             its input came 0 ms late\n"
+        );
+        let failure = required(
+            &[(46, 10), (46, 10), (46, 10), (3, 0)],
+            None,
+            &mut Vec::new(),
+        )
+        .expect("one counted run of four");
         assert!(
             failure.contains("1 of 4 runs measured the runtime, 2 needed"),
             "{failure}"
@@ -257,9 +286,11 @@ mod tests {
 
     #[test]
     fn a_status_for_a_computation_not_begun_reads_as_its_lateness() {
-        assert_eq!(required(&[(251, 6), (3, 0), (3, 0)], Some((251, 50))), None);
+        let runs = [(251, 6), (3, 0), (3, 0)];
+        assert_eq!(required(&runs, Some((251, 50)), &mut Vec::new()), None);
         for (waited, not_begun) in [(5, Some((251, 50))), (3000, None)] {
-            let failure = required(&[(251, waited)], not_begun).expect("a late run");
+            let failure =
+                required(&[(251, waited)], not_begun, &mut Vec::new()).expect("a late run");
             assert!(failure.contains("a run ended with Some(251)"), "{failure}");
         }
     }

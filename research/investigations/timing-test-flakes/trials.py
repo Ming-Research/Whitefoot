@@ -17,7 +17,7 @@ VARIANTS = [
     ("the harness measures no input delay", "compiler/tests/programs/support.rs",
      "Ok::<_, std::io::Error>(late + reached.waited.unwrap_or_default())",
      "Ok::<_, std::io::Error>((late + reached.waited.unwrap_or_default()) * 0)",
-     ["programs::busy_driver::a_late_input_is_not_charged_to_the_runtime"]),
+     ["programs::busy_driver::a_read_whose_byte_arrives_returns_beside_a_computation"]),
     ("the runtime prints no wait", "compiler/src/backend/completion/bridge.c",
      'if (measured) fprintf(stderr, "waited: us=%llu\\n", sum / 1000u);', "(void)measured; (void)sum;",
      ["programs::contexts::a_periodic_sleeping_reader"]),

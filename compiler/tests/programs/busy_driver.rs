@@ -190,6 +190,10 @@ fn require_beside_reader(
 /// At two drivers the idle driver may borrow the computing driver's word
 /// while the monitor asks the run to yield, which no other case makes, so
 /// that configuration needs 64 placed runs.
+///
+/// A last run writes the byte 60 ms late: the read then exceeds its limit and
+/// the excess is the input's, while the same status with a punctual byte is
+/// late, so the harness is seen to measure its own delay.
 #[test]
 fn a_read_whose_byte_arrives_returns_beside_a_computation() {
     let program = build_program(&compile_program("read_beside_computation.wf"));
@@ -201,14 +205,8 @@ fn a_read_whose_byte_arrives_returns_beside_a_computation() {
         reported: 1,
         delay: Duration::from_millis(40),
     };
-    require_beside_reader(&program, "read", wanted, 40 + HANDOFF_LIMIT_MS, byte, true);
-}
-
-/// A byte written 60 ms late makes the read witness exceed its limit, and the
-/// excess is the input's: the same status with a punctual byte is late.
-#[test]
-fn a_late_input_is_not_charged_to_the_runtime() {
-    let program = build_program(&compile_program("read_beside_computation.wf"));
+    let limit = 40 + HANDOFF_LIMIT_MS;
+    require_beside_reader(&program, "read", wanted, limit, byte, true);
     let (output, input_late) = program.run_with_input_held_back(
         b"z",
         1,
@@ -218,7 +216,6 @@ fn a_late_input_is_not_charged_to_the_runtime() {
         &[("WF_DRIVERS", "1"), ("WF_SCHED_REPORT", "2")],
     );
     let status = output.status.code();
-    let limit = 40 + HANDOFF_LIMIT_MS;
     assert_eq!(
         judge(status, limit, None, input_late),
         Timing::HostHeld,
