@@ -113,9 +113,10 @@ def CallsUnderCuts (R : Reader) (src : SourceProgram) (s : StrandId) (id : ActId
     ∀ pre post info st, SymCode.into (R.symbolic src) q = .continuation p pre info post →
     R.stateAt src p = some st → ActsTaken (R.setting src) st pre a a1 prior args →
     ∀ alive, Lasting known used alive a2 → ValuesUnder row alive (st.applyAll pre) a1 args →
-    ∀ params result view v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
-    CallReturned (R.setting src) (st.applyAll pre) info v a1 { a2 with history := view } params result →
-    ReturnArgs (R.setting src) (st.applyAll pre) info v params →
+    ∀ params result view, (∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+      CallReturned (R.setting src) (st.applyAll pre) info v a1 { a2 with history := view } params result ∧
+        ReturnArgs (R.setting src) (st.applyAll pre) info v params) →
+    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
     ReturnWrites row alive (st.applyAll pre) info v a1 { a2 with history := view }
 
 /-- What is left to show of a run of one activation: the entry a loop's back edge
@@ -169,7 +170,7 @@ theorem call_cuts (h : DescribePremises w permits src env start received) (cover
   obtain ⟨back, args_⟩ := ret v given cover
   exact ⟨back, args_, S.returned h.laws (row.selected h hg whole name) call cover back (before v given cover)
     (cuts.returned _ _ _ _ within trace name q a1 args a2 ended pre post info st into state taken
-      alive lasts before params result view v given cover back args_)⟩
+      alive lasts before params result view ret v given cover)⟩
 
 theorem trace_cases (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
