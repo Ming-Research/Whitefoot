@@ -39,34 +39,33 @@ justified by its actual content in the completed state. -/
 theorem fold_eq
     (tyOf : String → Option σ.Ty) (ns : List (SNode σ))
     (unique : noRepeat (ns.map (·.name)) = true)
-    (same : ∀ n ∈ ns, (∀ memo, evalNode σ v memo tyOf n = evalNode σ w memo tyOf n) ∨
-      contentIn (foldMemo σ v tyOf ns) n.name = contentIn (foldMemo σ w tyOf ns) n.name) :
+    (same : ∀ n ∈ ns, ∀ memo,
+      contentIn (foldMemo σ v tyOf ns) n.name = evalNode σ v memo tyOf n →
+      contentIn (foldMemo σ w tyOf ns) n.name = evalNode σ w memo tyOf n →
+      evalNode σ v memo tyOf n = evalNode σ w memo tyOf n) :
     foldMemo σ v tyOf ns = foldMemo σ w tyOf ns := by
   induction ns with
   | nil => rfl
   | cons n ns ih =>
     obtain ⟨fresh, rest⟩ := noRepeat_cons unique
     have tail := ih rest (by
-      intro m hm
-      rcases same m (List.mem_cons_of_mem _ hm) with ok | eq
-      · exact .inl ok
-      · have ne := ne_of_noRepeat fresh hm
-        rw [foldMemo_cons, foldMemo_cons, contentIn_cons_ne _ _ ne, contentIn_cons_ne _ _ ne] at eq
-        exact .inr eq)
-    rw [foldMemo_cons, foldMemo_cons, tail]
-    rcases same n List.mem_cons_self with ok | eq
-    · rw [ok]
-    · rw [foldMemo_cons, foldMemo_cons, contentIn_cons_self, contentIn_cons_self, tail] at eq
-      rw [eq]
+      intro m hm memo
+      have step := same m (List.mem_cons_of_mem _ hm) memo
+      have ne := ne_of_noRepeat fresh hm
+      rw [foldMemo_cons, foldMemo_cons, contentIn_cons_ne _ _ ne, contentIn_cons_ne _ _ ne] at step
+      exact step)
+    have head := same n List.mem_cons_self (foldMemo σ w tyOf ns)
+    rw [foldMemo_cons, foldMemo_cons, contentIn_cons_self, contentIn_cons_self, tail] at head
+    rw [foldMemo_cons, foldMemo_cons, tail, head rfl rfl]
 
 theorem memo_eq (wf : T.WellFormed = true) (place : v.place = w.place) (took : v.took = w.took)
     (same : ∀ n ∈ T.nodes, ¬ Computed n.kind →
       contentIn (evalAll σ v T) n.name = contentIn (evalAll σ w T) n.name) :
     evalAll σ v T = evalAll σ w T :=
-  fold_eq T.tyOf T.nodes (wf_parts wf).1 fun n hn => by
+  fold_eq T.tyOf T.nodes (wf_parts wf).1 fun n hn memo l r => by
     by_cases ok : Computed n.kind
-    · exact .inl fun memo => computed_eq place took memo T.tyOf n ok
-    · exact .inr (same n hn ok)
+    · exact computed_eq place took memo T.tyOf n ok
+    · exact l.symm.trans ((same n hn ok).trans r)
 
 def Computes (st T : State σ) : Prop :=
   ∀ n ∈ T.nodes, ¬ Computed n.kind → n ∈ st.nodes

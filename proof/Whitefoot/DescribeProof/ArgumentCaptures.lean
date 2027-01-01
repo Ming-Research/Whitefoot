@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.ArgumentReads
+public import Whitefoot.DescribeProof.Expressions.BindingKeys
 
 /-! # Compare reference arguments at formation, including ordered runs -/
 
@@ -13,23 +14,56 @@ open StateProof _root_.Kernel.DescribeProof.Formed
 variable {σ : StateSetting} {st : State σ} {v w : SValuation}
   {a a' : ArrivalAt σ} {act : Act σ}
 
+private theorem same_ref {p : Place} {xs ys : List Place} {f : Held → Bool}
+    (same : ((some (Held.ref p xs)).filter f).map Held.selectors =
+      ((some (Held.ref p ys)).filter f).map Held.selectors) :
+    (some (Held.ref p xs)).filter f = (some (Held.ref p ys)).filter f := by
+  cases l : f (.ref p xs) <;> cases r : f (.ref p ys) <;>
+    simp [Option.filter, l, r, Held.selectors] at same ⊢ <;> exact same
+
+private theorem fits_eq (place : v.place = w.place) (t : RefTarget)
+    (memo : List (String × Option Held)) (tyOf : String → Option σ.Ty) (h : Held) :
+    t.fits σ v memo tyOf h = t.fits σ w memo tyOf h := by
+  cases v
+  cases w
+  dsimp only at place
+  cases place
+  rfl
+
 private theorem ref_eq (place : v.place = w.place) (took : v.took = w.took)
     (memo : List (String × Option Held)) (tyOf : String → Option σ.Ty)
     (n : SNode σ) {ts : List RefTarget} (kind : n.kind = .val (.ref ts))
     (same : v.own n.name = w.own n.name ∨
+      (evalNode σ v memo tyOf n).map Held.selectors = (evalNode σ w memo tyOf n).map Held.selectors ∧
       ∀ t ∈ ts, t.capture.isRun = false ∧ t.capture.isSaved = false) :
     evalNode σ v memo tyOf n = evalNode σ w memo tyOf n := by
   have sel : RefTarget.selected v memo = RefTarget.selected w memo := by
     funext t
     simp only [RefTarget.selected, SValuation.holds, took]
-  simp only [evalNode, nodeContent, kind, sel]
+  simp only [evalNode, nodeContent, kind, sel] at same ⊢
   cases found : ts.find? (RefTarget.selected w memo) with
   | none => rfl
   | some t =>
     rcases same with own | plain
-    · simp only [RefTarget.given, RefTarget.fits, own, place]
-    · obtain ⟨run, saved⟩ := plain t (List.mem_of_find?_eq_some found)
-      simp only [RefTarget.given, run, saved, Bool.false_eq_true, ↓reduceIte, place]
+    · simp only [RefTarget.given, fits_eq place, own, place]
+    · obtain ⟨keys, all⟩ := plain
+      obtain ⟨run, saved⟩ := all t (List.mem_of_find?_eq_some found)
+      simp only [found, RefTarget.given, run, saved, Bool.false_eq_true, ↓reduceIte, place] at keys ⊢
+      by_cases notPlain : (t.capture != .plain) = true
+      · simp only [notPlain, ↓reduceIte]
+      simp only [notPlain, ↓reduceIte] at keys ⊢
+      cases proj : t.projection with
+      | some => rfl
+      | none =>
+        simp only [proj] at keys
+        split
+        · next p y ty hp hy ht =>
+          cases path : walkPath σ (contentIndex memo) y ty t.path with
+          | none => rfl
+          | some pair =>
+            simp only [hp, hy, ht, path, Option.map_some] at keys
+            exact same_ref keys
+        · rfl
 
 private theorem ref_determined (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : act.formedIn st = true) (x : String) (ts : List RefTarget)
@@ -37,7 +71,10 @@ private theorem ref_determined (laws : StateLaws σ) (wf : st.WellFormed = true)
       n.name = x ∧ n.kind = .val (.ref ts))
     (source : ∀ {a a' b b' : ArrivalAt σ} {v w : SValuation}, Agree st a a' v w →
       ActTaken σ st v a b act → ActTaken σ st w a' b' act →
-      v.own x = w.own x ∨ ∀ t ∈ ts, t.capture.isRun = false ∧ t.capture.isSaved = false) :
+      v.own x = w.own x ∨
+        (contentIn (evalAll σ v (st.perform act)) x).map Held.selectors =
+        (contentIn (evalAll σ w (st.perform act)) x).map Held.selectors ∧
+        ∀ t ∈ ts, t.capture.isRun = false ∧ t.capture.isSaved = false) :
     Determines st act := by
   intro a a' b b' v w eq cv cw left right n hn bad fresh
   obtain ⟨sub, well⟩ := Identities.perform_ok laws wf formed
@@ -48,20 +85,18 @@ private theorem ref_determined (laws : StateLaws σ) (wf : st.WellFormed = true)
   have took := cv.1.trans (eq.took.trans cw.1.symm)
   have same : evalAll σ v T = evalAll σ w T := by
     apply fold_eq T.tyOf T.nodes (wf_parts well).1
-    intro m hm
+    intro m hm memo l r
+    change contentIn (evalAll σ v T) m.name = _ at l
+    change contentIn (evalAll σ w T) m.name = _ at r
     by_cases old : m ∈ st.nodes
-    · right
-      change contentIn (evalAll σ v T) m.name = contentIn (evalAll σ w T) m.name
-      rw [content_sub v wf well sub m old, content_sub w wf well sub m old, eq.memo]
-    left
-    intro memo
+    · rw [← l, ← r, content_sub v wf well sub m old, content_sub w wf well sub m old, eq.memo]
     by_cases ok : Computed m.kind
     · exact computed_eq place took memo T.tyOf m ok
     obtain ⟨name, ref⟩ := nodes m hm ok old
     apply ref_eq place took memo T.tyOf m ref
     rcases source eq left right with own | plain
     · exact .inl (by rw [name, own])
-    · exact .inr plain
+    · exact .inr ⟨by rw [← l, ← r, name]; exact plain.1, plain.2⟩
   exact congrArg (fun memo => contentIn memo n.name) same
 
 private theorem ref_node (x : String) (ts : List RefTarget) (ty : σ.Ty) (n : SNode σ)
@@ -85,14 +120,24 @@ theorem form_determined (laws : StateLaws σ) (wf : st.WellFormed = true)
     apply Computes.same
     simp only [State.perform, State.formRef, ver]
   | some y =>
-    let t : RefTarget := { cond := [], root := r, ver := y, path := p.canonical st.canon,
-      projection := st.projectionOf r }
+    let t : RefTarget :=
+      { cond := [], root := r, ver := y, path := p.canonical st.canon,
+        projection := st.projectionOf r }
     apply ref_determined laws wf formed x [t]
     · intro n hn _ fresh
       simp only [State.perform, State.formRef, ver] at hn
       exact ref_node x [t] ty n hn fresh
-    · intro _ _ _ _ _ _ _ _ _
-      right
+    · intro a a' _ _ _ _ eq left right
+      obtain ⟨_, _, live, _, _, keys, _⟩ := left
+      obtain ⟨_, _, live', _, _, keys', _⟩ := right
+      refine .inr ⟨?_, ?_⟩
+      · rw [keys, keys']
+        unfold rootKeys
+        cases formal : st.formal? r with
+        | none => simp only [rootSource, formal, eq.place]
+        | some d =>
+          rw [BindingKeys.source_at formal live, BindingKeys.source_at formal live']
+          simp only [ArrivalAt.capture, eq.place, eq.entry]
       intro u hu
       obtain rfl := List.mem_singleton.mp hu
       exact ⟨rfl, rfl⟩
@@ -104,8 +149,10 @@ theorem part_determined (laws : StateLaws σ) (wf : st.WellFormed = true)
   let ts := (st.targetsOf st.nodes.length r).filterMap (st.partTarget (st.canon r) (p.canonical st.canon))
   apply ref_determined laws wf formed x ts
   · exact fun n hn _ fresh => ref_node x ts ty n hn fresh
-  · intro _ _ _ _ _ _ _ _ _
-    right
+  · intro _ _ _ _ _ _ eq left right
+    obtain ⟨_, _, _, _, _, _, _, keys, _⟩ := left
+    obtain ⟨_, _, _, _, _, _, _, keys', _⟩ := right
+    refine .inr ⟨by rw [keys, keys', eq.memo], ?_⟩
     intro t ht
     obtain ⟨u, _, part⟩ := List.mem_filterMap.mp ht
     unfold State.partTarget at part
@@ -224,8 +271,9 @@ theorem range_determined (laws : StateLaws σ) (wf : st.WellFormed = true)
     apply Computes.same
     simp only [State.perform, State.formRange, ver]
   | some y =>
-    let t : RefTarget := { cond := [], root, ver := y, path := p.canonical st.canon,
-      capture := sel.canonical st.canon, projection := st.projectionOf root }
+    let t : RefTarget :=
+      { cond := [], root, ver := y, path := p.canonical st.canon,
+        capture := sel.canonical st.canon, projection := st.projectionOf root }
     apply ref_determined laws wf formed x [t]
     · intro n hn bad fresh
       simp only [State.perform, State.formRange, ver, addFact_nodes] at hn
