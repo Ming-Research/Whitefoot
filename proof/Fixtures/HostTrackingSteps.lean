@@ -41,3 +41,28 @@ private def checks : Except String Unit := do
   if let .error e := checks then throw (IO.userError e)
 
 end HostReplayProbe
+
+namespace HostReplayProbe
+open Kernel Probe Kernel.HostReplay
+
+private def projectionChecks : Except String Unit := do
+  let m := Machine.start steps
+  let [s] := m.strands | throw "expected root"
+  let f :: _ := s.frames | throw "missing root frame"
+  let x := v f.act "x"
+  let y := v f.act "y"
+  let release := fun p => { m with strands := [{ s with pending := [.release p (fun _ => [])] }] }
+  let waiting := fun p value => { m with strands := [{ s with mode := .host 0 p [x] f.point value }] }
+  let plain := waiting x (some (.owned (.agg false 0 .nil)))
+  let marked := some (Held.owned (labelled 1))
+  unless Tracking.agrees plain (waiting x marked) 0 do throw "lost projected result"
+  if Tracking.agrees (release x) (release y) 0 then throw "missed changed release"
+  if Tracking.agrees plain (waiting y marked) 0 then throw "missed changed destination"
+  if Tracking.agrees plain (waiting x none) 0 then throw "missed missing production"
+  if Tracking.agrees m { m with origins := [([], { hostCalls := 1 })] } 0 then
+    throw "missed input count"
+
+#eval show IO Unit from do
+  if let .error e := projectionChecks then throw (IO.userError e)
+
+end HostReplayProbe
