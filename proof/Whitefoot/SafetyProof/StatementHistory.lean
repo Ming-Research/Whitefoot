@@ -162,7 +162,7 @@ abbrev Earlier (c : Started SiteCode) (env : Env) (J : Judges Q) (r : LaunchRead
 
 /-- The member comparison requires an inexhaustible environment. This result
 is separate from the safety projection, which also admits exhaustion. -/
-theorem statements {X : TraceProperty}
+theorem statements {X : TraceProperty} {J : Judges SitePlace} {r : LaunchReading SourcePt SitePlace T}
     (h : SiteInputs c env J r) (g : Grounds c env J r) (room : NoExhaustion env)
     (rules : OrderedRules c env J r X)
     (taken : TakenRules c env J r X (Earlier c env J r D))
