@@ -226,8 +226,111 @@ fn the_first_wrong_entry_in_source_order_is_reported() {
         "entry b = pkg::second;\n\nentry a = pkg::first;\n",
     ]
     .map(|entries| rejection(&format!("pkg: [std::process];\n\n{entries}"), &records));
-    let first = at("PROG-3", "module.wfm", 1);
+    // Both records write `first` on their first line.
+    let found = found.map(|found| found.map(|(rule, _, line)| (rule, line)));
+    let first = Some(("PROG-3".to_owned(), 1));
     assert_eq!(found, [first.clone(), first]);
+}
+
+/// [PROG-3] is located at the entry's declaration. A public function's is in
+/// its interface record, and what the implementation record writes is its
+/// definition [MOD-15], which may still be missing [MOD-8].
+#[test]
+fn a_wrong_public_entry_is_located_at_its_interface_declaration() {
+    let interface = published("run() -> status: unit");
+    let written = b"fn run() -> status: unit pure {\n  return unit;\n}\n".as_slice();
+    let other = b"fn other() -> result: unit pure {\n  return unit;\n}\n".as_slice();
+    let found = [written, other].map(|body| {
+        rejection(
+            "pkg: [std::process];\n\nentry app = pkg::run;\n",
+            &[("module.wfm", interface.as_bytes()), ("body.wf", body)],
+        )
+    });
+    let declaration = at("PROG-3", "module.wfm", 1);
+    assert_eq!(found, [declaration.clone(), declaration]);
+}
+
+/// [MOD-8] a program's source check completes the stages before the semantic
+/// stage and only then judges each module's verdict, so a wrong entry of one
+/// module comes before a fault in the body of a module written earlier. A
+/// MOD-14 fault, of the same stage, is compared beside it.
+#[test]
+fn a_wrong_entry_precedes_a_body_fault_of_an_earlier_module() {
+    let base = published("value() -> result: u8");
+    let faulty = b"fn value() -> result: u8 pure {\n  return unit;\n}\n";
+    let status = "std::process::ExitStatus";
+    let found = [("unit", "unit", ""), (status, "std::process::exit_status(code: 0_u8)", "\npublic fn leak(value: Hidden) -> result: unit pure doc \"Leaks.\";\n\nstruct Hidden {\n  value: u8;\n}\n")]
+        .map(|(result, value, leak)| {
+            let interface = format!("{}{leak}", published(&format!("run() -> status: {result}")));
+            let body = format!("fn run() -> status: {result} pure {{\n  return {value};\n}}\n");
+            rejection(
+                "pkg::base: [];\npkg: [pkg::base, std::process];\n\nentry app = pkg::run;\n",
+                &[
+                    ("base/module.wfm", base.as_bytes()),
+                    ("base/body.wf", faulty),
+                    ("module.wfm", interface.as_bytes()),
+                    ("body.wf", body.as_bytes()),
+                ],
+            )
+            .map(|(rule, _, _)| rule)
+        });
+    assert_eq!(
+        found,
+        ["PROG-3", "MOD-14"].map(|rule| Some(rule.to_owned()))
+    );
+}
+
+/// [DIAG-4] a composition gives the same rejection whether the entry module's
+/// own rejection is computed with it or already held: a wrong entry comes
+/// before the module's fault of a later stage either way.
+#[test]
+fn a_held_rejection_of_a_later_stage_does_not_hide_a_wrong_entry() {
+    let limits = CompilerLimits::default();
+    let graph = graph();
+    let interface = published("run() -> status: unit");
+    let run = "fn run() -> status: unit pure {\n  return unit;\n}\n";
+    let mut wrong = Vec::new();
+    for (rule, fault) in [
+        (
+            "TYPE-5",
+            "fn helper() -> result: u8 pure {\n  return unit;\n}\n",
+        ),
+        (
+            "EFF-1",
+            "fn helper(value: u8) -> result: unit reads(value) {\n  return unit;\n}\n",
+        ),
+    ] {
+        let body = format!("{run}\n{fault}");
+        let records = [
+            ("module.wfm", interface.as_bytes()),
+            ("body.wf", body.as_bytes()),
+        ];
+        let inputs = module_inputs(&graph, &records);
+        let held =
+            module_verdict(&graph, &inputs, "pkg", false, limits, None).expect("a module verdict");
+        assert!(
+            matches!(held.outcome(), CheckOutcome::Rejected { .. }),
+            "{rule}"
+        );
+        for known in [&[][..], std::slice::from_ref(&held)] {
+            let verdict = entry_verdict(
+                &graph,
+                &inputs,
+                ModuleEntry::Named("app"),
+                limits,
+                None,
+                known,
+            )
+            .expect("a composition verdict");
+            let CheckOutcome::Rejected { rule: found, .. } = verdict.outcome() else {
+                panic!("a unit entry was accepted");
+            };
+            if found.as_deref() != Some("PROG-3") {
+                wrong.push((rule, known.len(), found.clone()));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "another rule hid PROG-3: {wrong:?}");
 }
 
 /// [DIAG-4] signature closure is complete before interface correspondence
@@ -301,6 +404,7 @@ fn an_entry_is_judged_by_the_types_its_names_resolve_to() {
                 ("body.wf", body.as_bytes()),
             ],
         )
+        .map(|(rule, _, _)| rule)
     };
     let zero = "std::process::exit_status(code: 0_u8)";
     assert_eq!(
@@ -311,36 +415,32 @@ fn an_entry_is_judged_by_the_types_its_names_resolve_to() {
         ),
         None
     );
-    for (header, entry, value, line) in [
+    for (header, entry, value) in [
         (
             "",
             "run() -> status: pkg::process::ExitStatus",
             "pkg::process::ExitStatus(code: 0_u8)",
-            1,
         ),
         (
             "",
             "run(inputs: pkg::process::Inputs) -> status: std::process::ExitStatus",
             zero,
-            1,
         ),
         (
             "alias ExitStatus = pkg::process::ExitStatus;\n\n",
             "run() -> status: ExitStatus",
             "ExitStatus(code: 0_u8)",
-            3,
         ),
         // A process type inside another type is another type.
         (
             "",
             "run() -> status: Option<std::process::ExitStatus>",
             "None<std::process::ExitStatus>()",
-            1,
         ),
     ] {
         assert_eq!(
             verdict(header, entry, value),
-            at("PROG-3", "module.wfm", line),
+            Some("PROG-3".to_owned()),
             "{entry}"
         );
     }
