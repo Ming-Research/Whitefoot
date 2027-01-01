@@ -90,6 +90,21 @@ def pathName : SourceProgram :=
      ((root, "module.wfm"), "public fn run() -> result: unit pure doc \"Runs.\";\n"),
      ((root, "main.wf"), "const size: u64 = 3_u64;\n\nfn run() -> result: unit pure {\n  return unit;\n}\n")]
 
+-- Same spelling, different declarations. Check both the match-arm lookup
+-- and the actual initial roots, including the absence of a bare alias.
+#guard
+  let b := builtOf given twice
+  (readCalls b (outerOf b) []).any fun data =>
+    let code := data.points.code
+    let st := (Machine.start code).store
+    let expected : List (String × Owned) :=
+      [(constantName (.named (.decl moduleA "size")), .int 64 false 1),
+       (constantName (.named (.decl moduleB "size")), .int 64 false 2)]
+    Code.consts code == expected && (st.root? (.constant "size")).isNone &&
+      expected.all fun (x, v) =>
+        code.base.params.constant b.source x == some v &&
+        st.root? (.constant x) == some (.owned v)
+
 def casesToRead := [constants, twice, generic, contracts, rows, mutual_, counting "5_u64" "3_u64", carrying "4_u64", sep,
   shifted "ishr.wrap", outside, goodCopy, dup, badMove, doubles, tooBig, collision, indexed, sliced, pathName]
 
