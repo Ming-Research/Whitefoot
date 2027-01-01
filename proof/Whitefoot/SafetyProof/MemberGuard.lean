@@ -64,6 +64,8 @@ private theorem lastGuard {code : Started SiteCode} {env : Env} {ms : Nat → Ma
       (ms i.val).strand? st.id = some parent ∧ parent ≠ st ∧
       stepBy code env (ms i.val) st.id = some (ms (i.val+1)) ∧
       (∀ l, i.val < l → l < j → (ms l).strand? st.id = some st) ∧
+      (∀ x, (ms i.val).store.rootExists
+        (parent.reached (Place.binding (homeIn inside g.act x) x)).root = true) ∧
       let read := fun x => (ms i.val).store.get? (parent.reached (Place.binding (homeIn inside g.act x) x))
       read n.root = some (.owned (.int 64 false lo)) ∧
       read (hiddenName "upper" site.first) = some (.owned (.int 64 false hi)) ∧
@@ -83,6 +85,26 @@ private theorem lastGuard {code : Started SiteCode} {env : Env} {ms : Nat → Ma
     · rw [caller] at member
       cases member
   refine ⟨i, parent, strand, changed, step, stable, ?_⟩
+  have live : ∀ x, (ms i.val).store.rootExists
+      (parent.reached (Place.binding (homeIn frame.point.inside frame.act x) x)).root = true := by
+    intro x
+    have le := Nat.le_of_lt (Nat.lt_trans i.isLt L.begins.lt)
+    have reach := run.started le
+    obtain ⟨_, _, raw⟩ := stepBy_next step
+    obtain ⟨_, ⟨other, look, active⟩, _⟩ := stepStrand_next_shape raw
+    obtain rfl := Option.some.inj (strand.symm.trans look)
+    rw [Strand.reached, Strand.reach_redirect, Place.redirectBy]
+    split
+    · rename_i cell copy hit
+      have mem : (cell, copy) ∈ parent.redirect := List.mem_of_find?_eq_some hit
+      change (ms i.val).store.rootExists copy.root = true
+      cases root : copy.root with
+      | binding a name =>
+        exact List.contains_iff_mem.mpr (liveRedirects reach strand active _ mem a name root)
+      | _ => rfl
+    · have home := (inputs.alignedAt run le).homeLive reach x parent frame fs
+        (by rw [CalleeRows.found_id strand]; exact strand) active frames
+      exact List.contains_iff_mem.mpr home
   have counts : DescribeProof.RootTypes.Counts fn site.first h := siteCounts lookup
   obtain ⟨s0, _, atLoop, _⟩ := counts n counter
   have hasInfo : ∃ pi, posInfo fn site.first = some pi := by
@@ -110,11 +132,14 @@ private theorem lastGuard {code : Started SiteCode} {env : Env} {ms : Nat → Ma
     rw [outside, DescribeProof.Loop.withinFrame] at ran
     obtain ⟨rfl, result⟩ := savedWords (parent := parent) (owner := none) caller ran
       (by simp [caller]) (fun _ _ _ => rfl)
-    exact result
+    rw [outside] at live
+    exact ⟨live, result⟩
   · have nested : frame.point.inside = some w := by simp [SourcePt.inside, member]
     rw [nested, DescribeProof.Loop.withinFrame, nestedHeader] at ran
     obtain ⟨rfl, result⟩ := savedWords (parent := parent) (owner := some w) caller ran
       (by simp [MemberAt.next, region, caller]) (by intros; simp [MemberAt.next, region])
+    rw [nested] at live
+    refine ⟨live, ?_⟩
     simpa [MemberAt.place, Place.binding, homeIn] using result
 
 /-- Read the saved range at the starter's last turn before this launch.
@@ -140,12 +165,12 @@ theorem guardReads {code : Started SiteCode} {env : Env} {ms : Nat → Machine S
       read (hiddenName "upper" site.first) = some (.owned (.int 64 false hi)) ∧
       lo < hi ∧ refs.map Prod.fst = usedRefs fn [site.first] ∧
       ∀ x v, (x,v) ∈ refs → read x = some v := by
-  obtain ⟨i, parent, here, _, rest⟩ := lastGuard inputs run L atSite loop found lookup counter caller
-  exact ⟨i, parent, here, rest⟩
+  obtain ⟨i, parent, here, _, step, stable, _, rest⟩ := lastGuard inputs run L atSite loop found lookup counter caller
+  exact ⟨i, parent, here, step, stable, rest⟩
 
-/-- Two candidate predecessors cannot differ: at the later one the earlier
-candidate would already require the strand to have its launch record. -/
-theorem guardReadsAt {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+section
+
+variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Launch.Entries SourcePt}
     {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey} {ty : SourceTyping}
     (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
@@ -158,14 +183,22 @@ theorem guardReadsAt {code : Started SiteCode} {env : Env} {ms : Nat → Machine
     {n : Counted} (counter : h.counted = some n) {lo hi : Int} {refs inside}
     (caller : g.point.caller = some (.launch (some (lo,hi)) refs inside))
     {i : Fin j} {parent : Strand SourcePt} (here : (ms i.val).strand? st.id = some parent)
-    (changed : parent ≠ st) (stable : ∀ l, i.val < l → l < j → (ms l).strand? st.id = some st) :
+    (changed : parent ≠ st) (stable : ∀ l, i.val < l → l < j → (ms l).strand? st.id = some st)
+
+include inputs run L atSite loop found lookup counter caller here changed stable
+
+/-- Two candidate predecessors cannot differ: at the later one the earlier
+candidate would already require the strand to have its launch record. -/
+private theorem lastGuardAt :
+    (∀ x, (ms i.val).store.rootExists
+      (parent.reached (Place.binding (homeIn inside g.act x) x)).root = true) ∧
     stepBy code env (ms i.val) st.id = some (ms (i.val+1)) ∧
     let read := fun x => (ms i.val).store.get? (parent.reached (Place.binding (homeIn inside g.act x) x))
     read n.root = some (.owned (.int 64 false lo)) ∧
     read (hiddenName "upper" site.first) = some (.owned (.int 64 false hi)) ∧
     lo < hi ∧ refs.map Prod.fst = usedRefs fn [site.first] ∧
     ∀ x v, (x,v) ∈ refs → read x = some v := by
-  obtain ⟨k', other, look, different, step, kept, saved⟩ :=
+  obtain ⟨k', other, look, different, step, kept, live, saved⟩ :=
     lastGuard inputs run L atSite loop found lookup counter caller
   have same : k' = i := by
     apply Fin.ext
@@ -175,8 +208,47 @@ theorem guardReadsAt {code : Started SiteCode} {env : Env} {ms : Nat → Machine
     · exact (different (Option.some.inj (look.symm.trans (stable k'.val gt k'.isLt)))).elim
   subst k'
   obtain rfl := Option.some.inj (look.symm.trans here)
-  exact ⟨step, saved⟩
+  exact ⟨live, step, saved⟩
 
+/-- An intervening turn of another strand does not change the selected guard. -/
+theorem guardReadsAt :
+    stepBy code env (ms i.val) st.id = some (ms (i.val+1)) ∧
+    let read := fun x => (ms i.val).store.get? (parent.reached (Place.binding (homeIn inside g.act x) x))
+    read n.root = some (.owned (.int 64 false lo)) ∧
+    read (hiddenName "upper" site.first) = some (.owned (.int 64 false hi)) ∧
+    lo < hi ∧ refs.map Prod.fst = usedRefs fn [site.first] ∧
+    ∀ x v, (x,v) ∈ refs → read x = some v :=
+  (lastGuardAt inputs run L atSite loop found lookup counter caller here changed stable).2
+
+/-- A consumed local still has a home. A redirected one uses the copy's activation. -/
+theorem guardLiveAt :
+    ∀ x, (ms i.val).store.rootExists
+      (parent.reached (Place.binding (homeIn inside g.act x) x)).root = true :=
+  (lastGuardAt inputs run L atSite loop found lookup counter caller here changed stable).1
+
+/-- Other binding roots may be witnessed by an earlier word in the same activation. -/
+theorem guardPast :
+    ∀ d : Place, (∀ act name, d.root = .binding act name →
+      (∃ x, d.root = (parent.reached (Place.binding (homeIn inside g.act x) x)).root) ∨
+      ∃ l ≤ i.val, ∃ x, ((ms l).store.root? (.binding act x)).isSome = true) →
+    ∃ l ≤ j, (ms l).store.rootExists d.root = true := by
+  intro d source
+  cases root : d.root with
+  | binding act name =>
+    rcases source act name root with ⟨x, home⟩ | ⟨l, le, x, word⟩
+    · refine ⟨i.val, Nat.le_of_lt i.isLt, ?_⟩
+      rw [← root, home]
+      exact guardLiveAt inputs run L atSite loop found lookup counter caller here changed stable x
+    · have bound := Nat.le_trans le (Nat.le_of_lt i.isLt)
+      have reach := run.started (Nat.le_trans bound (Nat.le_of_lt L.begins.lt))
+      have live := (FrameStep.inv_reaches reach (FrameStep.inv_start code)).bound act x word
+      exact ⟨l, bound, List.contains_iff_mem.mpr live⟩
+  | _ => exact ⟨j, Nat.le_refl _, rfl⟩
+
+end
+
+#print axioms guardLiveAt
+#print axioms guardPast
 #print axioms guardReads
 #print axioms guardReadsAt
 
