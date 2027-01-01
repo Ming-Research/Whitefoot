@@ -1026,7 +1026,7 @@ private def joinedExpansion (twice : Bool) : Option Bool :=
   if got == some true then [] else [s!"joined offset, repeated {twice}: {repr got}"]
 
 -- The paths contributed by every single occurrence must reproduce the recorded list.
-#eval Kernel.Modules.Fixtures.Forms.demand <| [false, true].flatMap fun twice =>
+def expansionFailures : List String := [false, true].flatMap fun twice =>
   let got := atRecordedCall (joinedOffset twice none) ["pick", "token"] [6] fun b _ _ _ site _ _ => Id.run do
     let some f := b.source.fns.find? (·.params == ["pick", "token"]) | return false
     let some s := stmtAt f.body [6] | return false

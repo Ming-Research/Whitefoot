@@ -108,6 +108,8 @@ private def positionVerdict (source : String) (saved : Bool) : List String :=
 #eval Kernel.Modules.Fixtures.Forms.demand <| HeldSubscriptsTesting.positionPrograms.flatMap fun (source, _) =>
   positionVerdict source false ++ positionVerdict (HeldSubscriptsTesting.savePositions source) true
 
+#eval Kernel.Modules.Fixtures.Forms.demand expansionFailures
+
 end Kernel.ReadProgram.Fixtures.Review2293
 
 namespace Review2293.Owners
