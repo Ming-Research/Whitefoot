@@ -244,6 +244,17 @@ def keepsTarget (content : List SitePlace) (apart : SitePlace → SitePlace → 
       t.place.steps.isPrefixOf w.place.steps && t.offsets.isPrefixOf w.offsets) ||
     apart t w
 
+/-- A state root expires at the end of its own atomic block [SHARE-2].
+If the block can open again, a holder created outside the enclosing loop
+could still carry a reference from an earlier visit. -/
+def stateStillOpen (declared : Option SPos) (root : String) : Bool :=
+  (atomicAround c.f.body c.member.region).any fun p =>
+    (stmtAt c.f.body p).any fun s =>
+      (boundIn s 0 (p ++ [0])).any (fun b => referentName b.2 == root) &&
+        match enclosingLoop c.f.body p none with
+        | none => true
+        | some q => declared.any (inBlock (q ++ [0]))
+
 /-- A conditional assignment also hands back the incoming copy on a
 skipped path. Rebinding an already invalid copy would renew its validity.
 Check the possible sources of this name against the function's writes,
@@ -261,6 +272,7 @@ def alwaysValid (r : String) : Bool :=
   !all.isEmpty && all.all fun q => q.any fun t =>
     (match t.place.root with
       | .binding x => scope.any (·.2 == x)
+      | .state x => c.stateStillOpen declared x
       | _ => true) &&
     writes.all (body.keepsTarget body.contentWrites (separatedBy [] fun _ => false) t)
 
