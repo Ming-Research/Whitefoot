@@ -2881,7 +2881,7 @@ theorem Base.kept_mem (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E
     obtain ⟨name, kind, ty⟩ := n
     unfold Env.keptPath at hk
     obtain ⟨h1, hgrow⟩ := Option.filter_eq_some_iff.1 hk
-    have hgrow := Option.isNone_iff_eq_none.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 hgrow).1).2
+    have noGrowth := Option.isNone_iff_eq_none.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 hgrow).1).2
     split at h1
     · next k' hi =>
       cases h1
@@ -2898,7 +2898,7 @@ theorem Base.kept_mem (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E
       simp only [fallback, Env.copyOf, Option.filter_none]
     · obtain ⟨⟨_, _⟩, _, he⟩ := Option.map_eq_some_iff.1 hrow
       cases he
-      simp only [fallback, Env.copyOf, Option.filter_none, hgrow]
+      simp only [fallback, Env.copyOf, Option.filter_none, noGrowth]
     · cases hrow
   | some w =>
     obtain ⟨u, hu, h3⟩ := B.kept_leaf hn hc hk hp hv
@@ -3985,8 +3985,8 @@ theorem Base.runs_held (B : Base E v entry now hist) {c : Cond} (hc : v.holds c 
           obtain ⟨m, hm'⟩ := Option.isSome_iff_exists.1 h6
           obtain ⟨b0, tt, qp, cty, hb, ht', rfl, hafter⟩ := slotAt_spec hproj hm'
           rw [hb, ht'] at hl
-          exact ⟨b0, tt, qp, cty, m, hb, ht', rfl, hafter, fun s hs => by
-            cases (show (none : Option (ZBound × ZBound)) = some s from hs), led_spec B.laws hproj hl hafter⟩
+          exact ⟨b0, tt, qp, cty, m, hb, ht', rfl, hafter, (fun s hs => by
+            cases (show (none : Option (ZBound × ZBound)) = some s from hs)), led_spec B.laws hproj hl hafter⟩
         split at h2
         · next mode l u hcapt hproj =>
           cases h2
@@ -5467,7 +5467,7 @@ theorem Base.entries_held (B : Base E v entry now hist) {T : σ.Ty} {src : Range
           obtain ⟨w', rows', hmem, hval, hsub, hcase⟩ := ih _ _ hls
           cases hv : contentValue (evalAll σ v E.st) name with
           | none =>
-            refine ⟨w', rows', fun q => ?_, fun w hw => by cases hw, fun r hr => List.mem_cons_of_mem _ (hsub r hr), hcase⟩
+            refine ⟨w', rows', fun q => ?_, (fun w hw => by cases hw), fun r hr => List.mem_cons_of_mem _ (hsub r hr), hcase⟩
             refine (congrFun (B.mem_fallback hn hv) q).trans ?_
             simp only [fallback, Env.copyOf, Option.filter_none]
             exact hmem q

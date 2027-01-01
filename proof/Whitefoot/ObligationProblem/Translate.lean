@@ -2545,13 +2545,13 @@ def rowTr (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
         let x ← rowOperands E C ts
         let a ← rowResult E C q tys ts x
         let typed := E.typed.contains n.name
-        let given ← if typed then .ok [] else (E.exAt n.name).map fun e => [exists_ e]
+        let given ← (if typed then .ok [] else (E.exAt n.name).map fun e => [exists_ e])
         let v ← E.nameVer (.node n.name)
         let p ← E.endAt C a.ver a.path .present
-        let same ← if (σ.range a.ty).isSome || (σ.floatOf a.ty).isSome then do
+        let same ← (if (σ.range a.ty).isSome || (σ.floatOf a.ty).isSome then do
             pure (← E.readAt C v.1 v.2, ← E.readAt C a.ver a.path)
           else do
-            pure (← E.endAt C v.1 v.2 .tag, ← E.endAt C a.ver a.path .tag)
+            pure (← E.endAt C v.1 v.2 .tag, ← E.endAt C a.ver a.path .tag))
         if σ.sameTy a.ty n.ty && ((σ.range a.ty).isSome || (σ.floatOf a.ty).isSome || (σ.variants a.ty).isSome) then
           return (.eq (Affine.var same.1 - Affine.var same.2) :: if typed then [isOne p] else []).map
             (under (given ++ x.2.2))

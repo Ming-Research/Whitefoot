@@ -496,8 +496,6 @@ theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
   | element _ _ => cases hsel
   | entries _ _ => cases hsel
 
-/-- Elements a selector captured fit a target of that capture, whose path leads
-to the place the selector applies to. A part of another run needs no path. -/
 namespace ValueActs
 
 theorem intIn_eq (memo : List (String × Option Held)) : intIn memo = contentIndex memo := by
@@ -589,6 +587,8 @@ theorem led_of_alike {st : State σ} {a : ArrivalAt σ} {v : SValuation} (hc : C
         · cases hunder
       | _ => cases hunder
 
+/-- Elements a selector captured fit a target of that capture, whose path leads
+to the place the selector applies to. A part of another run needs no path. -/
 theorem fits_of_run {t : RefTarget} {v : SValuation} {memo : List (String × Option Held)}
     {tyOf : String → Option σ.Ty} {b : Place} {b' : RunBase} {ty : σ.Ty} {es ks : List Place}
     (hrun : SelectedRun σ memo b ty t.capture b' es)

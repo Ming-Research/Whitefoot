@@ -365,7 +365,7 @@ theorem runSteps_length {led : Bool} {tail : σ.Ty → List ZoneStep} {m : Nat} 
     simp only [runSteps]
     split
     · next e _ =>
-      have := runSteps_length ht path e.2
+      have := runSteps_length (led := led) ht path e.2
       simp only [List.length_cons]
       omega
     · exact Nat.zero_le _
@@ -374,7 +374,7 @@ theorem runSteps_length {led : Bool} {tail : σ.Ty → List ZoneStep} {m : Nat} 
     simp only [runSteps]
     split
     · next el _ =>
-      have := runSteps_length ht path el
+      have := runSteps_length (led := led) ht path el
       simp only [List.length_cons]
       omega
     · exact Nat.zero_le _
@@ -521,7 +521,7 @@ theorem runSteps_led (laws : StateLaws σ) {g : String → Mem} {tail : σ.Ty �
       · next el' k he hk =>
         cases h3
         simp only [runSteps, he, Bool.or_true, ↓reduceIte, List.map_cons]
-        refine Hit.step ?_ (fun o' w' ho _ => ?_) hend
+        refine Hit.step (el := el1) ?_ (fun o' w' ho _ => ?_) hend
         · refine ⟨he, k, rfl, fun z hz => ?_⟩
           have h5 : g x [] = z :=
             (laws.slots_aligned ty a' o (g x []) z k k hwin.tag hwin.count (hwin.support (g x [])) hk hz).1 rfl

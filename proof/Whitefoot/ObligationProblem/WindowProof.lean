@@ -1142,7 +1142,6 @@ theorem steady_part (laws : StateLaws σ) {s : SStep} {P : SPath} {a : Option Ow
         rw [he] at he2
         cases he2
         rw [h5]
-        rfl
       · cases hp
     · cases h3
 
