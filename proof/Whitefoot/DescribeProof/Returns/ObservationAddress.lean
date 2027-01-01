@@ -116,8 +116,9 @@ theorem ObservationOrigin.written_address (origin : ObservationOrigin w m n base
       FitsBelow R.tc m.store (R.run.rootTy w.below m.store) base := by
   obtain ⟨rt, typed, fits, same⟩ := origin.entry_facts reach agree
   obtain ⟨binding, fit⟩ := written_binding typed fits param member root writes
+  have here : typedAt R.tc m.store rt t base = true := by simpa only [bindingTyped, held] using binding
   have addr : RowEdit.addressTy R.tc m.store rt base = some t :=
-    CallFill.address_of_typed fixed (by simpa only [bindingTyped, held] using binding)
+    CallFill.address_of_typed fixed (RowEdit.typedAt_some fixed (Ongoing.old_unfrozen origin.old) here) here
   have lower : RowEdit.addressTy R.tc m.store (R.run.rootTy w.below m.store) base = some t :=
     (RowOperands.addressTy_congr rfl same).trans addr
   exact ⟨lower, fits_below_address law (by simpa only [rootSel, held, selFitsExcept] using fit) lower⟩

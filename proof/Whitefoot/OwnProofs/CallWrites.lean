@@ -140,6 +140,14 @@ def Old (w : Ongoing R) : Root → Prop
   | .frozen _ => False
   | .word _ => False
 
+omit [Code C P] [DecidableEq Ty] in
+/-- What there was before a call is of no frozen value. -/
+theorem old_unfrozen {w : Ongoing R} {r : Root} (older : w.Old r) :
+    r.isFrozen = false := by
+  cases r with
+  | frozen o => exact (show False from older).elim
+  | _ => rfl
+
 /-- An old root, or an entry binding of a callee that makes no self-tail
 transfer. -/
 def Kept (w : Ongoing R) (r : Root) : Prop :=

@@ -132,14 +132,6 @@ theorem kept_present {w : Ongoing R.run} {m₁ n : Machine P} {st : Strand P} {f
     exact ⟨c, hc, over⟩
   exact ⟨holds, wrote, under⟩
 
-omit [DecidableEq Ty] in
-/-- What there was before a call is of no frozen value. -/
-theorem _root_.Kernel.CallWrites.Ongoing.old_unfrozen {w : Ongoing R.run} {r : Root} (older : w.Old r) :
-    r.isFrozen = false := by
-  cases r with
-  | frozen o => exact (show False from older).elim
-  | _ => rfl
-
 /-- The frozen value that a reference a call was passed selects is at the
 callee's end what it was at the call. -/
 theorem _root_.Kernel.CallWrites.Begun.frozen_kept {w : Ongoing R.run} {m₁ n : Machine P} {st : Strand P} {f : Frame P}

@@ -78,9 +78,10 @@ theorem stepWay_of {fn x : String} {passes : SPt → ArrivalAt ((shadow R fn x).
     {a b : ArrivalAt ((shadow R fn x).setting src)} {before after : SValuation → Prop}
     (h : (shadow R fn x).StepWay src passes p a before q b after) : R.StepWay src passes p a before q b after := by
   induction h with
-  | here p a inputs tag ok => exact .here p a inputs tag ok
-  | last p q a b before after step ok => exact .last p q a b before after step ok
-  | more p q r a b d before here after step ok tag _ ih => exact .more p q r a b d before here after step ok tag ih
+  | here p a inputs tag ok => exact .here (R := R) p a inputs tag ok
+  | last p q a b before after step ok => exact .last (R := R) p q a b before after step ok
+  | more p q r a b d before here after step ok tag _ ih =>
+    exact .more (R := R) p q r a b d before here after step ok tag ih
 
 /-- The probe changes no field but those given here: `h` gives each of the
 others, whose statement reads nothing of the changed table. -/

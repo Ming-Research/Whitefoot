@@ -23,6 +23,7 @@ structure EntryTypes {T : Type} [DecidableEq T] (tc : TypeCells T) (s : Store)
   types : ∃ rt, entriesTyped tc s rt body act = true
   fit : entryTargetsFit tc s body act [] = true
   mutableRoot : ∀ q ∈ writeEntryPlaces s body act, ∀ x, q.root ≠ .constant x
+  ordinary : ∀ q ∈ writeEntryPlaces s body act, q.root.isFrozen = false
 
 /-- Shapes accessible from a saved capture through the protected parent. -/
 def ParentsAt (known : List (String × FormalReads)) (s now : Store) (act : ActId) (c : Place) : Prop :=
@@ -47,8 +48,13 @@ theorem SupportSite.formal_off (site : SupportSite tc s act body base c j)
   obtain ⟨ks, root⟩ := site.saved
   obtain ⟨w, hw, name, cat⟩ := site.written
   obtain ⟨bt, fit⟩ := written_binding typed types.fit site.param hw name cat
+  have outside : base.root.isFrozen = false :=
+    types.ordinary (base.below w.path.below) (WriteSource.entry_place hw cat (by
+      rw [name, root, heldRowPlaces_ref]
+      exact List.mem_singleton_self _))
+  have here : typedAt tc s rt site.t base = true := by simpa only [bindingTyped, root] using bt
   have address : RowEdit.addressTy tc s rt base = some site.t :=
-    CallFill.address_of_typed site.fixed (by simpa only [bindingTyped, root] using bt)
+    CallFill.address_of_typed site.fixed (RowEdit.typedAt_some site.fixed outside here) here
   have below := fits_below_address types.law (by simpa only [rootSel, root, selFitsExcept] using fit) address
   obtain ⟨b, u, window, elem⟩ := site.address rt address below
   obtain ⟨read, hr, i, measured, other, ho, ne, y, foreign, hit⟩ := site.selected
@@ -62,6 +68,7 @@ theorem SupportSite.formal_off (site : SupportSite tc s act body base c j)
     rw [eq, (ov_covers_iff.mp site.below).1]
     exact site.fixed
   obtain ⟨binding, fits⟩ := written_binding typed types.fit param mem rfl writes
+  have nf : q.root.isFrozen = false := types.ordinary q (WriteSource.entry_place mem writes selected)
   rw [held] at selected
   cases cap with
   | owned => rw [heldRowPlaces_owned] at selected; cases selected
@@ -73,15 +80,18 @@ theorem SupportSite.formal_off (site : SupportSite tc s act body base c j)
       | none => rw [ht] at binding; cases binding
       | some a =>
         rw [ht] at binding
-        have addr := CallFill.address_of_typed fixed (List.all_eq_true.mp binding q selected)
+        have here := List.all_eq_true.mp binding q selected
+        have addr := CallFill.address_of_typed fixed (RowEdit.typedAt_some fixed nf here) here
         exact typed_spares_support window elem site.slot off addr
     · cases selected
   | ref p keys =>
     rw [heldRowPlaces_ref, List.mem_singleton] at selected
     subst q
     obtain ⟨steps, suffix, route⟩ := active p keys rfl
+    have here : typedAt tc s rt t p = true := by simpa only [bindingTyped, held] using binding
+    have fixed : ∀ x, p.root ≠ .constant x := fixed
     have addr : RowEdit.addressTy tc s rt p = some t :=
-      CallFill.address_of_typed fixed (by simpa only [bindingTyped, held] using binding)
+      CallFill.address_of_typed fixed (RowEdit.typedAt_some fixed nf here) here
     have valid := fits_below_address types.law (by simpa only [rootSel, held, selFitsExcept] using fits) addr
     exact steps.spares route addr valid window elem site.slot (same p keys rfl) off
 
@@ -217,10 +227,12 @@ theorem traced_entry_types {R : Reader} {w : Witness R} {permits : HostPermits} 
   rw [own] at top
   simp only [frameAgrees, refsTyped, fitsIn, Bool.and_eq_true] at top
   rw [began.entry]
-  refine ⟨CountRows.cells_lawful runs.source, ⟨_, top.1.2.1.2.1⟩, top.1.1.1.2, ?_⟩
-  have below := runs.source.stack live found
-  rw [frames] at below
-  rw [← own]
-  exact writesNotConstant rest [] f _ (OpenStates.running_agrees runs.run running frames).2 below i j _ loc code
+  refine ⟨CountRows.cells_lawful runs.source, ⟨_, top.1.2.1.2.1⟩, top.1.1.1.2, ?_, ?_⟩
+  all_goals
+    have below := runs.source.stack live found
+    rw [frames] at below
+    rw [← own]
+  · exact writesNotConstant rest [] f _ (OpenStates.running_agrees runs.run running frames).2 below i j _ loc code
+  · exact writesNotFrozen rest [] f _ (OpenStates.running_agrees runs.run running frames).2 below i j _ loc code
 
 end Kernel.ReferentVersions

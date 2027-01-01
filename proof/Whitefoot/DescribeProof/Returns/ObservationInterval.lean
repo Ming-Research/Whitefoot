@@ -159,18 +159,19 @@ theorem SupportWindow.control {m n : Machine P} {e : Event} {a : Access}
     have mem := List.mem_of_find?_eq_some found
     obtain ⟨_, root⟩ := RowHeldFit.root_typed addr
     have full := WaitingKept.root_suffix reach mem low root
-    have typed : ∃ t, typedAt R.tc m.store (R.rootTy (above ++ g :: w.below) m.store) t d = true := by
+    have ready : ∃ t, pendingPosition R.tc m.store (R.rootTy (above ++ g :: w.below) m.store) t d = true := by
       cases above with
       | nil =>
         obtain ⟨_, _, _, t, _, _, _, pos⟩ := OpenStates.pending_of_suspended (g :: w.below)
           st.awaited k all.2 [] k g w.below rfl d hd
-        exact ⟨t, (Bool.and_eq_true_iff.mp pos).1⟩
+        exact ⟨t, pos⟩
       | cons f fs =>
         obtain ⟨_, _, _, t, _, _, _, pos⟩ := OpenStates.pending_of_suspended (f :: (fs ++ g :: w.below))
           st.awaited k all.2 [] k f (fs ++ g :: w.below) rfl d hd
-        exact ⟨t, (Bool.and_eq_true_iff.mp pos).1⟩
-    obtain ⟨_, there⟩ := typed
-    have dest := CallFill.address_of_typed nc there
+        exact ⟨t, pos⟩
+    obtain ⟨_, position⟩ := ready
+    have there := (Bool.and_eq_true_iff.mp position).1
+    have dest := CallFill.address_of_typed nc (RowEdit.typedAt_some nc (pending_unfrozen position) there) there
     obtain ⟨_, decl⟩ := RowHeldFit.root_typed dest
     have both := WaitingKept.root_suffix reach mem tail decl
     rw [same] at decl both
@@ -229,6 +230,14 @@ private theorem ready_place {F : HostWrites.Frames P T} {dest : Place} {writes :
   exact ⟨_, each y hy⟩
 
 omit [Code C P] in
+/-- A place the host writes has the address its type gives. -/
+private theorem landed_address {F : HostWrites.Frames P T} {ty : T} (place : HostWrites.Lands R F s p ty) :
+    RowEdit.addressTy R.tc s (R.rootTy F.all s) p = some ty :=
+  have typed := (Bool.and_eq_true_iff.mp place.position).1
+  CallFill.address_of_typed place.fixed
+    (RowEdit.typedAt_some place.fixed (pending_unfrozen place.position) typed) typed
+
+omit [Code C P] in
 /-- The host names its targets together. Its readiness evidence
 gives an address for each in that common store. -/
 theorem SupportWindow.host (h : SupportWindow w c j b)
@@ -246,7 +255,7 @@ theorem SupportWindow.host (h : SupportWindow w c j b)
     intro y hy
     obtain ⟨_, place⟩ := ready_place ready (names y hy)
     exact typed_spares_support addr elem h.slot (h.spared (allowed _ (names y hy)))
-      (CallFill.address_of_typed place.fixed (Bool.and_eq_true_iff.mp place.position).1)
+      (landed_address place)
   have clear : ∀ y ∈ xs, y.1.covers c = false := fun y hy => h.spared (allowed _ (names y hy))
   refine ⟨pairs_spare xs ok clear addr, ?_⟩
   unfold ownedAt
@@ -275,7 +284,7 @@ theorem SupportWindow.host_apart {m : Machine P}
     rcases List.mem_cons.mp hp with rfl | hp
     · obtain ⟨_, _, place⟩ := HostSites.lands_dest stack below call
       exact typed_spares_support window elem h.slot off
-        (CallFill.address_of_typed place.fixed (Bool.and_eq_true_iff.mp place.position).1)
+        (landed_address place)
     · rw [call.written] at hp
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hp
       obtain ⟨_, _, _, _, _, address⟩ := call.address hy
@@ -300,7 +309,7 @@ theorem SupportWindow.host_apart {m : Machine P}
     have window : RowEdit.addressTy R.tc m.store (R.rootTy (f :: callers) m.store) c = some b :=
       (RowOperands.addressTy_congr rfl (full.trans root.symm)).trans addr
     exact typed_spares_support window elem h.slot off
-      (CallFill.address_of_typed place.fixed (Bool.and_eq_true_iff.mp place.position).1)
+      (landed_address place)
 
 /-- Every non-read event of a step above the activation misses the
 entire support subtree. -/
