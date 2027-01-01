@@ -231,6 +231,14 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
     refine walks_all fun a ha => ?_
     obtain ⟨_, _, rfl⟩ := List.mem_map.1 ha
     trivial
+  have hEnds : Walks (sourceFixes sp f) ((listedEndsAt f pt.pos).map (Act.leave (σ := σ))) := by
+    refine walks_all fun a ha => ?_
+    obtain ⟨r, mem, rfl⟩ := List.mem_map.mp ha
+    simp only [listedEndsAt, hs, Option.map_some, Option.getD_some, listedOperandEnds,
+      List.mem_reverse, List.mem_flatMap] at mem
+    obtain ⟨⟨e, i⟩, _, inside⟩ := mem
+    obtain ⟨_, _, _, _, rfl⟩ := ListedItem.mem_operandRoots.mp inside
+    exact local_leave reads hf formal _ _
   clear_value onEdge ending returning returningCall returned site apart listed armSteps armEdges
   by_cases leaving : leavePhase 0 ≤ pt.phase
   · rw [ite_eq_left leaving]
@@ -245,7 +253,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
       | exact edges_nil
       | exact hEnd
       | exact hReturning _ _ .nil
-      | exact hReturning _ _ (hPacked _ _)
+      | exact hReturning _ _ ((hPacked _ _).append hEnds)
       | exact hBranches _ _ .nil
       | exact hEdge _ _ _ _ hGive .nil
       | exact hEdge _ _ _ _ hNext .nil

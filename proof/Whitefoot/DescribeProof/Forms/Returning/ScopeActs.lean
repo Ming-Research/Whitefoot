@@ -113,6 +113,26 @@ theorem off_held {m : PartMove} (held : RootTypes.Numbered m.held) (p : SPos) :
   have e := Act.leave.inj e
   exact RootTypes.slot_no_binding reads hf ⟨(i, none), p, by rw [held i y hi]⟩ (e ▸ real)
 
+/-- Collection ends only indexed operand slots, disjoint from source bindings. -/
+theorem off_collection {p : SPos} {s : Tree} (stands : stmtAt f.body p = some s)
+    (kind : s.stmt.prod = "return_stmt") :
+    Off z ((listedEndsAt f p).map (Act.leave (σ := σ))) := by
+  refine off_pairs fun r mem eq => ?_
+  simp only [listedEndsAt, stands, Option.map_some, Option.getD_some, listedOperandEnds,
+    List.mem_reverse, List.mem_flatMap] at mem
+  obtain ⟨⟨e, i⟩, item, inside⟩ := mem
+  obtain ⟨m, saved, x, hx, root⟩ := ListedItem.mem_operandRoots.mp inside
+  have moved : partMove? (scopeAt f p) (.node "return_stmt" [e]) = some m := saved
+  have numbered : RootTypes.Numbered m.held := by
+    refine (RootTypes.partMove_restored moved fun t ht => ?_).1
+    have ht : t ∈ [e].filter (·.prod == "expr") := ht
+    rw [List.mem_singleton.mp (List.mem_filter.mp ht).1]
+    refine RootTypes.row_written (RootTypes.root_of (RootTypes.stmt_derived reads hf stands)) ?_
+    rw [rowExprs, kind]
+    exact List.mem_of_getElem? (List.mem_zipIdx_iff_getElem?.mp item)
+  have key : z = binderName (listedKey i x.1) p := (Act.leave.inj eq).symm.trans root
+  exact RootTypes.slot_no_binding reads hf (RootTypes.saved_slot numbered hx (some i) p) (key ▸ real)
+
 /-- Nor is a slot that leaves before a transfer. -/
 theorem off_transfer (p : SPos) : Off z (heldAtTransfer (σ := σ) f p) := by
   intro act listed e

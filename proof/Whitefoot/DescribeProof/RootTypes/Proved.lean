@@ -203,8 +203,8 @@ theorem walk_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (h
     split
     · next collecting =>
       obtain ⟨passed, call, pre, tail, acts, quiet⟩ := collection_shape collecting at_ none_
-      refine ⟨fun _ => ?_, fun c called => by rw [call] at called; cases called,
-        fun c called => by rw [call] at called; cases called⟩
+      refine ⟨fun _ => ?_, (fun _ hc => nomatch call.symm.trans hc),
+        (fun _ hc => nomatch call.symm.trans hc)⟩
       refine ⟨e.acts, [], by simp [leaving], fun ne => absurd passed ne,
         fun formed => ⟨(R.acts call).wanted formed, fun r hr => .inr ?_, second e he,
           fun one s0 hs taking => ?_⟩⟩

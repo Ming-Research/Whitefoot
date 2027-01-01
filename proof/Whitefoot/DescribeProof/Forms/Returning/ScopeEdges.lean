@@ -859,8 +859,9 @@ private theorem selected_kept {s : Tree} (stands : stmtAt f.body pt.pos = some s
         · exact kept_nil
       · exact kept_nil
     · exact kept_nil
-  · exact hReturning (outKind (.inl (RootTypes.kind_plain dispatched (by decide) (by decide)))
-      (.inl (opened 17 at_ (by decide)))) _ _ (off_pairs fun _ _ => nofun)
+  · have kind := RootTypes.kind_plain dispatched (by decide) (by decide)
+    exact hReturning (outKind (.inl kind) (.inl (opened 17 at_ (by decide)))) _ _
+      (off_append (off_pairs fun _ _ => nofun) (off_collection reads hf real stands (B.prod.symm.trans kind)))
   -- A conditional.
   · have o := opened 0 at_ (by decide)
     obtain ⟨plain, still, none_, full⟩ := aIf dispatched
@@ -996,9 +997,9 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
 omit real accepts in
 /-- The edges of a result list's expressions carry the bindings due where they
 arrive. -/
-theorem listEdges_kept (real : z ∈ bindingRoots f) (stands : stmtAt f.body pt.pos = some s0) {rd : ActReads σ}
+theorem listEdges_kept (stands : stmtAt f.body pt.pos = some s0) {rd : ActReads σ}
     {fuel : Nat} {x : List Tree × Nat × Bool} (stage : listStage? prm src f.name s0.stmt pt.phase = some x)
-    (names : rd.names = scopeAt f pt.pos) : Kept (deferredTuple prm sp src f) f z (listEdges prm sp src f pt rd fuel x.1 x.2.1 x.2.2) := by
+    : Kept (deferredTuple prm sp src f) f z (listEdges prm sp src f pt rd fuel x.1 x.2.1 x.2.2) := by
   obtain ⟨kind, range, _⟩ := RootTypes.stage_return stage
   obtain ⟨es, i, second⟩ := x
   have o : Open f pt.pos pt.phase := by
@@ -1036,26 +1037,11 @@ theorem listEdges_kept (real : z ∈ bindingRoots f) (stands : stmtAt f.body pt.
       · exact kept_nil
   split
   · exact kept_nil
-  · next e he =>
-    dsimp only [listedItem, ListedItem.resume]
+  · dsimp only [listedItem, ListedItem.resume]
     split
     · exact hValue _ _ _ off_nil
-    · next m moves =>
-      have held : RootTypes.Numbered m.held := by
-        refine RootTypes.held_numbered (pos := pt.pos) (phase := pt.phase) reads hf ?_
-        unfold heldMoves
-        rw [stands]
-        dsimp only
-        rw [stage]
-        dsimp only
-        rw [names] at moves
-        simp only [he, Option.bind_some, listedItem, moves]
-        exact List.mem_singleton.2 rfl
-      split
-      · refine hValue _ _ _ (off_pairs fun x mem eq => ?_)
-        obtain ⟨⟨x, atom⟩, there, rfl⟩ := List.mem_map.mp mem
-        have eq : binderName (saveKey (some i) x) pt.pos = z := Act.leave.inj eq
-        exact RootTypes.slot_no_binding reads hf (RootTypes.saved_slot held there (some i) pt.pos) (by rw [← eq] at real; exact real)
+    · split
+      · exact hValue _ _ _ off_nil
       · split
         · next made =>
           exact kept_mk (on _ (by omega)) (off_within (_root_.Kernel.FormsProof.partMoveActs_within made))
@@ -1071,7 +1057,7 @@ theorem symEdges_kept : Kept (deferredTuple prm sp src f) f z (symEdgesOf prm sp
     have kept := fun rd fuel => stmtEdges_kept (pt := pt) reads hf real accepts stands rd fuel
     dsimp only
     split
-    · next es i second stage => exact listEdges_kept (x := (es, i, second)) reads hf real stands stage rfl
+    · next es i second stage => exact listEdges_kept (x := (es, i, second)) reads hf stands stage
     · next none' =>
       split
       · next none_ =>
