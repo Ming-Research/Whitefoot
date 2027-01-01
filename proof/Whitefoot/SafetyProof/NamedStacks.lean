@@ -159,7 +159,10 @@ theorem namedStack_member {f : Frame SourcePt} {w : MemberAt} (inside : f.point.
     rw [outside, within]
     rfl
   show (push nodes (namedFrame g f) (stack nodes (fs.map (namedFrame g)))).map statementSpeaker = _
-  rw [below, member_push nodes _ _ _ (fun same => apart (same.trans read)) (read.trans base.symm)
+  have diff : (namedFrame g f).act ≠ (namedFrame g f).readAct := by
+    rw [read]
+    exact apart
+  rw [below, member_push nodes (namedFrame g f) y ys diff (read.trans base.symm)
     (congrArg (List.map (Place.renamed g)) dests) children, List.map_cons]
   refine congrArg (· :: ys.map statementSpeaker) ?_
   have stands : represent nodes (namedFrame g f) y =

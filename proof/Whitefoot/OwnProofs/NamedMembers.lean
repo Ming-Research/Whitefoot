@@ -257,9 +257,11 @@ theorem beside_member {L : SourcePt → SourcePt → Prop} {g f : Root → Root}
     rw [← places_named w own names] at words
     have b := head.beside
     have r := head.readOnly
-    show ({ header' with words := header'.words.map (w.atSite.place w.base),
+    show ({ header' with
+        words := header'.words.map (w.atSite.place w.base)
         test := fun vs => w.atSite.test w.base (header'.test vs) } : Atomic) =
-      { header with words := (header.words.map (w.place own)).map (Place.renamed g),
+      { header with
+        words := (header.words.map (w.place own)).map (Place.renamed g)
         test := fun vs => w.atSite.test w.base (header'.test vs) }
     rw [site_places, words, b, r]
   | atomicEnd q => exact .atomicEnd (goes q List.mem_cons_self)
@@ -366,6 +368,7 @@ theorem Beside.onward {L : P → P → Prop} {E : P → Prop} {p : P → InOrder
     have made : Onward g p k test env env' counts a as b bs (.atomicBegin o header q)
         (.atomicBegin o (namedHeader g test header) (p q)) := .atomicBegin
     rw [S.point q q' on, tested o header' q' rfl, ← head] at made
+    rw [tested o header' q' rfl]
     exact made
   | atomicEnd on => exact .atomicEnd (S.here _ _ on)
   | @host fn vs waits dest writes q q' on =>
