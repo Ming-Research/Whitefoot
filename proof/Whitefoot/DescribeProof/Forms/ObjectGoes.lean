@@ -520,7 +520,7 @@ theorem making_of {w : Witness R} {permits : HostPermits} (h : DescribePremises 
   · refine open_.edges _ (makes.edges.trans (edges.trans (handle_edges (pt := opening f.point) stays quiet)))
       fun e mem => ?_
     rw [List.mem_singleton.1 mem]
-    exact ⟨rfl, off⟩
+    exact ⟨rfl, fun _ => off⟩
   · obtain ⟨z, rfl, _⟩ := held y mem
     exact binder_own _ _
   · obtain ⟨z, _, found, moves⟩ := held y mem

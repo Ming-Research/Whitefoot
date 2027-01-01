@@ -382,7 +382,7 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
           [leaving f.point gone (launchEdge (opening f.point) q (argumentActs ps) info)] :=
         open_.edges _ edges fun e mem => by
           rw [List.mem_singleton.1 mem]
-          exact ⟨rfl, off⟩
+          exact ⟨rfl, fun _ => off⟩
       have edge_ : leaving f.point gone (launchEdge (opening f.point) q (argumentActs ps) info) ∈
           symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point := by
         rw [only]

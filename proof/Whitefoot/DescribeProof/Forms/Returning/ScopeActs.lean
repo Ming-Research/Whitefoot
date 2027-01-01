@@ -115,10 +115,10 @@ theorem off_held {m : PartMove} (held : RootTypes.Numbered m.held) (p : SPos) :
 
 /-- Nor is a slot that leaves before a transfer. -/
 theorem off_transfer (p : SPos) : Off z (heldAtTransfer (σ := σ) f p) := by
-  intro act mem e
-  unfold heldAtTransfer at mem
-  obtain ⟨⟨_, root⟩, mem, rfl⟩ := List.mem_map.1 mem
-  obtain ⟨m, hm, mem⟩ := List.mem_flatMap.1 mem
+  intro act listed e
+  unfold heldAtTransfer at listed
+  obtain ⟨⟨_, root⟩, named, rfl⟩ := List.mem_map.1 listed
+  obtain ⟨m, hm, mem⟩ := List.mem_flatMap.1 named
   obtain ⟨s0, stands, moves⟩ := Option.bind_eq_some_iff.1 (Option.mem_toList.1 hm)
   have held := (RootTypes.partMove_restored moves fun e he =>
     RootTypes.row_written (RootTypes.root_of (RootTypes.stmt_derived reads hf stands)) he).1

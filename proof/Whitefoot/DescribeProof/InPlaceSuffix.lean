@@ -597,7 +597,8 @@ theorem second_following {dest : SPos} {pi : PosInfo} {rd : ActReads (R.setting 
   have lifted := opened.edges _ edges (by
     intro d member
     obtain ⟨⟨⟨pos, ph⟩, pass⟩, _, eq⟩ := List.mem_map.mp member
-    rw [← eq])
+    rw [← eq]
+    exact ⟨rfl, fun none_ => absurd none_ (Option.some_ne_none _)⟩)
   rw [edges] at nonempty
   obtain ⟨d, mem⟩ := List.exists_mem_of_ne_nil _ nonempty
   let saved := move.held.map fun z => binderName z.1 g.point.pos
@@ -912,6 +913,7 @@ theorem opened_call_row {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : N
     AtRow R src env start made earlier s g initial strand fn (opening g.point) pi rd fuel move.written := by
   obtain ⟨some_, listed, inside⟩ := here.listed h.accepts h.reads
   have edges := opened.edges _ rfl (fun a mem => by
+    refine ⟨?_, fun none_ => absurd none_ (calls a mem)⟩
     rw [stmt] at mem
     exact ((Formed.stmtEdges_fine (f := fn) (pt := opening g.point) (R.params src) (R.stateParams src)
       (R.source src) move.stmt rd fuel (by simp [Formed.prodAt, opening, here.stands, Formed.partMove_prod moved])

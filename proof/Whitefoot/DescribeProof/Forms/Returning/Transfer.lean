@@ -106,7 +106,8 @@ theorem Here.joined_slots (h : Here R src m prior s f strand fn s0 st0 inputs) (
     rw [h.named] at here
     exact here
   refine SitePlaces.no_slots_kept (.inr (.inr (.inr (.inr rfl))))
-    (row_begins (d := ⟨fn.name, f.point.pos, 16, none⟩) reads rfl (by decide) (by decide) (by decide) ?_)
+    (row_begins (d := ⟨fn.name, f.point.pos, 16, none⟩) reads rfl (show (16 : Nat) ≠ 2 by decide)
+      (show (16 : Nat) ≠ runLeavePhase by decide) (show (16 : Nat) ≠ loopLaunchPhase by decide) ?_)
   obtain ⟨fuel, tree, e, as, _, _, _, _, row⟩ := joined.row rfl found h.stands act
   rw [row]
   refine FirstReads.transfer_begins ?_

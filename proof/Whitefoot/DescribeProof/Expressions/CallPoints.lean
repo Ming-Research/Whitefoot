@@ -333,6 +333,23 @@ structure Transfer (R : Reader) (src : SourceProgram) (p : SourcePt) (fn : Sourc
   args : ∃ nm result site, callInfoOf rd fuel dc nm result site = some (before, info)
   opens : (R.symbolic src).opens p = []
 
+/-- The expression of a transfer is no operation that its own row runs. -/
+theorem Transfer.no_operation {p : SourcePt} {fn : SourceFn} {s tree e x : Tree} {rd : ActReads (R.setting src)}
+    {fuel n : Nat} {written : Tree → Tree} {dc made : DeclaredCall (R.setting src)}
+    {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {scope : List (String × String)}
+    (call : Transfer R src p fn s rd fuel written e dc before info)
+    (read : statementRead (R.params src) (R.source src) fn p = some (tree, scope, n))
+    (first : (rowExprs tree).head? = some x)
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name x = some made) : False := by
+  have same : tree = s := by
+    rcases call.phase with ⟨at_, _⟩ | ⟨_, _, _, _, _, actual⟩
+    · obtain ⟨_, _, _, actual, _⟩ := at_.row
+      exact congrArg Prod.fst (Option.some.inj (read.symm.trans actual))
+    · exact congrArg Prod.fst (Option.some.inj (read.symm.trans actual))
+  subst tree
+  obtain rfl : e = x := by simpa [rowExprs, call.kind, call.sole] using first
+  cases decl.symm.trans (tail_plain (CallEdges.declared_tail call.made).2.2.2 fn.name).2
+
 /-- The row at a point, where a reading of its first row is of its statement. -/
 theorem at_rowed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none) {f : SourceFn}
     (hf : f ∈ (R.source src).fns) (edgeFn : p.fn = f.name) {s0 s : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}

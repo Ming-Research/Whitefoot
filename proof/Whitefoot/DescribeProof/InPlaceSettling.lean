@@ -129,12 +129,15 @@ theorem second_success_returns {pi : PosInfo} {rd : ActReads (R.setting src)} {f
     rcases List.mem_append.1 member with mem | mem
     · obtain ⟨⟨⟨pos, ph⟩, pass⟩, _, eq⟩ := List.mem_map.mp mem
       rw [← eq]
+      exact ⟨rfl, fun none_ => absurd none_ (Option.some_ne_none _)⟩
     · simp only [failureEdges] at mem
       split at mem
       · obtain ⟨_, _, eq⟩ := List.mem_map.mp mem
         rw [← eq]
+        exact ⟨rfl, fun none_ => absurd none_ (Option.some_ne_none _)⟩
       · obtain ⟨⟨⟨pos, ph⟩, pass⟩, _, eq⟩ := List.mem_map.mp mem
-        rw [← eq])
+        rw [← eq]
+        exact ⟨rfl, fun none_ => absurd none_ (Option.some_ne_none _)⟩)
   rcases settled_continues (pt := opening g.point) h.reads.places.releases here.named rfl
       here.reach_plain (continuing_control (h.lands free so.execution) so.execution ready arrives row).1 ran with
     ⟨payload, ok, ⟨q, found⟩, write⟩ | ⟨_, _, failed, _⟩

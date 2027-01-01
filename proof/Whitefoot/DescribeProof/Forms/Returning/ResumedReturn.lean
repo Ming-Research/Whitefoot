@@ -87,7 +87,9 @@ theorem return_origin {σ : StateSetting} {prm : RowParams} {sp : SourceStatePar
     · split
       · exact to_nil
       · split
-        · exact hEdge _ _ _ _ _ (off_phase (show (16 : Nat) ≠ 1 by decide))
+        · exact hEdge _ _ _ _ _ fun a e => by
+            cases e
+            exact off_phase (show (16 : Nat) ≠ 1 by decide)
         · exact hReturningCall _ _ _
     cases declared : declaredCall? prm sp src f.name expr with
     | some dc =>

@@ -72,7 +72,8 @@ theorem earlier_through_body (begun : CallWrites.Begun w m before args) (checked
     rw [eq] at old
     exact Ongoing.young (Nat.le_refl _) old
   have edits := (begun.under.moves begun.reached.2.2.1 path reach (fun _ => run.2.1) old standing).2.1
-  have final := (last.last reach history (Realized.run_running.mpr run) ran rfl act old).1
+  have final := (last.last reach history (Realized.run_running.mpr run) ran rfl act
+    (show (w.atNumber k le).Old (listSlot caller.act j).root from old)).1
   rw [Machine.afterRow_store]
   refine Eq.trans (b := m.store.get? (listSlot caller.act j)) ?_ ?_
   · apply Classical.byContradiction
