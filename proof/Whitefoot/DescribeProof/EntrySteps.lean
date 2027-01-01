@@ -350,7 +350,7 @@ theorem own_frames_or_launch (step : stepBy c env m s = some m') :
         obtain ⟨_, _, _, _, _, hs⟩ := Strands.joinOne_strands raw
         exact keep hs (.top frames rfl rfl rfl)
       | overlap members cells next =>
-        exact (site ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, row, raw, committed⟩).elim
+        exact (site ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, row, raw, committed⟩).elim
       | create kind walk value dest next => exact keep (Strands.ctlCreate_strands raw) (.top frames rfl rfl rfl)
       | share o dest next => exact keep (Strands.ctlShare_strands raw) (.top frames rfl rfl rfl)
       | close handle dest next =>
