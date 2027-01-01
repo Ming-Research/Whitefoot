@@ -14,15 +14,31 @@ open Prelude
 
 private theorem closingTarget {b : Built} {o : Outer} {sel : Selected}
     {caller : String} {offset : Nat} {t : CallTarget}
+    (outer : o = outerOf b)
     (lookup : (rowInputs b o sel).target caller offset = some t)
     (closes : t.closes = true) :
-    ∃ (i : Nat) (app : Application), (o.apps.map Prod.fst)[i]? = some app ∧ app.id = t.name ∧ app.name = "shared_close" := by
+    ∃ (i : Nat) (app : Application), (o.apps.map Prod.fst)[i]? = some app ∧ app.id = t.name ∧
+      app.name = "shared_close" ∧ t.params = [("shared", .owned)] := by
   simp only [rowInputs, linkedParams] at lookup
   split at lookup
   · rename_i j _
-    obtain ⟨app, fn, idx, _, named, rfl⟩ := targetAtIndex_origin lookup
+    obtain ⟨app, fn, idx, atFn, named, rfl⟩ := targetAtIndex_origin lookup
     change (app.name == "shared_close") = true at closes
-    exact ⟨j, app, idx, named, eq_of_beq closes⟩
+    have original := eq_of_beq closes
+    refine ⟨j, app, idx, named, original, ?_⟩
+    rw [List.getElem?_map] at idx atFn
+    obtain ⟨⟨a, spec⟩, pair, eq⟩ := Option.map_eq_some_iff.mp idx
+    change a = app at eq
+    subst a
+    rw [pair, Option.map_some] at atFn
+    have same : spec.fn = fn := Option.some.inj atFn
+    have mem := List.mem_of_getElem? pair
+    rw [outer] at mem
+    obtain ⟨_, z, chosen, boundary⟩ := application_member mem
+    obtain ⟨_, p, params, arg, mode⟩ := LinkedSites.close_boundary chosen original
+    change fn.boundary.params.map (fun p => (p.name, p.mode)) = _
+    rw [← same, boundary, params]
+    simp only [List.map_cons, List.map_nil, arg, mode]
   · cases lookup
     cases closes
   · cases lookup
@@ -46,8 +62,9 @@ theorem closeInstance {R : Reader} {src : SourceProgram} {inputs : Inputs} {c : 
   obtain ⟨caller, offset, t, lookup, rfl, flag⟩ := closes
   obtain ⟨tc, releases⟩ := Laws.releases read
   rw [targets, releases] at lookup
-  obtain ⟨i, app, idx, name, original⟩ :=
-    closingTarget (b := r.built) (o := r.outer) (sel := selectedOf r.built) lookup flag
+  obtain ⟨i, app, idx, name, original, _⟩ :=
+    closingTarget (b := r.built) (o := r.outer) (sel := selectedOf r.built)
+      (numbered read).2 lookup flag
   have index : (R.library src).applications[i]? = some app := by rw [library]; exact idx
   have linked := (Reader.execution_parts prepared).1
   have location := LinkedSites.entry_at (c := c) linked index (R.layout src)
@@ -63,6 +80,43 @@ theorem closeInstance {R : Reader} {src : SourceProgram} {inputs : Inputs} {c : 
   obtain ⟨close, p, params, named, mode⟩ := LinkedSites.close_boundary chosen original
   exact ⟨i, app, sel, p, Option.some.inj location, index, chosen, close, params, named, mode⟩
 
+private theorem oneOwned {T : Type} {ps : List (String × T × Bool)}
+    (names : ps.map Prod.fst = ["shared"]) (modes : ps.map (·.2.2) = [false]) :
+    ∃ ty, ps = [("shared", ty, false)] := by
+  cases ps with
+  | nil => cases names
+  | cons p ps =>
+    obtain ⟨x, ty, ref⟩ := p
+    cases ps with
+    | cons => cases names
+    | nil =>
+      have name : x = "shared" := (List.cons.inj names).1
+      have mode : ref = false := (List.cons.inj modes).1
+      exact ⟨ty, by rw [name, mode]⟩
+
+/-- The target's mode and name determine the reader's entry parameter
+through the ordinary declaration agreement, including for renamed calls. -/
+theorem closeSignature {R : Reader} {src : SourceProgram} {r : Parallel} {g : Given}
+    {fn : String} {sig : EntrySig (R.setting src)} {ty : (R.setting src).Ty}
+    {written : List (R.setting src).Ty}
+    (read : readParallel g src = .ok r)
+    (targets : (R.params src).target = r.code.base.params.target)
+    (agree : DeclarationsAgree R src) (closes : R.Closes src fn)
+    (declared : R.declaration src fn = some (sig, ty, written)) :
+    ∃ argTy, sig.params = [("shared", argTy, false)] := by
+  obtain ⟨caller, offset, t, lookup, rfl, flag⟩ := closes
+  obtain ⟨sig', ty', written', d, decl, _, agrees⟩ := agree caller offset t lookup
+  cases Option.some.inj (decl.symm.trans declared)
+  obtain ⟨tc, releases⟩ := Laws.releases read
+  rw [targets, releases] at lookup
+  obtain ⟨_, _, _, _, _, params⟩ :=
+    closingTarget (b := r.built) (o := r.outer) (sel := selectedOf r.built)
+      (numbered read).2 lookup flag
+  apply oneOwned
+  · rw [agrees.params.1, params]; rfl
+  · rw [agrees.modes, params]; rfl
+
+#print axioms closeSignature
 #print axioms closeInstance
 
 end Kernel.ReadProgram.Parallel
@@ -171,11 +225,9 @@ theorem handbackOfCloses {R : Reader} {src : SourceProgram} {env : Env} {start :
     {o : ObjId} {vs : List String} {state : (R.setting src).Ty} {H Z : Root → Prop}
     (installed : m₀.store.get? (st₀.reached (Place.binding f₀.act "shared")) =
       some (.owned (.handle o)))
-    {argTy : (R.setting src).Ty}
-    (signature : sig.params = [("shared", argTy, false)])
+    (agree : DeclarationsAgree R src)
     (localArg : st₀.reached (Place.binding f₀.act "shared") = Place.binding f₀.act "shared")
-    (apart : (st₀.reached (Place.binding f₀.act "shared")).overlaps
-      (st₀.reached (resultPlace f₀.act)) = false)
+    (localResult : st₀.reached (resultPlace f₀.act) = resultPlace f₀.act)
     (binding : H (st₀.reached (Place.binding f₀.act "shared")).root)
     (root : Z (st₀.reached (resultPlace f₀.act)).root)
     (keepHandle : ∀ u v past src',
@@ -198,6 +250,13 @@ theorem handbackOfCloses {R : Reader} {src : SourceProgram} {env : Env} {start :
       (m₀ :: before) (m :: later) (packResults rs) ty o n prior := by
   obtain ⟨i, app, sel, p, point, index, chosen, name, params, named, _⟩ :=
     ReadProgram.Parallel.closeInstance read library targets prepared closes h.entry
+  obtain ⟨argTy, signature⟩ := ReadProgram.Parallel.closeSignature read targets agree closes h.declared
+  have apart : (st₀.reached (Place.binding f₀.act "shared")).overlaps
+      (st₀.reached (resultPlace f₀.act)) = false := by
+    rw [localArg, localResult]
+    apply Bool.eq_false_iff.mpr
+    rw [Place.overlaps, Bool.or_eq_true, StateProof.covers_iff, StateProof.covers_iff]
+    simp [Place.binding, resultPlace, resultName]
   have direct := installed
   rw [localArg] at direct
   obtain ⟨e, one, held⟩ := closeArgument (R := R) (src := src) (sig := sig) (s := s₀)
