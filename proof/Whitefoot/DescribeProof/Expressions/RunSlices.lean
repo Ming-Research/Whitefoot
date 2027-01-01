@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Expressions.PlaceReferences
 public import Whitefoot.DescribeProof.Expressions.RunBounds
 public import Whitefoot.DescribeProof.Expressions.RunVersions
+public import Whitefoot.DescribeProof.Expressions.RunsNamed
 
 /-!
 # Slicing storage through a reference (#2272)
@@ -71,6 +72,96 @@ theorem SliceAt.bare (given : OperandPremises env start received m prior s f K f
       content type refers known rfl got one) fun t one other => ?_
   exact ⟨P.alike.address cut (front := []) (more := []) empty v holds covers _ _ _ t p x content type refers one other
     (fun _ => storage_not_number prem.laws element known.there) rfl got, known.within t one other⟩
+
+/-- With no steps below the reference, both ways the row can return the
+base give exactly the operand of the slice. In the place case the value
+present after the endpoints was present at the walk, so the empty path
+cannot have contributed any physical suffix. -/
+theorem RunActsOf.bare_at_ends (given : OperandPremises env start received m prior s f K fn rd q written)
+    (live : ReferencesLive R src m prior s f fn rd q written)
+    {fuel : Nat} {run : RunBorrow} {e : Tree} {bs ls us form : List (Act (R.setting src))}
+    {at1 : PlaceAt} {made : RunSource} {above : List Tree} {h : Held}
+    (parts : RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form)
+    (is : e.prod = "expr") (borrowed : borrowedRun e = some run)
+    (mem : (q, written e) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written e)
+    {b c0 : ArrivalAt (R.setting src)} {held out0 : SValuation → Prop}
+    (edge : OnEdge R src m prior s f (bs ++ ((ls ++ us) ++ (form ++ later))) st b held)
+    (placed : NamesPlaced rd.names f.readAct st b held)
+    (first : ActsTaken (R.setting src) st bs b c0 held out0)
+    (says : ∀ v, out0 v → CoversUnder (R.setting src) (st.applyAll bs) c0 v →
+      BaseSays (R.params src) (R.source src) f.readAct at1 above (st.applyAll bs) c0 v h)
+    (ends : ActsTaken (R.setting src) (st.applyAll bs) (ls ++ us) c0 a out0 out)
+    (row : ∃ recorded, InRow R src m prior s f recorded (form ++ later) ((st.applyAll bs).applyAll (ls ++ us)) a out)
+    (parent : made.parent = some ref) (empty : at1.path = []) :
+    let T := (st.applyAll bs).applyAll (ls ++ us)
+    ∀ v, out v → CoversUnder (R.setting src) T a v →
+      contentIn (evalAll (R.setting src) v T) (T.canon ref) = some h := by
+  intro T v holds covers
+  have goes := parent_through parts.source parent
+  have cut := parts.through_ends given is borrowed mem origin edge placed first ends row parent
+  obtain ⟨_, empties⟩ := parts.parent_cut given is borrowed mem origin edge placed first goes
+  have quiet := (Formed.walks_rootless rd fuel).place _ _ _ parts.base
+  have last := (placed.after first quiet).after ends fun act inside => (empties act inside).1
+  obtain ⟨_, _, _, _, _, u, before, cover, _, after⟩ :=
+    operands_after given (onEdge_after edge first) ends empties last holds covers
+  have keep : ∀ val, contentIn (evalAll (R.setting src) u (st.applyAll bs)) ((st.applyAll bs).canon ref) = some val →
+      contentIn (evalAll (R.setting src) v T) (T.canon ref) = some val := by
+    intro val content
+    obtain ⟨_, node, called⟩ := node_of_content content
+    have present : (st.applyAll bs).has ((st.applyAll bs).canon ref) = true := by
+      rw [← called]
+      exact has_of_mem node
+    unfold T
+    rw [after.carried.names ref (known_of_content content), after.carried.content present]
+    exact content
+  rcases says u before cover with ⟨_, _, through, _, content⟩ | ⟨kp, rfl, reached⟩
+  · cases Option.some.inj (through.symm.trans goes)
+    exact keep _ content
+  rcases reached with ⟨_, direct, _⟩ | ⟨x, through, heldAt⟩
+  · cases direct.symm.trans goes
+  cases Option.some.inj (through.symm.trans goes)
+  rcases heldAt with ⟨p0, keys, content, same, more, place, _, walk, _⟩ |
+    ⟨_, _, _, _, _, _, _, _, _, _, _, path, _⟩
+  · have value := keep _ content
+    obtain ⟨tr, type⟩ := cut.typed given
+    obtain ⟨t, refers⟩ := live.refers cut empty v holds covers _ _ value type
+    obtain ⟨w, here, _⟩ := live.typed cut v holds covers _ _ t value type refers
+    have got := owned_filled after.store (show ownedAt a.store p0 = some w from here)
+    have leads := walk w (ownedAt_get got)
+    rw [empty] at leads
+    have nil : more = [] := by
+      generalize belowSteps above = steps at leads
+      cases steps with
+      | nil => exact (show [] = ([] : SPath) ∧ more = [] from leads).2
+      | cons step rest =>
+        obtain ⟨_, _, _, _, bad, _⟩ := leads
+        cases bad
+    unfold KeyedPlace.borrowed
+    rw [place, same, nil, List.append_nil]
+    exact value
+  · cases empty.symm.trans path
+
+/-- For a slice of a single place the formation check compares the
+element of the storage cell with that of the resulting reference. -/
+theorem slice_elements {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
+    {tr b target cell : σ.Ty} {tc : TypeCells σ.Ty} {t : RefTarget}
+    (formed : (Act.slice name len ref mode lo hi tr (.sub (.name hi) (.name lo))).formedIn S = true)
+    (member : t ∈ S.targetsOf S.nodes.length ref) (single : t.capture.isRun = false)
+    (type : (S.tyOf (S.canon ref)).bind σ.referent = some b)
+    (cells : σ.rangeCells = some tc) (plain : tc.keyed b = false)
+    (refers : σ.referent tr = some target) (element : σ.element target = some cell) :
+    tc.rangeKind b = some mode ∧ σ.element b = some cell := by
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  have ok := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 formed.2 t member)).1
+  unfold State.sliceFormed at ok
+  have none_ : t.capture.mode? = none := Option.isSome_eq_false_iff.1 single
+  rw [none_, type, cells] at ok
+  dsimp only [Option.any_some] at ok
+  obtain ⟨kind, elementAt⟩ := Bool.and_eq_true_iff.1 ok
+  obtain ⟨el', stored, same⟩ := (Option.any_eq_true _ _).1 elementAt
+  rw [refers, Option.bind_some, element] at same
+  obtain rfl : el' = cell := laws.same_ty _ _ same
+  exact ⟨eq_of_beq kind, laws.range_element tc b _ target cells plain stored element⟩
 
 theorem SliceAt.storage (given : OperandPremises env start received m prior s f K fn rd q written)
     (versions : VersionsHeld R src m prior s f)
