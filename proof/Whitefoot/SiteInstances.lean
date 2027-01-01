@@ -120,7 +120,7 @@ structure SelectionsAt (c : SrcCode (siteStateSetting src)) (derive : SiteState 
       (v.holds g.cond = true → g.Selected (valueFrame s a v) →
         Holds (siteStateSetting src).toRelSetting (valueFrame s a v) g.stated) ∧
       ∃ original extra, FirstRow c derive original ∧
-        RowPath c derive c.order p s f original extra ∧
+        QuotientProof.RowPath c derive c.order p s f original extra ∧
         rowFamily original = some (clause, x, q) ∧
         f = { original with cond := extra ++ original.cond } ∧
         g.cond = extra ++ original.cond ∧ g.route = original.route
