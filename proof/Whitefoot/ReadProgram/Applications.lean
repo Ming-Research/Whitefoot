@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.Delivery
 public import Whitefoot.Prelude.LinkedSource
-public import Whitefoot.ReadProgram.Callables
+public import Whitefoot.ReadProgram.Bound
 
 /-!
 # The functions with no source body that a program calls (FN-2, FN-6, PRE-1)
@@ -115,11 +115,13 @@ def unitCalls (b : Built) (u : Piece) (tree : Option Tree) : List (OuterCall ⊕
         | _, _ => unread .unreadApplication
 
 /-- What the program reads of its calls of functions with no source body: each
-such call, each application once with its boundary, and what is unread. -/
+such call, each application once with its boundary, and what is unread. `bound`
+holds the applications that a binding names, whether or not a call does. -/
 structure Outer where
   calls : List OuterCall
   apps : List (Prelude.Application × Prelude.Specialization)
   unread : List Unread
+  bound : List (Prelude.Application × Prelude.Specialization) := []
 
 def outerOf (b : Built) : Outer :=
   let found := b.units.flatMap fun (u, tree) => unitCalls b u tree
@@ -127,7 +129,8 @@ def outerOf (b : Built) : Outer :=
   let named := calls.filterMap (·.called.getLeft?)
   { calls
     apps := named.foldr (init := []) fun a as => if as.any (·.1.id == a.1.id) then as else a :: as
-    unread := found.filterMap Sum.getRight? }
+    unread := found.filterMap Sum.getRight?
+    bound := b.supplied }
 
 /-- A host function as chapter 9 and the rows hold one [HOST-3]. -/
 def Built.hostFn (b : Built) (c : Callable) : Option (Fn Ty RelClause) :=
@@ -146,6 +149,6 @@ def Outer.names (o : Outer) (b : Built) : List ((String × Nat) × Prelude.CallN
 
 /-- An application by its name in the source. -/
 def Outer.app? (o : Outer) (fn : String) : Option (Prelude.Application × Prelude.Specialization) :=
-  o.apps.find? (·.1.id == fn)
+  (o.apps ++ o.bound).find? (·.1.id == fn)
 
 end Kernel.ReadProgram

@@ -51,7 +51,7 @@ theorem listLookup {c : Callable} {fn : String} (call : b.callable? fn = some c)
     b.inv.find? (listId b.parts c.name) = some { fields := resultFields c } := by
   have no := Option.map_eq_none_iff.mp fresh
   unfold Built.inv Inventory.find?
-  simp only [List.find?_append,no,listEntry b.parts b.callables call many]
+  simp only [List.find?_append,no,listEntry b.parts b.named call many]
   rfl
 
 private theorem namesOfOwned (xs : List (String × MT))

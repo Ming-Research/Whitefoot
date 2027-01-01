@@ -128,7 +128,7 @@ theorem callable {t : Tree} (mem : t ∈ (B).source.decls) (fn : t.prod = "fn_de
     rw [e, Option.bind_some]
     simp only [defn, Option.isSome_some, ↓reduceIte, hit]
     exact ha
-  cases h : (B).callable? (readFn t).name with
+  cases h : (B).callables.find? (·.name == (readFn t).name) with
   | none =>
     have e := List.find?_eq_none.mp h a present
     simp [(keyOf ha).1, nm] at e
@@ -143,7 +143,7 @@ theorem callable {t : Tree} (mem : t ∈ (B).source.decls) (fn : t.prod = "fn_de
     obtain ⟨rfl,rfl,rfl⟩ := dec
     simp only [defn, Option.isSome_some, ↓reduceIte, hit] at call
     obtain ⟨_, same, body, key, ps, rs⟩ := keyOf call
-    refine ⟨c, rfl, eq, same, body, m, file, d, k, ?_⟩
+    refine ⟨c, builtOf_own h, eq, same, body, m, file, d, k, ?_⟩
     rw [key]
     exact ⟨defn, tree, ps, rs⟩
 

@@ -116,15 +116,6 @@ def bindingRejections (derives : State σ → Obligation → Bool) (bs : List (S
     | (site, some b) => (b.faults derives).map (site, ·)
     | (site, none) => [(site, .unread "a bound function")]
 
-/-- The bindings of a program and the setting they are judged in, which also
-names the formals and the functions that are bound and never called. -/
-structure BindingReading where
-  setting : StateSetting
-  derives : State setting → Obligation → Bool
-  bound : List (String × Option (BoundActual setting))
-
-def BindingReading.rejections (r : BindingReading) : List (String × SiteFault) := bindingRejections r.derives r.bound
-
 private theorem refused_none {derives : State σ → Obligation → Bool} {asked : Obligation → State σ}
     {os : List Obligation} (ok : firstRefused derives asked os = []) :
     ∀ o ∈ os, derives (asked o) o = true := by

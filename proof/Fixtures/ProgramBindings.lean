@@ -23,15 +23,12 @@ def faultText : SiteFault → String
   | .unread what => "unread " ++ what
   | _ => "another fault"
 
-def boundIn (src : SourceProgram) : BindingReading :=
-  let b := builtOf given src
-  let o := outerOf b
-  bindingsOf b o (rowInputs b o (selectedOf b)) src
-
 /-- Each refused binding, with the line it is written at. -/
 def bindingRefusals (src : SourceProgram) : List (String × String) :=
-  let sites := (bindingsWritten (builtOf given src) src).map (·.site)
-  (boundIn src).rejections.map fun (at_, fault) =>
+  let b := builtOf given src
+  let o := outerOf b
+  let sites := (bindingsWritten b).map (·.site)
+  (bindingRejections ObligationProblem.derives (bindingsOf b o (rowInputs b o (selectedOf b)))).map fun (at_, fault) =>
     (faultText fault, ((sites.find? (siteName · == at_)).map (lineAt src)).getD "nowhere")
 
 /-- A program whose bindings are `count`, of which these are refused. FN-4's
@@ -39,7 +36,7 @@ own conditions are left out: the fixtures' types compare two effect rows by
 their tokens, so they refuse an actual that writes a part of what its formal
 writes (`L3Params.rowSubset`). -/
 def binds (name : String) (src : SourceProgram) (count : Nat) (expected : List (String × String)) : IO Unit :=
-  let n := (boundIn src).bound.length
+  let n := (bindingsWritten (builtOf given src)).length
   let got := bindingRefusals src
   demand (if n == count && got == expected && ((typingRefusals src).filter (· != "FN-4")).isEmpty then [] else
     [s!"{name}: {n} bindings, {got}, not {count} and {expected}; chapter 6 refuses {typingRefusals src}\n"])
@@ -86,6 +83,29 @@ def under (promise : String) : String := "(n: u64) -> r: u64 pure contract {\n  
 #eval binds "a formal passed on by a function without an instance"
   (processBundle (include_str "../../tests/conformance/cases/fn4-neg-a-parameter-passes-on-an-unbounded-read.wf")) 0 []
 
+/-! ## Bindings a generic type writes [FN-2] -/
+
+/-- `Wrap` binds `act` in the type of its field, and only an instance of
+`Wrap` that the program names does so. -/
+def inField (own actual named : String) : SourceProgram := bundle
+  ("fn act" ++ actual ++ " {\n  return n;\n}\n\nstruct Inner<fn op" ++ own ++
+    "> {\n  tag: u64;\n}\n\nstruct Wrap<T> {\n  inner: Inner<fn act>;\n  item: T;\n}\n\n" ++ named ++
+    "fn main() -> result: unit pure {\n  return unit;\n}\n")
+
+def takes (type : String) : String := "fn take(w: &" ++ type ++ ") -> result: unit pure {\n  return unit;\n}\n\n"
+
+#eval binds "a field of a generic type at an instance" (inField wide wide (takes "Wrap<u64>")) 1 []
+#eval binds "a field whose actual requires more" (inField wide tight (takes "Wrap<u64>")) 1
+  [("Kernel.PlaceKind.requirement 0", "inner: Inner<fn act>;")]
+#eval binds "the same type inside another type's argument" (inField wide tight (takes "Slots<Wrap<u64>, 4>")) 1
+  [("Kernel.PlaceKind.requirement 0", "inner: Inner<fn act>;")]
+#eval binds "two instances of it" (inField wide wide (takes "Wrap<Wrap<u64>>")) 2 []
+-- the gap of generic declarations without an instance (#2449)
+#eval binds "the same type at no instance" (inField wide tight "") 0 []
+#eval binds "an actual at the type's own argument" (bundle
+  ("fn keep<T>(n: T) -> r: T pure {\n  return n;\n}\n\nstruct Inner<T, fn op(n: T) -> r: T pure> {\n  item: T;\n}\n\nstruct Wrap<T> {\n  inner: Inner<T, fn keep::<T>>;\n}\n\n" ++
+    takes "Wrap<u64>" ++ "fn main() -> result: unit pure {\n  return unit;\n}\n")) 1 []
+
 /-! ## Type invariants [REL-3] -/
 
 def small : String := "struct Small {\n  n: u64;\n  invariant low(s): s.n <= 15_u64;\n}\n\n"
@@ -129,11 +149,11 @@ for a body, so the cases that rest on one are not listed (S5-PREMISES/2267.md). 
 
 /-- Whether a binding of a program is refused, all of them being read. -/
 def verdict (name : String) (src : SourceProgram) (refusedThere : Bool) : IO Unit :=
-  let r := boundIn src
+  let n := (bindingsWritten (builtOf given src)).length
   let got := bindingRefusals src
   let unread := got.any fun x => "unread".isPrefixOf x.1
-  demand (if !r.bound.isEmpty && !unread && got.isEmpty != refusedThere then [] else
-    [s!"{name}: {r.bound.length} bindings, {got}, which should be {if refusedThere then "refused" else "accepted"}\n"])
+  demand (if n != 0 && !unread && got.isEmpty != refusedThere then [] else
+    [s!"{name}: {n} bindings, {got}, which should be {if refusedThere then "refused" else "accepted"}\n"])
 
 #eval verdict "fn4-neg-weaker-ensures-does-not-refine"
   (processBundle (include_str "../../tests/conformance/cases/fn4-neg-weaker-ensures-does-not-refine.wf")) true

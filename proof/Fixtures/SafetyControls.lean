@@ -136,7 +136,7 @@ def readerOver (σ : StateSetting) (sp : SourceStateParams σ)
   stateParams _ := sp
   derives _ := derives
   history _ := history
-  bindings _ := { setting := σ, derives, bound := [] }
+  bindings _ := []
   BodyTy := String
   bodyTyEq := inferInstance
   cells _ := secondCaseCells

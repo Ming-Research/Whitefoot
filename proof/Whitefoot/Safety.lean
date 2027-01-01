@@ -128,9 +128,9 @@ structure Reader where
   derives : (p : SourceProgram) → State (setting p) → Obligation → Bool
   history : (p : SourceProgram) → Array Event → (setting p).History
   /-- Chapters 6 and 10: each binding of an actual to a function parameter,
-  used by a call or not, with the setting it is judged in. That setting also
-  names the parameters and the functions no body calls. -/
-  bindings : SourceProgram → BindingReading
+  used by a call or not, at its place. The setting names the parameters and the
+  functions no body calls as it names every other function. -/
+  bindings : (p : SourceProgram) → List (String × Option (BoundActual (setting p)))
   /-- The types the views of chapters 7 and 9 give a body's places, values
   and declarations. -/
   BodyTy : Type
@@ -239,7 +239,7 @@ structure Accepts (src : SourceProgram) : Prop where
   states : stateRejections (R.stateParams src) (R.source src) (R.symbolic src) (R.derives src) = []
   contexts : sourceRejections (R.params src) (R.source src) (R.typing src) = []
   certificates : ∀ l ∈ R.certified src, (R.judges src).certificate l = none
-  bindings : (R.bindings src).rejections = []
+  bindings : bindingRejections (R.derives src) (R.bindings src) = []
 
 end Reader
 

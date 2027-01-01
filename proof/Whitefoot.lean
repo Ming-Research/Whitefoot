@@ -3365,6 +3365,7 @@ public import Whitefoot.ReadBodies.Types
 public import Whitefoot.ReadProgram.Applications
 public import Whitefoot.ReadProgram.Boundaries
 public import Whitefoot.ReadProgram.Callables
+public import Whitefoot.ReadProgram.Bound
 public import Whitefoot.ReadProgram.Calls
 public import Whitefoot.ReadProgram.Control
 public import Whitefoot.ReadProgram.Functions

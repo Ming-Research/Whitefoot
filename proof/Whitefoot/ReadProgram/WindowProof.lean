@@ -180,9 +180,11 @@ private theorem kept (xs : List (Prelude.Application × Prelude.Specialization))
     · intro h
       exact List.mem_cons.mpr ((List.mem_cons.mp h).imp_right ih)
 
-private theorem origin {b : Built} {fn : String} {a : Prelude.Application} {s : Prelude.Specialization}
-    (found : (outerOf b).app? fn = some (a, s)) : FromPrelude b.parts a s := by
-  have mem := List.mem_of_find?_eq_some found
+private theorem origin {g : Given} {src : SourceProgram} {fn : String} {a : Prelude.Application}
+    {s : Prelude.Specialization} (found : (outerOf (builtOf g src)).app? fn = some (a, s)) :
+    FromPrelude (partsOf g src) a s := by
+  rcases List.mem_append.mp (List.mem_of_find?_eq_some found) with mem | bound
+  case inr => exact supplied_origin bound
   simp only [outerOf] at mem
   obtain ⟨call, hcall, named⟩ := List.mem_filterMap.mp (kept _ _ mem)
   obtain ⟨z, hz, eq⟩ := List.mem_filterMap.mp hcall
@@ -201,11 +203,9 @@ private theorem apart {g : Given} {src : SourceProgram} {i : Modules.Inst} {n : 
   cases h : (builtOf g src).callable? ((partsOf g src).name i) with
   | none => rfl
   | some c =>
-    have mem := List.mem_of_find?_eq_some h
     have name : c.name = (partsOf g src).name i := by simpa using List.find?_some h
-    simp only [builtOf] at mem
-    obtain ⟨j, _, got⟩ := List.mem_filterMap.mp mem
-    obtain ⟨⟨_, _, _⟩, decl, read⟩ := Option.bind_eq_some_iff.mp got
+    rcases named_origin (List.mem_of_find?_eq_some h) with ⟨j, _, _, _, _, _, decl, read⟩ | ⟨x, formal⟩
+    case inr => exact absurd (formal.symm.trans name) (x.name_apart _ i)
     unfold callableAt at read
     split at read
     · cases read

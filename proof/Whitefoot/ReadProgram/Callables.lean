@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.Boundary
 public import Whitefoot.CellTypes
+public import Whitefoot.Prelude.Supplied
 public import Whitefoot.ReadProgram.Constants
 public import Whitefoot.StateReading
 public import Whitefoot.StateRows
@@ -259,7 +260,9 @@ def Callable.boundary (σ : RelSetting) (toTy : MT → Option σ.Ty) (constants 
 
 /-- The program as the readers below take it: its parts, its declarations each
 with the tree the source holds, that source, its constants and its functions.
-`spread` numbers its offsets. -/
+`spread` numbers its offsets. `passed` holds the function formals and the
+functions that are bound to one and that no body calls, and `supplied` the
+functions of the prelude that are bound to one (`builtOf`). -/
 structure Built where
   parts : Parts
   spread : Spread
@@ -267,8 +270,11 @@ structure Built where
   source : Source
   constants : List ConstEntry
   callables : List Callable
+  passed : List Callable := []
+  supplied : List (Prelude.Application × Prelude.Specialization) := []
 
-def builtOf (g : Given) (src : SourceProgram) : Built :=
+/-- The program without what only its bindings name. -/
+def calledOf (g : Given) (src : SourceProgram) : Built :=
   let parts := partsOf g src
   let spread := spreadOf src (unitsOf parts)
   let units := builtUnits spread (unitsOf parts)
@@ -278,14 +284,15 @@ def builtOf (g : Given) (src : SourceProgram) : Built :=
     callableAt parts i m f d bodied tree
   { parts, spread, units, source := assemble (units.filterMap (·.2)), constants := constantsOf parts, callables }
 
-theorem builtOf_source (g : Given) (src : SourceProgram) : (builtOf g src).source = sourceOf g src := rfl
+/-- Every function a name may find, the program's own first. -/
+def Built.named (b : Built) : List Callable := b.callables ++ b.passed
 
 /-- The declarations a type may name, with the lists of results. -/
-def Built.inv (b : Built) : Inventory := ⟨b.parts.inv.decls ++ listDecls b.parts b.callables⟩
+def Built.inv (b : Built) : Inventory := ⟨b.parts.inv.decls ++ listDecls b.parts b.named⟩
 
-def Built.callable? (b : Built) (fn : String) : Option Callable := b.callables.find? (·.name == fn)
+def Built.callable? (b : Built) (fn : String) : Option Callable := b.named.find? (·.name == fn)
 
 /-- What the signatures and contracts leave unread. -/
-def Built.unreadCallables (b : Built) : List Unread := b.callables.flatMap fun c => c.unread ++ c.unreadContract
+def Built.unreadCallables (b : Built) : List Unread := b.named.flatMap fun c => c.unread ++ c.unreadContract
 
 end Kernel.ReadProgram

@@ -20,6 +20,17 @@ private theorem instanceNotOp (b : Parts) (i : Modules.Inst) : OpFamily.ofSpelli
     · simp [Ne.symm other]
   · simp [Ne.symm other]
 
+private theorem formalNotOp (x : FormalAt) : OpFamily.ofSpelling? x.name = none := by
+  have chars : ∀ a ∈ OpFamily.all, a.spelling.toList.head? ≠ some '@' := by decide +kernel
+  apply List.find?_eq_none.mpr
+  intro a ha
+  have other : a.spelling ≠ x.name := by
+    intro e
+    apply chars a ha
+    rw [e, x.name_chars]
+    rfl
+  simp [other]
+
 variable {g : Given} {p : SourceProgram}
 local notation "B" => (builtOf g p)
 local notation "O" => (outerOf B)
@@ -47,10 +58,11 @@ theorem declaredNotOp {x : String} {d : DeclaredFn Σ₀} (h : (S).declared x = 
   split at h
   · rename_i c hc
     have eq : c.name = x := by simpa using List.find?_some hc
-    obtain ⟨i, _, got⟩ := List.mem_filterMap.mp (List.mem_of_find?_eq_some hc)
-    obtain ⟨⟨_,_,_⟩, _, call⟩ := Option.bind_eq_some_iff.mp got
-    rw [← eq, (keyOf call).1]
-    exact instanceNotOp _ _
+    rcases named_origin (List.mem_of_find?_eq_some hc) with ⟨i, _, _, _, _, _, _, call⟩ | ⟨y, formal⟩
+    · rw [← eq, (keyOf call).1]
+      exact instanceNotOp _ _
+    · rw [← eq, formal]
+      exact formalNotOp y
   · obtain ⟨⟨a,s⟩, ha, _⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨i, hi⟩ := (applicationOrigin ha).1
     rw [hi]
