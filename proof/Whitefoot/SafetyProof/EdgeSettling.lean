@@ -614,22 +614,35 @@ private theorem reserved_at_site {u : Event} (o : StrandId)
   rw [StepWalk.counts_setCounts_other _ _ eq]
   exact lt
 
-private theorem ordered_bindings (start : Event) (sid o : StrandId) (site : Nat)
-    (ms : List (SourcePt × List (String × Held))) (old : Lineage.Reserved start act.1) :
-    let batch := inOrderMembers start o site 0 ms
-    FrameSteps.Quiet act start.trace (batch.1.emit sid
-      ((batch.2.zip ms).flatMap fun (f, (_, args)) => bindEvents f.act args)).trace := by
-  intro batch
-  have base : batch.1.trace = start.trace := MemberStacks.inOrder_trace o site ms start 0
-  refine FrameSteps.emit_quiet (x := batch.1) (a := act) base sid
-    ((batch.2.zip ms).flatMap fun (f, (_, args)) => bindEvents f.act args) ?_
+/-- Events that bind the arguments of frames outside an activation
+keep every last binding of it. The machine is arbitrary, so checking
+this does not unfold the launch that produced the frames. -/
+private theorem frames_quiet (x : Event) (sid : StrandId)
+    (pairs : List (Frame SourcePt × SourcePt × List (String × Held)))
+    (fresh : ∀ z ∈ pairs, z.1.act ≠ act) :
+    FrameSteps.Quiet act x.trace
+      (x.emit sid (pairs.flatMap fun (f, (_, args)) => bindEvents f.act args)).trace := by
+  apply FrameSteps.emit_quiet rfl
   intro k hk r ts b kind name same
-  obtain ⟨⟨f, _, args⟩, pair, bound⟩ := List.mem_flatMap.mp hk
-  have fresh := (CallProof.inOrder_new o site ms start 0 f (List.of_mem_zip pair).1).1
-  obtain ⟨⟨y, val⟩, _, made⟩ := List.mem_filterMap.mp bound
+  obtain ⟨z, mem, bound⟩ := List.mem_flatMap.mp hk
+  obtain ⟨v, _, made⟩ := List.mem_filterMap.mp bound
   obtain ⟨us, _, rfl⟩ := Option.map_eq_some_iff.mp made
   simp only [EvKind.refBind.injEq] at kind
-  have eq := (Root.binding.inj (kind.1.trans same)).1
+  exact fresh z mem (Root.binding.inj (kind.1.trans same)).1
+
+private theorem ordered_bindings (start : Event) (sid o : StrandId) (site : Nat)
+    (ms : List (SourcePt × List (String × Held))) (old : Lineage.Reserved start act.1)
+    (x : Event) (fs : List (Frame SourcePt)) (made : inOrderMembers start o site 0 ms = (x, fs)) :
+    FrameSteps.Quiet act start.trace (x.emit sid
+      ((fs.zip ms).flatMap fun (f, (_, args)) => bindEvents f.act args)).trace := by
+  have base := MemberStacks.inOrder_trace o site ms start 0
+  have new := CallProof.inOrder_new o site ms start 0
+  rw [made] at base new
+  dsimp only at base new
+  rw [← base]
+  apply frames_quiet
+  intro z mem eq
+  have fresh := (new z.1 (List.of_mem_zip mem).1).1
   rw [eq] at fresh
   exact fresh old
 
@@ -657,10 +670,17 @@ theorem launch_bindings {env : Env} {u v : Event} {st : Strand SourcePt}
       obtain ⟨w, mem, taken⟩ := MemberStacks.startMembers_taken st.id g.origin count.sites cells
         st.reach (List.cons_ne_nil item tail) start 0
       exact (Bool.false_ne_true ((none_ w mem).symm.trans taken)).elim
-  · cases raw
-    rw [FrameSteps.installed_trace, launch_trace]
-    exact ordered_bindings (act := act) start st.id g.origin count.sites ms
-      (reserved_at_site g.origin allocated)
+  · cases made : inOrderMembers start g.origin count.sites 0 ms with
+    | mk x fs =>
+      have quiet := ordered_bindings (act := act) start st.id g.origin count.sites ms
+        (reserved_at_site g.origin allocated) x fs made
+      change inOrderMembers (u.setCounts g.origin
+        { u.counts g.origin with sites := (u.counts g.origin).sites + 1 })
+        g.origin (u.counts g.origin).sites 0 ms = (x, fs) at made
+      rw [made] at raw
+      cases raw
+      rw [FrameSteps.installed_trace, launch_trace]
+      exact quiet
 
 #print axioms launch_bindings
 
