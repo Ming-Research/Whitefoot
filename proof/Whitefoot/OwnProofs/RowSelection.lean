@@ -377,7 +377,7 @@ theorem rowSelectionKept : RowSelectionKept := by
 nothing the reference depends on. The values the reference selects keep their
 shape whatever other places are exempt from it. -/
 theorem frozen_step {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowInput C P Ty) (x : RowAccess d.toRowRun)
-    (h : Holder Ty) (held : Held) (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
+    (h : Holder Ty) (held : Held) (_survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
     (before : RowFrozen d.toRowRun h x.before x.prior held)
     (safe : x.access.writes = true → held.selectors.any x.access.place.covers = false) :
     RowFrozen d.toRowRun h x.after (x.prior ++ x.added) held ∧
@@ -435,7 +435,7 @@ theorem frozen_step {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowInput C 
       rw [e, hq] at nf
       cases nf
   have root' : x.after.root? (.binding d.f.act h.name) = some held :=
-    (RowShares.root_after x.advance (RowInvalidation.binding_kept survives free ref read)).trans root
+    (RowShares.root_after x.advance (RowInvalidation.binding_kept (d := d) (x := x) free ref read)).trans root
   have keptFits : ∀ K, heldFits d.R.lent d.R.tc x.before K d.b h.name held = true →
       heldFits d.R.lent d.R.tc x.after K d.b h.name held = true := by
     intro K fits

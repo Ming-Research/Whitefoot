@@ -341,11 +341,11 @@ theorem bound_of_writes {e : Ev Ty} (writes : refWrites e ≠ []) (opens : ¬ �
 
 /-- A non-read access of an event that binds references writes the whole binding
 of a name the event binds, and not that of a reference it leaves unbound. -/
-theorem bound_access {d : RowInput C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
-    (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
+theorem bound_access {d : RowInput C P Ty} {x : RowAccess d.toRowRun} {name : String}
+    (free : ¬ BindsRoot (.binding d.f.act name) x.added)
     {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty} (atEvent : x.atEvent pre e sa) (facts : x.factsAt sa)
     (nonread : sa.kind ≠ .read) (bound : e.boundRefs ≠ []) :
-    ∃ y0 ∈ e.boundRefs, x.access.place = Place.binding d.f.act y0 ∧ y0 ≠ h.name := by
+    ∃ y0 ∈ e.boundRefs, x.access.place = Place.binding d.f.act y0 ∧ y0 ≠ name := by
   obtain ⟨post, left, right, events, inside, count⟩ := id atEvent
   obtain ⟨i, y0, hi, hsa, len⟩ := bound_write_at d.context _ _ e bound inside nonread
   subst hsa
@@ -365,12 +365,12 @@ theorem bound_access {d : RowInput C P Ty} {x : RowAccess d.toRowRun} {h : Holde
     rw [← eq]
     exact ⟨ts, base, by rw [(RowAccess.same_records x v ord).2]; exact record⟩
 
-/-- An access that is no read leaves the binding of a reference that survives it
-unbound by it. -/
-theorem binding_kept {d : RowInput C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
-    (_survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
-    (ref : d.b.isRef h.name = true) (read : x.access.kind ≠ .read) :
-    x.access.place.root ≠ .binding d.f.act h.name := by
+/-- Only a binding write may change a declared reference variable, even
+when the analysis no longer counts the reference valid. -/
+theorem binding_kept {d : RowInput C P Ty} {x : RowAccess d.toRowRun} {name : String}
+    (free : ¬ BindsRoot (.binding d.f.act name) x.added)
+    (ref : d.b.isRef name = true) (read : x.access.kind ≠ .read) :
+    x.access.place.root ≠ .binding d.f.act name := by
   obtain ⟨pre, e, sa, atEvent⟩ := ((rowPrefixCorrespondenceFromInput C P Ty d).2.2.1 x).1
   have facts := ((rowPrefixCorrespondenceFromInput C P Ty d).2.2.1 x).2 pre e sa atEvent
   have nonread : sa.kind ≠ .read := by
@@ -388,8 +388,8 @@ theorem binding_kept {d : RowInput C P Ty} {x : RowAccess d.toRowRun} {h : Holde
     obtain ⟨y, _, place, binds⟩ := (begin_write d only x read).1
     rw [place]
     intro eq
-    have name : y = h.name := (Root.binding.inj eq).2
-    exact free (name ▸ binds)
+    have same : y = name := (Root.binding.inj eq).2
+    exact free (same ▸ binds)
   · obtain ⟨y0, _, place, named⟩ := bound_access free atEvent facts nonread (bound_of_writes writes opens)
     rw [place]
     exact fun eq => named (Root.binding.inj eq).2

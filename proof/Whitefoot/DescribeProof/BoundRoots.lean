@@ -34,20 +34,34 @@ section Records
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 
-/-- The last record of each binding of activation `a` selects places `a` may
-reach. -/
-def Within (t : History) (a : ActId) : Prop :=
-  ∀ x i ts b, lastBind t (.binding a x) = some (i, ts, b) → ExitFacts.rootsOf ts b (ExitFacts.accessible ActOrder.machine a)
+/-- Check a root property where arguments are installed and at the last
+binding of a row. Later steps need only preserve the record. -/
+structure RecordRule (R : Realized C P Ty) (Z : ActId → Root → Prop) : Prop where
+  installed : ∀ {m : Machine P} {a : ActId} {x : String} {v : Held} {ts : List Place},
+    R.run.ReachedOver False R.run.SourceFacts m → m.store.root? (.binding a x) = some v →
+    v.targets = some ts → ExitFacts.rootsOf ts v.support (Z a)
+  written : ∀ {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {u : Store}
+      {es : List RowEvent} {ctl : Control P} {x : String} {i : Nat} {ts : List Place} {b : RefSupport},
+    R.run.Reached m → R.run.Running m s st f → R.result m st f = .ok u es ctl →
+    RowEvent.refBind (.binding f.act x) ts b ∈ es →
+    lastBind (m.afterRow s u es).trace (.binding f.act x) = some (i, ts, b) →
+    ExitFacts.rootsOf ts b (Z f.act)
 
-theorem Within.keep {t t' : History} {a : ActId} (h : Within t a) (quiet : Quiet a t t') : Within t' a :=
+variable {Z : ActId → Root → Prop}
+
+def Records (Z : ActId → Root → Prop) (t : History) (a : ActId) : Prop :=
+  ∀ x i ts b, lastBind t (.binding a x) = some (i, ts, b) → ExitFacts.rootsOf ts b (Z a)
+
+theorem Records.keep {t t' : History} {a : ActId} (h : Records Z t a) (quiet : Quiet a t t') : Records Z t' a :=
   fun x i ts b last => h x i ts b ((quiet x).symm.trans last)
 
 /-- A row of the activation itself keeps it. -/
-theorem Within.row {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {u : Store}
+theorem Records.row (rule : RecordRule R Z) {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {u : Store}
     {es : List RowEvent} {ctl : Control P} (reach : R.run.Reached m) (run : R.run.Running m s st f)
-    (res : R.result m st f = .ok u es ctl) (h : Within m.trace f.act) (id : StrandId) :
-    Within (m.afterRow id u es).trace f.act := by
+    (res : R.result m st f = .ok u es ctl) (h : Records Z m.trace f.act) :
+    Records Z (m.afterRow s u es).trace f.act := by
   intro x i ts b last
+  have final := last
   rw [RowKept.trace_after _ (ExitHistory.recording reach)] at last
   rcases bound_or_old _ _ last with new | old
   · obtain ⟨e, he, eq⟩ := List.mem_map.mp new
@@ -56,25 +70,25 @@ theorem Within.row {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} 
     | refBind r us c =>
       simp only [RowEvent.toEvKind, EvKind.refBind.injEq] at eq
       obtain ⟨rfl, rfl, rfl⟩ := eq
-      exact StackOrder.recordedByRow reach run res he
+      exact rule.written reach run res he final
   · exact h x i ts b old
 
 /-- The arguments a call or a transfer binds are all the records of the
 activation it begins, and the store holds each. -/
-private theorem entered {N : Machine P} {u : Store} {act : ActId} {args : List (String × Held)}
+private theorem entered (rule : RecordRule R Z) {N : Machine P} {u : Store} {act : ActId} {args : List (String × Held)}
     (reach : R.run.ReachedOver False R.run.SourceFacts N) (distinct : (args.map Prod.fst).Nodup) (store : N.store = bindArgs u act args)
-    (passed : FrameSteps.Passed N.trace act args) : Within N.trace act := by
+    (passed : FrameSteps.Passed N.trace act args) : Records Z N.trace act := by
   intro x i ts b last
   obtain ⟨v, mem, targets, rfl⟩ := passed x i ts b last
-  exact StackOrder.targetsAt reach (by rw [store]; exact Kernel.bindArgs_root distinct mem) targets
+  exact rule.installed reach (by rw [store]; exact Kernel.bindArgs_root distinct mem) targets
 
 /-- It holds of each frame through a run. -/
-def tracking (R : Realized C P Ty) : FrameSteps.Tracking R.run R.run.SourceFacts where
-  At _ t _ g _ := Within t g.act
-  Wait _ t _ g _ := Within t g.act
+def RecordRule.tracking (rule : RecordRule R Z) : FrameSteps.Tracking R.run R.run.SourceFacts where
+  At _ t _ g _ := Records Z t g.act
+  Wait _ t _ g _ := Records Z t g.act
   Closed _ := True
-  keep hk k := Within.keep k (hk _ List.mem_cons_self).2
-  keepWait hk k := Within.keep k (hk _ List.mem_cons_self).2
+  keep hk k := Records.keep k (hk _ List.mem_cons_self).2
+  keepWait hk k := Records.keep k (hk _ List.mem_cons_self).2
   children _ k := k
   childrenWait _ k := k
   move _ _ _ _ k := k
@@ -84,9 +98,9 @@ def tracking (R : Realized C P Ty) : FrameSteps.Tracking R.run R.run.SourceFacts
     intro x i ts b last
     obtain ⟨y, v, root, arg, targets, rfl⟩ := StartState.last_argument last
     obtain rfl := (Root.binding.inj root).2
-    exact StackOrder.targetsAt reach (Machine.start_arg (record := true) arg) targets
+    exact rule.installed reach (Machine.start_arg (record := true) arg) targets
   landing {m s st f callers u es ctl} reach run stack res idle input := by
-    have kept : Within (m.afterRow s u es).trace f.act := Within.row reach run res input s
+    have kept : Records Z (m.afterRow s u es).trace f.act := Records.row rule reach run res input
     rcases Hold.row_facts_cases reach run res with ⟨_, _, _, _, facts⟩ | library
     rotate_left
     · exact FrameSteps.Lands.library (library.control res) fun _ _ => kept
@@ -111,16 +125,25 @@ def tracking (R : Realized C P Ty) : FrameSteps.Tracking R.run R.run.SourceFacts
     all_goals exact edge.elim
   call reach run _ res _ reachN store passed _ := by
     obtain ⟨_, _, _, _, _, distinct, _⟩ := call_entries reach.1 run res
-    exact entered reachN distinct store passed
+    exact entered rule reachN distinct store passed
   tail reach run _ res _ reachN store passed _ := by
     obtain ⟨_, _, _, _, _, distinct, _⟩ := tail_entries reach.1 run res
-    exact entered reachN distinct store passed
+    exact entered rule reachN distinct store passed
   start reach run stack res _ _ _ passed := by
     intro x i ts b last
     obtain ⟨v, mem, targets, _⟩ := passed x i ts b last
     have owned := (StateHeld.row_leaves atomicStackHolds reach run stack res).starts _ _ _ _ _ rfl _ mem
     rw [show v.targets = none from owned] at targets
     cases targets
+
+/-- Each activation's records select only places it can reach. -/
+abbrev Within := Records (ExitFacts.accessible ActOrder.machine)
+
+def tracking (R : Realized C P Ty) : FrameSteps.Tracking R.run R.run.SourceFacts :=
+  RecordRule.tracking (R := R) (Z := ExitFacts.accessible ActOrder.machine) {
+    installed := fun reach root targets => StackOrder.targetsAt reach root targets
+    written := fun reach run res mem _ => StackOrder.recordedByRow reach run res mem
+  }
 
 /-- It holds of every frame of a strand that runs. -/
 theorem of_frame {m : Machine P} {s : StrandId} {st : Strand P} (reach : R.run.Reached m) (live : m.ended = none)
