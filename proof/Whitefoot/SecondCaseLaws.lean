@@ -679,6 +679,15 @@ theorem measure_facts_names (ty : MT) (m : String) (x y : Term) :
   · exact .inr h
   · exact absurd h (StateProof.Bounds.names_lit _ _ _ _)
 
+private theorem lit_uses (bs : List Binder) (b : Nat) (s : Bool) (z : Int) : (Term.lit b s z).readUses bs = [] := by
+  simp [Term.readUses, Term.norm, Term.normAt, Term.usesIn]
+
+theorem measure_facts_uses (ty : MT) (m : String) (x y : Term) :
+    ∀ rel ∈ secondCaseStateSetting.measureFacts ty m x y, ∀ bs, ∀ u ∈ rel.readUses bs, u ∈ y.readUses bs := by
+  intro rel mem bs u hu
+  obtain ⟨_, n, _, rfl⟩ := measureFacts_spec mem
+  simpa only [Rel.readUses, lit_uses, List.append_nil] using hu
+
 theorem measure_facts_stable (ty : MT) (m : String) (x y : Term) (stable : y.stable = true) :
     ∀ rel ∈ secondCaseStateSetting.measureFacts ty m x y, rel.stable = true := by
   intro rel mem
@@ -926,6 +935,8 @@ theorem laws : StateLaws secondCaseStateSetting where
   row_facts_names := TableRows.exact_names
   measure_facts_names ty m x y rel mem :=
     measure_facts_names ty m x y rel (literal_fact mem)
+  measure_facts_uses ty m x y rel mem bs u hu :=
+    .inl (measure_facts_uses ty m x y rel (literal_fact mem) bs u hu)
   row_facts_stable := TableRows.exact_stable
   measure_facts_stable ty m x y _ stable rel mem :=
     measure_facts_stable ty m x y stable rel (literal_fact mem)
@@ -990,6 +1001,13 @@ theorem laws : StateLaws secondCaseStateSetting where
   count_words := count_words
   projection_row_slots := fun _ _ _ _ _ _ _ _ => rfl
   projection_slots := secondCase_projection_slots
+  validity_extends d r :=
+    ⟨⟨r, [], ⟨none, []⟩, true⟩ :: d, by
+      show ((r == r && true) || ValidityDigest.valid d r) = true
+      rw [beq_self_eq_true]
+      rfl, fun r' h => by
+      show ((r == r' && true) || ValidityDigest.valid d r') = true
+      rw [show ValidityDigest.valid d r' = true from h, Bool.or_true]⟩
   referent_no_value := referent_no_value
   entries_no_field := fun _ _ _ _ => rfl
   int_no_referent := fun _ _ => rfl

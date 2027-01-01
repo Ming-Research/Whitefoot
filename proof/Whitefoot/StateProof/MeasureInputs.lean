@@ -190,7 +190,7 @@ theorem call_batches {st : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
           (∀ f ∈ s.facts, f ∈ st.facts ∨ TypeFactHolds s w f) ∧
           ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ (callReadMap σ st info).2
             (returnFrame σ params result a.store a'.store a'.history)
-            (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history) info.contract.result c) ∧
+            (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history) info.contract c) ∧
       FromCall st info a a' result.held prior w ∧ CoversUnder σ (callContinuation σ st info) a' w ∧
       (∃ before, KeepsInputs st v before ∧ CallInputs st info a' before ∧
         CoversUnder σ (callValued σ st info) a' before ∧ KeepsInputs (callValued σ st info) before w ∧
@@ -208,7 +208,7 @@ theorem call_batches {st : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
   obtain ⟨w, batch, versions, selected, sub, facts, reads, old, value, own, lookup, agrees⟩ :=
     CallReads.returned_reads transfersExtend tableReads σ st info a a' v before params result
       laws wf formed covered returned args res raw kept names
-  obtain ⟨nodes, after⟩ := continuation_at (a := a) readMapMeans laws formed res posts invs reads lookup agrees
+  obtain ⟨nodes, after⟩ := continuation_at (a := a) readMapMeans laws formed res returned.2.2.2.2.2.2.1 posts invs reads lookup agrees
   have keep : KeepsInputs st v w := fun n hn => (kept n hn).trans (old n hn)
   refine ⟨w, ⟨nodes, keep, sub, facts, agrees⟩, ⟨⟨v, input, covered, keep⟩, ?_, ?_⟩,
     after, ⟨before, kept, inputs, raw, versions, batch, supply, reached, stored⟩, ?_⟩
@@ -217,7 +217,15 @@ theorem call_batches {st : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
   · intro n hn fresh prev start src row kind
     exact (own n (callValued_nodes st info n hn)).trans (inputs n hn fresh prev start src row kind)
   · rintro ⟨s, tag⟩ member u use b y sel mapped single
-    have available := (returned.2.2.2.2.2.2.1 s tag member u use).1
+    have available : u.available σ (returnFrame σ params result a.store a'.store a'.history) := by
+      rcases returned.2.2.2.2.2.2.1 s tag member u use with ⟨available, _⟩ | ⟨param, free, _, count, _⟩
+      · exact available
+      · -- A count is of a range, whose map has a length.
+        obtain ⟨early, e, ty, base, es, ks, picked, _, he, ref, _, _, held, _⟩ := count
+        have legs := selected u (List.mem_flatMap.2 ⟨(s, tag), member, use⟩) early picked e ty he ref (by simp [held])
+        obtain ⟨z, length⟩ := CallReads.mapped_length legs picked mapped held
+        rw [single] at length
+        cases length
     obtain ⟨e, ty, x, he, _, ref, capture, kind, _⟩ := available_selection sel available
     have legs := selected u (List.mem_flatMap.2 ⟨(s, tag), member, use⟩) b sel e ty he ref (by
       intro z eq

@@ -82,15 +82,16 @@ theorem Delivery.land [PointReading P] {m n : Machine P} {st : Strand P}
     (same : ∀ i z w, (i, z) ∈ rs → (i, w) ∈ rs → z = w) :
     ∃ k next, d.R.nodeOf f.point = some (d.fn, k) ∧
       Account d.R.toRealized n d.f.act (Arrived d k G entry next) rs next ∧
-      Advances d.R.toRealized m n d.f.act (d.R.val d.m d.f) next := by
+      Advances d.R.toRealized m n d.f.act (d.R.val d.m d.f) next ∧
+      CaptureFresh.Renews d.b k rs (d.R.val d.m d.f) next := by
   obtain ⟨k, a, point, edge, state, _⟩ := HostSites.onward d goes
-  obtain ⟨next, frame, _, _, operands, out⟩ :=
+  obtain ⟨next, frame, _, _, operands, renews, out⟩ :=
     delivered_row_values d (G := G) (entry := entry) edge state shape (fresh k point) same
       wf chosen saved.pick
   rw [← act] at out
   have both := Paths.account (R := d.R) (m := m) (f := f) out free after found member point
     d.body state operands frame.update
   rw [act] at both
-  exact ⟨k, next, point, both⟩
+  exact ⟨k, next, point, both.1, both.2, renews⟩
 
 end Kernel.CaptureArrival
