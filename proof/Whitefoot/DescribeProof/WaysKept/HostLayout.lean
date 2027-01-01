@@ -358,8 +358,8 @@ theorem settled_container {σ : StateSetting} {st : State σ} {v : SValuation}
     rcases leads_first leads with ⟨_, same⟩ | ⟨_, _, _, _, step, _⟩
     · subst same
       obtain ⟨e, slot⟩ := Option.isSome_iff_exists.mp element
-      exact word.type.whole none _ _ (.slot 0 e slot)
-    · exact word.type.whole _ _ _ step
+      exact word.type none _ _ (.slot 0 e slot)
+    · exact word.type _ _ _ step
 
 /-- A proper part reached by a write rules out a descriptor word
 at the start of the walk. Both paths then belong to one aligned set. -/

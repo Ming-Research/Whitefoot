@@ -357,7 +357,8 @@ theorem LocalLength.ofRun (laws : StateLaws σ) {a : ArrivalAt σ} (cover : Cove
         simp
       have start := (List.append_inj' path rfl).1
       have same : u = word.map.below [Layout.lengths] := by
-        have root : word.map.root = u.root := congrArg Place.root eq
+        have root := congrArg Place.root eq
+        change word.map.root = u.root at root
         cases u
         simp only at root start
         rw [← root, ← start]

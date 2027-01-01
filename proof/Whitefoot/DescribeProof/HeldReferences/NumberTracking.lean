@@ -65,6 +65,28 @@ abbrev AliveNumbers (st : State σ) (v : SValuation) (a : ArrivalAt σ) (A : Pla
 theorem Inactive.either (no : Inactive st v x) : TracksEither st v s A x :=
   .inl ⟨no.tracked, fun _ _ _ _ _ hv ht hr hk => (no _ _ _ hv ht hr hk).elim⟩
 
+/-- A selection inherits the walk to its map, including a subscript in the
+caller's path. Only a formal's own count has no such walk. -/
+theorem TracksEither.base (track : TracksEither st v s A x)
+    {h : Held} {u ty : σ.Ty} (content : contentIn (evalAll σ v st) x = some h)
+    (typed : st.tyOf x = some u) (ref : σ.referent u = some ty) (known : st.placesKnown x = true)
+    {tg : RefTarget} (mem : tg ∈ (st.targetsOf st.nodes.length x).filter (RefTarget.selected v (evalAll σ v st)))
+    (nonempty : tg.path ≠ []) :
+    ∀ p ver baseTy parent, v.place tg.root = some p → st.rootVer tg.root = some ver →
+      st.tyOf ver = some baseTy → parentIn (evalAll σ v st) (st.projectionOf tg.root) p = some parent →
+      ∀ y ∈ parent.typedPlaces baseTy, (∃ z ∈ anchors h, y.1.covers z = true) → Placed σ s A y := by
+  rcases track with ⟨ordinary, _⟩ | ⟨_, _, _, number⟩ | here
+  · obtain ⟨target, one, settled⟩ := ordinary h u ty content typed ref known
+    rw [one, List.mem_singleton] at mem
+    subst tg
+    exact settled.base nonempty
+  · exact (nonempty (((number u ty typed ref known).2 tg mem).1.1)).elim
+  · obtain ⟨target, one, localLength⟩ := here h u ty content typed ref known
+    rw [one, List.mem_singleton] at mem
+    subst tg
+    obtain ⟨_, _, settled⟩ := localLength.saved
+    exact settled.base nonempty
+
 theorem TracksEither.selected (track : TracksEither st v s A x) (laws : StateLaws σ)
     {h : Held} {u ty : σ.Ty} (content : contentIn (evalAll σ v st) x = some h)
     (typed : st.tyOf x = some u) (ref : σ.referent u = some ty) (known : st.placesKnown x = true) :

@@ -118,7 +118,8 @@ theorem entries_runs (laws : StateLaws σ) (wf : S.WellFormed = true) {len map s
   unfold State.entriesTarget at made
   obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp made
   have base := (Held.range.inj (given_run run own given)).1
-  have same : m = p := congrArg RunBase.toPlace base
+  have same := congrArg RunBase.toPlace base
+  change m = p at same
   rw [same]
   obtain ⟨other, _, one, settled⟩ := tracked_target wf isMap known old content typed refers
   have active : parent ∈ (S.targetsOf S.nodes.length map).filter (RefTarget.selected u (evalAll σ u S)) :=
