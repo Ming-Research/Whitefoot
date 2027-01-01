@@ -182,12 +182,12 @@ def SuppliedReading (w : Witness R) (src : SourceProgram) (env : Env) (start : E
 
 /-- What an activation of `b` receives in `args` keeps what the contract of
 `callee`, its boundary, reads apart from what the body's row writes, as EFF-5
-has it of a call: no place the row writes lies strictly above what a passed
+has it of a call. A captured count needs no place. No place the row writes lies strictly above what a passed
 reference the contract reads through selects, or at or above its range's base
 or a key set it depends on. -/
 def ReadsKeptApart {T K : Type} [TypeSys T] [ContractReads K] (callee : Boundary T K) (b : Body T)
     (args : List (String × Held)) (store : Store) (act : ActId) : Prop :=
-  ∀ rd ∈ callee.contractReads, ∀ v ts,
+  ∀ rd ∈ callee.contractReads, rd.read.isCapturedLength callee.params = false → ∀ v ts,
     (entryName rd.read.param, v) ∈ args → v.targets = some ts → ∀ c ∈ writeEntryPlaces store b act,
       (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧ ∀ q ∈ v.support.places, c.covers q = false
 
@@ -299,7 +299,9 @@ structure HostReading (w : Witness R) (src : SourceProgram) (env : Env) (start :
 /-- What each piece takes of a program, and the composition with them: that
 it is accepted, by a reading that is true of its records and under a trusted
 base that is correct; the laws of the setting and the soundness of the
-derivation; that the setting reads the validity of references of the trace
+derivation, at an exit's clauses too, whose counts need no element
+(`counted`, which `exitDerivationSound` gives of the derivation of part L9 from
+`laws`); that the setting reads the validity of references of the trace
 (`validity`); and what the other chapters' statements take. `callsRead` says
 that chapter 9's boundaries are those of the source, one map giving each of its
 types the setting's: without it EFF-5's judgment says nothing of the calls the
@@ -401,7 +403,7 @@ structure SitePremises (w : Witness R) (permits : HostPermits) (src : SourceProg
     acts = pre ++ post → ConstantsVisible (st.applyAll pre)
   base : R.TrustedBase permits src env start
   laws : StateLaws (R.setting src)
-  sound : DerivesSound (R.setting src) (R.derives src)
+  counted : DerivesCountedSound (R.setting src) (R.derives src)
   validity : ReadsTrace (R.setting src) (R.history src)
   ownership : OwnershipPremises w src env start received
   calls : CallPremises w src env start received
@@ -464,6 +466,11 @@ structure SitePremises (w : Witness R) (permits : HostPermits) (src : SourceProg
   closeTypes : CloseHandleTyped w src env start received
   keeps : SuppliedKeepsParameters R src env start
   guards : SuppliedGuardsDefined R src env start
+
+/-- What every piece but the exit's takes of the derivation. -/
+theorem SitePremises.sound {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
+    {start : EntryStart} {received : start.Formed} (h : SitePremises w permits src env start received) :
+    DerivesSound (R.setting src) (R.derives src) := h.counted.sound
 
 /-- Each overlap site of a code is a run of calls. -/
 def SitesRunCalls (c : SiteCode) : Prop :=

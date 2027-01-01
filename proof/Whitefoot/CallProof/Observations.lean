@@ -73,30 +73,29 @@ observation has to appear in the footprint. -/
 theorem contract_access (agree : CallViewsAgree name sig tyOf b)
     {p : BoundaryParam T} (param : p ∈ b.params) (ref : p.mode ≠ .owned)
     (index : b.params.findIdx? (·.name == p.name) = some i)
-    (arg : args[i]? = some (.ref paths)) (path : q ∈ paths)
+    (arg : args[i]? = some (.ref paths)) (among : q ∈ paths)
     (located : ∀ y ps, b.argument args y = some (.ref ps) → ∃ a, a ∈ ps)
-    {tokens : List String} (observation : tokens ∈ sig.contractPaths p.name) :
+    {path : Bool × List String} (observation : path ∈ sig.contractPaths p.name) :
     ∃ rd ∈ b.contractReads, rd.read.param = p.name ∧
-      comparedAlong (stepTokens (keepOrWiden rd.read.steps)) tokens = true ∧
+      comparedAlong (rd.read.isCapturedLength b.params, stepTokens (keepOrWiden rd.read.steps)) path = true ∧
       (rd.read.isCapturedLength b.params = true ∨
         ∃ rename : Term → Term,
           ({ arg := i, declared := none, access := { write := false, path := { q with
             steps := q.steps ++ keepOrWiden (rd.read.steps.map (FootStep.rename rename)) } } } :
             CallEffect) ∈ footprint b args) := by
-  obtain ⟨_, mem, along⟩ := agree.contract p param ref tokens observation
-  unfold Boundary.contractPaths Boundary.contractSteps at mem
-  obtain ⟨steps, kept, spell⟩ := List.mem_map.mp mem
-  obtain ⟨rd, hrd, chosen⟩ := List.mem_filterMap.mp kept
+  obtain ⟨_, mem, along⟩ := agree.contract p param ref path observation
+  unfold Boundary.contractPaths at mem
+  obtain ⟨rd, hrd, chosen⟩ := List.mem_filterMap.mp mem
   split at chosen
   · rename_i same
     have root : rd.read.param = p.name := eq_of_beq same
     refine ⟨rd, hrd, root, ?_, ?_⟩
-    · rw [Option.some.inj chosen, spell]
+    · rw [Option.some.inj chosen]
       exact along
     · cases free : rd.read.isCapturedLength b.params with
       | true => exact .inl rfl
       | false =>
-        exact .inr (ViewsProof.footprint_mem hrd free (by rw [root]; exact index) arg path located)
+        exact .inr (ViewsProof.footprint_mem hrd free (by rw [root]; exact index) arg among located)
   · cases chosen
 
 end Kernel.CallViewsAgree

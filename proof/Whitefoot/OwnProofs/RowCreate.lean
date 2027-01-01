@@ -143,7 +143,8 @@ theorem formed_at {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {
   have h := List.all_eq_true.mp hf.1.1.1.1 fn (List.mem_range.mpr lf)
   simp only [hb, List.all_eq_true, List.mem_range] at h
   have he := h j lj
-  simpa only [hi, hn, Option.bind_some, id, ctxAt] using he
+  simp only [hi, hn, Option.bind_some, id] at he
+  exact (Bool.and_eq_true_iff.mp he).1
 
 omit [Code C P] in
 theorem stack_types {R : SeqRun C P Ty} {m : Machine P} {fs gs : List (Frame P)}

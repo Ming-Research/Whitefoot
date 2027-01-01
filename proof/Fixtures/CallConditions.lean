@@ -105,6 +105,7 @@ inductive Letter where
   deriving DecidableEq
 
 instance : TypeSys Letter where
+  rangeReferent _ := false
   intRange _ := none
   variants _ := some ["A"]
   resultParts _ := none
@@ -307,7 +308,7 @@ def len (root : String) : CodePath := loc root [.measure "len"]
 path the argument has [REF-4]. -/
 
 def ranged (b : Boundary FTy RelClause) : Boundary FTy RelClause :=
-  { b with params := b.params.map fun p => if p.name == "a" then { p with mode := .rangeRef } else p }
+  { b with params := b.params.map fun p => if p.name == "a" then { p with mode := .rangeRef, type := .run } else p }
 
 def rangedReads (pos : Term) (a b : List CodePath) : List CodePath :=
   (footprint (ranged (reading pos)) [.ref a, .ref b, .byValue false none [] "k"]).map (·.access.path)

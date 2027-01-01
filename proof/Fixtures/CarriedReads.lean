@@ -52,7 +52,7 @@ fn g(o: &Option<Index>) -> r: unit writes(o) {
 }")
 
 /-- The contract paths below `a`, those of the state's signature first. -/
-def paths (p : SourceProgram) : Option (List (List String) × List (List String)) :=
+def paths (p : SourceProgram) : Option (List (Bool × List String) × List (Bool × List String)) :=
   (readParallel (Review2428.choose p) p).toOption.bind fun r =>
     letI := r.built.typeSys
     (boundaries r).findSome? fun (d, b) => if (readFn d).params.head? == some "a" then
@@ -72,15 +72,17 @@ def read (p : SourceProgram) : Bool :=
     callReading r.built.source r.params MT.owned r.calls.functions
 
 -- Through fields alone the two chapters list the same reads.
-#guard paths (over "Index") == some ([[".", "value"]], [[".", "value"]])
-#guard paths (over "Holder") == some ([[".", "part", ".", "value"]], [[".", "part", ".", "value"]])
+#guard paths (over "Index") == some ([(false, [".", "value"])], [(false, [".", "value"])])
+#guard paths (over "Holder") == some ([(false, [".", "part", ".", "value"])], [(false, [".", "part", ".", "value"])])
 #guard ["Index", "Holder"].all fun p => read (over p)
 
--- Below a subscript a state reads the length as well, and below a payload the tag.
-#guard ["Array<Index, 3>", "[Index]", "Run<Index>", "Slots<Index, 3>"].all fun p =>
-  paths (over p) == some ([[".", "len"], []], [[]])
+-- Below a subscript a state reads the length as well, captured where the parameter is a
+-- run or a slice, and below a payload the tag.
+#guard [("Array<Index, 3>", false), ("[Index]", true), ("Run<Index>", true), ("Slots<Index, 3>", false)].all fun (p, held) =>
+  paths (over p) == some ([(held, [".", "len"]), (false, [])], [(false, [])])
 #guard paths (over "Option<Index>") == some
-  ([[".", "Some", ".", ""], [".", "Some", ".", "value", ".", "value"]], [[".", "Some", ".", "value", ".", "value"]])
+  ([(false, [".", "Some", ".", ""]), (false, [".", "Some", ".", "value", ".", "value"])],
+    [(false, [".", "Some", ".", "value", ".", "value"])])
 
 -- So the boundary of each declaration is what its source writes.
 #guard parameters.all fun p => read (over p)
@@ -89,20 +91,28 @@ def read (p : SourceProgram) : Bool :=
 def tested : SourceProgram :=
   Declarations.extra (types ++ "fn f(a: &Option<Index>) -> r: unit pure contract {\n  requires a^ is Some;\n} {\n  return unit;\n}")
 #guard Review2428.faults tested == []
-#guard (paths tested).any fun (state, chapter9) => state.contains [".", "Some", ".", ""] && state.contains [] &&
-  chapter9.contains []
+#guard (paths tested).any fun (state, chapter9) => state.contains (false, [".", "Some", ".", ""]) &&
+  state.contains (false, []) && chapter9.contains (false, [])
 #guard read tested
 
 -- What the comparison of the two chapters refuses: a read of a whole value where
 -- chapter 9 compares one field of its payload, a tag it compares nothing under, and a
 -- path of chapter 9 that no read of the state's takes.
-def field : List String := [".", "Some", ".", "value"]
-#guard contractsAgree [[".", "Some", ".", ""], field] [field]
-#guard !contractsAgree [[], field] [field]
-#guard !contractsAgree [[".", "None", ".", ""], field] [field]
-#guard !contractsAgree [[".", "Some", ".", ""]] [field]
-#guard !contractsAgree [field] [field, []]
-#guard contractsAgree [[".", "len"], []] [[]] && !contractsAgree [[".", "len"], field] [field]
+def field : Bool × List String := (false, [".", "Some", ".", "value"])
+def tag (v : String) : Bool × List String := (false, [".", v, ".", ""])
+#guard contractsAgree [tag "Some", field] [field]
+#guard !contractsAgree [(false, []), field] [field]
+#guard !contractsAgree [tag "None", field] [field]
+#guard !contractsAgree [tag "Some"] [field]
+#guard !contractsAgree [field] [field, (false, [])]
+
+-- A length below the path, captured or not. Chapter 9 compares no write with one that it
+-- takes as captured, so a state that reads the places for it is refused.
+def length (held : Bool) : Bool × List String := (held, [".", "len"])
+#guard [false, true].all fun held => contractsAgree [length held, (false, [])] [(false, [])]
+#guard !contractsAgree [length false, field] [field]
+#guard [false, true].all fun held => contractsAgree [length held] [length held] &&
+  !contractsAgree [length held] [length !held]
 
 -- EFF-5 admits a write beside the field that the invariant reads.
 #guard callVerdicts (beside "spare") == some []

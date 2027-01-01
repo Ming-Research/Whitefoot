@@ -525,7 +525,7 @@ theorem value_match_takes
   rw [steps, row.scope, row.fuels] at stood ⊢
   refine does_borrow (rd := rd) stood.path
     (fun _ _ _ _ _ _ => .inr (does_outside fun owner => absurd owner (by decide +kernel))) fun present => ?_
-  refine does_expr_typed row.expressions row.ready row.at_ row.fn_ row.reads inside origin gives begun.along edge stood present
+  refine does_expr_typed row.expressions row.ordinary row.ready row.at_ row.fn_ row.reads inside origin gives begun.along edge stood present
     fun h b out acc' along _ stood' says => ?_
   have typed := (row.expressions.values s f strand row.ready row.at_ fn row.fn_ _ _ _ _ _ row.reads (dispatchedExpr c) inside origin _ acts v
     gives _ _ _ _ (begun.along.inRow begun.stood.valid.validWith edge)).1 ty type

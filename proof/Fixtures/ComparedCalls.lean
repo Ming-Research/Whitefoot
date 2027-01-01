@@ -398,6 +398,7 @@ theorem views : CallViewsAgree "grow" (sig reads writes) typeOf (callee row) whe
   reads := reads_agree (by decide +kernel) (by decide +kernel)
   writes := by decide +kernel
   regions := by decide +kernel
+  captured := by decide +kernel
   contract := by decide +kernel
 
 /-- Chapter 9's judgment of the call holds in the store. -/
@@ -534,6 +535,7 @@ theorem sameDeclaration : CallViewsAgree "grow" (signature reads) typeOf (callee
   reads := views.reads
   writes := views.writes
   regions := by decide +kernel
+  captured := by decide +kernel
   contract := by decide +kernel
 
 theorem original : comparedApart (setting reads) (signature reads) (store filled) (roots reads) = true :=
@@ -805,6 +807,7 @@ theorem views : CallViewsAgree "grow" (sig reads writes) typeOf (callee row) whe
   reads := reads_agree (by decide +kernel) (by decide +kernel)
   writes := by decide +kernel
   regions := by decide +kernel
+  captured := by decide +kernel
   contract := by decide +kernel
 
 theorem judged : ArgumentsApart (realization true 0 2) (machine filled) frame "main" 0 (site "w" "w") (callee row)
