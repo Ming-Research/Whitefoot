@@ -291,17 +291,27 @@ def derivesHeld (st : State σ) (ps : List Stated) (g : Stated) : Bool :=
         (heldReferent true st us u.root a).isSome) &&
       derivesFrom st us ps ((ps ++ [g]).foldl (heldIn st us fun hs ks => asks st us ps (hs ++ ks)) []) g
 
-/-- The one derivation of an obligation in a state. A read is defined where it
-has a value, which the comparison of it with itself asks, or which the
-reference parameter it goes through gives (`heldValue`), and a range where
-its reference is one (`rangeReferent`). -/
+/-- What asks that a read is defined under binders. A read is defined where it
+has a value, which the comparison of it with itself asks. A range's referent
+selection has none: it is defined where its reference is valid [REL-4], so where
+the state resolves the reference (`rangeReferent`), and no binder hides its
+name, only the binders are left to ask, each that its ends have values. -/
+def definedQuestion (st : State σ) (bs : List Binder) (t : Term) : Stated :=
+  if (t.throughParameter?.any fun p => bs.all (·.var != p.1)) && rangeReferent st t then
+    .range { name := "", binders := bs, guards := [], concl := [] }
+  else .range { name := "", binders := bs, guards := [], concl := [.paired t t] }
+
+/-- The one derivation of an obligation in a state. A read outside every range
+is defined where it has a value, which the comparison of it with itself asks, or
+which the reference parameter it goes through gives (`heldValue`), and a range
+where its reference is one (`rangeReferent`). One under binders is asked as
+`definedQuestion` says. -/
 def derives (st : State σ) : Obligation → Bool
   | .holds _ _ s _ | .routed _ _ s => derivesHeld st [] s
   | .entails ps g => derivesHeld st ps g
   | .defined _ _ t =>
     !t.hasStep || rangeReferent st t || derivesStated st [] [] (.rel (.paired t t)) ||
       heldValue st (t.readUses []) (asks st (t.readUses []) []) [] [] t
-  | .scopedDefined _ _ bs t =>
-    derivesHeld st [] (.range { name := "", binders := bs, guards := [], concl := [.paired t t] })
+  | .scopedDefined _ _ bs t => derivesHeld st [] (definedQuestion st bs t)
 
 end Kernel.ObligationProblem

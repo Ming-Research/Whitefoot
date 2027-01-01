@@ -448,37 +448,63 @@ theorem derivesStated_sound (laws : StateLaws σ) {st : State σ} {hs ps : List 
     have hsm : s ∈ _ ++ ps ++ [g] := List.mem_append_left _ (List.mem_append_left _ hs)
     exact (means_stated laws (hform s hsm) hss (hagree s s' [] (hsub s hsm) hss)).1 (hhs s hs)
 
-/-- A selection a frame has available is defined there. -/
-theorem definedIn_selected {f : RelFrame σ.toRelSetting} (hb : f.bound = []) {x : String} {a : Bool} {w : Term}
-    (h : (⟨[], x, w, some a⟩ : ReadUse).available σ f) :
-    (Term.deref (if a then .entry (.name x) else .name x)).definedIn σ.toRelSetting f = true := by
+/-- An available read through a reference has that reference, valid, in the frame. -/
+theorem available_selected {f : RelFrame σ.toRelSetting} {bs : List Binder} {x : String} {a : Bool} {w : Term}
+    (h : (⟨bs, x, w, some a⟩ : ReadUse).available σ f) :
+    ∃ (e : RootEntry σ.toRelSetting) (ty : σ.Ty), f.lookup x = some e ∧ σ.refValid f.history e.root = true ∧
+      σ.referent e.ty = some ty ∧ ∀ w, e.held ≠ .owned w := by
   unfold ReadUse.available at h
   obtain ⟨e, ty, _, h1, h2, h3, _, h5, _⟩ := h
-  have h1' : f.lookup x = some e := h1
-  have hn : ∀ b, readAt σ.toRelSetting f b (.name x) = some (.held e.root e.held, e.ty, false) := by
+  refine ⟨e, ty, h1, h2, h3, fun w hw => ?_⟩
+  rw [hw] at h5
+  exact h5
+
+/-- A referent selection through a valid reference is defined where no binder
+has the reference's name. -/
+theorem definedIn_selected {τ : RelSetting} {f : RelFrame τ} {x : String} {a : Bool} {e : RootEntry τ} {ty : τ.Ty}
+    (free : List.lookup x f.bound = none) (h1 : f.lookup x = some e) (h2 : τ.refValid f.history e.root = true)
+    (h3 : τ.referent e.ty = some ty) (h5 : ∀ w, e.held ≠ .owned w) :
+    (Term.deref (if a then .entry (.name x) else .name x)).definedIn τ f = true := by
+  have hn : ∀ b, readAt τ f b (.name x) = some (.held e.root e.held, e.ty, false) := by
     intro b
-    simp only [readAt, hb, List.lookup_nil, h1']
+    simp only [readAt, free, h1]
   have place : ∀ s, ∃ c, relDerefAt s e.held = some c := by
     intro s
     cases hh : e.held with
-    | owned _ =>
-      rw [hh] at h5
-      exact h5.elim
+    | owned w => exact absurd hh (h5 w)
     | ref p ks => exact ⟨_, rfl⟩
     | range b es ks => exact ⟨_, rfl⟩
   cases a with
   | false =>
-    show (readAt σ.toRelSetting f false (.deref (.name x))).isSome = true
+    show (readAt τ f false (.deref (.name x))).isSome = true
     obtain ⟨c, hc⟩ := place (if false || false then f.entry else f.now)
     rw [rel_readAt_deref, hn, Option.bind_some, rel_stepDeref_valid h3 h2, hc]
     rfl
   | true =>
-    show (readAt σ.toRelSetting f false (.deref (.entry (.name x)))).isSome = true
+    show (readAt τ f false (.deref (.entry (.name x)))).isSome = true
     obtain ⟨c, hc⟩ := place (if false || true then f.entry else f.now)
     rw [rel_readAt_deref, rel_readAt_entry, hn, Option.map_some, Option.bind_some]
-    show (stepDeref σ.toRelSetting f false (.held e.root e.held, e.ty, true)).isSome = true
+    show (stepDeref τ f false (.held e.root e.held, e.ty, true)).isSome = true
     rw [rel_stepDeref_valid h3 h2, hc]
     rfl
+
+/-- The same under binders whose ends have values: binding them changes neither
+the reference nor the history it is valid in. -/
+theorem definedFrom_selected {τ : RelSetting} {c : RangeClause} {x : String} {a : Bool} {e : RootEntry τ} {ty : τ.Ty}
+    (h3 : τ.referent e.ty = some ty) (h5 : ∀ w, e.held ≠ .owned w) :
+    ∀ (bs : List Binder) (f : RelFrame τ), holdsFrom τ c f bs → (∀ b ∈ bs, b.var ≠ x) →
+      List.lookup x f.bound = none → f.lookup x = some e → τ.refValid f.history e.root = true →
+      definedFrom τ (.deref (if a then .entry (.name x) else .name x)) f bs
+  | [], _, _, _, free, h1, h2 => definedIn_selected free h1 h2 h3 h5
+  | b :: bs, f, ⟨lo, hi, hlo, hhi, each⟩, apart, free, h1, h2 =>
+    ⟨lo, hi, hlo, hhi, fun z above below =>
+      definedFrom_selected h3 h5 bs (f.bind b.var z) (each z above below)
+        (fun b' h => apart b' (List.mem_cons_of_mem _ h))
+        (by
+          have ne : (x == b.var) = false := by simpa using (apart b List.mem_cons_self).symm
+          show List.lookup x ((b.var, z) :: f.bound) = none
+          rw [List.lookup_cons, ne]
+          exact free) h1 h2⟩
 
 theorem rangeReferent_shape {st : State σ} {t : Term} (h : rangeReferent st t = true) :
     ∃ (x : String) (a : Bool), t = .deref (if a then .entry (.name x) else .name x) := by
@@ -576,7 +602,8 @@ theorem derives_counted_sound (laws : StateLaws σ) : DerivesCountedSound σ der
           Obligation.readUses (.defined p i (.deref (if a then .entry (.name x) else .name x))) := by
         cases a <;> exact List.mem_singleton.2 rfl
       rcases (hsrc.2 _ use).1 with av | ⟨⟨_, _, _, _, _, _, _, direct, _⟩, _⟩
-      · exact definedIn_selected hm.2.1 av
+      · obtain ⟨e, ty, h1, h2, h3, h5⟩ := available_selected av
+        exact definedIn_selected (by rw [hm.2.1]; rfl) h1 h2 h3 h5
       · have none_ : (none : Option (String × Bool)) = some _ := direct
         cases none_
     · refine defined_of_paired
@@ -591,18 +618,40 @@ theorem derives_counted_sound (laws : StateLaws σ) : DerivesCountedSound σ der
         ⟨(fun _ h => by cases h), fun _ h => by cases h⟩ trivial kept h1 fun _ hx => by cases hx
       exact defined_of_val hx
   | scopedDefined p i bs t =>
-    have h1 := derivesHeld_sound laws h hm (sources fun u hu => ?_) hfold fun _ h => by cases h
-    · refine definedFrom_of bs f (eachTuple_mono (fun g hg => ?_) bs f h1)
-      exact defined_of_paired (hg _ (List.mem_singleton.2 rfl) fun _ h => by cases h)
-    · obtain ⟨s, hs, hu⟩ := List.mem_flatMap.1 hu
-      rw [List.mem_singleton.1 hs] at hu
-      rcases List.mem_append.1 (show u ∈ binderUses [] bs ++
-        ([] ++ [Rel.paired t t]).flatMap (Rel.readUses bs) from hu) with hu | hu
-      · exact List.mem_append_left _ hu
-      · obtain ⟨r, hr, hu⟩ := List.mem_flatMap.1 hu
-        rw [List.mem_singleton.1 hr] at hu
-        exact List.mem_append_right _
-          ((List.mem_append.1 (show u ∈ t.readUses bs ++ t.readUses bs from hu)).elim id id)
+    have h0 : derivesHeld st [] (definedQuestion st bs t) = true := h
+    unfold definedQuestion at h0
+    split at h0
+    next chosen =>
+      obtain ⟨apart, ref⟩ := Bool.and_eq_true_iff.1 chosen
+      have held := (derivesHeld_sound laws h0 hm (sources fun u hu => by
+        obtain ⟨s, hs, hu⟩ := List.mem_flatMap.1 hu
+        rw [List.mem_singleton.1 hs] at hu
+        refine List.mem_append_left _ ?_
+        simpa [Stated.readUses] using hu) hfold fun _ h => by cases h).holds
+      obtain ⟨x, a, rfl⟩ := rangeReferent_shape ref
+      have use : (⟨bs, x, .deref (if a then .entry (.name x) else .name x), some a⟩ : ReadUse) ∈
+          Obligation.readUses (.scopedDefined p i bs (.deref (if a then .entry (.name x) else .name x))) := by
+        cases a <;> exact List.mem_append_right _ (List.mem_singleton.2 rfl)
+      have names : ∀ b ∈ bs, b.var ≠ x := by
+        cases a <;> simpa [Term.throughParameter?] using apart
+      rcases (hsrc.2 _ use).1 with av | ⟨⟨_, _, _, _, _, _, _, direct, _⟩, _⟩
+      · obtain ⟨e, ty, h1, h2, h3, h5⟩ := available_selected av
+        exact definedFrom_selected h3 h5 bs f held names (by rw [hm.2.1]; rfl) h1 h2
+      · have none_ : (none : Option (String × Bool)) = some _ := direct
+        cases none_
+    next =>
+      have h1 := derivesHeld_sound laws h0 hm (sources fun u hu => ?_) hfold fun _ h => by cases h
+      · refine definedFrom_of bs f (eachTuple_mono (fun g hg => ?_) bs f h1)
+        exact defined_of_paired (hg _ (List.mem_singleton.2 rfl) fun _ h => by cases h)
+      · obtain ⟨s, hs, hu⟩ := List.mem_flatMap.1 hu
+        rw [List.mem_singleton.1 hs] at hu
+        rcases List.mem_append.1 (show u ∈ binderUses [] bs ++
+          ([] ++ [Rel.paired t t]).flatMap (Rel.readUses bs) from hu) with hu | hu
+        · exact List.mem_append_left _ hu
+        · obtain ⟨r, hr, hu⟩ := List.mem_flatMap.1 hu
+          rw [List.mem_singleton.1 hr] at hu
+          exact List.mem_append_right _
+            ((List.mem_append.1 (show u ∈ t.readUses bs ++ t.readUses bs from hu)).elim id id)
 
 theorem derives_sound (laws : StateLaws σ) : DerivesSound σ derives := (derives_counted_sound laws).sound
 

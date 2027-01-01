@@ -8,37 +8,24 @@ namespace CapturedReturn
 
 open Kernel Fixture DeclaredPlaces StatementInstances ArrivalMoments SelectedReferences
 
--- The two equal dereference prefixes serve different reads. Neither order
--- may lend an element read the count's justification.
-private def purposes (a b : Term) : List (Option (String × Bool)) :=
-  let s := Stated.rel (.cmp .eq a b)
-  let os := s.owedSelections.map (ScopedRead.obligation .postcondition 0)
-  (ExitOccurrence.ofList os).map (·.lengthPrefix)
-
 private def countOfR := Term.measure (.deref (.name "r")) "len"
 private def firstOfR := Term.index (.deref (.name "r")) (.lit 64 false 0)
 
-#guard purposes countOfR firstOfR == [some ("r", false), none, none, none]
-#guard purposes firstOfR countOfR == [none, none, some ("r", false), none]
-#guard purposes (.entry countOfR) (.measure (.deref (.entry (.name "r"))) "len") ==
-  [some ("r", true), none, some ("r", true), none]
-
+-- Which obligations of a clause read `r` for its count alone. The prefix `r^`
+-- is owed by itself and is no count, whatever follows it [REL-4].
 private def needsCountOnly (a b : Term) : List Bool :=
-  let s := Stated.rel (.cmp .eq a b)
-  (ExitOccurrence.ofList (owedFrom .postcondition 0 [s])).map fun o =>
-    o.onlyLengths "r" false
+  (owedFrom .postcondition 0 [.rel (.cmp .eq a b)]).map fun o => o.onlyLengths "r" false
 
-#guard needsCountOnly countOfR firstOfR == [true, true, false, false, false]
-#guard needsCountOnly firstOfR countOfR == [false, false, true, true, false]
-#guard needsCountOnly countOfR (.lit 64 false 2) == [true, true, true]
+#guard needsCountOnly countOfR firstOfR == [false, true, false, false, false]
+#guard needsCountOnly firstOfR countOfR == [false, false, false, true, false]
+#guard needsCountOnly countOfR (.lit 64 false 2) == [false, true, true]
 
--- A length used as an index has its own prefix. Changing the
--- indexed parameter changes only the need for that parameter's target.
+-- Changing the parameter a length indexes changes only the need for that
+-- parameter's target.
 private def indexedByCount (x : String) := Term.index (.deref (.name x)) countOfR
 
-#guard purposes (indexedByCount "r") (.lit 64 false 9) == [none, some ("r", false), none, none]
-#guard needsCountOnly (indexedByCount "r") (.lit 64 false 9) == [false, true, true, false, false]
-#guard needsCountOnly (indexedByCount "v") (.lit 64 false 9) == [false, true, true, true, true]
+#guard needsCountOnly (indexedByCount "r") (.lit 64 false 9) == [false, false, true, false, false]
+#guard needsCountOnly (indexedByCount "v") (.lit 64 false 9) == [false, false, true, true, true]
 
 def sourceText := program
   ("fn replace(r: &[u64], v: &Array<u64, 3>) -> made: u64 writes(v) contract {\n" ++
@@ -84,7 +71,7 @@ def observe : Except String Seen := do
   let some st := stateAt r.sym derive exitPoint.point | throw "missing replace exit state"
   let view := exitState sig st (st.canon exitPoint.value)
   let original := owedAtExit sig.contract exitPoint.info false (fun _ => none)
-  unless original.length == 3 && (ExitOccurrence.ofList original).all (ExitOccurrence.derived sig derive view) &&
+  unless original.length == 3 && original.all (fun o => derive (view o) o) &&
       !(exitRejections r.params r.src r.sym derive).any (·.point.fn == "replace") do
     throw "an original exit obligation failed before count substitution"
   let resumed ← r.stateOf caller
@@ -121,7 +108,7 @@ def observe : Except String Seen := do
   unless σ.refValid entered root do throw "expected a valid range at the call"
   let len := countOfR
   let owed := owedAtExit c ⟨none⟩ false (fun _ => none)
-  unless (ExitOccurrence.ofList owed).map (·.lengthPrefix) == [some ("r", false), none, none] do
+  unless owed.map (·.definedRead?) == [some (.deref (.name "r")), some len, none] do
     throw "missing standalone prefix or unexpected exit obligations"
   let empty := { last.store with roots := [] }
   let lost := { frame with roots := frame.roots.filter (·.name != "r") }
@@ -130,11 +117,9 @@ def observe : Except String Seen := do
   unless frame.retainedLength "r" == some 2 && (frame.bind "r" 7).retainedLength "r" == none &&
       (lost.retainedLength "r").isNone && (keyed.retainedLength "r").isNone do
     throw "the retained argument must be an unshadowed ordinary range"
-  let mixed := ExitOccurrence.ofList (owedFrom .postcondition 0
-    [.rel (.cmp .eq countOfR firstOfR)])
-  unless mixed.map (ExitOccurrence.readsHeld σ c frame) == [true, true, false, false, false] &&
-      !(ExitOccurrence.ofList owed).any (ExitOccurrence.readsHeld σ c lost) &&
-      !(ExitOccurrence.ofList owed).any (ExitOccurrence.readsHeld σ c keyed) do
+  let mixed := owedFrom .postcondition 0 [.rel (.cmp .eq countOfR firstOfR)]
+  unless mixed.map (exitReads σ c frame) == [false, true, false, false, false] &&
+      !owed.any (exitReads σ c lost) && !owed.any (exitReads σ c keyed) do
     throw "a count cannot justify an element, missing argument or invalid Entries read"
   let evalCount := fun (g : RelFrame σ.toRelSetting) (t : Term) =>
     evalInt σ.toRelSetting g (t.norm.withCounts (contractCount σ c g))
@@ -153,13 +138,14 @@ def observe : Except String Seen := do
     count := evalCount frame len
     emptyStore := evalCount { frame with entry := empty, now := empty } len
     missing := evalCount lost len
-    reads := (ExitOccurrence.ofList owed).map (ExitOccurrence.readsHeld σ c frame)
+    reads := owed.map (exitReads σ c frame)
     -- Each obligation in the frame its derivation is read in, where the count's
     -- argument is valid. It was at the call, so the call's history has it so.
     holds := owed.map fun o => o.decideIn σ.toRelSetting { frame with history := entered } }
 
 #eval expectRun "captured count after whole replacement" (fun (s : Seen) =>
   s.count == some 2 && s.emptyStore == some 2 && s.missing.isNone &&
-  s.reads == [true, true, true] && s.holds == [true, true, true]) observe
+  -- The prefix reads the ended reference itself. The clause reads the count alone.
+  s.reads == [false, true, true] && s.holds == [true, true, true]) observe
 
 end CapturedReturn

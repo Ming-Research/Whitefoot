@@ -521,8 +521,8 @@ Their premises on the derivation, statement by statement:
   and `JoinBoundsAtArrivals` (these four also that the header's obligations are
   derived, `headerRejection … = none` for the first and `HeadersAccepted` for
   the others). `ExitDerivedGivesReturn` and `ExitDerivedGivesInvariants` take
-  `DerivesCountedSound`, and that each occurrence the exit owes is accepted
-  (`ExitOccurrence.derived`) in the state `exitState` gives it.
+  `DerivesCountedSound`, and that each obligation the exit owes is derived in the
+  state `exitState` gives it.
 - `JoinKeepsCovered` and `JoinBoundsHold`: none, the join asking only the
   theory step, which `StateLaws` makes sound. Both take that the input's
   state holds the fork's facts and carried forms, and that the forms it
