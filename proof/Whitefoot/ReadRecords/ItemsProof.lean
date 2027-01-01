@@ -379,6 +379,18 @@ theorem readEnum_ok {w : Where} {n : Tree} {x : Tok} (h : Good n) (hx : Word x .
 
 /-! ## Functions and interfaces -/
 
+/-- A function with no reports supplies the same guarantee for each
+return statement, including statements nested in control flow. -/
+theorem readFn_statement {w : Where} {n : Tree} {x : Tok} {s : Modules.StmtW}
+    (good : Good n) (mem : s ∈ (readFn w n x).1.stmts) :
+    StmtReading s ((readFn w n x).2.unread = []) := by
+  have body := readBody_ok (w := { w with role := .body }) good
+  unfold readFn at mem ⊢
+  dsimp only at mem ⊢
+  split at mem
+  · exact (body.statements s mem).enclosing fun clean => (List.append_eq_nil_iff.mp clean).2
+  · cases mem
+
 theorem readFn_ok {w : Where} {n : Tree} {x : Tok} (h : Good n) (hq : n.prod = "fn_decl") (hx : Word x .ident) :
     DeclOk w.file (readFn w n x) := by
   obtain ⟨gf, gp, gc⟩ := readGenerics_ok (w := { w with role := .signature }) h

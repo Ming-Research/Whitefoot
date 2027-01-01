@@ -88,18 +88,18 @@ theorem return_call_clean {w : Where} {n e : Tree} {i : Nat} {ck : List Tree}
   rw [child] at quiet
   exact quiet
 
-theorem StmtOk.return_item {stmt : Modules.StmtW} {es : List Modules.ExprW}
-    {i : Nat} {c : Modules.CallW} (ok : StmtOk stmt) (ret : stmt.kind = .ret es)
+theorem StmtReading.return_item {clean : Prop} {stmt : Modules.StmtW} {es : List Modules.ExprW}
+    {i : Nat} {c : Modules.CallW} (ok : StmtReading stmt clean) (ret : stmt.kind = .ret es)
     (item : es[i]? = some (.call c)) :
     ∃ w n e, Good n ∧ n.prod = "return_stmt" ∧ (children n "expr")[i]? = some e ∧
-      Good e ∧ (readExpr w e).1 = some (.call c) := by
+      Good e ∧ (readExpr w e).1 = some (.call c) ∧ (clean → (readSimple w n).2.unread = []) := by
   have form := ok.form
   unfold FormOk at form
   rw [ret] at form
-  obtain ⟨w, n, good, prod, rfl⟩ := form
-  obtain ⟨e, atE, rest⟩ := gathered_position (fun k hk =>
+  obtain ⟨w, n, good, prod, rfl, reports⟩ := form
+  obtain ⟨e, atE, valid, found⟩ := gathered_position (fun k hk =>
     ⟨(good.childIn hk).good, (good.childIn hk).prod⟩) item
-  exact ⟨w, n, e, good, prod, atE, rest⟩
+  exact ⟨w, n, e, good, prod, atE, valid, found, reports⟩
 
 end Kernel.ReadRecords
 
@@ -231,7 +231,7 @@ theorem StatementReader.return_arguments {g : Given} {src : SourceProgram} {s : 
     obtain ⟨_, _, record⟩ := Option.bind_eq_some_iff.mp record
     exact congrArg RecordBody.fn (Option.some.inj record).symm
   have ok := RecordBody.statement_ok (tree := s.tree) record (by rw [fn]; exact written) selected
-  obtain ⟨w, n, e, good, prod, index, shaped, read⟩ := ok.return_item ret atItem
+  obtain ⟨w, n, e, good, prod, index, shaped, read, _⟩ := ok.return_item ret atItem
   refine ⟨w, n, e, good, prod, index, read, ?_⟩
   rcases ReadRecords.expr_call_origin shaped read with ⟨ck, child, valid, call⟩ | truth
   · obtain ⟨⟨_, head⟩, span, len, args⟩ := ReadRecords.call_arguments_at valid call

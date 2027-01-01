@@ -31,18 +31,31 @@ def HeadOk : ArmHead → Prop
 
 /-- The type a statement destructures, the literals of its arms and
 the ordered expressions that gave a return list. -/
-def FormOk (s : StmtW) : Prop :=
+def FormOk (s : StmtW) (clean : Prop) : Prop :=
   match s.kind with
   | .letDestr q xs _ _ _ _ => typePath q = true ∧ xs = []
   | .matchS _ arms => ∀ a ∈ arms, HeadOk a.head
   | .ret es => ∃ w n, Good n ∧ n.prod = "return_stmt" ∧
-      (gather (readExpr w) (children n "expr")).1 = es
+      (gather (readExpr w) (children n "expr")).1 = es ∧
+      (clean → (readSimple w n).2.unread = [])
   | _ => True
 
-structure StmtOk (s : StmtW) : Prop where
+structure StmtReading (s : StmtW) (clean : Prop) : Prop where
   exprs : ∀ e ∈ s.exprs, ExprOk e
   target : TargetOk s
-  form : FormOk s
+  form : FormOk s clean
+
+abbrev StmtOk (s : StmtW) := StmtReading s False
+
+/-- A report from a return statement also appears in the enclosing block. -/
+theorem StmtReading.enclosing {s : StmtW} {small large : Prop} (ok : StmtReading s small)
+    (part : large → small) : StmtReading s large := by
+  refine ⟨ok.exprs, ok.target, ?_⟩
+  have form := ok.form
+  unfold FormOk at form ⊢
+  cases kind : s.kind <;> rw [kind] at form <;> try exact form
+  obtain ⟨w, n, good, prod, es, reports⟩ := form
+  exact ⟨w, n, good, prod, es, fun h => reports (part h)⟩
 
 structure StmtCovers (f : FileId) (r : RecordView) (s : StmtW) : Prop where
   exprs : ∀ e ∈ s.exprs, ExprCovers f r e
@@ -118,12 +131,12 @@ theorem StmtOk.literals {s : StmtW} (h : StmtOk s) : ∀ a ∈ s.literalAtoms, L
 
 /-- A statement a reader gives, wherever it stands. -/
 def GivesStmt (f : FileId) (res : Got (Option StmtKind)) : Prop :=
-  ∃ k, res.1 = some k ∧ Fine f res.2 ∧ (∀ scope site, StmtOk { scope, kind := k, site }) ∧
+  ∃ k, res.1 = some k ∧ Fine f res.2 ∧ (∀ scope site, StmtReading { scope, kind := k, site } (res.2.unread = [])) ∧
     ∀ r, Within r res.2 → ∀ scope site, StmtCovers f r { scope, kind := k, site }
 
 structure BlockOk (f : FileId) (b : Block) : Prop where
   fine : Fine f b.met
-  stmts : ∀ s ∈ b.stmts, StmtOk s
+  stmts : ∀ s ∈ b.stmts, StmtReading s (b.met.unread = [])
   covers : ∀ r, Within r b.met → ∀ s ∈ b.stmts, StmtCovers f r s
 
 theorem block_empty (f : FileId) (k : Nat) : BlockOk f { next := k } :=
@@ -136,8 +149,8 @@ theorem block_join {f : FileId} {a b : Block} (k : Nat) (ha : BlockOk f a) (hb :
     BlockOk f { stmts := a.stmts ++ b.stmts, next := k, met := a.met ++ b.met } := by
   refine ⟨ha.fine.append hb.fine, fun s hs => ?_, fun r hr s hs => ?_⟩
   · rcases List.mem_append.mp hs with hs | hs
-    · exact ha.stmts s hs
-    · exact hb.stmts s hs
+    · exact (ha.stmts s hs).enclosing fun h => (List.append_eq_nil_iff.mp h).1
+    · exact (hb.stmts s hs).enclosing fun h => (List.append_eq_nil_iff.mp h).2
   · obtain ⟨x, y⟩ := within_append.mp hr
     rcases List.mem_append.mp hs with hs | hs
     · exact ha.covers r x s hs
@@ -157,8 +170,8 @@ theorem block_after {f : FileId} {res : Got (Option StmtKind)} {b : Block} (h : 
   rw [e]
   refine ⟨(fine.append hm).append hb.fine, fun s hs => ?_, fun r hr s hs => ?_⟩
   · rcases List.mem_cons.mp hs with rfl | hs
-    · exact ok _ _
-    · exact hb.stmts s hs
+    · exact (ok _ _).enclosing fun h => (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp h).1).1
+    · exact (hb.stmts s hs).enclosing fun h => (List.append_eq_nil_iff.mp h).2
   · obtain ⟨x, y⟩ := within_append.mp hr
     rcases List.mem_cons.mp hs with rfl | hs
     · exact cov r (within_append.mp x).1 _ _
@@ -172,8 +185,8 @@ theorem block_only {f : FileId} {res : Got (Option StmtKind)} {b : Block} (h : G
   rw [e]
   refine ⟨fine.append hb.fine, fun s hs => ?_, fun r hr s hs => ?_⟩
   · rcases List.mem_cons.mp hs with rfl | hs
-    · exact ok _ _
-    · exact hb.stmts s hs
+    · exact (ok _ _).enclosing fun h => (List.append_eq_nil_iff.mp h).1
+    · exact (hb.stmts s hs).enclosing fun h => (List.append_eq_nil_iff.mp h).2
   · obtain ⟨x, y⟩ := within_append.mp hr
     rcases List.mem_cons.mp hs with rfl | hs
     · exact cov r x _ _
@@ -182,7 +195,7 @@ theorem block_only {f : FileId} {res : Got (Option StmtKind)} {b : Block} (h : G
 /-- A statement of one expression and nothing else to check. -/
 theorem gives_one {f : FileId} {res : Got (Option ExprW)} (h : GivesExpr f res) (g : ExprW → StmtKind)
     (own : ∀ e scope site, StmtW.exprs { scope, kind := g e, site } = [e])
-    (plain : ∀ e scope site, TargetOk { scope, kind := g e, site } ∧ FormOk { scope, kind := g e, site })
+    (plain : ∀ e scope site, TargetOk { scope, kind := g e, site } ∧ FormOk { scope, kind := g e, site } (res.2.unread = []))
     (no : ∀ e q xs bs rest src moved, g e ≠ .letDestr q xs bs rest src moved) :
     GivesStmt f (res.1.map g, res.2) := by
   obtain ⟨e, eq, fine, ok, cov⟩ := h
@@ -199,7 +212,7 @@ theorem gives_one {f : FileId} {res : Got (Option ExprW)} (h : GivesExpr f res) 
 /-- A statement with no expression. -/
 theorem gives_bare {f : FileId} {k : StmtKind} {m : Met} (fine : Fine f m)
     (own : ∀ scope site, StmtW.exprs { scope, kind := k, site } = [])
-    (plain : ∀ scope site, TargetOk { scope, kind := k, site } ∧ FormOk { scope, kind := k, site })
+    (plain : ∀ scope site, TargetOk { scope, kind := k, site } ∧ FormOk { scope, kind := k, site } (m.unread = []))
     (no : ∀ q xs bs rest src moved, k ≠ .letDestr q xs bs rest src moved) : GivesStmt f (some k, m) :=
   ⟨k, rfl, fine, fun scope site => ⟨fun x hx => (by rw [own] at hx; cases hx), (plain scope site).1, (plain scope site).2⟩,
     fun _ _ scope site => ⟨fun x hx => (by rw [own] at hx; cases hx), fun q xs bs rest src moved c =>
@@ -240,7 +253,7 @@ theorem withGuard_ok {w : Where} {n : Tree} {inside : Block} (h : Good n)
 
 theorem call_only {f : FileId} {res : Got (Option CallW)} (h : GivesCall f res) (g : CallW → StmtKind)
     (own : ∀ c scope site, StmtW.exprs { scope, kind := g c, site } = [.call c])
-    (plain : ∀ c scope site, TargetOk { scope, kind := g c, site } ∧ FormOk { scope, kind := g c, site })
+    (plain : ∀ c scope site, TargetOk { scope, kind := g c, site } ∧ FormOk { scope, kind := g c, site } (res.2.unread = []))
     (no : ∀ c q xs bs rest src moved, g c ≠ .letDestr q xs bs rest src moved) : GivesStmt f (res.1.map g, res.2) := by
   obtain ⟨c, eq, fine, ok, cov⟩ := h
   obtain ⟨e, ee, _, eok, ecov⟩ := GivesCall.expr ⟨c, eq, fine, ok, cov⟩
@@ -433,7 +446,10 @@ theorem readSimple_ok {w : Where} {n : Tree} (h : Good n) (hq : n.prod ∈ simpl
   · have es := gather_all (f := w.file) (read := readExpr w) (ns := children n "expr") (P := ExprOk)
       (C := ExprCovers w.file) fun k hk => readExpr_ok (h.childIn hk).good (h.childIn hk).prod
     simp only [hq, String.reduceBEq, Bool.false_eq_true, ↓reduceIte]
-    exact ⟨_, rfl, es.1, fun scope site => ⟨es.2.1, trivial, w, n, h, hq, rfl⟩, fun r hr scope site =>
+    exact ⟨_, rfl, es.1, fun scope site => ⟨es.2.1, trivial, w, n, h, hq, rfl, by
+      intro clear
+      simp only [readSimple, hq, String.reduceBEq, Bool.false_eq_true, ↓reduceIte]
+      exact clear⟩, fun r hr scope site =>
       ⟨es.2.2 r hr, fun _ _ _ _ _ _ no => by cases no⟩⟩
   · simp only [hq, String.reduceBEq, Bool.false_eq_true, ↓reduceIte]
     exact gives_one (exprOf_ok h hq (by decide +kernel)) .give (fun _ _ _ => rfl) (fun _ _ _ => ⟨trivial, trivial⟩)
@@ -707,8 +723,12 @@ theorem blocks_ok : ∀ fuel : Nat,
 /-- The statements of a body. -/
 structure BodyOk (f : FileId) (res : List StmtW × Met) : Prop where
   fine : Fine f res.2
-  stmts : ∀ s ∈ res.1, StmtOk s
+  statements : ∀ s ∈ res.1, StmtReading s (res.2.unread = [])
   covers : ∀ r, Within r res.2 → ∀ s ∈ res.1, StmtCovers f r s
+
+theorem BodyOk.stmts {f : FileId} {res : List StmtW × Met} (ok : BodyOk f res)
+    (s : StmtW) (hs : s ∈ res.1) : StmtOk s :=
+  (ok.statements s hs).enclosing False.elim
 
 theorem readBody_ok {w : Where} {n : Tree} (h : Good n) : BodyOk w.file (readBody w n) := by
   have b := (blocks_ok (steps n)).1 w [] 0 (children n "stmt") fun x hx => by
