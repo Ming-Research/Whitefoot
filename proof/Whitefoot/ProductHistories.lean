@@ -206,6 +206,19 @@ def UnscaledAlike (d : SrcCode (siteStateSetting src)) : Prop :=
         (siteActs st acts) (.holds .localInvariant 0 (.rel inv.rel) (some steps)) =
       siteDerives src (siteActs st acts) (.holds .localInvariant 0 (.rel inv.rel) (some steps))
 
+/-- A question asked of every value of a list with one value is asked of that value. -/
+private theorem all_same {α γ : Type} (f : α → Bool) {l : List (γ × α)} {k : γ} {made : α} (listed : (k, made) ∈ l)
+    (same : ∀ x ∈ l, x.2 = made) : f made = (!l.isEmpty && l.all fun x => f x.2) := by
+  have some_ : l.isEmpty = false := by
+    rw [List.isEmpty_eq_false_iff]
+    exact List.ne_nil_of_mem listed
+  rw [some_, Bool.not_false, Bool.true_and]
+  refine Bool.eq_iff_iff.mpr ⟨fun yes => List.all_eq_true.mpr fun x mem => ?_, fun all => ?_⟩
+  · rw [same x mem]
+    exact yes
+  · have last := List.all_eq_true.mp all _ listed
+    exact last
+
 /-- **The two product computations of a member answer alike** where the histories
 of its code tell the products and the certificates with no scaled step read
 none. -/
@@ -247,15 +260,8 @@ theorem products_agree (stable : underived src fn m c final = final) (mine : ∀
       intro x mem
       obtain ⟨inside, key⟩ := List.mem_filter.mp mem
       exact tell x inside _ own (eq_of_beq key)
-    have some_ : ((productWalk (c.without final) (c.without final).order).2.2.filter
-        (fun x => x.1 == productHistory (siteActs st acts))).isEmpty = false := by
-      rw [List.isEmpty_eq_false_iff]
-      exact List.ne_nil_of_mem listed
-    rw [some_, Bool.not_false, Bool.true_and]
-    refine Bool.eq_iff_iff.mpr ⟨fun yes => List.all_eq_true.mpr fun x mem => ?_, fun all => ?_⟩
-    · rw [same x mem]
-      exact yes
-    · exact List.all_eq_true.mp all _ listed
+    exact all_same (fun made => derivesWith src made (siteActs st acts) (.holds .localInvariant 0 (.rel inv.rel)
+      (some steps))) listed same
   · rename_i none_
     exact plain before p after q acts inv site st steps order' edge look cert (Bool.eq_false_iff.mpr none_)
 
