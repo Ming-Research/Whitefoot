@@ -56,6 +56,13 @@ def aPosed : Bool := posed.isSome
 def k01goal : Bool := keysAt 1
 def k02typed : Bool := keysAt 2
 def k03facts : Bool := keysAt 3
+def factsAt (n : Nat) : Bool := through 2 fun E => short (settleEach factTr (E.st.facts.take n) E).keys.length
+def n01 : Bool := factsAt 1
+def n02 : Bool := factsAt 2
+def n04 : Bool := factsAt 4
+def n08 : Bool := factsAt 8
+def n14 : Bool := factsAt 14
+def n20 : Bool := factsAt 20
 def k04schemas : Bool := keysAt 4
 def k05vers : Bool := keysAt 5
 def k06slots : Bool := keysAt 6
@@ -98,6 +105,6 @@ def says (c : Name) : MetaM Unit := do
     | .error e => pure (((← (e.toMessageData {}).toString).take 120).toString)
   IO.println s!"KERNEL {c}: {said} in {(← IO.monoMsNow) - t0} ms"
 
-run_meta for c in [``aPosed, ``k01goal, ``k02typed, ``k03facts, ``k04schemas, ``k05vers, ``k06slots, ``k07nodes, ``k08truths, ``k09tags, ``k10existence, ``k11present, ``k12copied, ``k13joined, ``k14left, ``k15joins, ``tReads, ``tCopies, ``tFacts, ``tOwn, ``fFirst, ``dDefs, ``dReached, ``dOrigins, ``eFormed, ``fProved, ``gAnswer, ``hPr] do says c
+run_meta for c in [``aPosed, ``k01goal, ``k02typed, ``n01, ``n02, ``n04, ``n08, ``n14, ``n20, ``k03facts, ``k04schemas, ``k05vers, ``k06slots, ``k07nodes, ``k08truths, ``k09tags, ``k10existence, ``k11present, ``k12copied, ``k13joined, ``k14left, ``k15joins, ``tReads, ``tCopies, ``tFacts, ``tOwn, ``fFirst, ``dDefs, ``dReached, ``dOrigins, ``eFormed, ``fProved, ``gAnswer, ``hPr] do says c
 
 end Probe2093
