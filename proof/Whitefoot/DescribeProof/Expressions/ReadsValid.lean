@@ -63,7 +63,7 @@ theorem Inside.subscripts_owned (I : Inside d pre post e) : ∀ p ∈ e.places, 
   rintro p hp x ⟨s, hs, plain, i, hi, y, found⟩
   have names := RowOwners.evs_check _ I.named d.body d.atNode (Realized.ins_of_stateAt d.body d.state) I.split
   have offset : i ∈ s.offsets := by
-    cases s <;> first | exact hi | exact absurd rfl (plain _).1 | exact absurd rfl (plain _).2
+    cases s <;> first | exact hi | exact absurd rfl (plain _)
   have mem : i ∈ e.offsets := List.mem_append_left _ (List.mem_flatMap.mpr
     ⟨p, List.mem_append_left _ hp, List.mem_flatMap.mpr ⟨s, hs, offset⟩⟩)
   have found : d.b.syms.find? (·.1 == i) = some (y, x) := found
@@ -167,7 +167,7 @@ theorem Usable.reads_through (R : ReadsBinding d acc x h) (T : Tries d acc value
       · exact owned x sub
       obtain ⟨s, hs, plain, i, hi, y, found⟩ := sub
       have offset : i ∈ s.offsets := by
-        cases s <;> first | exact hi | exact absurd rfl (plain _).1 | exact absurd rfl (plain _).2
+        cases s <;> first | exact hi | exact absurd rfl (plain _)
       have named := (I.judged.named p hp).inner q hq
       have ref := List.all_eq_true.mp (Bool.and_eq_true_iff.mp named).2 i (List.mem_flatMap.mpr ⟨s, hs, offset⟩)
       rw [found, Option.all_some, Bool.not_eq_true'] at ref

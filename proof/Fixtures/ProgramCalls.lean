@@ -1155,6 +1155,17 @@ private def incomingAccesses (keys : Prelude.KeySet) : Except String Unit := do
   let numeric := { ps.code.base.params with key := fun _ _ => none }
   if compareRow { ps.code with base := { ps.code.base with params := numeric } } == "ok" then
     throw "numeric subscript accepted a key set"
+  -- Equal bases and equal element lists alone cannot authenticate the selecting set.
+  let .ok final events (Control.tail entry passed rel) := execRow {} (Code.rowAt ps.code pt act) start [] |
+    throw "missing completed transfer"
+  let matchesCall := fun as_ => callArgsMatch c ps.bodies.prog val final act input node.evs events
+    (Control.tail entry as_ rel)
+  let missing := boundArgs ["m", "keys", "entries"]
+    [("m", .ref table), ("keys", .ref set), ("entries", (Sel.entries table keys).capture [])]
+  let wrong := boundArgs ["m", "keys", "entries"]
+    [("m", .ref table), ("keys", .ref set), ("entries", (Sel.entries table keys).capture [table])]
+  unless matchesCall passed && !matchesCall missing && !matchesCall wrong do
+    throw s!"selector comparison: passed {matchesCall passed}, missing {matchesCall missing}, wrong {matchesCall wrong}"
 
 #eval Kernel.Modules.Fixtures.Forms.demand <|
   ([{}, { keys := [[], [0, 255]] }] : List Prelude.KeySet).filterMap fun ks =>
