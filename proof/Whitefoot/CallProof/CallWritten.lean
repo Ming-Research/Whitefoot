@@ -497,7 +497,9 @@ theorem CallTurns.write_covered (F : CallTurns w prog r ms p j a₀ e) {t n : Na
     | shared => exact MemberObjects.not_zero (held is gt le) zero
     | frozen => rw [is] at old; exact (show False from old).elim
     | word => rw [is] at old; exact (show False from old).elim
-  have refers := (F.refers d hd).1
+  -- The references it was given are the ones it starts with.
+  have refers := F.premises.refers_same (Nat.lt_trans F.after F.last) (Nat.le_trans F.ran (Nat.le_of_lt F.last))
+    begins.begun F.first.has (F.refers d hd).1
   rw [← root] at refers
   rcases F.premises.done F.untouched t lt n _ x a made kept j s₀ st₀ g₀ w.call.act begins ltj F.source from_ passed with
     (⟨_, delivery⟩ | ⟨e₀, _, first, q, s, st, fr, fn, i, f, b, le', rest⟩) | transfer | installed

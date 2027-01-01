@@ -553,7 +553,7 @@ theorem caller_prefix [Code C P] [DecidableEq T] {R : SeqRun C P T} {n : Machine
   have args := (StartState.realized initial.1).args b body
   have writes := entry_writes_eq_start (c := R.code) (CallWrites.reached_rows initial) body args.names args.copies
   have name : x ∈ (Code.entryStart (P := P) R.code).caller.map Prod.fst := List.mem_map_of_mem caller
-  have old : (CallWrites.starting R b).Old q.root := by
+  have old : (CallWrites.starting initial.2.2.1 b).Old q.root := by
     rw [root]
     change R.order.home [] = R.order.home (Code.entryStart (P := P) R.code).act.1 ∧
       R.order.rank ([], 0) < R.order.rank (Code.entryStart (P := P) R.code).act

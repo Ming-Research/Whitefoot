@@ -33,7 +33,7 @@ variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [DecidableEq T
 open statement below it excludes waiting by the callee. -/
 theorem unopened_at {vm : ViewMap} {s : StrandId} {st : Strand P} {g : Frame P} {a k : Nat} {u : StrandId}
     {y : Strand P} {h : Frame P} {rest : List (Frame P)}
-    (M : RowPremises prog R.code r R.env ms p) (agree : RunsAgree vm R.nodeOf.node r R.val)
+    (M : RowPremises prog R.code r R.env ms p) (agree : RunsAgree vm R.nodeOf r R.val)
     (waiting : WaitsDeclared R.prog prog vm) (opens : OpensOnlyWhereWaiting prog r)
     (starts : BeginsAt R.code R.env (ms j) s st g (ms (j + 1)) w.call.act) (lt : j < p) (ap : a ≤ p)
     (reached : R.run.Reached (ms a)) (active : R.run.Running (ms a) u y h) (is : h.act = w.call.act)

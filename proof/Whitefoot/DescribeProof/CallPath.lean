@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.CallerRecords
 public import Whitefoot.ConcurrencyProof.FrameReach
 public import Whitefoot.OwnProofs.CallWrites
+public import Whitefoot.OwnProofs.WholeRuns
 
 /-!
 # The machines of a call in an execution (part L8)

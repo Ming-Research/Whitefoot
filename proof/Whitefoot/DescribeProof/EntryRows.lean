@@ -615,7 +615,7 @@ theorem row_passes {w : Witness R} {permits : HostPermits} {made : Machine Sourc
   · refine ⟨false, EntryCalls.row_begins h.accepts h.reads caller state
       (source_begins (ph := 0) caller (by exact fun no => no) row.ran), ?_⟩
     rintro before info (⟨_, q, after, into⟩ | ⟨no, _⟩)
-    · exact (calls.calls described s f st0 row.ready row.found q before info after st inputs into state traced store
+    · exact (calls.calls described s f st0 row.ready row.found q before info after st inputs into state walked store
         events _ row.ran rfl).2
     · cases no
 

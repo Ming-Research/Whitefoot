@@ -86,7 +86,7 @@ theorem CallTurns.of_transfer {k : Nat} {le : w.call.act.2 ≤ k} {s : StrandId}
     (found : (ms (j + 1)).strand? w.call.strand = some y) (stack : y.frames = g :: w.below) (mode : y.mode = .run)
     (plain : StorePlain (ms (j + 1)).store) (after : j < e) (last : e < p)
     (deep : ∀ i, j + 1 < i → i ≤ e → FrameReach.Deep (ms i) w.call.strand w.call.depth)
-    {vm : ViewMap} (agree : RunsAgree vm R.nodeOf.node r R.val) (waiting : WaitsDeclared R.prog prog vm)
+    {vm : ViewMap} (agree : RunsAgree vm R.nodeOf r R.val) (waiting : WaitsDeclared R.prog prog vm)
     (opens : OpensOnlyWhereWaiting prog r) (first : FirstRuns R.code R.env ms j (w.call.act.1, k) a₀) (ae : a₀ ≤ e)
     {z : Strand P} {h : Frame P} (running : RunningFrame R.code R.env (ms a₀) w.call.strand z h)
     (act : h.act = (w.call.act.1, k)) (top : z.frames = h :: w.below) {i₀ : Nat}

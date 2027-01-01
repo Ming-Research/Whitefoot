@@ -894,7 +894,7 @@ def HostCallWritesBack (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntrySt
         (.host fn passed waits q writes next) a1 args →
     ∀ a2 params result atEnd,
       StoreKept R src (m :: prior) s made earlier g store events (.host fn passed waits q writes next)
-        (st.applyAll before) info a1 args a2 params result atEnd →
+        (st.applyAll before) info a1 args a2 params result atEnd a2.history →
       ResultGiven R src info a1 a2 params result →
       act.WritesTyped (callContinuation (R.setting src) (st.applyAll before) info) ∧
         ∀ v, FromCall (st.applyAll before) info a1 a2 result.held args v →

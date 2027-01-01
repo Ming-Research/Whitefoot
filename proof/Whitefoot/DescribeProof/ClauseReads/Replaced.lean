@@ -201,10 +201,10 @@ theorem tail_read_apart {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads 
     (physical : rd.read.isCapturedLength callee.params = false) {i : Nat} (idx : callee.params.findIdx? (·.name == rd.read.param) = some i) :
     CallWrites.ReadApart (ctxAt tc (pr fn) b j) st b args 0 i := by
   obtain ⟨f, v, n, o, site, boundary, ca⟩ := call_at arg (g := fn) (args := args) (off := 0) rfl
-  have view : viewAt prog states vm fn j = some (f, v, n, o) := ca.view
+  have view : viewAt prog states vm fn j = some (f, v, n, o) := ca.1.view
   have same := same_node (clauses va.program).nodes hb hn he view
   have named : site.callee = vm.name fn := by
-    have makes := ca.makes
+    have makes := ca.1.makes
     cases at' : v.node n with
     | tail s facts =>
       rw [at'] at same makes
@@ -217,7 +217,7 @@ theorem tail_read_apart {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads 
   have checked : argumentsAt tc bodies prog states vm fn (ctxAt tc (pr fn) b j) st
       (.call fn args ws dest false) = true := arg
   exact readApart_of_views (callee := callee) (e := .call fn args ws dest false) (fa := fn) (ws := ws) (j₀ := i)
-    va limit hb hn checked rfl hb view ca.makes (by rw [named]; exact calls)
+    va limit hb hn checked rfl hb view ca.1.makes (by rw [named]; exact calls)
     (appends f v n o view) written located (.inr ⟨rd, hrd, physical, rfl⟩) idx
 
 end Kernel.ViewsProof

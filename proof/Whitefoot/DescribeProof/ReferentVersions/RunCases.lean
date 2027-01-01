@@ -175,7 +175,7 @@ theorem trace_cases (h : DescribePremises w permits src env start received) (cov
     intro u hu cu
     have valid := (Extend.callContinuation_wf h.laws (Extend.wellFormed_iff.mp wf) call).2
     refine call_from_inputs (b := { a2 with history := view }) (params := params) (result := result)
-      h.laws wf call before ?_ u hu (EntryFrame.covers_history valid.wellFormed cu view)
+      h.laws wf call before ?_ u hu (ExitProof.covers_history valid.wellFormed cu view)
     intro v given cover
     have S := (begins st state).acts h.laws formed (known_along h hg whole name).2 taken ⟨v, given⟩
     obtain ⟨back, args_⟩ := ret v given cover

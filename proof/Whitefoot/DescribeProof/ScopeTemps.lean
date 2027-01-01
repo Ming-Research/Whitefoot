@@ -18,7 +18,7 @@ statement has no root but a binding in scope there and what a binding refers to
 
 namespace Kernel.DescribeProof.ScopeRoots
 
-open RootTypes (leaving AllWanted Typed WalkOk At EdgeKeeps Want Clean goneAt applyAll_wf base_all part_placed
+open RootTypes (leaving AllWanted Typed WalkOk At EdgeKeeps Want Clean goneOn applyAll_wf base_all part_placed
   walk_ok entry_formed)
 open StateProof
 open _root_.Kernel.DescribeProof.Formed hiding Plain Goes
@@ -63,6 +63,13 @@ theorem free_leaving {l : List String} : Free (σ := σ) (l.map Act.leave) := fu
 
 theorem free_leaves {α : Type _} {l : List α} {g : α → String} : Free (σ := σ) (l.map fun x => Act.leave (g x)) :=
   free_map fun _ _ _ no => False.elim no
+
+/-- Nor do the releases before a transfer. -/
+theorem free_held (f : SourceFn) (pos : SPos) : Free (σ := σ) (heldAtTransfer f pos) := by
+  intro act mem r is
+  unfold heldAtTransfer at mem
+  obtain ⟨⟨_, root⟩, _, rfl⟩ := List.mem_map.1 mem
+  exact False.elim is
 
 theorem Free.tidy {acts : List (Act σ)} (h : Free acts) : Tidy pos acts := fun r m ⟨act, mem, is⟩ =>
   absurd m (h act mem r is)
@@ -581,12 +588,18 @@ theorem stmtEdges_tidy {P : Prop} {rd : ActReads σ} {B : String → Option σ.T
   · split
     · split
       · split
-        · exact hCall _ _ _ _ tidy_nil
-        · exact hReturningCall _ _ _ tidy_nil
-      · exact hObject _ _ _ _ _ tidy_nil
-      · split
-        · next made => exact hReturning _ _ (Free.tidy (free_rootless (expr_rootless made)))
         · exact edges_nil
+        · split
+          · exact hEdge _ _ _ _ _ tidy_nil no_call
+          · exact hReturningCall _ _ _ tidy_nil
+      · split
+        · split
+          · exact hCall _ _ _ _ tidy_nil
+          · exact hReturningCall _ _ _ tidy_nil
+        · exact hObject _ _ _ _ _ tidy_nil
+        · split
+          · next made => exact hReturning _ _ (Free.tidy (free_rootless (expr_rootless made)))
+          · exact edges_nil
     · split
       · next made =>
         dsimp only
@@ -594,6 +607,14 @@ theorem stmtEdges_tidy {P : Prop} {rd : ActReads σ} {B : String → Option σ.T
           (Free.tidy (free_rootless (RootTypes.parts_rootless (N := fun i => nm s!"value {i}") made)))
           (Free.tidy (free_map fun _ _ _ no => False.elim no)))
       · exact edges_nil
+  -- A transfer that waited for a join.
+  · split
+    · split
+      · split
+        · exact hReturningCall _ _ _ (Free.tidy (free_held f pt.pos))
+        · exact edges_nil
+      · exact edges_nil
+    · exact edges_nil
   -- A match, on what it evaluates and on the result of its call.
   · split
     · next c found =>
@@ -901,14 +922,14 @@ and no slot of a held value to a first row. -/
 theorem temps_walk (laws : StateLaws σ) {rootTy : String → Option σ.Ty} {pageTy : σ.Ty → Option σ.Ty}
     (map : RootTypes.MapRead prm sp src f rootTy pageTy) (entry : sp.entry f = some sig) (formed : sig.formed = true)
     (O : WalkOk prm sp src f settled sig c derives (Want prm sp src f) (Want prm sp src f) (fun _ => Clean prm sp src f)
-      (RootTypes.Reached prm sp src f) (fun e => goneAt prm src f e.src.pos e.src.phase))
+      (RootTypes.Reached prm sp src f) (fun e => goneOn prm src f e e.src.pos e.src.phase))
     (known : ∀ e ∈ liveEdges prm sp src f, ∀ st, stateAt c derives (SPt.of e.src) = some st →
       At (Want prm sp src f) (RootTypes.Reached prm sp src f) e.src.pos e.src.phase st) :
     WalkOk prm sp src f settled sig c derives
       (fun pos phase r ty => Want prm sp src f pos phase r ty ∧ ¬RootTypes.Machine r ∧ (RootTypes.Slot r → phase ≠ 0))
       (fun pos phase r ty => Want prm sp src f pos phase r ty ∧ (RootTypes.Machine r → r ∈ temps pos))
       (fun _ r ty => Clean prm sp src f r ty ∧ ¬RootTypes.Machine r) (fun _ _ _ => True)
-      (fun e => goneAt prm src f e.src.pos e.src.phase ++ temps e.src.pos) := by
+      (fun e => goneOn prm src f e e.src.pos e.src.phase ++ temps e.src.pos) := by
   refine { cleanEntry := fun r ty h => ⟨h.1.want _ _, h.2, fun s => absurd s h.1.slot⟩
            cleanHead := fun _ _ _ _ r ty h => ⟨h.1.want _ _, h.2, fun s => absurd s h.1.slot⟩
            wantWay := fun _ _ _ _ h => ⟨h.1, fun m => absurd m h.2.1⟩
@@ -944,14 +965,19 @@ theorem temps_walk (laws : StateLaws σ) {rootTy : String → Option σ.Ty} {pag
       (old.before c called hf') hi).1 (fun r m => ?_) (after c called)
     rw [RootTypes.rootTyOf_call laws (applyAll_wf laws at_.wf hf') hi]
     exact gone_after laws at_.wf hf' (away r m) fun made => (own r m made).2
-  · have out : r ∉ goneAt prm src f e.src.pos e.src.phase := fun h => off (List.mem_append_left _ h)
+  · have out : r ∉ goneOn prm src f e e.src.pos e.src.phase := fun h => off (List.mem_append_left _ h)
     have free : ¬RootTypes.Machine r := fun m => off (List.mem_append_right _ (way.2 m))
+    obtain ⟨want, clean⟩ := O.left e he r ty way.1 out
+    refine ⟨⟨want, free, fun s zero => ?_⟩, fun q headed => ⟨clean q headed, free⟩⟩
+    have at_ := (live_at _ _ _ _ he).1
+    have out : r ∉ RootTypes.goneAt prm src f e.src.pos e.src.phase := fun h => out (by
+      unfold goneOn
+      rw [zero, ite_eq_right (by decide)]
+      exact h)
     rcases RootTypes.want_left way.1 out with clean | ⟨stays, some_⟩
-    · exact ⟨⟨clean.want _ _, free, fun s => absurd s clean.slot⟩, fun _ _ => ⟨clean, free⟩⟩
-    · obtain ⟨passed, _, _, later⟩ := RootTypes.slots_carried (live_at _ _ _ _ he).1 stays some_
-      exact ⟨⟨(O.left e he r ty way.1 out).1, free, fun _ => later⟩, fun q headed => by
-        rw [passed] at headed
-        cases headed⟩
+    · exact clean.slot s
+    · obtain ⟨_, _, _, later⟩ := RootTypes.slots_carried at_ (RootTypes.not_joined at_ (live_edge he).2) stays some_
+      exact later zero
   · obtain ⟨called, passes, has⟩ := O.binder e he q o b own headed opened counted
     exact ⟨called, passes, fun st hst _ hf => has st hst (known e he st hst) hf⟩
 

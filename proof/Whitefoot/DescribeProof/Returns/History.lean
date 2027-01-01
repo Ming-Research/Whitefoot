@@ -51,7 +51,7 @@ theorem resume_covered (calls : CallContinuationCovered) (laws : StateLaws σ)
   have next := (callContinuation_wf laws (wellFormed_iff.mp wf) formed).2
   have supplied : FromCall st info a { b with history } result.held prior w :=
     ⟨⟨v, input, cover, keep⟩, value, inputs⟩
-  exact ⟨w, supplied.withHistory b.history, EntryFrame.covers_history next.wellFormed cov b.history, keep⟩
+  exact ⟨w, supplied.withHistory b.history, ExitProof.covers_history next.wellFormed cov b.history, keep⟩
 
 end DescribeProof.Returns
 
@@ -68,7 +68,7 @@ theorem returned_to (h : Measured st a prior v) (laws : StateLaws σ)
     ∃ w, ReturnSupply st info a { b with history } params result v w ∧
       Measured (callContinuation σ st info) b (FromCall st info a b result.held prior) w ∧ KeepsInputs st v w := by
   obtain ⟨u, supply, measured, keep⟩ := h.returned laws formed done args res posts invs
-  have cover := EntryFrame.covers_history measured.wf.wellFormed measured.covered b.history
+  have cover := ExitProof.covers_history measured.wf.wellFormed measured.covered b.history
   exact ⟨u, supply, measured.advance measured.wf (fun _ mem => mem) rfl (fun _ _ => rfl) rfl
     (fun _ _ _ _ => rfl) (measured.input.withHistory b.history) cover measured.typed, keep⟩
 

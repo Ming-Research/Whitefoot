@@ -47,7 +47,7 @@ theorem Laid.one_function (laid : Laid prog c r) (paths : PathsResolveByStep pro
       f.act ≠ (startFrame (P := P) c).act ∧
         ∀ i ≤ p, ∀ x ∈ (ms i).strands, ∀ g ∈ x.frames, g.act = f.act → At prog r g.point fn) := by
   obtain ⟨fn, at_, original⟩ := (laid.frames_known paths.selfTail run t before y hy).1 f hf
-  have began := original.later before
+  have began : Began prog r c env ms p f.act fn := original.later before
   refine ⟨fn, at_, fun ⟨fd, hfd, none_⟩ => ?_⟩
   have notFirst : f.act ≠ (startFrame (P := P) c).act := fun first => by
     obtain ⟨_, _, at₀⟩ := began.entry run first (Nat.le_refl _)
