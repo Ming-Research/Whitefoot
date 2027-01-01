@@ -9,7 +9,7 @@ open Kernel Kernel.ReferentVersions
 
 example : EndedStayEnded := endedStayEnded
 -- The conditional provider cannot discharge the open universal claim.
-example : StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays →
+example : RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays →
     ReferencesSelect → ReferentsTyped → EveryDescribed fun R src env start m prior =>
       R.NoLengthReferences src → R.NoEntrySelections src → ThroughWritesFilled R src env start m prior :=
   writtenReferentsThere_of

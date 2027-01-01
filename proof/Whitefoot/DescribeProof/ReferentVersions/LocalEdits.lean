@@ -115,7 +115,7 @@ variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermi
 /-- Derive the separation at the current prefix from the activation,
 including after an in-place operation. No occupancy result is used. -/
 theorem FixedUse.local_edits (use : FixedUse (R := R) (src := src) st pre r d)
-    (prem : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (prem : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (edge : EdgeFrom R src m prior s f st a inputs)

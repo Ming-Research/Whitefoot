@@ -99,7 +99,7 @@ open StateProof DescribeProof DescribeProof.HeldReferences
 has a witness for the continuation, independent of the prefix and its
 output valuation. Excluding length borrows and entry selections is required by the point and
 prefix theorems of #2161. -/
-theorem writtenReferentsThere_of (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem writtenReferentsThere_of (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect)
     (refs : ReferentsTyped) :
     EveryDescribed fun R src env start m prior =>

@@ -117,7 +117,7 @@ theorem FixedUse.events (use : FixedUse (R := R) (src := src) st pre r d)
 /-- Once the trace and the captured reference are safe, source
 correspondence and preservation of the binding follow on every
 evaluating frame. Neither step uses a valuation of the future use. -/
-theorem uses_of_events (covered : StepStaysCovered) (formed : AcceptedCodeFormed) :
+theorem uses_of_events (covered : RunsCovered) (formed : AcceptedCodeFormed) :
     EveryDescribed fun R src env start m prior =>
       (∀ s f, EvaluatingFrame m s f →
         ∀ st a inputs, EdgeFrom R src m prior s f st a inputs →

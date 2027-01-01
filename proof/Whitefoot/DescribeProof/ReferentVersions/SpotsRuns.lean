@@ -34,7 +34,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
 /-- **A place a call writes** is apart from a set of typed places, or lies below one an
 argument holds, to which steps lead from the set, and which holds a value of its type
 after the call. -/
-theorem return_spots (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem return_spots (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {ms : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: ms))
@@ -106,7 +106,7 @@ variable {m : Machine SourcePt} {prior ms : List (Machine SourcePt)}
   {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
 
 /-- **A call keeps what the parameters a row writes refer to typed.** -/
-theorem called_spots (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem called_spots (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     (row : FnRow R w src g body) (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) (within : ms <:+ m :: prior)
     (filled : FilledAtSource R src env start received) (earlier : R.Traced src s act ms p a inputs)
@@ -144,7 +144,7 @@ theorem called_spots (h : DescribePremises w permits src env start received) (co
 
 /-- **What the parameters a row writes refer to is typed at every arrival** of the
 activation. -/
-theorem traced_spots (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem traced_spots (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     (filled : FilledAtSource R src env start received) (ways : KeepsWays R src env start m prior)
     (row : FnRow R w src g body) (hg : g ∈ (R.source src).fns) (trace : R.Traced src s act ms p a inputs) :
@@ -314,7 +314,7 @@ theorem fixed_held (know : RunsKnown R src) (h : DescribePremises w permits src 
 
 /-- **A parameter the function never assigns refers to values of its type while it is
 valid.** The binding holds what the activation was given (`fixed_held`). -/
-theorem alive_there (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem alive_there (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (types : TypesReferents R src env start m prior) (trace : R.Traced src s act (m :: prior) p a inputs)
     (name : p.fn = g.name) (state : R.stateAt src p = some st) {pre post : List (Act (R.setting src))}
     (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) {b : ArrivalAt (R.setting src)}
@@ -333,7 +333,7 @@ theorem alive_there (h : DescribePremises w permits src env start received) (cov
 
 /-- **It refers to values of its type after a call too**, where it is valid on both sides:
 the call keeps what a valid reference of the caller refers to (`KeepsWays.returns`). -/
-theorem called_there (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem called_there (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (types : TypesReferents R src env start m prior) (ways : KeepsWays R src env start m prior)
     (trace : R.Traced src s act (m :: prior) p a inputs) (name : p.fn = g.name) (state : R.stateAt src p = some st)
     {q : SPt} {a1 a2 : ArrivalAt (R.setting src)} {args : SValuation → Prop}
@@ -370,7 +370,7 @@ theorem called_there (h : DescribePremises w permits src env start received) (co
 
 /-- **At each edge into a loop header the store holds values of their types** at what the
 parameters refer to that the header lists and the run follows. -/
-theorem headersStored_at (covered : StepStaysCovered) (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays)
+theorem headersStored_at (covered : RunsCovered) (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays)
     (selects : ReferencesSelect) (refs : ReferentsTyped) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     (filled : FilledAtSource R src env start received) (s : StrandId) (id : ActId) {g : SourceFn}
@@ -424,7 +424,7 @@ theorem headersStored_at (covered : StepStaysCovered) (roots : SourceRootsTyped)
 
 /-- What a loop header lists of a referent is under the cuts of the row, for one source
 program whose writes through references find what they replace. -/
-theorem headersUnderCuts_at (covered : StepStaysCovered) (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays)
+theorem headersUnderCuts_at (covered : RunsCovered) (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays)
     (selects : ReferencesSelect) (refs : ReferentsTyped) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     (filled : FilledAtSource R src env start received) (s : StrandId) (id : ActId) {g : SourceFn}

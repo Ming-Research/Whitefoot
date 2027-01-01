@@ -15,7 +15,7 @@ open Kernel Kernel.ReferentVersions
 -- its own calls or loops, is asked for.
 example {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
     {start : EntryStart} {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (covered : StepStaysCovered) (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays)
+    (covered : RunsCovered) (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays)
     (selects : ReferencesSelect) (refs : ReferentsTyped) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (lengths : R.NoLengthReferences src) (entries : R.NoEntrySelections src)

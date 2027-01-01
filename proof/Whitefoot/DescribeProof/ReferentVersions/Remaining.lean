@@ -77,7 +77,7 @@ def ParameterUsesChecked : Prop :=
 whose writes find what they replace, from the cases of its runs. -/
 theorem targets_from_cuts {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
     {start : EntryStart} {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     (filled : FilledAtSource R src env start received)
     (cuts : ∀ s id, ∀ g ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src g body →

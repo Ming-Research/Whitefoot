@@ -20,7 +20,7 @@ example : LoopsPassTheirEntry → WrittenReferentsThere → TargetVersionsHeld :
 -- One source program needs only its own writes to find what they replace.
 example {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
     {start : EntryStart} {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (covered : StepStaysCovered) (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays)
+    (covered : RunsCovered) (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays)
     (selects : ReferencesSelect) (refs : ReferentsTyped) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)

@@ -178,7 +178,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {a mid : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
 
 /-- The descriptor words an arrival has after a list of acts, by the run up to it. -/
-theorem windows_after (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem windows_after (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior) (row : FnRow R w src g body)
     (hg : g ∈ (R.source src).fns) (trace : R.Traced src s id ms p a inputs) (within : ms <:+ m :: prior)

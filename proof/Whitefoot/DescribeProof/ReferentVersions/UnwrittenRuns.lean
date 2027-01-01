@@ -50,7 +50,7 @@ private theorem none_last {σ : StateSetting} {known : List (String × FormalRea
 
 section Runs
 
-variable (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+variable (h : DescribePremises w permits src env start received) (covered : RunsCovered)
   (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
   (filled : FilledAtSource R src env start received) (row : FnRow R w src g body) (hg : g ∈ (R.source src).fns)
   (cuts : RunCuts R src s act g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior))

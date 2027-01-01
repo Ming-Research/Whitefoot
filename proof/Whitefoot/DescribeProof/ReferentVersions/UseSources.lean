@@ -83,7 +83,7 @@ theorem spare_leave {a b : ArrivalAt (R.setting src)} {v : SValuation} {q : Plac
 
 /-- At both kinds of edge origin the source alone fixes the holder of
 a direct use including a bare root. No valuation of the suffix is used. -/
-theorem fixed_direct (covered : StepStaysCovered) (formed : AcceptedCodeFormed) :
+theorem fixed_direct (covered : RunsCovered) (formed : AcceptedCodeFormed) :
     EveryDescribed fun R src _ _ m prior =>
       ∀ s f st a inputs, EdgeFrom R src m prior s f st a inputs →
       ∀ pre post : List (Act (R.setting src)),

@@ -206,7 +206,7 @@ def BodyReturn (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt))
 /-- **How a call ended**: at the host, in a body, or without a reference passed. The join
 of a started call passes values alone [WAIT-3], and so does an operation in place. -/
 theorem return_kinds (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
     {s : StrandId} {act : ActId} {p q : SPt} {a a1 a2 : ArrivalAt (R.setting src)}

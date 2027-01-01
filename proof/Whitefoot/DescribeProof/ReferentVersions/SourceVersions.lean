@@ -17,7 +17,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
 
 section Source
 
-variable (covered : StepStaysCovered) (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays)
+variable (covered : RunsCovered) (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays)
   (selects : ReferencesSelect) (refs : ReferentsTyped) (h : DescribePremises w permits src env start received)
   (free : RaceFreeRuns (R.started src start received) env)
   (lengths : R.NoLengthReferences src) (entries : R.NoEntrySelections src)

@@ -27,7 +27,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
 
 /-- What a call writes under a parameter is under the cuts of the row, for one source
 program whose writes through references find what they replace. -/
-theorem callsUnderCuts_at (covered : StepStaysCovered) (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays)
+theorem callsUnderCuts_at (covered : RunsCovered) (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays)
     (selects : ReferencesSelect) (refs : ReferentsTyped) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     (filled : FilledAtSource R src env start received) (s : StrandId) (id : ActId) {g : SourceFn}
