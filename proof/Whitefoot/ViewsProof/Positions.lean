@@ -158,9 +158,9 @@ theorem resolve_handle {st : AState Ty} {p : RPlace Ty} {m : Nat} (hx : p.steps[
 
 /-- A crossing emitted by resolution identifies the written operand, the
 index of its step and the exact prefix read at each alternative. -/
-theorem resolveAccesses_handle {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty}
+theorem directAccesses_handle {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty}
     {p operand : RPlace Ty} {i : Nat} {sa : SAccess Ty}
-    (mem : sa ∈ resolveAccesses kw c st p) (tag : sa.subject = some (.crossing operand i)) :
+    (mem : sa ∈ directAccesses kw c st p) (tag : sa.subject = some (.crossing operand i)) :
     operand = p ∧ p.steps[i]? = some .content ∧ sa.place = some (p.take i) ∧
       sa.locs = resolve st (p.take i) ∧
       ∀ l ∈ sa.locs, ∃ parent ∈ resolve st p, l ∈ parent.handleReads := by
@@ -182,7 +182,7 @@ theorem resolveAccesses_handle {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty}
   have exclude {xs : List (SAccess Ty)} (h : sa ∈ xs) (all : xs.all ordinary = true) : False := by
     have ok := List.all_eq_true.mp all sa h
     simp [ordinary, tag] at ok
-  unfold resolveAccesses at mem
+  unfold directAccesses resolveWith at mem
   rcases written : writtenSteps c p with ⟨d, below⟩
   simp only [written] at mem
   rcases List.mem_append.mp mem with head | later

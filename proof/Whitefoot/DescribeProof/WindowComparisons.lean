@@ -31,7 +31,7 @@ private theorem entry_encloses_window {x : String} {xs rest : List (StepR T)} {a
     ∃ u, concretize tc val st act e.path.place = some u ∧
       Joins.Encloses (some u) (Sel.one w).places (Sel.one w).base? := by
   simp only [entryCovers, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at cover
-  obtain ⟨_, cut⟩ := rowPath_before_slot (p := ⟨.refParam x, xs⟩) (rest := rest) slot
+  obtain ⟨_, cut⟩ := rowPath_before_slot (p := ⟨.refParam x, xs⟩) (rest := rest) (.inl slot)
     (ov_judge_same cover.2) cover.1.2
   obtain ⟨u, hu, around⟩ := CallProof.take_stands (n := (e.path.place (Ty := T)).steps.length) stands
   exact ⟨u, by rw [cut]; exact hu.2, around⟩

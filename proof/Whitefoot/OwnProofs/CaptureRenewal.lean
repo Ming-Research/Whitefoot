@@ -171,6 +171,7 @@ theorem Renews.draws {reads : List (Nat × Nat)} {old next : Valuation} (h : Ren
 
 variable [DecidableEq Ty]
 
+omit [DecidableEq Ty] in
 /-- Forming a reference starts from a place the event names and adds no step
 into a frozen value. -/
 theorem direct_place (ok : sourceShape b = true) {j : Nat} {node : Node Ty} (hn : b.nodes[j]? = some node)

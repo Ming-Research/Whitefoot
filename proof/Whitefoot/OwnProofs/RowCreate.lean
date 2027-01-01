@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.OwnProofs.ReleaseWork
 public import Whitefoot.OwnProofs.Joins
+public import Whitefoot.OwnProofs.Anchors
 
 /-!
 # A creation keeps the frame invariant

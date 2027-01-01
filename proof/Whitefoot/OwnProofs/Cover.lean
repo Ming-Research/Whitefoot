@@ -623,10 +623,10 @@ theorem constantSelected {pr : Query Ty → Bool} {row : List RowEntry} {l : Loc
     simp at hrow
 
 omit [DecidableEq Ty] in
-/-- A covering ownership entry stops before every slot step, even when
-the slot is followed by further projections. -/
+/-- A covering ownership entry stops before every slot step and before every
+step into a frozen object's content, even when further projections follow. -/
 theorem rowPath_before_slot {path : RowPath} {p : RPlace Ty} {a : StepR Ty} {rest : List (StepR Ty)} {n : Nat}
-    (slot : a.isSlot = true) (h : path.place = (p.extend (a :: rest)).take n)
+    (slot : a.isSlot = true ∨ a = .content) (h : path.place = (p.extend (a :: rest)).take n)
     (_len : n ≤ (p.extend (a :: rest)).steps.length) :
     n ≤ p.steps.length ∧ path.place = p.take n := by
   have short : n ≤ p.steps.length := by
@@ -638,7 +638,7 @@ theorem rowPath_before_slot {path : RowPath} {p : RPlace Ty} {a : StepR Ty} {res
         List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
       rfl
     obtain ⟨step, _, rfl⟩ := List.mem_map.mp (List.mem_of_getElem? found)
-    cases step <;> cases slot
+    rcases slot with slot | slot <;> cases step <;> cases slot
   exact ⟨short, by simpa only [RPlace.take, RPlace.extend, List.take_append_of_le_length short] using h⟩
 
 omit [DecidableEq Ty] in
@@ -647,7 +647,7 @@ part `w` of a window is an entry over the window. -/
 theorem rowPath_part {path : RowPath} {p : RPlace Ty} {t : Ty} {w : WinPart} {n : Nat}
     (h : path.place = (p.extend [.part t w]).take n) (len : n ≤ (p.extend [.part t w]).steps.length) :
     n ≤ p.steps.length ∧ path.place = p.take n :=
-  rowPath_before_slot (a := .part t w) (rest := []) rfl h len
+  rowPath_before_slot (a := .part t w) (rest := []) (.inl rfl) h len
 
 /-- An entry that covers a part of a window for a write covers the window. -/
 theorem entryCovers_part {pr : Query Ty → Bool} {x : String} {w : Bool} {p : RPlace Ty} {t : Ty}

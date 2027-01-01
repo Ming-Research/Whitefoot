@@ -785,14 +785,6 @@ theorem projected {b : RunBase} {es : List Place}
       fun _ _ _ h => ov_outside h⟩
     f roots ground opened hx hy dx dy (fun _ _ hy _ _ _ _ _ h sel => shorter roots hy h sel) hj w hw z hz
 
-omit [DecidableEq Ty] in
-/-- No row entry has a step that selects a slot. -/
-private theorem row_step_plain {a : StepR Ty} (slot : a.isSlot = true ∨ a = .content) (e : RowEntry) :
-    a ∉ (e.path.place (Ty := Ty)).steps := by
-  intro mem
-  obtain ⟨step, _, rfl⟩ := List.mem_map.mp mem
-  rcases slot with slot | slot <;> cases step <;> cases slot
-
 /-- Compare a selected place with one place on the way of a judged path, just
 before a slot or content step: it is not at or above that place. The path
 itself may select nothing. -/
