@@ -239,7 +239,7 @@ private theorem read_of_clean {r : String} {args : List String} (key : (rowKeyPa
       | none =>
         rw [selected] at some_
         exact absurd rfl some_
-      | some pair => exact ⟨occ', pair.1, pair.2, read, rfl⟩
+      | some pair => exact ⟨occ', pair.1, pair.2, read, selected⟩
   · rename_i eq
     obtain ⟨_, _, same⟩ := reading _ eq
     cases same
@@ -419,10 +419,8 @@ theorem made_origin {acts : List (Act (siteStateSetting src))} {made : HeldProdu
   have whole := congrArg List.reverse
     (List.takeWhile_append_dropWhile (p := fun a : Act (siteStateSetting src) => !(a matches .row ..)) (l := acts.reverse))
   rw [List.reverse_append, List.reverse_reverse] at whole
-  rw [← whole]
-  refine (congrArg (· ++ (acts.reverse.takeWhile fun a => !(a matches .row ..)).reverse) split).trans ?_
-  rw [List.append_assoc]
-  rfl
+  exact whole.symm.trans ((congrArg (· ++ (acts.reverse.takeWhile fun a => !(a matches .row ..)).reverse) split).trans
+    (List.append_assoc before (_ :: after) _))
 
 private theorem covers_less {P : Fact → Prop} {s t : SiteState src} (h : AddsFacts P s t)
     {a : ArrivalAt (siteStateSetting src)} (cover : CoversUnder _ t a v) : CoversUnder _ s a v := by

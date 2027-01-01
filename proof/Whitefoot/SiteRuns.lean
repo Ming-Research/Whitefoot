@@ -147,7 +147,8 @@ inductive RunFrom (c : SrcCode (siteStateSetting src)) (derive : SiteState src �
   | others (p a b prior loops) : RunFrom c derive row alive id base p a prior loops → b.entry = a.entry →
       b.place = a.place → b.took = a.took →
       (∀ st, siteAt c derive p = some st → ∀ v, prior v → CoversUnder _ st a v → Untouched _ st v a b) →
-      RunFrom c derive row alive id base p b prior loops
+      RunFrom c derive row alive id base p b
+        (fun v => prior v ∧ ∀ st, siteAt c derive p = some st → CoversUnder _ st a v) loops
 
 /-- A run from the entry of the function. -/
 abbrev SiteRun (c : SrcCode (siteStateSetting src)) (derive : SiteState src → Obligation → Bool)
@@ -370,7 +371,10 @@ theorem run_covered (rules : SiteRules src) (ordered : SymCode.Ordered c)
     exact ⟨s, v, here, point, rest.onward wf.wellFormed inside kept⟩
   | others p a b prior loops _ start place took away ih =>
     obtain ⟨s, v, here, point, open_⟩ := ih
-    exact ⟨s, v, here,
-      point.others rules start place took (away s here v point.measured.input point.measured.covered), open_⟩
+    have same := point.others rules start place took (away s here v point.measured.input point.measured.covered)
+    exact ⟨s, v, here, ⟨⟨same.measured.wf, ⟨same.measured.input, fun st look => by
+      obtain rfl := Option.some.inj (here.symm.trans look)
+      exact point.measured.covered⟩, same.measured.stores, same.measured.covered, same.measured.typed,
+      same.measured.holds, same.measured.carried⟩, same.typed, same.values⟩, open_⟩
 
 end Kernel.SiteSteps
