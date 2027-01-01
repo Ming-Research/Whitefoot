@@ -2041,6 +2041,7 @@ public import Whitefoot.OwnProofs.NamedSteps
 public import Whitefoot.OwnProofs.NamedTurns
 public import Whitefoot.OwnProofs.NamedContexts
 public import Whitefoot.OwnProofs.NamedStep
+public import Whitefoot.OwnProofs.NamedMembers
 public import Whitefoot.OwnProofs.NamedModes
 public import Whitefoot.OwnProofs.WiderStore
 public import Whitefoot.OwnProofs.WiderRow

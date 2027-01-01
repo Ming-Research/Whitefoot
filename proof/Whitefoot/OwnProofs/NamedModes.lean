@@ -243,13 +243,12 @@ theorem Reading.stepJoin (h : Reading g (namedStrand g p tests k steps) m n) (R 
       (congrArg (namedMode g p (tests st.id)) mode), waits, reach]
     split at ran
     · cases ran
-    rename_i over
     split at ran <;> try contradiction
     rename_i u first
     cases ran
     obtain ⟨n₁, same, more⟩ := Reading.results (y' := s) R none_
       ((h.ticked once found).emit s s (ids.map EvKind.join) (ids.map EvKind.join)) (by rw [Machine.emit_strands]; exact plain) first
-    simp only [over, same]
+    simp only [same]
     refine ⟨_, rfl, ?_⟩
     rw [goto_cons (x := { st with steps := st.steps + 1, mode := .run }) frames next,
       goto_cons (x := { namedStrand g p tests k steps st with
@@ -331,15 +330,13 @@ theorem Reading.stepTerminate {f : Strand P → Strand Q} (h : Reading g f m n) 
   unfold terminateStep at taken ⊢
   rw [orders.stop, h.hostDone]
   split at taken <;> try contradiction
-  rename_i count status stop
   split at taken <;> try contradiction
   rename_i due
   cases taken
-  simp only [stop]
+  dsimp only
   rw [ite_eq_left due]
   refine ⟨_, rfl, Reading.commits ?_ [.host, .ending]⟩
-  exact ⟨h.store, h.live, h.objects, h.strands, h.walks, h.origins, h.members, rfl, rfl, h.shared, h.hostDone,
-    h.ends⟩
+  exact ⟨h.store, h.live, h.objects, h.strands, h.walks, h.origins, h.members, rfl, rfl, h.shared, rfl, h.ends⟩
 
 #print axioms Reading.stepResume
 #print axioms Reading.stepGuard

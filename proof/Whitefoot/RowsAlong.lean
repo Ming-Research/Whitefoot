@@ -1144,7 +1144,7 @@ theorem inBase_place (p : Place) : (w.place own p).renamed (w.inBase own) = p.re
     · simp only [place, h, ite_false]
   | _ => rfl
 
-private theorem held_renamed {g f : Root → Root} (to : ∀ p, (w.place own p).renamed g = p.renamed f) (h : Held) :
+theorem held_renamed {g f : Root → Root} (to : ∀ p, (w.place own p).renamed g = p.renamed f) (h : Held) :
     (w.held own h).renamed g = h.renamed f := by
   cases h with
   | owned v => rfl
