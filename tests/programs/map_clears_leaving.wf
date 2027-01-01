@@ -56,7 +56,7 @@ fn leaves_by_break(state: &Shared<State>) -> result: unit reads(state) waits {
   return unit;
 }
 
-fn holds(slot: &Option<u64>) -> result: Bool reads(slot) {
+fn holds(slot: &Option<u64>) -> result: Bool reads(slot) repeatable {
   match slot^ {
     Some(value: found) => {
       return True();

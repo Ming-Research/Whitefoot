@@ -42,6 +42,7 @@ def refusalsOf (src : SourceProgram) (change : ChapterInput → ChapterInput := 
   let points : Except (List ReadBodies.UnreadForm) RowParams := match handles with
     | none => (readPointsChecked b o []).map (·.code.base.params)
     | some more =>
+      letI : DecidableEq Ty := Ty.decEq
       let prm := more (rowInputs b o sel)
       let inp := bodyInputs b o prm (chapterInput b o prm)
       match inp.map fun inp => (ReadBodies.readBodies inp).map fun bodies => bodies.params inp.tc prm with

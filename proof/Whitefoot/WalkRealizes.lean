@@ -208,8 +208,7 @@ def Created.next (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : No
 /-- The objects that exist before the entry starts, each with the type
 `nodeOf` gives its state. -/
 def startCreations (c : C) (nodeOf : NodeMap P Ty) : List (ObjId × Ty) :=
-  (List.range (Code.entryStart (P := P) c).objects.length).filterMap fun i =>
-    (nodeOf.object i).map fun t => (([], i), t)
+  ((Code.entryStart (P := P) c).creations nodeOf.object).map fun p => (p.1, p.2.2)
 
 /-- The carried value at the machine an execution starts with. It holds the
 objects that exist there. -/
@@ -306,7 +305,7 @@ theorem stepRealizes_of_frame {fn j : Nat} {st : Store} {before : Nat → Option
   unfold frameRealizes frameRealizesAt at h
   obtain ⟨at_, found, h⟩ := (Option.any_eq_true _ _).mp h
   obtain ⟨seen, saw, acts⟩ := (Option.any_eq_true _ _).mp h
-  have read : MemberControl.read at_.1.body fn nodeOf f rest started at_.2.2 ctl = some ctl := by
+  have read : MemberControl.read store at_.1.body fn nodeOf f rest started at_.2.2 ctl = some ctl := by
     cases ctl with
     | overlap ms cells next => exact absurd rfl (plain ms cells next)
     | _ => simp [MemberControl.read, own]
@@ -571,8 +570,7 @@ omit [DecidableEq Ty] [PointReading P] in
 theorem startCreations_mem {i : Nat} {x : StartObject} {t : Ty}
     (found : (Code.entryStart (P := P) c).objects[i]? = some x) (typed : nodeOf.object i = some t) :
     ((([], i) : ObjId), t) ∈ startCreations c nodeOf := by
-  obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp found
-  exact List.mem_filterMap.mpr ⟨i, List.mem_range.mpr lt, by simp [typed]⟩
+  exact List.mem_map.mpr ⟨(([], i), x.kind, t), EntryStart.mem_creations.mpr ⟨i, x, rfl, found, rfl, typed⟩, rfl⟩
 
 /-- What the value carried to a machine satisfies there: it holds the
 creations the machine's next steps run, and where it is still true, each

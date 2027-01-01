@@ -130,11 +130,32 @@ import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
 import Fixtures.MemberProbe.Programs
 import Fixtures.MemberProbe
+import Fixtures.MemberRunKept
+import Fixtures.HandBackNone
+import Fixtures.LentAccess
+import Fixtures.MemberNodes
 import Fixtures.CellDomains
 import Fixtures.RowPlaces
 import Fixtures.FrozenBorrow
 import Fixtures.AccumulatedForms
+import Fixtures.CopyValues
+import Fixtures.StateReach
 import Fixtures.CalleeCover
+import Fixtures.AskedOffsets
+import Fixtures.ExternalBindings
+import Fixtures.PendingProgram
+import Fixtures.PendingApplied
+import Fixtures.PendingContributions
+import Fixtures.PendingEntry
+import Fixtures.PendingLaunches
+import Fixtures.PendingNames
+import Fixtures.PendingOmitted
+import Fixtures.PendingPaths
+import Fixtures.PendingRealizes
+import Fixtures.PendingRun
+import Fixtures.PendingTerm
+import Fixtures.PendingViews
+import Fixtures.StepwisePaths
 import Fixtures.MemberCopies
 import Fixtures.InheritedCopies
 import Fixtures.CopyDeclarations
@@ -153,6 +174,7 @@ import Fixtures.CellSiblings
 import Fixtures.CellSelection
 import Fixtures.VacantCell
 import Fixtures.FieldRows
+import Fixtures.FiniteRun
 import Fixtures.CopyChanges
 import Fixtures.SavedParts
 import Fixtures.SiteStates
@@ -328,6 +350,7 @@ import Fixtures.CancellationSourceTesting
 import Fixtures.RowsAgainstRealization
 import Fixtures.RealizationControls
 import Fixtures.InOrderRuns
+import Fixtures.MemberAnswers
 import Fixtures.MembersRealize
 import Fixtures.ParallelCaseRealizes
 import Fixtures.LaunchedRuns
@@ -350,6 +373,7 @@ import Fixtures.StateRootsHeld
 import Fixtures.NodeSteps
 import Fixtures.TerminalCaptures
 import Fixtures.CaptureWaits
+import Fixtures.CapturePrefixes
 import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
@@ -385,6 +409,7 @@ import Fixtures.ReturnArgumentStops
 import Fixtures.ReturnReads
 import Fixtures.ReturnSlotModes
 import Fixtures.OverlapStatesTesting
+import Fixtures.MemberPrefixDomain
 import Fixtures.OverlapFacts
 import Fixtures.OverlapFacts.Early
 import Fixtures.OverlapFacts.InOrder
@@ -475,6 +500,8 @@ import Fixtures.TypeAgreementTesting
 import Fixtures.HeaderChanges
 import Fixtures.HeaderIdentities
 import Fixtures.ArrivalValues
+import Fixtures.CaptureJoins
+import Fixtures.UnselectedRoots
 import Fixtures.QueryAnswers
 import Fixtures.QueryOrigins
 import Fixtures.ChangedParts
@@ -501,6 +528,7 @@ import Fixtures.OwnershipStopsTesting
 import Fixtures.OffsetOrder
 import Fixtures.OffsetPrograms
 import Fixtures.UpdateOffset
+import Fixtures.BoundPathsTesting
 import Fixtures.DecisionCells
 import Fixtures.StatedFormsTesting
 import Fixtures.OwnershipHostTesting
@@ -642,6 +670,10 @@ import Fixtures.TakenParts
 import Fixtures.JoinHistories
 import Fixtures.WaitingJoins
 import Fixtures.BodyReturns
+import Fixtures.CapturedReturn
+import Fixtures.CapturedFootprint
+import Fixtures.ScopedCountExit
+import Fixtures.CapturedCountTesting
 import Fixtures.ReturnedWrites
 import Fixtures.ArgumentStores
 import Fixtures.FunctionEnds
@@ -663,6 +695,7 @@ import Fixtures.ReadRecordsTesting
 import Fixtures.ReadRecordsRoundTesting
 import Fixtures.ReadBodies
 import Fixtures.ReadBodyLaunches
+import Fixtures.PreparedReferenceShapesTesting
 import Fixtures.ReadBodyRows
 import Fixtures.ReadBodyTypes
 import Fixtures.ProgramAccess
@@ -682,6 +715,7 @@ import Fixtures.RecordSites
 import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns
 import Fixtures.MeasureContents
+import Fixtures.MeasureLiteral
 import Fixtures.MeasureCuts
 import Fixtures.OwnWrites
 import Fixtures.WritePremises
@@ -736,7 +770,9 @@ import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.ReferenceHandBackTesting
 import Fixtures.KnownReferents
+import Fixtures.BorrowRoots
 import Fixtures.MeasureJoin
+import Fixtures.MeasuredOccurrences
 import Fixtures.MeasuredSelections
 import Fixtures.ReferentVersions
 import Fixtures.ReferentCombinations
@@ -780,3 +816,4 @@ import Fixtures.CertificatePrograms
 import Fixtures.Review2400
 import Fixtures.Review2400Lookup
 import Fixtures.Review2400Trace
+import Fixtures.DeclarationFormsTesting

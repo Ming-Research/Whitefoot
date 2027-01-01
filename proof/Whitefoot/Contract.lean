@@ -809,6 +809,56 @@ def ScopedRead.obligation (place : PlaceKind) (i : Nat) (r : ScopedRead) : Oblig
   | [] => .defined place i r.term
   | bs => .scopedDefined place i bs r.term
 
+/-- A definedness obligation and the use that needs its prefix. The
+obligation itself retains its clause number, version and binder scope.
+Only the caller of this traversal knows the parameter's declared type. -/
+structure ExitOccurrence where
+  obligation : Obligation
+  lengthPrefix : Option (String × Bool)
+
+namespace ExitOccurrence
+
+def domain : Obligation → Option Term
+  | .defined _ _ t | .scopedDefined _ _ _ t => some t
+  | _ => none
+
+/-- Consecutive domain checks can share a prefix only inside one clause
+and under exactly the same preceding binders. -/
+def sameScope : List Binder → List Binder → Bool
+  | [], [] => true
+  | a :: as, b :: bs =>
+    a.var == b.var && a.lo == b.lo && a.hi == b.hi && sameScope as bs
+  | _, _ => false
+
+def sameClause : Obligation → Obligation → Bool
+  | .defined k i _, .defined l j _ => decide (k = l) && i == j
+  | .scopedDefined k i bs _, .scopedDefined l j cs _ =>
+    decide (k = l) && i == j && sameScope bs cs
+  | _, _ => false
+
+/-- In formation order a direct measure follows its dereference immediately.
+The dereference itself has a step, so filtering the reads by `hasStep`
+keeps it. Every later direct measure has its own such predecessor, even
+when it begins a new binder endpoint. A clause ends with its truth goal. -/
+def ofList : List Obligation → List ExitOccurrence
+  | [] => []
+  | o :: rest =>
+    let use : Option (String × Bool) := do
+      let root ← (domain o).bind Term.throughParameter?
+      let following ← rest.head?
+      guard (sameClause o following)
+      let next ← (domain following).bind Term.directLength?
+      guard (root == next)
+      pure root
+    ⟨o, use⟩ :: ofList rest
+
+theorem obligations (os : List Obligation) : (ofList os).map (·.obligation) = os := by
+  induction os with
+  | nil => rfl
+  | cons o os ih => exact congrArg (List.cons o) ih
+
+end ExitOccurrence
+
 -- spec REL-4 4c64d03e05a3b335
 /-- The obligations a list of clauses owes at a point, clause by clause in
 written order: the definedness of each read the clause owes, outside a range

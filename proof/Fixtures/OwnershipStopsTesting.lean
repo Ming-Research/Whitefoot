@@ -1,3 +1,6 @@
+import Whitefoot.FirstCase
+import Whitefoot.Front
+import Whitefoot.ReadBodies.AtomicAuthority
 import Fixtures.StopReasons
 
 /-!
@@ -51,6 +54,82 @@ def missed (L : Lowered) : List String :=
   let report := checkRun L
   (premises.filterMap fun (n, ok) => if ok then none else some n) ++ premisesMissed L ++
     ofRun.filter fun n => !(report.of n).isEmpty
+
+/-! ## Consumption through an atomic binding -/
+
+/-- The ownership pass and the source judgment read the same move. Its
+numbered node follows the reference formation in the indirect case.
+The fixtures' Slots row abstracts over the capacity. -/
+private def stateMove (handle state : T) (indirect : Bool) (outside : Bool := false) :
+    Option (List String × Bool × List String × List (String × String)) := do
+  let settles := state == "CancelState"
+  let ro := cells.readOnly handle
+  let object := if settles then "std::time::CancelState" else "Slots<u64, 2>"
+  let kind := if ro then "SharedRead" else "Shared"
+  let lines := if indirect then ["    let r = &v^;", "    let taken = move r^;"]
+    else ["    let taken = move v^;"]
+  let text := String.join (([
+    "fn main(h: " ++ kind ++ "<" ++ object ++ ">) -> result: unit pure waits {",
+    "  atomic v = &h {"] ++ lines ++ ["  }", "  return unit;", "}"]).map (· ++ "\n"))
+  let .derived tree _ := judgeRecord .source (bytesOf text) | none
+  let src := readSource tree
+  let v := binderName "v" [0, 0]
+  let r := binderName "r" [0, 0, 0]
+  let holder := if indirect then r else v
+  let refs := if indirect then [(r, state, BindMode.ref)] else []
+  let moveNode := if indirect then 2 else 1
+  let movePos := if indirect then [0, 0, 1] else [0, 0, 0]
+  let aliasNodes := if indirect then [nd [.formRef r (via v)] [2]] else []
+  let b : Body T :=
+    { params := [("h", handle, .own)], results := ["unit"]
+      locals := [(v, state, .ref), ("taken", state, .own)] ++ refs
+      nodes := [nd [.atomicBegin v (B "h") { externalSettling := if outside then [v] else [] }] [1]] ++
+        aliasNodes ++ [
+          nd [.init "taken" (.leaf (mv (via holder)))] [moveNode + 1],
+          nd [.scopeExit [["taken"] ++ refs.map (·.1)]] [moveNode + 2],
+          nd [.atomicEnd v] [moveNode + 3],
+          nd [.scopeExit [[v]]] [moveNode + 4],
+          nd [.scopeExit [["h"]]] [moveNode + 5],
+          nd [retUnit] []] }
+  let L : Lowered := { prog := [b] }
+  let issues := (analyzeBody cells (L.pr 0) b).rejections.filter (·.node == moveNode)
+  let aliasPoints : List (ReadBodies.BodyPt × Nat) := if indirect then [(([0, 0, 0], 0), 1)] else []
+  let part : ReadBodies.ReadBody T :=
+    { body := b, points := [(([0], 0), 0)] ++ aliasPoints ++ [((movePos, 0), moveNode)] }
+  let bodies : ReadBodies.ReadBodies T := { prog := L.prog, parts := [("main", some part)] }
+  let prm := { firstCaseParams with
+    settles := fun _ _ _ => some settles
+    readOnlyTarget := fun _ _ _ => some ro }
+  let owner : Modules.ModId := { pkg := ["std"], path := ["time"] }
+  let writer : Modules.ModId := if outside then { pkg := ["pkg"], path := [] } else owner
+  let inp : ReadBodies.Inputs T :=
+    { prm, src, tc := cells, types := fun _ => none, sigs := [("main", b)],
+      atomicModules := fun _ _ _ => some (writer, owner) }
+  let ty ← bodies.atomicTyping inp L.pr
+    { firstCaseTyping with
+      settles := fun _ _ _ => settles
+      handle := fun _ _ _ => if ro then .sharedRead else .shared }
+  let refused := (sourceRejections prm src ty).map fun e => (e.rule, e.location)
+  return (issues.map (·.rule), readOnlyStatesKept cells L.pr L.prog,
+          ty.atomicWrites "main" [0] 0, refused)
+
+-- Even a writable binding cannot surrender ownership. A protected
+-- consumption has one SHARE-2 at the move in both judgments. Only the
+-- read-only handle sets the selected target's machine bit.
+private def moveChecks (indirect : Bool) : Bool :=
+  let site := if indirect then "main [0, 0, 1] phase 0 node 2 event 0 access 0"
+    else "main [0, 0, 0] phase 0 node 1 event 0 access 0"
+  let owned := some (["OWN-1"], true, [site], ([] : List (String × String)))
+  let refused := [("SHARE-2", site)]
+  stateMove "Shared<Slots<u64>>" "Slots<u64>" indirect == owned &&
+    stateMove "Shared<CancelState>" "CancelState" indirect false == owned &&
+    stateMove "SharedRead<CancelState>" "CancelState" indirect ==
+      some (["SHARE-2"], false, [site], refused) &&
+    stateMove "Shared<CancelState>" "CancelState" indirect true ==
+      some (["SHARE-2"], true, [site], refused)
+
+#guard moveChecks false
+#guard moveChecks true
 
 /-! ## The suspects -/
 
@@ -590,5 +669,134 @@ def judged (L : Lowered) : List String × Bool := (OwnCounter.rejectionsOf L, pr
     [.call 1 [.own (mv (B "s")), offsetRead] [] [] false, .read (via "r")]].map fun use =>
       judged (subscriptThrough [] use))
   [([], true), (["REF-2 at node 4"], true)]
+
+/-! ## The preparation of a reference
+
+The caller of an overlapped launch copies a reference variable a member uses
+before any member starts [PAR-1]: a node of `Ev.prepareRef` events, whose row
+reads each variable's own binding. The copy asks nothing of the reference
+[REF-2], but a variable some way to the node does not bind may hold no value
+to copy, so the analysis refuses it there (`preparationRejection`). -/
+
+/-- A body with an owned `x` and `more` and a reference variable `r`. The
+points `saving` hold `r` saved, as a reference to `x`. -/
+def withReference (nodes : List (Node T)) (saving : List Nat := []) : Lowered :=
+  { prog := [{ results := ["Status"],
+               locals := [("x", "u64", .own), ("more", "bool", .own), ("r", "u64", .ref)], nodes }],
+    saved := saving.map fun j => ((0, j), [("r", .ref (Place.binding ([], 0) "x"))]) }
+
+/-- A body whose nodes prepare `r` after the nodes `before`, each of which
+goes to the next. -/
+def prepares (before : List (List (Ev T))) (owned : List String) : Lowered :=
+  withReference ((before.zipIdx.map fun (evs, i) => nd evs [i + 1]) ++
+    [nd [.prepareRef "r"] [before.length + 1], nd [.scopeExit [["r"] ++ owned]] [before.length + 2],
+     nd [retStatus 0] []]) [before.length + 1]
+
+/-- `r` is declared and nothing binds it before its preparation. -/
+def preparesUnbound : Lowered := prepares [] []
+
+/-- `r` refers to `x` before its preparation. -/
+def preparesBound : Lowered :=
+  prepares [[.init "x" (.leaf (lit (u 1)))], [.formRef "r" (B "x")]] ["x"]
+
+/-- `r` refers to `x`, which leaves scope before the preparation: the
+reference has ended, and its variable still holds it. -/
+def preparesEnded : Lowered :=
+  prepares [[.init "x" (.leaf (lit (u 1)))], [.formRef "r" (B "x")], [.scopeExit [["x"]]]] []
+
+/-- `r` is bound on the true edge of a branch, and on the false edge where
+`both`, and prepared where the edges join. The run takes the false edge. -/
+def preparesJoined (both : Bool) : Lowered :=
+  withReference [
+    nd [.init "x" (.leaf (lit (u 1)))] [1],
+    nd [.init "more" (.leaf (lit (bool false)))] [2],
+    nd [.branch (B "more")] [3, 4],
+    nd [.formRef "r" (B "x")] [5],
+    nd (if both then [.formRef "r" (B "x")] else [.read (B "x")]) [5],
+    nd [.prepareRef "r"] [6],
+    nd [.scopeExit [["r", "more", "x"]]] [7],
+    nd [retStatus 0] []]
+
+/-- `r` is prepared at a loop's head, node 3, which the run reaches twice.
+Where `entering`, the way into the loop binds it. The loop's body does `back`
+on the way to the head. -/
+def preparesAtHead (entering : Bool) (back : List (Ev T)) : Lowered :=
+  withReference [
+    nd [.init "x" (.leaf (lit (u 1)))] [1],
+    nd [.init "more" (.leaf (lit (bool true)))] [2],
+    nd (if entering then [.formRef "r" (B "x")] else [.read (B "x")]) [3],
+    nd [.prepareRef "r"] [4],
+    nd [.branch (B "more")] [5, 6],
+    nd (.assign (B "more") (.leaf (lit (bool false))) :: back) [] (some 3),
+    nd [.scopeExit [["r", "more", "x"]]] [7],
+    nd [retStatus 0] []] [4]
+
+/-- `r` leaves scope on the way back. -/
+def endsBack : List (Ev T) := [.scopeExit [["r"]]]
+
+/-- `r` is bound again on the way back. -/
+def bindsBack : List (Ev T) := [.formRef "r" (B "x"), .scopeExit []]
+
+/-- What `r` holds each time the run is to take the row of its preparation,
+node `j`, with nothing of an earlier row left to do. -/
+def heldAt (L : Lowered) (j : Nat) : List (Option Held) :=
+  (machines L 60 (Machine.start L)).filterMap fun m =>
+    (m.strand? []).bind fun st => st.frames.head?.bind fun f =>
+      if st.pending.isEmpty && f.point == (0, j) then some (m.store.root? (.binding f.act "r")) else none
+
+/-- `preparesBound` with the references its preparation is said to save, each
+by its name and the binding it refers to. -/
+def savesInstead (refs : List (String × String)) : Lowered :=
+  { preparesBound with
+    saved := [((0, 3), refs.map fun (x, target) => (x, Held.ref (Place.binding ([], 0) target)))] }
+
+-- The unbound one is stuck at the copy and meets every premise but the
+-- acceptance, which refuses it. A reference that has ended is still copied.
+#eval expectEq "the preparation of a reference: its stop, the rejections and the other premises missed"
+  ([preparesUnbound, preparesBound, preparesEnded].map fun L =>
+    ((OwnStops.stop L).map (·.1), OwnCounter.rejectionsOf L, (missed L).filter (· != "accepted")))
+  [(some noRead, ["REF-1 at node 0"], []), (none, [], []), (none, [], [])]
+
+#eval expectEq "a reference one edge of a join does not bind, and one a loop's backedge does or does not deliver"
+  ([preparesJoined false, preparesJoined true, preparesAtHead false bindsBack,
+      preparesAtHead true endsBack].map fun L =>
+    (OwnCounter.rejectionsOf L).filter (·.startsWith "REF-1"))
+  [["REF-1 at node 5"], [], ["REF-1 at node 3"], ["REF-1 at node 3"]]
+
+-- A reference bound before the loop, kept or bound again by the backedge, is
+-- bound at the head: the analysis accepts both, and their runs prepare it
+-- twice and meet every premise.
+#eval expectEq "a reference bound before a loop and prepared at its head"
+  (([[.scopeExit []], bindsBack] : List (List (Ev T))).map fun back =>
+    let L := preparesAtHead true back
+    ((OwnStops.stop L).map (·.1), OwnCounter.rejectionsOf L, missed L, (heldAt L 3).map (·.isSome)))
+  (List.replicate 2 (none, [], [], [true, true]))
+
+-- A preparing node whose row goes to a point that is no launch, or saves
+-- no reference, another one, another name or more than its node prepares, misses
+-- the premise on attempts and no other.
+#eval expectEq "a preparation whose row does not save what its node prepares"
+  (({ preparesBound with saved := [] } ::
+      [[], [("r", "more")], [("more", "x")], [("r", "x"), ("r", "x")]].map savesInstead).map missed)
+  (List.replicate 5 ["RowsAttemptTheirNode"])
+
+#guard missed (savesInstead [("r", "x")]) == []
+
+-- The reference that has ended is copied as it stands.
+#eval expectEq "the preparation of a reference that has ended"
+  (OwnCounter.validAt preparesEnded 0 2 "r", OwnCounter.validAt preparesEnded 0 3 "r",
+    ((heldAt preparesEnded 3).map fun h => h.any (·.sel?.isSome)).eraseDups)
+  (true, false, [true])
+
+/-- A node that prepares a reference does nothing else (`preparationsAlone`). -/
+def preparesBeside : Lowered :=
+  withReference [
+    nd [.init "x" (.leaf (lit (u 1)))] [1],
+    nd [.formRef "r" (B "x"), .prepareRef "r"] [2],
+    nd [.scopeExit [["r", "x"]]] [3],
+    nd [retStatus 0] []]
+
+#guard programFormed cells preparesBound.pr preparesBound.prog
+#guard !programFormed cells preparesBeside.pr preparesBeside.prog
 
 end OwnStopsTesting

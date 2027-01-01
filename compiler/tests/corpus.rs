@@ -68,9 +68,13 @@ mod programs {
     mod driver_count;
     #[cfg(unix)]
     mod maps;
+    #[cfg(unix)]
+    mod timing;
     // The witness counts kernel rings, and only Linux runs two drivers.
     #[cfg(target_os = "linux")]
     mod busy_ring_receive;
+    #[cfg(unix)]
+    mod extended_float;
     mod file_replacement;
     #[cfg(unix)]
     mod float_text;

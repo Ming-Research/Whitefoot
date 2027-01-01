@@ -129,6 +129,7 @@ def FormalAt.callable (b : Parts) (src : SourceProgram) (x : FormalAt) : Callabl
   let unread := (if (params ++ results).any fun x => x.2 matches .unread _ then [.unreadType] else []) ++
     (if row.any (·.isNone) then [.unreadRow] else []) ++ if tree.isNone then [.unbuiltDeclaration] else []
   { inst := x.owner, name := x.name, site := x.site, bodied := false, params, results, waits := x.sig.waits
+    repeatable := x.sig.repeatable
     row := row.filterMap id, tree, unread := u.out.unread ++ unread.map fun form => { site := x.site, form } }
 
 /-- The const parameters of a formal's declaration, each with its actual, as

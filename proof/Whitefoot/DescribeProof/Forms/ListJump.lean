@@ -244,7 +244,7 @@ theorem value_takes {es : List Tree} {e stmt value : Tree} {second : Bool} {x ta
     rw [steps] at stood ⊢
     refine does_binding (binding_rows (premises.runsAt free reach) (premises.tries free) here.ready here.at_ here.reach_plain)
       (.inr ⟨_, rfl, fun _ => rfl⟩) stood.path fun present => ?_
-    refine does_expr_typed row.expressions row.ready row.at_ row.fn_ row.reads inside origin gives here.along onEdge stood
+    refine does_expr_typed row.expressions row.ordinary row.ready row.at_ row.fn_ row.reads inside origin gives here.along onEdge stood
       present fun h b out acc along _ after says => ?_
     rw [List.nil_append] at along after says
     refine write_slot (f := f) (a := b) (strand := strand) (i := i) (machine_plain premises.static

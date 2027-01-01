@@ -59,7 +59,7 @@ theorem inside {body : List Tree} {pos q : SPos} {t s : Tree} (at' : stmtAt body
   · exact absurd (by simpa using eq) some_
   · exact mem
 
-private theorem waiting_refused {T : TypeTable} {a : AtomicStmt} (h : atomicRejection T a = none) :
+private theorem waiting_refused {a : AtomicStmt} (h : atomicRejection a = none) :
     a.functionWaits = true ∧ a.waitingCalls = [] := by
   unfold atomicRejection at h
   cases first : atomicInWaitingFunction a with
@@ -68,7 +68,7 @@ private theorem waiting_refused {T : TypeTable} {a : AtomicStmt} (h : atomicReje
     cases h
   | none =>
     rw [first] at h
-    have share : atomicStatement T a = none := h
+    have share : atomicStatement a = none := h
     constructor
     · unfold atomicInWaitingFunction at first
       split at first
@@ -139,9 +139,9 @@ theorem tail_outside {prm : RowParams} {src : Source} {ty : SourceTyping} {scope
 
 /-! ## The objects an atomic statement names -/
 
-private theorem objects_refused {T : TypeTable} {a : AtomicStmt} (h : atomicRejection T a = none) :
+private theorem objects_refused {a : AtomicStmt} (h : atomicRejection a = none) :
     (a.handles.filter (!·.settles)).length ≤ 1 := by
-  have share : atomicStatement T a = none := by
+  have share : atomicStatement a = none := by
     unfold atomicRejection at h
     cases first : atomicInWaitingFunction a with
     | some r =>

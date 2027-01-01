@@ -45,8 +45,8 @@ theorem checked_of_read (code : C) (stand : Standing n prog s (f :: rest))
   cases res with
   | stuck why => rfl
   | ok store evs ctl =>
-    change (MemberControl.read c.body fn n f rest k node ctl).map _ = some seen at saw
-    cases read : MemberControl.read c.body fn n f rest k node ctl with
+    change (MemberControl.read store c.body fn n f rest k node ctl).map _ = some seen at saw
+    cases read : MemberControl.read store c.body fn n f rest k node ctl with
     | none =>
       rw [read] at saw
       cases saw
@@ -315,6 +315,7 @@ omit [PointReading P] in
 /-- What the entry's caller gives does not depend on the points. -/
 theorem entry_read (e : EntryRealized R.code R.tc R.prog R.nodeOf) :
     EntryRealized (Program.mk R.code) R.tc R.prog (nodes R.nodeOf) where
+  stack := e.stack
   typed := e.typed
   caller := e.caller
   named := e.named
@@ -473,7 +474,7 @@ theorem Ordered.attempts (h : Ordered R sizes last) (attempt : RowsAttemptTheirN
     (S).RowsAttemptTheirNode := by
   intro v s t g fn j c a node running at_ inBody
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
-  have ok := attempt u s st f fn j c a node ⟨k.running, h.untaken p⟩ (k.node.symm.trans at_) inBody
+  have ok := (attempt u s st f fn j c a node ⟨k.running, h.untaken p⟩ (k.node.symm.trans at_) inBody).1
   change (Code.rowAt (Program.mk R.code) g.point g.act).attemptsAll t.reach _ u.store [] = true
   rw [k.code, ← ok, show t.reach = st.reach by rw [k.same]; rfl]
   refine attemptsAll_row _ _ (fun x store acc => ?_) _ _ _
@@ -513,9 +514,8 @@ theorem Ordered.keepsHandles (h : Ordered R sizes last) (keep : RowsKeepHandles 
             intro z hz
             obtain ⟨e, mem, arg⟩ := List.mem_flatMap.mp hz
             obtain ⟨a, ha, rfl⟩ := List.mem_map.mp arg
-            obtain ⟨y, ref⟩ := (MemberControl.bindings (refs e mem)).2 a ha
-            rw [ref]
-            rfl
+            have ref := ((MemberControl.bindings (refs e mem)).2 a ha).reference
+            cases eq : a.2 <;> simp [eq, Held.targets, Held.handleList] at ref ⊢
           · contradiction
       | _ => rfl
     · exact (ends_silent k.top ends).elim

@@ -55,6 +55,7 @@ private theorem completed {r : StrandReach} {row : Row SourcePt} {initial : Stor
 operands for every valuation, before the row goes on with the result. The
 reading may be the statement's own or the one of a stage of a result list. -/
 theorem operation_read (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (ordinary : (R.code src).preparationNames f.point = none)
     (found : m.strand? s = some strand) (mem : fn ∈ (R.source src).fns)
     (fn_ : (R.source src).fn? f.point.fn = some fn)
     (reading : (tree, rd, fuel, f.point.pos, written) ∈
@@ -100,7 +101,7 @@ theorem operation_read (H : Known w permits src env start received m prior) (rea
   have origins := call_origins origin kids
   rw [← operands.operands] at typed origins
   refine completed (site := R.SiteReached src) ran ?_
-  refine arguments_done rfl given (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2)
+  refine arguments_done ordinary rfl given (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2)
     (made.parts fun _ _ _ h => h) typed origins (H.begin_walk state stands) edge argRow ?_
     fun b out own args done => ?_
   · refine arguments_present (fun walk => walk) dc.args ok ?_
@@ -173,7 +174,7 @@ theorem operation_taken (H : Known w permits src env start received m prior) (re
     rw [stop] at ended
     cases ended)
   rw [scope] at expr
-  exact operation_read H ready found at_.mem at_.found at_.listed state stands listed stmt first
+  exact operation_read H ready (by simp [SiteCode.preparationNames, siteless ran evaluates]) found at_.mem at_.found at_.listed state stands listed stmt first
     (at_.inside e ck call kids) ((at_.origin e ck call kids).origin at_.listed) declared runs kids resolved read (row.trans expr) ends ran
 
 end Kernel.DescribeProof.CallTaken

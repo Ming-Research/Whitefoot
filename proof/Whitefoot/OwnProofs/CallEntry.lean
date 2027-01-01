@@ -124,10 +124,6 @@ theorem bindArgs_lookup (s : Store) (act : ActId) (args : List (String × Held))
         exact hd.1 hy
     · exact ih hd.2 hm _
 
-private theorem sameRef_eq {v w : Held} (h : v.sameRef w = true) :
-    v = w ∧ v.targets.isSome = true := by
-  cases v <;> cases w <;> simp [Held.sameRef, Held.targets, Held.base, Held.selectors] at h ⊢ <;> grind
-
 theorem matching_refs (vs ws : List Held) (hl : vs.length = ws.length)
     (hm : (vs.zip ws).all (fun (v, w) => v.sameRef w) = true) :
     vs = ws ∧ ∀ v ∈ vs, v.targets.isSome = true := by
@@ -138,7 +134,7 @@ theorem matching_refs (vs ws : List Held) (hl : vs.length = ws.length)
     | nil => simp at hl
     | cons w ws =>
       simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at hm
-      obtain ⟨rfl, hv⟩ := sameRef_eq hm.1
+      obtain ⟨rfl, hv⟩ := Held.sameRef_eq hm.1
       obtain ⟨rfl, hs⟩ := ih ws (Nat.succ.inj hl) hm.2
       exact ⟨rfl, fun x hx => (List.mem_cons.mp hx).elim (fun he => he.symm ▸ hv) (hs x)⟩
 

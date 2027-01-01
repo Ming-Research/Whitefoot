@@ -52,6 +52,12 @@ theorem typed_operation_stops (borrows : ArgumentBorrowsPresent) (H : Known w pe
       FormsProof.ReturnSuffix.Quiet strand.reach (k (.owned r)) u own)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why)
     (owner : stuckOwner why = some .operations) : R.SiteReached src := by
+  have ordinary : (R.code src).preparationNames f.point = none := by
+    cases role : (R.code src).preparationNames f.point with
+    | none => rfl
+    | some names =>
+      rw [DescribeProof.preparation_row role] at ran
+      exact ((FormsProof.prepares_refs f.point _ names strand.reach m.store).2 why ran owner).elim
   obtain ⟨_, _, operands, resultTyped⟩ := H.base.reads.rows.inPlace fn mem f.point stmt rd.names fuel' e dc ck
     stmtRead first declared runs kids
   have argRow := full.trans (operation_arguments kids resolved operands _ _ _ k)
@@ -76,7 +82,7 @@ theorem typed_operation_stops (borrows : ArgumentBorrowsPresent) (H : Known w pe
   have given := H.for_reading (s := s) fn_ reading
     (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes True)
     ready (fun e => e) (fun stands => RowAt.valid stands) (fun no => absurd trivial no)
-  refine (arguments_done (Post := fun _ _ _ => True) rfl given
+  refine (arguments_done (Post := fun _ _ _ => True) ordinary rfl given
     (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2) (made.parts fun _ _ _ h => h) typed origins
     (H.begin_walk state stands) edge argRow present fun b out own args done =>
       ⟨fun _ _ _ _ => trivial, fun reason stop belongs => ?_⟩).2 why ran owner

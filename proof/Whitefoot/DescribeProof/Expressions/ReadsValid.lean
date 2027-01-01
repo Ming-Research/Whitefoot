@@ -460,7 +460,7 @@ theorem pop_reads {b : RPlace Ty} {y : String} (I : Inside d pre post (.pop b y)
   · simp at rest
 
 /-- A read of an event finds a valid reference. -/
-theorem event_reads (I : Inside d pre post e) (owned : ∀ p ∈ e.places, SubscriptsOwned d.context p)
+theorem event_reads (ordinary : e.preparedName = none) (I : Inside d pre post e) (owned : ∀ p ∈ e.places, SubscriptsOwned d.context p)
     (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa)
     (R : ReadsBinding d acc x h) : HoldsValid d x h := by
@@ -470,14 +470,14 @@ theorem event_reads (I : Inside d pre post e) (owned : ∀ p ∈ e.places, Subsc
   | pop b y => exact pop_reads I owned eq count T R
   | update p f args ws => exact update_reads I owned eq count T R
   | _ =>
-    exact binding_event I.judged (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
+    exact binding_event I.judged ordinary (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
       (fun _ _ h => by cases h) eq (R.handles I owned eq count T)
 
 /-! ## A cut of a row -/
 
 /-- Where a row attempts to read or to take a binding that holds a reference, the
 binding is valid in the trace of the records it made so far. -/
-theorem read_valid (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
+theorem read_valid (d : RowPart C P Ty) (ordinary : d.node.Ordinary) (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     (starts : d.row.attempt d.st.reach = .access acc value) (R : ReadsBinding d acc x h) :
@@ -490,7 +490,7 @@ theorem read_valid (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatemen
   have eq : accs d pre e = left ++ sa :: right := inside
   have count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length := count
   obtain ⟨I⟩ := inside_at d headers named states (partBoundariesHold C P Ty d named) split (by omega)
-  exact event_reads I I.subscripts_owned eq count T R
+  exact event_reads (ordinary e (by rw [split]; simp)) I I.subscripts_owned eq count T R
 
 end EventCut
 end Kernel

@@ -195,7 +195,9 @@ def calleeHosts (b : Built) (o : Outer) : List String :=
 /-- What a caller of a function formal sees of its declaration. -/
 def Callable.formalDecl (c : Callable) : FormalDecl where
   name := c.name
+  params := c.params.map (·.1)
   waits := c.waits
+  repeatable := c.repeatable
   references := (c.params.filter (·.2.isRef)).map (·.1)
   row := c.row.filterMap fun e => (c.params.findIdx? (·.1 == e.entry.root)).map (e.entry.cat == .writes, ·, e.region)
 

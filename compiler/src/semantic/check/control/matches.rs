@@ -1112,7 +1112,7 @@ impl<'unit> Checker<'_, 'unit> {
                         live: true,
                         loop_depth,
                         compiler_updated: false,
-                        read_only_state: false,
+                        read_only_state: None,
                         reference,
                         refinement_witnesses: Vec::new(),
                         handle_watch: None,

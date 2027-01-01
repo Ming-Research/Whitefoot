@@ -64,6 +64,15 @@ theorem host_landings {past future : ActId → List (Nat × Nat)} {old : ActId �
   obtain ⟨x, y, f, rest, b, a, look, strands, id, frames, stands, edits⟩ :=
     host_stack reach start.agreed step kind
   have after := before.tail step
+  have idle (a : ActId) : Idle m n src a := by
+    intro s st g tail turn hit _ _ run _ _ _ _
+    rcases kind with ⟨t, eq⟩ | ⟨t, z, eq, hz, _, _, _, _, _, _, mode⟩
+    · rw [turn] at eq
+      cases eq
+    · rw [turn] at eq
+      cases eq
+      obtain rfl := Option.some.inj (hit.symm.trans hz)
+      rcases run with run | ⟨run⟩ | ⟨run⟩ <;> rw [run] at mode <;> cases mode
   refine turn_landings accounts free before reach start live step goes shape same present reading ?_ ?_
   · intro t found h mem
     have equal : t = y := (strand_after strands id found).elim And.right (fun h => (h.1 rfl).elim)
@@ -86,13 +95,13 @@ theorem host_landings {past future : ActId → List (Nat × Nat)} {old : ActId �
     have both := Paths.account (R := R) (m := m) (old := old h.act) current free after found mem
       point body settled (accounts h.act).operands (.inl rfl)
     have kept : Landing R.toRealized m n src h.act (old h.act) (origins h.act) (past h.act)
-        (old h.act) (origins h.act) := ⟨both.1, both.2, fun _ _ => rfl, .kept⟩
+        (old h.act) (origins h.act) := ⟨both.1, both.2, fun _ _ => rfl, .kept (.inl rfl) (idle _), .same _ _⟩
     by_cases empty : future h.act = []
     · rw [empty]
-      exact ⟨_, _, ⟨by simp, kept.account.paths⟩, kept.update, kept.waiting, kept.history⟩
+      exact ⟨_, _, ⟨by simp, kept.account.paths⟩, kept.update, kept.waiting, kept.history, .same _ _⟩
     obtain ⟨⟨tail, stack⟩, run, fresh⟩ := reading _ (List.mem_of_find?_eq_some found) h mem empty
     rw [← id] at found
-    obtain ⟨next, land⟩ := Landing.resume (R := R) kept free after found stack run point body settled
+    obtain ⟨next, land⟩ := Landing.resume (R := R) kept (idle _) free after found stack run point body settled
       (shape fn c body) (fresh fn j c point body) (same h.act)
     exact ⟨next, _, land⟩
   · intro t ht missing

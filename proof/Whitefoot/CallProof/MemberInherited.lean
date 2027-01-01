@@ -150,7 +150,7 @@ theorem MemberLaunch.missed_key {T Q : Type} [DecidableEq T]
   apply Nat.le_of_not_lt
   intro hi
   have at_ := List.getElem?_eq_getElem hi
-  have eq := names _ _ _ _ _ _ L.begins.begins.running.1 clear L.site L.choice
+  have eq := names _ L.begins.begins.running.1 clear _ _ _ _ _ L.site L.choice
     i _ at_ _ u mem use key place x sel
   have inside := List.mem_of_getElem? at_
   apply miss _ inside

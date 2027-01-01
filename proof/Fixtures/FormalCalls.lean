@@ -87,9 +87,11 @@ def closeWith (value : String) : SourceProgram :=
   processBundle ((include_str "../../tests/conformance/cases/type11-neg-shared-close-function-actual.wf").replace "31_u64" value)
 
 /-- What the state chapter refuses of a program whose atomic statements name
-handles that are not read-only, which its typing says and the reader does not. -/
+writable handles to states that do not settle once, which its typing says and
+the reader does not. -/
 def refusedAtomic (src : SourceProgram) : List (String × String) :=
-  (refusalsOf src (handles := some fun prm => { prm with readOnlyTarget := fun _ _ _ => some false })).map fun (why, s) =>
+  (refusalsOf src (handles := some fun prm => { prm with
+      readOnlyTarget := fun _ _ _ => some false, settles := fun _ _ _ => some false })).map fun (why, s) =>
     (why, (s.map (lineAt src)).getD "nowhere")
 
 #eval demand (if refusedAtomic (closeWith "15_u64") == [] then []
@@ -99,22 +101,14 @@ def refusedAtomic (src : SourceProgram) : List (String × String) :=
 
 /-! ## Waiting, guards and made objects [WAIT-3, SHARE-1, SHARE-2] -/
 
-/-- Chapter 12's typing of the programs below: each state is a `u8`, and a
-function reaches a one-word cell where its declaration names one. -/
-def contextTyping (b : Built) : SourceTyping :=
-  { firstCaseTyping with
-    typeOf := fun t => if t == "u8" then 0 else 2
-    guardReaches := fun _ _ => []
-    reachesCell := fun path => (b.callable? ("::".intercalate path)).any fun c =>
-      (c.params ++ c.results).any fun x => x.2.referent?.any fun t =>
-        match t with
-        | .named (.prelude "DecisionCell") .. => true
-        | _ => false }
+/-- Chapter 12's typing of the programs below, whose states are each a `u8`. -/
+def contextTyping : SourceTyping :=
+  { firstCaseTyping with typeOf := fun t => if t == "u8" then 0 else 2 }
 
 def contextRules (src : SourceProgram) : List String :=
   let b := builtOf given src
   let o := outerOf b
-  (sourceRejections (rowInputs b o (selectedOf b)) b.source (contextTyping b)).map (·.rule)
+  (sourceRejections (rowInputs b o (selectedOf b)) b.source contextTyping).map (·.rule)
 
 def context (name : String) (src : SourceProgram) (expected : List String) : IO Unit :=
   let got := contextRules src
@@ -136,41 +130,31 @@ def waits (formal body : String) : SourceProgram := bundle
 #eval context "an atomic block that calls a formal that waits" (waits " waits" inBlock) ["SHARE-2"]
 #eval context "an atomic block that calls one that does not" (waits "" inBlock) []
 
-#eval show IO Unit from do
-  let b := builtOf given (waits " waits" inBlock)
-  let o := outerOf b
-  let prm := rowInputs b o (selectedOf b)
-  let calls := b.source.fns.flatMap fun f => f.positions.flatMap fun p =>
-    (((stmtAt f.body p).map (·.stmt.own)).getD []).filter (·.prod == "call") |>.map fun c =>
-      (f.name, p, callPath c, (c.kids.find? (·.prod == "callee")).bind (·.tokens.head?) |>.map (·.start),
-        (formalCallee prm f.name c).map fun d => (d.name, d.waits))
-  let inner := b.source.fns.flatMap fun f => f.positions.map fun p => (p, (innerNodes f p).length)
-  throw <| IO.userError s!"PROBE {calls} {o.formals.map fun c => (c.caller, c.offset, c.formal, c.target)} {inner} {(atomicStmtsOf prm b.source (contextTyping b)).map (·.waitingCalls)} {b.source.fns.map (·.waits)}"
+/-- A guard that calls a formal: each of the two declarations may be marked
+`repeatable`, and the formal has this row. -/
+def guardedBy (formal actual : String) (row : String := "reads(at)") : SourceProgram := bundle
+  ("fn seen(k: &u8) -> r: Bool reads(k)" ++ actual ++ " {\n  return k^ > 0_u8;\n}\n\nfn apply<fn op(at: &u8) -> r: Bool " ++
+    row ++ formal ++ ">() -> result: unit pure waits {\n  let cell = shared_new::<u8>(value: 0_u8);\n" ++
+    "  atomic v = &cell when op(at: v) {\n    set v^ = 1_u8;\n  }\n  return unit;\n}\n\n" ++
+    "fn main() -> result: unit pure waits {\n  let x = apply::<fn seen>();\n  return unit;\n}\n")
 
-/-- A guard that calls a formal. -/
-def guardedBy (formal actual guard : String) : SourceProgram := bundle
-  ("fn seen" ++ actual ++ " {\n  return True();\n}\n\nfn apply<fn op" ++ formal ++
-    ">() -> result: unit pure waits {\n  let held = decision_cell_new();\n  let cell = shared_new::<u8>(value: 0_u8);\n  atomic v = &cell when " ++ guard ++
-    " {\n    set v^ = 1_u8;\n  }\n  return unit;\n}\n\nfn main() -> result: unit pure waits {\n  let x = apply::<fn seen>();\n  return unit;\n}\n")
-
-def byCell : SourceProgram :=
-  guardedBy "(c: &DecisionCell) -> r: Bool reads(c)" "(k: &DecisionCell) -> r: Bool pure" "op(c: &held)"
-
-def byValue : SourceProgram := guardedBy "(n: u64) -> r: Bool pure" "(m: u64) -> r: Bool pure" "op(n: 1_u64)"
-
-/-- The guard calls each atomic statement is read with whose declaration reaches
-a one-word cell. -/
-def guardCalls (src : SourceProgram) : List (List String) :=
+/-- What is wrong with the guard of each atomic statement: what it writes, and
+how many of its calls are not repeatable. -/
+def guardFaults (src : SourceProgram) : List (List String × Nat) :=
   let b := builtOf given src
   let o := outerOf b
-  (atomicStmtsOf (rowInputs b o (selectedOf b)) b.source (contextTyping b)).map (·.guardCellCalls)
+  (atomicStmtsOf (rowInputs b o (selectedOf b)) b.source contextTyping).map fun a =>
+    (a.guardWrites, a.guardUnrepeatable.length)
 
-#eval context "a guard through a formal that takes a one-word cell" byCell ["SHARE-2"]
-#eval context "a guard through a formal that takes a number" byValue []
--- the call is named by the formal, which the bound function is not
-#guard (guardCalls byCell).map (·.length) == [1]
-#guard guardCalls byCell != [["seen"]]
-#guard guardCalls byValue == [[]]
+#eval context "a guard through a repeatable formal" (guardedBy " repeatable" " repeatable") []
+#eval context "a guard through a plain formal bound to a repeatable function" (guardedBy "" " repeatable") ["SHARE-2"]
+#eval context "a guard through a formal that writes" (guardedBy " repeatable" " repeatable" "writes(at)") ["SHARE-2"]
+#guard guardFaults (guardedBy " repeatable" " repeatable") == [([], 0)]
+#guard guardFaults (guardedBy "" " repeatable") == [([], 1)]
+#guard guardFaults (guardedBy " repeatable" " repeatable" "writes(at)") == [(["through v"], 0)]
+-- a formal that is repeatable needs a function that is [FN-4]
+#eval demand (if (refusedBy (guardedBy " repeatable" "")).contains "6 FN-4" then []
+  else [s!"a plain function for a repeatable formal: {refusedBy (guardedBy " repeatable" "")}\n"])
 
 /-- A shared object made through a formal. -/
 def making (type value : String) : SourceProgram :=

@@ -850,7 +850,7 @@ theorem propagates (h : Returns R src m prior s f st0 inputs strand fn pi rd fue
       intro _ _ _ eq
       cases eq
       exact does_outside fun owner => absurd owner forwarded_apart
-    refine does_expr_typed row.expressions row.ready row.at_ row.fn_ row.reads inside origin gives begun.along edge stood
+    refine does_expr_typed row.expressions row.ordinary row.ready row.at_ row.fn_ row.reads inside origin gives begun.along edge stood
       (fun _ t events p keys walk => (ref ⟨t, events, p, keys, walk⟩).elim) ?_
     intro o b out acc along _ stood says
     have typed := (row.expressions.values s f strand row.ready row.at_ fn row.fn_ _ _ _ _ _ row.reads e inside origin _ acts v
