@@ -16,12 +16,17 @@ release order. A missing resolution stays missing.
 namespace Kernel.Reader
 open Prelude
 
-def executionCode (R : Reader) (src : SourceProgram) (inv : Inventory)
+/-- Link the sites already selected by a reading, preserving its call targets
+and releases. The same operation serves an assembled reader and its projection. -/
+def linkSites (sites : SiteCode) (inv : Inventory)
     (apps : List Application) (inputs : Inputs) : Option LinkedSites := do
   let definitions ← sourceDefinitions inv inputs apps
-  let sites := R.code src
   let params := linkedParams sites.base.params (executionCells inv inputs) apps (definitions.map (·.fn)) []
   return { sites := { sites with base := { sites.base with params } }, definitions }
+
+def executionCode (R : Reader) (src : SourceProgram) (inv : Inventory)
+    (apps : List Application) (inputs : Inputs) : Option LinkedSites :=
+  linkSites (R.code src) inv apps inputs
 
 variable {R : Reader} {src : SourceProgram} {inv : Inventory} {apps : List Application}
   {inputs : Inputs} {c : LinkedSites}
@@ -33,7 +38,7 @@ theorem execution_parts (prepared : R.executionCode src inv apps inputs = some c
     ∀ caller token, c.sites.base.params.target caller token =
       ((R.params src).target caller token).bind
         (inheritedTarget (executionCells inv inputs) apps (c.definitions.map (·.fn))) := by
-  unfold executionCode at prepared
+  unfold executionCode linkSites at prepared
   obtain ⟨defs, linked, prepared⟩ := Option.bind_eq_some_iff.mp prepared
   cases Option.some.inj prepared
   exact ⟨linked, rfl, rfl, fun _ => rfl, fun _ _ => rfl⟩
@@ -99,7 +104,7 @@ theorem execution_available (prepared : R.executionCode src inv apps inputs = so
   have linked := (execution_parts prepared).1
   unfold sourceDefinitions at linked
   rw [linked] at phases
-  unfold executionCode sourceDefinitions
+  unfold executionCode linkSites sourceDefinitions
   cases h : linkDefinitions inv other apps suppliedPt resumePt with
   | none => rw [h] at phases; cases phases
   | some defs => exact ⟨_, rfl⟩

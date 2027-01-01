@@ -27,9 +27,8 @@ def invocationOf (id : String) (program : SourceProgram) (arrange : Conformance.
   IO.println s!"{id}: reading {read-start} ms, {selected.length} sites {chosen-read} ms, bodies {doneAt-chosen} ms"
   let apps := o.apps.map Prod.fst
   let prepare : Inputs → Except String LinkedSites := fun inputs => do
-    let some definitions := sourceDefinitions b.inv inputs apps | throw "not linked"
-    let params := linkedParams sites.base.params (executionCells b.inv inputs) apps (definitions.map (·.fn)) []
-    return { sites := { sites with base := { sites.base with params } }, definitions }
+    let some c := Reader.linkSites sites b.inv apps inputs | throw "not linked"
+    return c
   return ⟨id, b, prepare, arrange⟩
 
 def invocation := invocationOf "run-sysarg-count-and-get" program

@@ -4,9 +4,11 @@ import Fixtures.HostArguments
 namespace Kernel.ReadProgram.Fixtures.HostSamples
 open HostReplay
 
-private def check (inspect : HostReplay.Invocation → Frozen → IO Unit) (exe : String) (c : Conformance.Case) : IO Unit := do
+abbrev Prepare := String → SourceProgram → Conformance.Arrangement → IO HostReplay.Invocation
+
+private def check (prepare : Prepare) (inspect : HostReplay.Invocation → Frozen → IO Unit) (exe : String) (c : Conformance.Case) : IO Unit := do
   let source ← IO.FS.readFile s!"../{c.source}"
-  let inv ← HostArguments.invocationOf c.id (HostRunSource.fromCase source) (c.arrange.getD {})
+  let inv ← prepare c.id (HostRunSource.fromCase source) (c.arrange.getD {})
   let start ← IO.monoMsNow
   let record ← Native.run exe inv 10000
   let generated ← IO.monoMsNow
@@ -40,14 +42,18 @@ def withHost (useHost : String → IO Unit) : IO Unit := IO.FS.withTempDir fun d
   let exe := out / "lean-host"
   useHost exe.toString
 
-def samples (ids : List String)
+def samplesWith (prepare : Prepare) (ids : List String)
     (inspect : HostReplay.Invocation → Frozen → IO Unit := fun _ _ => pure ()) : IO Unit := withHost fun exe => do
   let cases ← IO.ofExcept (← Conformance.load)
   let mut errors := #[]
   for id in ids do
     let some c := cases.find? (·.id == id) | throw (IO.userError s!"missing {id}")
-    try check inspect exe c
+    try check prepare inspect exe c
     catch e => errors := errors.push s!"{id}: {e}"
   unless errors.isEmpty do throw (IO.userError (String.intercalate "\n" errors.toList))
+
+def samples (ids : List String)
+    (inspect : HostReplay.Invocation → Frozen → IO Unit := fun _ _ => pure ()) : IO Unit :=
+  samplesWith HostArguments.invocationOf ids inspect
 
 end Kernel.ReadProgram.Fixtures.HostSamples
