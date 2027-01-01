@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.ArrivalRows
 public import Whitefoot.OwnProofs.ExitHistory
+public import Whitefoot.OwnProofs.MemberReading
 public import Whitefoot.OwnProofs.TargetIdentities
 public import Whitefoot.OwnProofs.CaptureOther
 public import Whitefoot.OwnProofs.StepSharesWaits
@@ -534,7 +535,8 @@ theorem cleanupTurn {f owner : Frame P} {name : String} {head : Pending} {tail :
     (step : stepBy run.code run.env m s = some u) (due : y.pending = head :: tail)
     (present : owner ∈ y.frames) (act : owner.act = f.readAct)
     (top : ∀ k rest, y.frames = k :: rest → k.act = owner.act →
-      ∃ fn j (b : Body T) (a : AState T) t (h : Holder T), run.nodeOf k.point = some (fn, j) ∧ run.prog[fn]? = some b ∧
+      ∃ (fn j : Nat) (b : Body T) (a : AState T) (t : T) (h : Holder T),
+        run.nodeOf k.point = some (fn, j) ∧ run.prog[fn]? = some b ∧
         run.stateAt fn j = some a ∧ b.decl? name = some (t, .ref) ∧
         h ∈ a.holders ∧ h.invalid = none ∧ h.name = name) :
     BindingTurn run name m f u := by
@@ -845,6 +847,59 @@ theorem callerJoinTurn {run : SeqRun C P T} {m u : Machine P} {f k owner : Frame
   exact .inr (.inr (.inr ⟨s, y, look, empty, step, .inr ⟨reach, ids, p, k, rest, owner, mode, stack,
     present, act, fun eq => (apart eq).elim⟩⟩))
 
+private theorem belowSpeaker {k f h : Frame P} {fs rest : List (Frame P)}
+    (top : speakers (k :: fs) = h :: rest) (below : f ∈ rest) : f ∈ speakers fs := by
+  have shape : speakers (k :: fs) = match speakers fs with
+    | [] => [k]
+    | g :: gs => if k.act != k.readAct && k.readAct == g.readAct then k :: gs else k :: g :: gs := rfl
+  rw [shape] at top
+  cases e : speakers fs with
+  | nil =>
+    rw [e] at top
+    cases top
+    cases below
+  | cons g gs =>
+    rw [e] at top
+    split at top
+    · cases top
+      exact List.mem_cons_of_mem _ below
+    · cases top
+      exact below
+
+/-- A lower speaker may itself be an ordered member. Recover its
+actual owner from the lower stack before using activation uniqueness. -/
+theorem waitingTurns {run : SeqRun C P T} {m u : Machine P} {s : StrandId} {y : Strand P}
+    {f g h : Frame P} {rest : List (Frame P)} {next : Strand P}
+    (edge : Edge run.toRealized m f u g y next) (reach : run.Reached m)
+    (stood : InOrder.Stood run.nodeOf run.prog m)
+    (look : m.strand? s = some y) (step : stepBy run.code run.env m s = some u)
+    (top : speakers y.frames = h :: rest) (below : f ∈ rest)
+    (kind : y.pending ≠ [] ∨ (∃ ids p, y.mode = .joining ids [] p) ∨
+      ∃ o hd seen p, y.mode = .atomic o hd seen p) :
+    ∀ name, BindingTurn run name m f u := by
+  have stand := (stood y (List.mem_of_find?_eq_some look)).1
+  cases stack : y.frames with
+  | nil =>
+    rw [stack] at top
+    cases top
+  | cons k fs =>
+    rw [stack] at stand top
+    have lower := belowSpeaker top below
+    rw [InOrder.standing_speakers run.code stand.tail] at lower
+    obtain ⟨z, mem, rfl⟩ := List.mem_map.mp lower
+    obtain ⟨owner, caller, _, act⟩ := stand.tail.owners run.code z mem
+    have reads := act.symm.trans (InOrder.standing_original run.code stand.tail z mem).1
+    cases due : y.pending with
+    | cons head tail =>
+      obtain ⟨_, _, taken⟩ := stepBy_next step
+      exact callerCleanupTurn reach (stepStrand_next_shape taken).1 edge.reached look step due stack caller reads
+    | nil =>
+      rcases kind with pending | ⟨ids, p, mode⟩ | atomic
+      · exact (pending due).elim
+      · exact callerJoinTurn reach look due step mode stack caller reads edge.reached
+      · exact fun _ => .inr (.inr (.inr ⟨s, y, look, due, step, .inl atomic⟩))
+
+#print axioms waitingTurns
 #print axioms waitLandings
 #print axioms callerJoinTurn
 
