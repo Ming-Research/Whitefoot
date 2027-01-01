@@ -57,6 +57,16 @@ example (p : RPlace Ty) (range : p.formsRange = true) :
   simp only [tyAgrees, range, ↓reduceIte]
   exact ⟨rfl, rfl⟩
 
+/-- One captured KeySet operand cannot double as an integer offset. -/
+private def indexWith (t : Ty) : Bool :=
+  let src : RPlace Ty := ⟨.binding "r", [.deref]⟩
+  let b : Body Ty := { params := [("r", t, .ref)], offsets := #[some (src, .bare)] }
+  let array := Ty.prelude "Array" [Ty.u8] [.lit 4]
+  keysTyped input.cells b ⟨.binding "a", [.index array (.at 0)]⟩
+
+#guard indexWith Ty.u64
+#guard !indexWith (Ty.prelude "KeySet")
+
 /-- Selecting by a key set passes Entries, even when an ordinary run
 would have exactly the same element type. -/
 example (i : Sym) :
