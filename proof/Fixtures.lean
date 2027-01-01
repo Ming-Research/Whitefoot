@@ -718,6 +718,7 @@ import Fixtures.HostWritesPassed
 import Fixtures.FormedTypes
 import Fixtures.HandleTypes
 import Fixtures.FrozenContents
+import Fixtures.FrozenPremises
 import Fixtures.PassedOwnership
 import Fixtures.PassedReferences
 import Fixtures.PassedSignatures
