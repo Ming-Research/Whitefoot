@@ -155,18 +155,16 @@ def CalleeOrigin (b : Built) (u : Piece) (tree : Option Tree) (c : OuterCall) : 
     child? n "callee" = some callee ∧ callee.tokens.head? = some a ∧
     expanded ∈ (tree.map Tree.subtrees).getD [] ∧ expanded.prod = "callee" ∧
     expanded.tokens.head? = some t ∧ c.offset = t.start ∧
-    (b.spread.back t.start t.stop).2.1 = a.start
+    (b.spread.back t.start t.stop).2.1 = a.start ∧
+    linkedOffset b tree f d c.site = some c.offset
 
 private theorem from_offset {b : Built} {u : Piece} {tree : Option Tree} {c : OuterCall}
     {i m f d pt} {w : Modules.CallW}
     (inst : u.inst = some i) (defn : Modules.definitionOf b.parts.raw i.fn = some (m, f, d))
     (written : (pt,w) ∈ d.writtenCalls) (site : c.site = w.site) (caller : c.caller = u.name)
-    (found : let nodes := ((declarationNode b.parts.trees f d).map Tree.subtrees).getD []
-             let callees := (((tree.map Tree.subtrees).getD []).filter (·.prod == "callee")).filterMap fun n =>
-               n.tokens.head?.map fun t => ((b.spread.back t.start t.stop).2.1, t.start)
-             ((nodes.find? fun n => n.prod == "call" && nodeSpan f n == w.site).bind
-               (child? · "callee")).bind (fun n => n.tokens.head?.bind fun t => callees.lookup t.start) =
-                 some c.offset) : CalleeOrigin b u tree c := by
+    (found : linkedOffset b tree f d w.site = some c.offset) : CalleeOrigin b u tree c := by
+  have lookup : linkedOffset b tree f d c.site = some c.offset := by rw [site]; exact found
+  unfold linkedOffset at found
   dsimp only at found
   obtain ⟨callee, call, token⟩ := Option.bind_eq_some_iff.mp found
   obtain ⟨n, picked, child⟩ := Option.bind_eq_some_iff.mp call
@@ -175,7 +173,7 @@ private theorem from_offset {b : Built} {u : Piece} {tree : Option Tree} {c : Ou
   obtain ⟨mem, prod⟩ := List.mem_filter.mp selected
   obtain ⟨t, ht, eq⟩ := Option.map_eq_some_iff.mp pair
   exact ⟨i, m, f, d, pt, w, n, callee, a, t, expanded, inst, defn, written, site, caller,
-    picked, child, head, mem, eq_of_beq prod, ht, (Prod.mk.inj eq).2.symm, (Prod.mk.inj eq).1⟩
+    picked, child, head, mem, eq_of_beq prod, ht, (Prod.mk.inj eq).2.symm, (Prod.mk.inj eq).1, lookup⟩
 
 private theorem unit_origin {b : Built} {u : Piece} {tree : Option Tree} {c : OuterCall}
     (mem : .inl c ∈ unitCalls b u tree) : CalleeOrigin b u tree c := by
@@ -194,6 +192,15 @@ private theorem unit_origin {b : Built} {u : Piece} {tree : Option Tree} {c : Ou
     exact from_offset inst defn written rfl rfl (by assumption)
   all_goals cases got
 
+theorem outer_origin {b : Built} {c : OuterCall} (mem : c ∈ (outerOf b).calls) :
+    ∃ u tree, (u, tree) ∈ b.units ∧ CalleeOrigin b u tree c := by
+  unfold outerOf at mem
+  dsimp only at mem
+  obtain ⟨r, hr, key⟩ := List.mem_filterMap.mp mem
+  obtain ⟨⟨u,tree⟩, unit, inUnit⟩ := List.mem_flatMap.mp hr
+  cases r <;> cases key
+  exact ⟨u, tree, unit, unit_origin inUnit⟩
+
 /-- Trace the first linked row target to the written occurrence used to
 build its key. A skipped entry in the prefix need not have a linked name. -/
 theorem row_callee_origin {b : Built} {sel : Selected} {caller : String}
@@ -207,11 +214,7 @@ theorem row_callee_origin {b : Built} {sel : Selected} {caller : String}
       target.name = (match c.called with | .inl a => a.1.id | .inr h => h.name) := by
   obtain ⟨pre, c, post, eq, absent, same⟩ := linked_call_origin hit
   have mem : c ∈ (outerOf b).calls := by rw [eq]; simp
-  unfold outerOf at mem
-  dsimp only at mem
-  obtain ⟨r, hr, key⟩ := List.mem_filterMap.mp mem
-  obtain ⟨⟨u,tree⟩, unit, inUnit⟩ := List.mem_flatMap.mp hr
-  cases r <;> cases key
-  exact ⟨pre, _, post, u, tree, eq, absent, unit, unit_origin inUnit, same⟩
+  obtain ⟨u, tree, unit, original⟩ := outer_origin mem
+  exact ⟨pre, c, post, u, tree, eq, absent, unit, original, same⟩
 
 end Kernel.ReadProgram

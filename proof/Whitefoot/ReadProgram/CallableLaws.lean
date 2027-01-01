@@ -48,6 +48,26 @@ private theorem unitKeys (g : Given) (p : SourceProgram) :
   rw [h, unitsOf, List.filterMap_append, List.filterMap_eq_nil_iff.mpr (nominal_inst (b := b)), List.nil_append]
   exact (sub _).nodup (instances_nodup (g := g))
 
+/-- The instance key selects the entire numbered unit, including its
+optional tree. A nominal declaration cannot supply the key. -/
+theorem unit_key {g : Given} {p : SourceProgram} {u : Piece} {tree : Option Tree} {i : Inst}
+    (mem : (u, tree) ∈ (builtOf g p).units) (inst : u.inst = some i) :
+    u.name = (builtOf g p).parts.name i ∧
+      ((builtOf g p).units.find? fun x => x.1.inst == some i) = some (u, tree) := by
+  refine ⟨?_, uniqueFind (fun x : Piece × Option Tree => x.1.inst) _ (unitKeys g p) _ mem i inst⟩
+  let b := (builtOf g p).parts
+  change (u, tree) ∈ builtUnits (builtOf g p).spread (unitsOf b) at mem
+  obtain ⟨⟨k,v⟩, hv, eq⟩ := List.mem_map.mp mem
+  obtain ⟨rfl, _⟩ := Prod.mk.inj eq
+  have inside : v ∈ unitsOf b := indexed_second (unitsOf b) ▸ List.mem_map.mpr ⟨(k,v), hv, rfl⟩
+  rcases List.mem_append.mp inside with nominal | functions
+  · rw [nominal_inst _ nominal] at inst
+    contradiction
+  obtain ⟨j, _, unit⟩ := List.mem_filterMap.mp functions
+  obtain ⟨selected, name⟩ := function_inst unit
+  rw [Option.some.inj (inst.symm.trans selected)]
+  exact name
+
 /-- Follow the function key back through the numbered source units. -/
 theorem unitOf {g : Given} {p : SourceProgram} {t : Tree}
     (mem : t ∈ (builtOf g p).source.decls) (fn : t.prod = "fn_decl") :

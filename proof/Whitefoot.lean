@@ -3533,6 +3533,7 @@ public import Whitefoot.ReadProgram.CallFiles
 public import Whitefoot.ReadProgram.CallStages
 public import Whitefoot.ReadProgram.CallBoundary
 public import Whitefoot.ReadProgram.CallTokens
+public import Whitefoot.ReadProgram.CallKeys
 public import Whitefoot.ReadProgram.Apart
 public import Whitefoot.ReadProgram.ParallelAccess
 public import Whitefoot.ReadProgram.ParallelLaws
