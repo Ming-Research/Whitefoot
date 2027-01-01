@@ -211,8 +211,9 @@ theorem siteRow_reach {s : SourceSite} {pt : SourcePt} (homed : Homed T pt.insid
         · refine launch fun e he => ?_
           obtain ⟨p, hp, made⟩ := mapM_ok_from made e he
           exact member_within made homed (fun pi info => names f p pi found (.inl hp) info) saved
-    · exact readRefs_reach (fun refs => finishQuiet rfl rfl rfl trivial trivial) _ _ fun n hn =>
-        homed n (used f found n hn)
+    · refine readRefs_reach ?_ _ _ fun n hn => homed n (used f found n hn)
+      intro refs
+      exact finishQuiet rfl rfl rfl trivial trivial
   · split
     · rename_i pi first snd lower upper refs inside info enter role
       refine launch fun e he x hx => ?_
@@ -242,8 +243,9 @@ private theorem loopHeader_reach (S : Names T act N) {f : SourceFn} {pt : Source
     refine .read (S.own (loop_binder at_ clean)) fun i _ _ => .read (S.own (S.hidden _ _)) fun u _ _ => ?_
     split
     · split
-      · exact readRefs_reach (fun refs => finishQuiet rfl rfl rfl trivial trivial) _ _ fun n hn =>
-          S.own (used_names at_ info n hn)
+      · refine readRefs_reach ?_ _ _ fun n hn => S.own (used_names at_ info n hn)
+        intro refs
+        exact finishQuiet rfl rfl rfl trivial trivial
       · exact finishQuiet rfl rfl rfl trivial trivial
     · exact .outside _
 
@@ -383,7 +385,7 @@ theorem memberCallRow_reach {σ : StateSetting} {sp : SourceStateParams σ} {bou
           | leaf t => cases hk
           | node q ks => exact .kid hk (.refl _)
         unfold memberBindings
-        refine List.mem_map.mpr ⟨b, List.mem_eraseDups.mpr (List.mem_filterMap.mpr ⟨_, ?_, look⟩), rfl⟩
+        refine List.mem_map.mpr ⟨b, List.mem_eraseDups.mpr (List.mem_filterMap.mpr ⟨.node "pbase" [.leaf x], ?_, look⟩), rfl⟩
         exact (DeliveryProof.all_mem _ _ _ (RootTypes.root_of derived).small).mpr word
       · exact .outside _
   · exact .outside _

@@ -404,11 +404,11 @@ theorem Starts.kid (h : Starts N scope n) {k : Tree} (hk : k ∈ n.kids) : Start
   | leaf _ => cases hj
   | node _ _ => exact h _ hk x (.kid hj below) b found
 
-theorem Starts.some (h : Starts N scope n) {name : String} {ks : List Tree} (sub : ∀ k ∈ ks, k ∈ n.kids) :
+theorem Starts.subset (h : Starts N scope n) {name : String} {ks : List Tree} (sub : ∀ k ∈ ks, k ∈ n.kids) :
     Starts N scope (.node name ks) := fun k hk => h k (sub k hk)
 
 theorem Starts.shorter (h : Starts N scope n) {name : String} : Starts N scope (.node name n.kids.dropLast) :=
-  h.some fun _ hk => (List.dropLast_sublist _).subset hk
+  h.subset fun _ hk => (List.dropLast_sublist _).subset hk
 
 theorem Starts.run (h : Starts N scope p) {r : RunBorrow} (e : runBorrow? p = some r) :
     Starts N scope (r.holder.getD r.base) ∧ Starts N scope r.lo ∧ Starts N scope r.hi := by
@@ -863,7 +863,7 @@ private theorem reach_writeAll {writes : List (Place × Held)} {next : Row P}
 end Operands
 
 /-- The test read off a row that evaluates a guard. -/
-theorem rowTest_reach {row : Row Bool} (h : RowReach T (fun _ => True) fresh row) : TestReach T (rowTest row) := by
+theorem rowTest_reach {fresh : Bool} {row : Row Bool} (h : RowReach T (fun _ => True) fresh row) : TestReach T (rowTest row) := by
   induction h with
   | read at_ _ ih => exact .read at_ fun h hh => ih h hh fun _ _ _ => trivial
   | consume => exact .outside _
@@ -1287,13 +1287,13 @@ delivers to is named by `$init`. -/
 local macro "place_reach" S:term:max at_:term:max init:term:max : tactic => `(tactic|
   first
     | with_reducible assumption
-    | with_reducible exact Names.own $S (Names.hidden $S _ _)
-    | with_reducible exact Names.own $S (Names.displaced $S)
-    | with_reducible exact Names.own $S ($init (by assumption) _ _ (by assumption))
-    | exact Names.own $S (PointNames.here $at_ _ (by name_open))
-    | exact Names.own $S (PointNames.block $at_ _ _ (by name_open))
-    | exact Names.own $S (Names.hidden $S _ _)
-    | exact Names.own $S ($init (by assumption) _ _ (by assumption))
+    | with_reducible exact (Names.toBindings $S).own (Names.hidden $S _ _)
+    | with_reducible exact (Names.toBindings $S).own (Names.displaced $S)
+    | with_reducible exact (Names.toBindings $S).own ($init (by assumption) _ _ (by assumption))
+    | exact (Names.toBindings $S).own (PointNames.here $at_ _ (by name_open))
+    | exact (Names.toBindings $S).own (PointNames.block $at_ _ _ (by name_open))
+    | exact (Names.toBindings $S).own (Names.hidden $S _ _)
+    | exact (Names.toBindings $S).own ($init (by assumption) _ _ (by assumption))
     | assumption)
 
 /-- Close that a value a statement's row writes names places of `T`. -/

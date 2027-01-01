@@ -213,10 +213,10 @@ reference is bound in a binding, one bound in another activation's binding names
 places of that activation, a constant holds no handle, and the objects an atomic
 statement begins on are live and shared. -/
 theorem row_sources (straight : st.reach.redirect = [])
-    (reach : RowReach (Fit u f home (Took evs))
-      (ReadHandle (st := st) u (Fit u f home (Took evs)) (RowEvent.accesses evs)) true row)
-    (g : Grounds u f home (Took evs)) (ran : execRow st.reach row u.store [] = .ok t evs ctl)
-    (keeps : RoutesKept u st.id (Took evs) (RowEvent.accesses evs))
+    (reach : RowReach (Fit u f home (RowReaches.Took evs))
+      (ReadHandle (st := st) u (Fit u f home (RowReaches.Took evs)) (RowEvent.accesses evs)) true row)
+    (g : Grounds u f home (RowReaches.Took evs)) (ran : execRow st.reach row u.store [] = .ok t evs ctl)
+    (keeps : RoutesKept u st.id (RowReaches.Took evs) (RowEvent.accesses evs))
     (supplied : ctl.receivesValue env u f.origin = true)
     (handed : ∀ r ts b, RowEvent.refBind r ts b ∈ evs → ∃ a n, r = .binding a n ∧
       (a = f.act ∨ ∀ q ∈ ts ++ b.places, localB [u.store] a [] q = true))
@@ -232,15 +232,15 @@ theorem row_sources (straight : st.reach.redirect = [])
       · exact absurd no (by simp [RowEvent.accesses])
       · exact state_held root rfl (ok rfl)⟩)
     .refl (fun _ _ _ get => get) ran
-  have events : ∀ e ∈ evs, EventReach (Fit u f home (Took evs)) e := fun e he =>
+  have events : ∀ e ∈ evs, EventReach (Fit u f home (RowReaches.Took evs)) e := fun e he =>
     (events e he).resolve_left List.not_mem_nil
-  have fits : ∀ a ∈ RowEvent.accesses evs, Fit u f home (Took evs) a.place := by
+  have fits : ∀ a ∈ RowEvent.accesses evs, Fit u f home (RowReaches.Took evs) a.place := by
     intro a ha
     obtain ⟨e, he, is⟩ := List.mem_filterMap.mp ha
     cases e with
     | access b v => cases is; exact (events _ he).1
     | refBind => cases is
-  have picked : ∀ o, ReadHandle (st := st) u (Fit u f home (Took evs)) (RowEvent.accesses evs) o →
+  have picked : ∀ o, ReadHandle (st := st) u (Fit u f home (RowReaches.Took evs)) (RowEvent.accesses evs) o →
       SelectsHandle (FrozenBorrow.Order.Keeps u st.id) u.store st f (ReadIn (RowEvent.accesses evs)) o := by
     rintro o ⟨p, fit, read, get, held⟩
     have has : o ∈ (Held.owned (.handle o)).handleList := List.mem_cons_self
@@ -288,7 +288,7 @@ theorem row_sources (straight : st.reach.redirect = [])
           exact ((events _ he).2 p (List.mem_append.mp mem)).near
       · exact (control.places p hp).near
     · obtain ⟨v, hv, mem⟩ := List.mem_flatMap.mp hp
-      refine (args_sources (T := Fit u f home (Took evs)) (control.passes v hv) ?_ p mem).near
+      refine (args_sources (T := Fit u f home (RowReaches.Took evs)) (control.passes v hv) ?_ p mem).near
       intro a ha
       cases ctl with
       | call entry args dests resume =>
