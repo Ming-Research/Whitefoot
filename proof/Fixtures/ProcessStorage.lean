@@ -1,6 +1,7 @@
 import Fixtures.ProgramEntryPoints
 import Fixtures.TrustedStarts
 import Fixtures.EntryExhaustion
+import Whitefoot.ReadProgram.ReaderProof
 
 namespace ProgramReader.ProcessStorage
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures TrustedStarts
@@ -105,6 +106,16 @@ def observe (g : ReadProgram.Given) (p : SourceProgram) (hidden : Bool) :=
     ((a.layout p).supplied (a.entryFrame p start).point).isNone,
     EntryExhaustion.localRow a p start)
 
+-- Keep the reader projection fixed while transporting the code equality.
+attribute [local irreducible] ReadProgram.project
+
+private theorem reader_confined (g : ReadProgram.Given) (p : SourceProgram)
+    (ok : confinedCheck (project g p) = true) :
+    SuppliedConfined ((reader g p.stdRoot).code p) ((reader g p.stdRoot).functions p)
+      ((reader g p.stdRoot).layout p) := by
+  rw [actual_code]
+  exact confined (project g p) ok
+
 /-- The checks refer to one projection. This implication does not use
 compiled evaluation as a proof of either the checks or acceptance. -/
 theorem original_start (g : ReadProgram.Given) (p : SourceProgram) (hidden : Bool) (permits : HostPermits)
@@ -120,7 +131,7 @@ theorem original_start (g : ReadProgram.Given) (p : SourceProgram) (hidden : Boo
   simp only [observe, Prod.mk.injEq, Bool.and_eq_true] at ok
   obtain ⟨⟨storage, state⟩, bound, entry, ordinary, row⟩ := ok
   refine EntryExhaustion.original entry ?_
-    initial (confined r bound) (Option.isNone_iff_eq_none.mp ordinary) row
+    initial (reader_confined g p bound) (Option.isNone_iff_eq_none.mp ordinary) row
   obtain ⟨b, get, check⟩ := (Option.any_eq_true _ _).mp storage
   have body : ((reader g p.stdRoot).bodies p)[0]? = some b := get
   rw [body]
