@@ -946,7 +946,7 @@ theorem results_shape (caller : String) (ck : List Tree) :
       else match resolveCall prm src (.node "call" ck) with
         | .function name => (src.fn? name).map (·.results)
         | .external _ => (instanceAt prm caller (.node "call" ck)).bind fun t =>
-            (sp.declared t.name).map fun d => d.ctx.results.map (·.1)
+            (sp.declared t.name).map fun d => d.listNames
         | _ => none := by
   have own : callOf prm src (.node "expr" [.node "call" ck]) =
       if (hasLeaf ck "musttail" || hasLeaf ck "spawn") = true then none

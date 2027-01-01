@@ -36,6 +36,9 @@ structure DeclaredFn (σ : StateSetting) where
   contract : Contract
   resultTy : σ.Ty
   ctx : PlaceCtx σ.toRelSetting := {}
+  /-- Names in declaration order when the contract packs several results
+  into a single value. The contract still speaks of that value. -/
+  packedResults : Option (List String) := none
 
 /-- What the operation table (L5) says of an application a row's act makes:
 an occurrence of one of its value rows, which OP-17 judges under the
@@ -690,6 +693,38 @@ def declaredTail? {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams 
     some { callee := f.name, decl := d, args := names.zip operands, way := .body }
   else none
 
+/-- A result list reads the fields of the packed value in delivery order.
+An inconsistent layout supplies no bindings. -/
+def DeclaredFn.listNames {σ : StateSetting} (d : DeclaredFn σ) : List String :=
+  match d.packedResults with
+  | none => d.ctx.results.map (·.1)
+  | some names =>
+    if (List.range names.length).all fun i =>
+        ((names[i]?).bind fun r => (σ.field d.resultTy r).map Prod.fst) == some i
+    then names else []
+
+theorem DeclaredFn.listNames_ordered {σ : StateSetting} (d : DeclaredFn σ)
+    (old : d.listNames = d.ctx.results.map (·.1) →
+      ∀ (k : Nat) r, (d.ctx.results.map (·.1))[k]? = some r → (σ.field d.resultTy r).map Prod.fst = some k) :
+    ∀ (k : Nat) r, d.listNames[k]? = some r → (σ.field d.resultTy r).map Prod.fst = some k := by
+  unfold listNames at *
+  cases h : d.packedResults with
+  | none => exact old (by rw [h])
+  | some names =>
+    dsimp only
+    split
+    · rename_i ok
+      intro k r found
+      have lt : k < names.length := by
+        apply Nat.lt_of_not_ge
+        intro ge
+        rw [List.getElem?_eq_none ge] at found
+        contradiction
+      have checked := List.all_eq_true.mp ok k (List.mem_range.mpr lt)
+      rw [found] at checked
+      exact eq_of_beq checked
+    · simp
+
 /-- The names of the results of a call that a result list is bound from [FN-1]: as
 the source declares them, or as the declaration of a library or host function
 gives them. -/
@@ -698,7 +733,7 @@ def listResults {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ
   match callOf prm src e with
   | some (g, _) => some g.results
   | none => (instanceOf? prm src caller none e).bind fun (t, _) =>
-      (sp.declared t.name).map fun d => d.ctx.results.map (·.1)
+      (sp.declared t.name).map fun d => d.listNames
 
 /-- What the starting call an expression of the function `caller` is calls, with
 its named arguments: a function of the source, or the instance of a library

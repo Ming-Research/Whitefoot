@@ -119,6 +119,7 @@ def declaredOf (b : Built) (o : Outer) (σ : StateSetting) (toTy : MT → Option
   let contract ← c.contract b.parts σ.toRelSetting toTy
   let resultTy ← toTy (c.result b.parts).2
   return { params := contract.params, contract, resultTy
+           packedResults := if c.results.length == 1 then none else some (c.results.map Prod.fst)
            ctx := { params, written := (rowRegions b o .writes c.name).map (·.1), consts := b.constantNames
                     results := [(contract.result, resultTy)], supplied := !c.bodied } }
 

@@ -13,6 +13,30 @@ namespace StateReadingsTesting
 
 open Kernel
 
+/-! ## Multiple results of a library call -/
+
+/-- The contract names a single packed result. The tuple binds its fields
+in the order the library delivers them, even with different local names. -/
+private def deliveredNames (names : Option (List String)) : List String :=
+  let word := MT.owned (.int 64 false)
+  let rel : RelSetting := { firstCaseRelSetting with
+    field := fun _ f => match f with
+      | "outcome" => some (0, word)
+      | "next" => some (1, word)
+      | "count" => some (2, word)
+      | _ => none }
+  let σ : StateSetting := { firstCaseStateSetting with toRelSetting := rel }
+  let d : DeclaredFn σ := {
+    params := [], contract := { params := [], result := "packed", requires := [], ensures := [] }
+    resultTy := MT.owned exitStatusTy, ctx := { results := [("packed", MT.owned exitStatusTy)] }
+    packedResults := names }
+  d.listNames
+
+#guard deliveredNames none == ["packed"]
+#guard deliveredNames (some ["outcome", "next", "count"]) == ["outcome", "next", "count"]
+#guard (deliveredNames (some ["outcome", "count", "next"])).isEmpty
+#guard (deliveredNames (some ["outcome", "missing", "count"])).isEmpty
+
 /-! ## A postcondition no declaration writes -/
 
 /-- `0 == 1`. -/

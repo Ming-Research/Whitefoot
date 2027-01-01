@@ -693,7 +693,7 @@ theorem Here.resumed_list (h : Here R src m prior s f strand fn s0 st0 inputs)
   have decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name (.node "expr" [c]) = some dc := decl
   have cases_ : ∃ d, (R.stateParams src).declared t.name = some d ∧ dc.decl = d ∧ dc.way = .target t ∧
       listResults (R.params src) (R.stateParams src) (R.source src) fn.name (.node "expr" [c]) =
-        some (d.ctx.results.map (·.1)) := by
+        some d.listNames := by
     rcases DescribeProof.declared_cases decl with
       ⟨g, bs, d, called, declared, rfl⟩ | ⟨t', bs, d, called, inst', declared, rfl⟩ | ⟨_, _, _, _, _, no, _⟩
     · rw [callOf_instance called] at inst
@@ -761,8 +761,9 @@ theorem Here.resumed_list (h : Here R src m prior s f strand fn s0 st0 inputs)
       exact (Bool.and_eq_true_iff.1 held).2
     rw [point] at row begun ⊢
     exact tuple_after_takes row premises.validity kind form value passes find inst decl way results type
-      (fun long => results_in_order premises.reads h.mem h.stands back kind tuple find inst declared
-        (long.trans (List.length_map _))) free owned unnamed content typed spares fresh
+      (fun long => dc.decl.listNames_ordered fun old =>
+        results_in_order premises.reads h.mem h.stands back kind tuple find inst declared
+          (by rw [old, List.length_map] at long; exact long)) free owned unnamed content typed spares fresh
       begun
 
 end Reached
