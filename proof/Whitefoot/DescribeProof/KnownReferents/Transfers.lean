@@ -26,12 +26,13 @@ open StateProof.Extend hiding Plain
 variable {σ : StateSetting} {F : Fixes}
 
 theorem good_quiet (S : F.Sound) {st T : State σ} (g : Good F st) (q : Quiet st T)
-    (s : Stores (fun r => ¬ F.Whole r) st T) : Good F T := g.same S (same_quiet q) (s.clear g.clear)
+    (s : ∀ A, Stores A st T) : Good F T :=
+  g.same S (same_quiet q) ((s _).clear g.clear) ((s _).clear g.projects)
 
 /-- What `Good` says holds after the reads of measures. -/
 theorem good_measures (hl : StateLaws σ) (S : F.Sound) {st : State σ} (w : WF st) (g : Good F st) :
     WF st.readMeasures ∧ Good F st.readMeasures :=
-  ⟨(readMeasures_more hl w).wf, good_quiet S g (readMeasures_more hl w).quiet (stores_readMeasures st)⟩
+  ⟨(readMeasures_more hl w).wf, good_quiet S g (readMeasures_more hl w).quiet (fun _ => stores_readMeasures st)⟩
 
 theorem good_measured (hl : StateLaws σ) (S : F.Sound) {a b : State σ} (m : RootTypes.Measured a b) (w : WF a)
     (g : Good F a) : WF b ∧ Good F b :=
@@ -41,7 +42,7 @@ theorem good_invariant (hl : StateLaws σ) (S : F.Sound) (derives : State σ →
     (w : WF st) (g : Good F st) (inv : LocalInvariant) (site : String) :
     WF (st.localInvariant derives inv site) ∧ Good F (st.localInvariant derives inv site) :=
   have q := RootTypes.invariant_quiet hl derives w inv site
-  ⟨q.2, good_quiet S g q.1 (stores_invariant derives st inv site)⟩
+  ⟨q.2, good_quiet S g q.1 (fun _ => stores_invariant derives st inv site)⟩
 
 /-! ## A call's continuation -/
 
@@ -92,7 +93,7 @@ theorem good_call (hl : StateLaws σ) (S : F.Sound) {st : State σ} (w : WF st) 
     (hf : info.formedIn st = true) :
     WF (callContinuation σ st info) ∧ Good F (callContinuation σ st info) :=
   have same := call_same hl w g hf
-  ⟨same.1, g.same S same.2 ((stores_call st info).clear g.clear)⟩
+  ⟨same.1, g.same S same.2 ((stores_call st info).clear g.clear) ((stores_call st info).clear g.projects)⟩
 
 /-! ## A loop's header -/
 
@@ -125,7 +126,11 @@ theorem good_header (hl : StateLaws σ) (S : F.Sound) (derives : State σ → Ob
     (w : WF st) (g : Good F st) {h : HeaderInfo} (away : Avoids F h) {nexts : List (State σ)}
     (hf : h.formedIn st nexts = true) : WF (header σ derives st h) ∧ Good F (header σ derives st h) :=
   have same := header_same hl derives w away hf
-  ⟨same.1, g.same S same.2 ((stores_header derives st h away.targets).clear g.clear)⟩
+  have bases := headerBases_made w (headerOk_of hf)
+  have projected : Stores (Projects F) st (header σ derives st h) :=
+    stores_header_of derives st h fun _ _ l _ _ =>
+      (passedRun_of_known (F := F) bases.wf (bases.rooted.known.trans g.known) l.root).symm
+  ⟨same.1, g.same S same.2 ((stores_header derives st h away.targets).clear g.clear) (projected.clear g.projects)⟩
 
 /-! ## A join -/
 
@@ -201,7 +206,12 @@ theorem join_good (hl : StateLaws σ) (S : F.Sound) {j : String} {fork : State �
     exact (each first hfi).2.clear n (List.mem_of_mem_drop hn)
   have forkKnown : fork.known = F.known := (I.known first hfi).symm.trans (each first hfi).2.known
   have clear := clear_join j forked fun s hs => (each s hs).2.clear
-  refine ⟨⟨wJ, ?_, clear, fun r R ver hr hv => ?_, fun y hy => ?_, fun r ver hr hv => ?_,
+  have projects : AllTargets (Projects F) fork := by
+    intro n hn
+    rw [B.forkNodes first hfi] at hn
+    exact (each first hfi).2.projects n (List.mem_of_mem_drop hn)
+  have joined := clear_join j projects fun s hs => (each s hs).2.projects
+  refine ⟨⟨wJ, ?_, clear, joined, fun r R ver hr hv => ?_, fun y hy => ?_, fun r ver hr hv => ?_,
     fun r ver hr hv => (each first hfi).2.runs r ver hr (same r ver (.inr (.inr hr)) hv)⟩, first, hfi, kept, same⟩
   · exact G.known.trans (made.known.trans forkKnown)
   · obtain ⟨h1, h2⟩ := (each first hfi).2.held r R ver hr (same r ver (F.whole_of hr) hv)
@@ -287,7 +297,20 @@ theorem good_entry (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = tr
         · exact absurd (at_.1 ▸ hr) (E.apart _ hp rfl)
     subst same
     exact ⟨ty, isRef, hp⟩
-  refine ⟨q.2, q.1.known.trans E.known.symm, clear, fun r R ver hr hv => ?_, fun y hy => ?_, fun r ver hr hv => ?_,
+  have projects : AllTargets (Projects F) (stateAtEntry σ sig) := by
+    apply all_entry
+    rintro ⟨x, ty, isRef⟩ mem ref
+    change isRef = true at ref
+    subst isRef
+    have formal := (entry_formal hf mem).2
+    intro single
+    change none = F.passedRun (referentName x)
+    rw [passedRun_of_known w E.known.symm, State.projectionOf, formal]
+    change (((formalReads σ sig x).mode.map Capture.formal).getD .plain).isRun = false at single
+    cases mode : (formalReads σ sig x).mode with
+    | none => rfl
+    | some m => rw [mode] at single; cases single
+  refine ⟨q.2, q.1.known.trans E.known.symm, clear, projects, fun r R ver hr hv => ?_, fun y hy => ?_, fun r ver hr hv => ?_,
     fun r ver hr hv => ?_⟩
   · obtain ⟨ty, isRef, hp⟩ := param r ver (F.whole_of hr) hv
     rw [q.1.rootVer] at hv

@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.HeldReferences.Named
 public import Whitefoot.DescribeProof.HeldReferences.NumberAlias
+public import Whitefoot.DescribeProof.KnownReferents.Proved
 public import Whitefoot.DescribeProof.Expressions.RunOrigins
 public import Whitefoot.DescribeProof.Expressions.PlacePremises
 public import Whitefoot.DescribeProof.PassedParents
@@ -389,6 +390,8 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
     {name : String} {path : SPath}
     (formed : (Act.refPart name ref path tr).formedIn st = true)
     (nonempty : path ≠ []) (notCount : ty ≠ σ.int 64 false)
+    (projects : ∀ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = false →
+      t.projection = st.projectionOf t.root)
     {c : ArrivalAt σ} {inputs : SValuation → Prop} {w : SValuation}
     (fits : SelectedAt (st.perform (.refPart name ref path tr)) w ref (PartSourceFits st ref path tr))
     (made : FromAct st (.refPart name ref path tr) a c inputs w)
@@ -480,7 +483,8 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
   subst ver'
   cases cap : parent.capture with
   | plain =>
-    obtain ⟨own, suffix⟩ := fit.resolve_left (by rw [cap]; intro bad; cases bad)
+    have own := projects parent mem (by rw [cap]; rfl)
+    have suffix := fit.resolve_left (by rw [cap]; intro bad; cases bad)
     rw [cap] at eq
     dsimp only at eq
     subst eq
@@ -497,7 +501,8 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
       exact suffix base ty src refers
     exact (RunOrigins.select laws origin sel pathType).later after
   | element par below =>
-    obtain ⟨own, suffix⟩ := fit.resolve_left (by rw [cap]; intro bad; cases bad)
+    have own := projects parent mem (by rw [cap]; rfl)
+    have suffix := fit.resolve_left (by rw [cap]; intro bad; cases bad)
     rw [cap] at eq
     dsimp only at eq
     subst eq
@@ -632,6 +637,21 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop}
   {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
   {written : Tree → Tree}
+
+open KnownReferents in
+theorem OperandPremises.projects_at (given : OperandPremises env start received m prior s f K fn rd q written)
+    {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
+    {acts : List (Act (R.setting src))} (edge : OnEdge R src m prior s f acts st a inputs)
+    (ref : String) : ∀ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = false →
+      t.projection = st.projectionOf t.root := by
+  obtain ⟨_, _, h⟩ := given.premises
+  obtain ⟨S, _, pre, post, _, transfer, rfl, _⟩ := edge
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
+  obtain ⟨wf, good⟩ := good_along (G := sourceFixes (R.params src) (R.source src) (R.stateParams src))
+    h.accepts h.reads h.laws (source_sound h.accepts h.reads h.laws)
+    (source_walks R src h.accepts h.reads h.laws) hf _ S _ pre (acts ++ post) transfer
+    (RootTypes.named_fn given.fn_).symm (List.append_assoc _ _ _)
+  exact fun _ mem => good.projection wf mem
 
 theorem OperandPremises.run_operands_at (given : OperandPremises env start received m prior s f K fn rd q written)
     {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}

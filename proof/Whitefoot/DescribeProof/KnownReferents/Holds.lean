@@ -136,11 +136,21 @@ theorem NoRun.kept {st T : State σ} {ver : String} (h : NoRun st ver) (k : Node
   obtain ⟨x, ty, ts, fixed, off⟩ := h
   exact ⟨x, ty, ts, fixed.kept k, off⟩
 
+/-- The run a parameter was passed, by the root its binding refers to. -/
+def Fixes.passedRun (F : Fixes) (R : String) : Option String :=
+  (F.known.lookup R).bind fun d => d.mode.map fun _ => d.capture
+
+/-- A single-place target records its root's entry projection. A whole
+range parameter and a key selection need not record that projection. -/
+def Projects (F : Fixes) (t : RefTarget) : Prop :=
+  t.capture.isRun = false → t.projection = F.passedRun t.root
+
 /-- The state says of the bindings what the source does, and no reference is to
 one of them. -/
 structure Good (F : Fixes) (st : State σ) : Prop where
   known : st.known = F.known
   clear : Clear (fun r => ¬ F.Whole r) st
+  projects : AllTargets (Projects F) st
   held : ∀ r R ver, F.refers r R → st.rootVer r = some ver → F.version r ver ∧ Holds F st ver R
   passed : ∀ y, F.passed y → st.rootVer y = some (entryVerName y)
   parts : ∀ r ver, F.part r → st.rootVer r = some ver → F.version r ver ∧ NoRun st ver
@@ -161,8 +171,8 @@ theorem same_quiet {st T : State σ} (q : Quiet st T) : Same F st T :=
   ⟨q.adds.kept, q.known, fun r _ => q.rootVer r⟩
 
 theorem Good.same (S : F.Sound) {st T : State σ} (g : Good F st) (h : Same F st T)
-    (c : Clear (fun r => ¬ F.Whole r) T) : Good F T := by
-  refine ⟨h.known.trans g.known, c, fun r R ver hr hv => ?_, fun y hy => ?_, fun r ver hr hv => ?_,
+    (c : Clear (fun r => ¬ F.Whole r) T) (projects : AllTargets (Projects F) T) : Good F T := by
+  refine ⟨h.known.trans g.known, c, projects, fun r R ver hr hv => ?_, fun y hy => ?_, fun r ver hr hv => ?_,
     fun r ver hr hv => g.runs r ver hr ((h.roots r (.inr (.inr hr))).symm.trans hv)⟩
   · obtain ⟨h1, h2⟩ := g.held r R ver hr ((h.roots r (F.whole_of hr)).symm.trans hv)
     exact ⟨h1, h2.kept h.nodes⟩
@@ -189,6 +199,83 @@ theorem formal_known {st : State σ} (w : WF st) (R : String) : st.formal? R = s
       | nil => rw [e] at mem; cases mem
       | cons => rfl
     rw [some_, unnamed] <;> rfl
+
+theorem passedRun_of_known {st : State σ} (wf : WF st) (known : st.known = F.known) (R : String) : F.passedRun R = st.projectionOf R := by
+  unfold State.projectionOf
+  rw [formal_known wf, known]
+  unfold Fixes.passedRun
+  cases F.known.lookup R with
+  | none => rfl
+  | some d =>
+    show (d.mode.map fun _ => d.capture) = (do guard d.mode.isSome; return d.capture)
+    cases d.mode <;> rfl
+
+theorem passedRun_state {st : State σ} (wf : WF st) (g : Good F st) (R : String) :
+    F.passedRun R = st.projectionOf R := passedRun_of_known wf g.known R
+
+theorem Good.projection {st : State σ} (g : Good F st) (wf : WF st) {x : String} {t : RefTarget}
+    (mem : t ∈ st.targetsOf st.nodes.length x) (single : t.capture.isRun = false) :
+    t.projection = st.projectionOf t.root :=
+  (targetsVia_all g.projects (fun _ h _ => h) (fun _ => true) st.nodes.length x t mem single).trans
+    (passedRun_state wf g t.root)
+
+theorem Good.projected_act {st : State σ} (g : Good F st) (wf : WF st) (a : Act σ) :
+    AllTargets (Projects F) (st.perform a) := by
+  refine (stores_act_of a ?_).clear g.projects
+  intro fresh
+  have here := fun r => (passedRun_state wf g r).symm
+  cases a with
+  | form name root path ty extent =>
+    change Stores _ _ (st.formRef name root path ty extent)
+    unfold State.formRef
+    split
+    · dsimp only
+      split
+      · exact (stores_value _ _ _ _ fun _ hu => one_target hu (fun _ => here root)).trans
+          ((stores_readPlace _ _ _ _).trans ((stores_measureRead _ _ _ _).trans (stores_addFact _ _ _ _ _ _)))
+      · exact stores_value _ _ _ _ fun _ hu => one_target hu (fun _ => here root)
+    · exact .refl st
+  | formRange name len root path ty sel e =>
+    change Stores _ _ (st.formRange name len root path ty sel (st.canonTerm e))
+    unfold State.formRange
+    split
+    · exact .refl st
+    · dsimp only
+      exact (stores_value _ _ _ _ fun _ hu => one_target hu (fun _ => here root)).trans
+        ((stores_plainValue _ _ _ _).trans (stores_addFact _ _ _ _ _ _))
+  | refPart name ref path ty =>
+    change Stores _ _ (st.refPart name ref path ty)
+    unfold State.refPart
+    dsimp only
+    refine stores_value _ _ _ _ fun u hu => ?_
+    obtain ⟨t, mem, made⟩ := List.mem_filterMap.mp hu
+    unfold State.partTarget at made
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp made
+    have old := targetsVia_all g.projects (fun _ h _ => h) (fun _ => true) st.nodes.length ref t mem
+    cases cap : t.capture with
+    | plain | element => exact fun _ => old (by rw [cap]; rfl)
+    | _ => exact fun _ => here t.root
+  | entries name len map set ty e =>
+    change Stores _ _ (st.selectEntries name len map set ty (st.canonTerm e))
+    unfold State.selectEntries
+    dsimp only
+    refine (stores_value _ _ _ _ fun u hu => ?_).trans
+      ((stores_plainValue _ _ _ _).trans (stores_addFact _ _ _ _ _ _))
+    obtain ⟨_, _, made⟩ := List.mem_filterMap.mp hu
+    unfold State.entriesTarget at made
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp made
+    exact nofun
+  | slice name len ref mode lo hi ty e =>
+    change Stores _ _ (st.slice name len ref mode lo hi ty (st.canonTerm e))
+    unfold State.slice
+    dsimp only
+    refine (stores_value _ _ _ _ fun u hu => ?_).trans
+      ((stores_plainValue _ _ _ _).trans (stores_addFact _ _ _ _ _ _))
+    obtain ⟨_, _, made⟩ := List.mem_filterMap.mp hu
+    unfold State.sliceTarget at made
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp made
+    exact nofun
+  | _ => cases fresh
 
 /-- A binding whose referent the source fixes is no parameter's referent. -/
 theorem Fixes.Sound.formal_none (S : F.Sound) {st : State σ} (w : WF st) (g : Good F st) {y : String}
@@ -403,7 +490,7 @@ theorem calm_good (hl : StateLaws σ) (S : F.Sound) {st : State σ} (w : WF st) 
     (calm : Calm F a) (hf : a.formedIn st = true) : Good F (st.perform a) := by
   have clear := (stores_act g.clear a (calm_forms calm)).clear g.clear
   cases plain : Formed.lets a with
-  | false => exact g.same S (calm_same hl w g calm hf plain) clear
+  | false => exact g.same S (calm_same hl w g calm hf plain) clear (g.projected_act w a)
   | true =>
     obtain ⟨root, rfl⟩ : ∃ root, a = .leave root := by
       cases a <;> simp [Formed.lets] at plain ⊢
@@ -415,7 +502,7 @@ theorem calm_good (hl : StateLaws σ) (S : F.Sound) {st : State σ} (w : WF st) 
       have ne : r ≠ root := bne_iff_ne.1 (List.mem_filter.1 mem).2
       have same : (st.leave root).rootVer r = st.rootVer r := lookup_filter_ne root r ne st.roots
       exact same.symm.trans hv
-    refine ⟨(known_stays g away).trans g.known, clear, fun r R ver hr hv => ?_, fun y hy => ?_, fun r ver hr hv => ?_,
+    refine ⟨(known_stays g away).trans g.known, clear, g.projects, fun r R ver hr hv => ?_, fun y hy => ?_, fun r ver hr hv => ?_,
       fun r ver hr hv => g.runs r ver hr (old r ver hv)⟩
     · exact g.held r R ver hr (old r ver hv)
     · have ne : y ≠ root := fun e => off (e ▸ hy)
@@ -564,7 +651,8 @@ theorem declare_good (hl : StateLaws σ) {st : State σ} (w : WF st) (g : Good F
     intro r' ne
     unfold State.rootVer
     rw [roots, List.lookup_cons, beq_eq_false_iff_ne.2 ne, lookup_filter_ne r r' ne]
-  refine ⟨known.trans g.known, (stores_declare _ _ _ _ _).clear g.clear, fun r' R' ver' hr hv => ?_,
+  refine ⟨known.trans g.known, (stores_declare _ _ _ _ _).clear g.clear,
+    (stores_declare _ _ _ _ _).clear g.projects, fun r' R' ver' hr hv => ?_,
     fun y hy => ?_, fun r' ver' hr hv => ?_, fun r' ver' hr hv => ?_⟩
   · by_cases e : r' = r
     · subst e

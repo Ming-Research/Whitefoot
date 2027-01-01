@@ -23,20 +23,6 @@ open StateProof StateProof.Growing StateProof.ValueActs StateProof.Extend
 
 variable {σ : StateSetting} {F : Fixes} {types : String → σ.Ty → Prop} {st T : State σ}
 
-/-- The run a parameter was passed, by the root its binding refers to. -/
-def Fixes.passedRun (F : Fixes) (R : String) : Option String :=
-  (F.known.lookup R).bind fun d => d.mode.map fun _ => d.capture
-
-theorem passedRun_state (wf : WF st) (g : Good F st) (R : String) : F.passedRun R = st.projectionOf R := by
-  unfold State.projectionOf
-  rw [formal_known wf, g.known]
-  unfold Fixes.passedRun
-  cases F.known.lookup R with
-  | none => rfl
-  | some d =>
-    show (d.mode.map fun _ => d.capture) = (do guard d.mode.isSome; return d.capture)
-    cases d.mode <;> rfl
-
 /-- The target `t` is the number of the entries a reference to selected entries names. -/
 def CountTarget (st : State σ) (t : RefTarget) : Prop :=
   ∃ parent view, t.capture = .element parent [.field "len"] ∧ (st.tyOf parent).bind σ.referent = some view ∧

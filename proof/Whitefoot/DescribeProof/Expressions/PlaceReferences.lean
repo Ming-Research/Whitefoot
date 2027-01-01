@@ -362,7 +362,8 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
         rw [produced_targets (T := T) wf node.node] at single
         have notCount := RunOrigins.slice_not_count prem.laws formed member
           ((KnownReferents.FixedSource.part partOk).2 target single) typed
-        refine RunOrigins.projected_part prem.laws well partOk nonempty notCount atPart
+        refine RunOrigins.projected_part prem.laws well partOk nonempty notCount (given.projects_at earlier source)
+          atPart
           produced before value refersPart selected ?_
         intro z input cover valid places parentTarget _ current g rt baseTy sourceValue sourceTy refer picked
         obtain ⟨_, _, ready, _⟩ := given.run_operands_at earlier input cover

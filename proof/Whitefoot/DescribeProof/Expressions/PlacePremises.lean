@@ -326,12 +326,11 @@ def SelectedAt {σ : StateSetting} (T : State σ) (w : SValuation) (source : Str
   ∀ t, (T.targetsOf T.nodes.length source).filter (RefTarget.selected w (evalAll σ w T)) = [t] → P t
 
 /-- For a run the part check types the offset and suffix directly.
-A plain or element target extends an existing path. Its projection must
-agree with the root and the suffix must start at the source type. -/
+A plain or element target extends an existing path. The suffix
+must start at the source type. -/
 def PartSourceFits {σ : StateSetting} (S : State σ) (source : String) (path : SPath)
     (result : σ.Ty) (t : RefTarget) : Prop :=
   t.capture.isRun = true ∨
-    t.projection = S.projectionOf t.root ∧
     ∀ base ty, (S.tyOf (S.canon source)).bind σ.referent = some base →
       σ.referent result = some ty → pathTy σ base path = some ty
 
