@@ -276,7 +276,7 @@ def PlainSlice {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValu
     d.mode = none ∧ [] ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false)
 
 /-- Where a place below a reference is projected, its tags agree with those of the version
-of the selected target's root (#2259). `FormationInputs.partTags` says the same. -/
+of the selected target's root (#2471). `FormationInputs.partTags` says the same. -/
 def PartsTagged : Prop :=
   ∀ {name ref path tr later st a held}, OnEdge R src m prior s f (.refPart name ref path tr :: later) st a held →
     ∀ v, held v → CoversUnder (R.setting src) st a v → ∀ t ∈ st.targetsOf st.nodes.length ref,

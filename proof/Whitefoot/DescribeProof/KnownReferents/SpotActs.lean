@@ -180,7 +180,7 @@ theorem Reaches.made {b R v held : String} {front path : SPath} {pre as : List (
   · exact .whole refers named
   · have made := (SpotMade.copy (as := pre) (v := held) spot).later as
     rw [← List.append_cons] at made
-    exact .below made named
+    exact .further made named
 
 /-! ## The place the source finds -/
 

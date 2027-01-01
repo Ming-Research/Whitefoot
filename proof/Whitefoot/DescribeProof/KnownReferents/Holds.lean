@@ -1000,7 +1000,7 @@ inductive SpotMade (F : Fixes) : List (Act σ) → String → String → SPath �
   | copy {as : List (Act σ)} {v y R : String} {path : SPath} : F.spot y R path → SpotMade F (as ++ [.read v y []]) v R path
   | whole {pre post : List (Act σ)} {v x y R : String} {path : SPath} {ty : σ.Ty} : F.refers y R →
       (∀ i, SStep.index i ∉ path) → SpotMade F ((pre ++ .read x y [] :: post) ++ [.refPart v x path ty]) v R path
-  | below {as : List (Act σ)} {v x R : String} {front path : SPath} {ty : σ.Ty} : SpotMade F as x R front →
+  | further {as : List (Act σ)} {v x R : String} {front path : SPath} {ty : σ.Ty} : SpotMade F as x R front →
       (∀ i, SStep.index i ∉ path) → SpotMade F (as ++ [.refPart v x path ty]) v R (front ++ path)
 
 /-- Where the state says of the bindings what the source does at each act, the name refers to
@@ -1061,7 +1061,7 @@ theorem SpotMade.held (hl : StateLaws σ) (S : F.Sound) {as : List (Act σ)} {v 
     · refine .inr (number_below hl w' ⟨z', tz, us, canon', node', some_, fun u mem => Or.inl ?_⟩ (no_offset named) last)
       rw [(each u mem).2.2]
       exact run
-  | @below as v x R front path ty _ named ih =>
+  | @further as v x R front path ty _ named ih =>
     intro st good hf
     obtain ⟨f1, f2⟩ := RootTypes.formed_append hf
     rw [RootTypes.applyAll_append]
@@ -1125,7 +1125,7 @@ theorem SpotMade.kept {as : List (Act σ)} {v R : String} {path : SPath} (h : Sp
   | whole refers named =>
     rw [filter_last alike _ _ rfl, List.filter_append, List.filter_cons, alike _ rfl]
     exact .whole refers named
-  | below _ named ih => rw [filter_last alike _ _ rfl]; exact .below ih named
+  | further _ named ih => rw [filter_last alike _ _ rfl]; exact .further ih named
 
 /-- And those that give the run. -/
 theorem RunMade.kept {as : List (Act σ)} {v : String} (h : RunMade F as v) {keep : Act σ → Bool}

@@ -179,7 +179,8 @@ theorem join_good (hl : StateLaws σ) (S : F.Sound) {j : String} {fork : State �
         intro s hs v hv'
         rcases hr with ⟨R, hR⟩ | part | run
         · exact ((each s hs).2.held q.1 R v (e1 ▸ hR) hv').1
-        · exact ((each s hs).2.parts q.1 v (e1 ▸ part) hv').1
+        · obtain ⟨R, path, spot⟩ := part
+          exact ((each s hs).2.parts q.1 R path v (e1 ▸ spot) hv').1
         · exact (each s hs).2.runs q.1 v (e1 ▸ run) hv'
       obtain ⟨common, differ⟩ := List.mem_filter.1 hq
       obtain ⟨here, all⟩ := List.mem_filter.1 common
@@ -211,7 +212,7 @@ theorem join_good (hl : StateLaws σ) (S : F.Sound) {j : String} {fork : State �
     rw [B.forkNodes first hfi] at hn
     exact (each first hfi).2.projects n (List.mem_of_mem_drop hn)
   have joined := clear_join j projects fun s hs => (each s hs).2.projects
-  refine ⟨⟨wJ, ?_, clear, joined, fun r R ver hr hv => ?_, fun y hy => ?_, fun r ver hr hv => ?_,
+  refine ⟨⟨wJ, ?_, clear, joined, fun r R ver hr hv => ?_, fun y hy => ?_, fun r R path ver hr hv => ?_,
     fun r ver hr hv => (each first hfi).2.runs r ver hr (same r ver (.inr (.inr hr)) hv)⟩, first, hfi, kept, same⟩
   · exact G.known.trans (made.known.trans forkKnown)
   · obtain ⟨h1, h2⟩ := (each first hfi).2.held r R ver hr (same r ver (F.whole_of hr) hv)
@@ -233,7 +234,7 @@ theorem join_good (hl : StateLaws σ) (S : F.Sound) {j : String} {fork : State �
     cases hv : (join σ j fork inputs).rootVer y with
     | none => exact absurd ((congrFun G' y).symm.trans hv) there
     | some ver => exact (same y ver (S.whole y hy) hv).symm.trans at_
-  · obtain ⟨h1, h2⟩ := (each first hfi).2.parts r ver hr (same r ver (.inr (.inl hr)) hv)
+  · obtain ⟨h1, h2⟩ := (each first hfi).2.parts r R path ver hr (same r ver (.inr (.inl ⟨R, path, hr⟩)) hv)
     exact ⟨h1, h2.kept kept⟩
 
 theorem good_join (hl : StateLaws σ) (S : F.Sound) {j : String} {fork : State σ} {inputs : List (State σ)}
@@ -311,8 +312,8 @@ theorem good_entry (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = tr
     cases mode : (formalReads σ sig x).mode with
     | none => rfl
     | some m => rw [mode] at single; cases single
-  refine ⟨q.2, q.1.known.trans E.known.symm, clear, projects, fun r R ver hr hv => ?_, fun y hy => ?_, fun r ver hr hv => ?_,
-    fun r ver hr hv => ?_⟩
+  refine ⟨q.2, q.1.known.trans E.known.symm, clear, projects, fun r R ver hr hv => ?_, fun y hy => ?_,
+    fun r R path ver hr hv => ?_, fun r ver hr hv => ?_⟩
   · obtain ⟨ty, isRef, hp⟩ := param r ver (F.whole_of hr) hv
     rw [q.1.rootVer] at hv
     obtain ⟨isRef', whole, version⟩ := E.own _ hp R hr
@@ -348,8 +349,8 @@ theorem good_entry (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = tr
   · obtain ⟨ty, hp⟩ := E.passed y hy
     rw [q.1.rootVer]
     exact entryRoots_rootVer_param hf hp
-  · obtain ⟨_, _, hp⟩ := param r ver (.inr (.inl hr)) hv
-    exact absurd hr (E.part _ hp)
+  · obtain ⟨_, _, hp⟩ := param r ver (.inr (.inl ⟨R, path, hr⟩)) hv
+    exact absurd ⟨R, path, hr⟩ (E.part _ hp)
   · obtain ⟨_, _, hp⟩ := param r ver (.inr (.inr hr)) hv
     exact absurd hr (E.run _ hp)
 
@@ -359,14 +360,14 @@ theorem entry_no_run (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = 
   intro hv
   -- The same walk with no version at all for such a binding.
   let bare : Fixes :=
-    { refers := fun _ _ => False, part := fun _ => False, run := F.run, version := fun _ _ => False,
+    { refers := fun _ _ => False, spot := fun _ _ _ => False, run := F.run, version := fun _ _ => False,
       passed := fun _ => False, stays := F.stays, known := F.known }
   have E' : Enters bare sig :=
     ⟨E.known, fun _ _ _ h => h.elim, fun _ h => h.elim, fun p hp is whole => E.apart p hp is (by
-      rcases whole with ⟨_, h⟩ | h | h
+      rcases whole with ⟨_, h⟩ | ⟨_, _, h⟩ | h
       · exact h.elim
       · exact h.elim
-      · exact .inr (.inr h)), fun _ _ h => h, E.run⟩
+      · exact .inr (.inr h)), fun _ _ ⟨_, _, h⟩ => h, E.run⟩
   exact (good_entry hl hf E').2.runs r ver run hv
 
 end Kernel.DescribeProof.KnownReferents
