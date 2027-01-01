@@ -25,7 +25,7 @@ private def below (env : Environment) (root : Name) : NameMap Name := Id.run do
 private def changed : List Name :=
   [`Kernel.RelClause.reads, `Kernel.ReadUse.foot, `Kernel.Rel.comparedUses, `Kernel.Stated.comparedAfter,
    `Kernel.Stated.usesBefore, `Kernel.Term.tested, `Kernel.Lifted.reads, `Kernel.carriedReads,
-   `Kernel.FootRead.spares, `Kernel.sparedAlong, `Kernel.keepPosition, `Kernel.ReadUse.position,
+   `Kernel.FootRead.spares, `Kernel.sparedAlong, `Kernel.ReadUse.keepPosition, `Kernel.ReadUse.position,
    `Kernel.contractsCompared, `Kernel.CallViewsAgree, `Kernel.BoundaryRead,
    `Kernel.ReadProgram.Callable.boundary, `Kernel.ReadProgram.Built.contractSetting,
    `Kernel.ReadProgram.Ranges.Referent]
