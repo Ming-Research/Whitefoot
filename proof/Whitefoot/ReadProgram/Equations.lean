@@ -130,15 +130,20 @@ theorem pages : @PageTypes σ (pageOf I) := by
         exact part
 
 /-- The same map used by the header and separation readers. Repeated
-deliveries can give the same binding more than once. -/
+deliveries can give the same binding more than once. A root of no binding has
+the type of the constant it is of. -/
 def rootFor (f : SourceFn) (x : String) : Option MT :=
-  ((bindingTypes src p sp f).lookup x).join
+  match (bindingTypes src p sp f).lookup x with
+  | some t => t
+  | none => (constantOfRoot x).bind fun c => ((σ).constant c).map (·.1)
 
 /-- Local typing of the expanded functions. The constraints on a name are
 pairwise so the map does not depend on a particular delivery being first. -/
 structure LocalTypes (f : SourceFn) : Prop where
   complete : ∀ x ∈ bindingTypes src p sp f, x.2.isSome = true
   consistent : ∀ key a c, (key,a) ∈ bindingTypes src p sp f → (key,c) ∈ bindingTypes src p sp f → a = c
+  constants : ∀ c ∈ usedConstantNames σ p src f,
+    rootFor b o p I f (State.constRootName c) = ((σ).constant c).map (·.1)
   forms : ∀ x ∈ typedExprs f, ∀ t,
     fixedType p sp src (rootFor b o p I f) (pageOf I) f x.1 x.2 = some t →
     t.isSome = true ∧ (sp).exprTy f x.1 x.2 = t
@@ -164,12 +169,13 @@ theorem LocalTypes.binding {f : SourceFn} (h : LocalTypes b o p I f)
   refine ⟨t,ht,?_⟩
   unfold rootFor
   change ty = some t at ht
-  rw [hu, ← eq,ht]; rfl
+  rw [hu]
+  exact eq.symm.trans ht
 
 theorem LocalTypes.equations {f : SourceFn} (h : LocalTypes b o p I f) :
     AllGiven (typeEquations p sp src f (rootFor b o p I f) (pageOf I)) := by
   intro pair mem
-  rcases List.mem_append.mp mem with bind | fixed
+  rcases List.mem_append.mp mem with bind | rest
   · rcases List.mem_append.mp bind with param | let_
     · obtain ⟨⟨key,t,mode⟩,hm,rfl⟩ := List.mem_map.mp param
       exact h.binding b o p I (key := key) (ty := some t)
@@ -178,6 +184,11 @@ theorem LocalTypes.equations {f : SourceFn} (h : LocalTypes b o p I f) :
       obtain ⟨⟨key,t⟩,given_,rfl⟩ := List.mem_map.mp mem
       exact h.binding b o p I (key := key) (ty := t)
         (List.mem_append_right _ (List.mem_flatMap.mpr ⟨(pos,s),hm,given_⟩))
+  rcases List.mem_append.mp rest with constant | fixed
+  · obtain ⟨c,hc,rfl⟩ := List.mem_map.mp constant
+    obtain ⟨⟨t,w⟩,known⟩ := Option.isSome_iff_exists.mp (usesConstant_known (List.contains_iff_mem.mpr hc)).1
+    have typed : ((σ).constant c).map (·.1) = some t := by rw [known]; rfl
+    exact ⟨t,typed,(h.constants c hc).trans typed⟩
   · obtain ⟨⟨pos,e⟩,hm,eq⟩ := List.mem_filterMap.mp fixed
     obtain ⟨t,found,rfl⟩ := Option.map_eq_some_iff.mp eq
     obtain ⟨has,same⟩ := h.forms (pos,e) hm t found
@@ -190,11 +201,11 @@ theorem TypesRead.expressions (localTypes : ∀ f ∈ (src).fns, LocalTypes b o 
       @PageTypes σ page ∧ AllGiven (typeEquations p sp src f root page) :=
   ⟨rootFor b o p I f,pageOf I,pages I,(localTypes f hf).equations b o p I⟩
 
-/-- A selection starts at one introduction of its binding. The same
-proof covers parameter roots, let bindings and repeated deliveries. -/
+/-- A selection starts at the type of its root. The same proof covers
+parameter roots, let bindings, repeated deliveries and constants. -/
 def SelectionAt (f : SourceFn) (pos : SPos) (q : Tree) : Prop :=
   ∀ key held steps, placeBase? f pos q = some (key,held,steps) →
-    ∃ ty t, (key,some ty) ∈ bindingTypes src p sp f ∧ @startTy σ (some ty) held = some t ∧
+    ∃ ty t, rootFor b o p I f key = some ty ∧ @startTy σ (some ty) held = some t ∧
       StepsSelect p src σ t steps
 
 theorem PlacesRead.places (localTypes : ∀ f ∈ (src).fns, LocalTypes b o p I f)
@@ -206,9 +217,7 @@ theorem PlacesRead.places (localTypes : ∀ f ∈ (src).fns, LocalTypes b o p I 
   have local_ := localTypes f hf
   refine ⟨rootFor b o p I f,pageOf I,pages I,local_.equations b o p I,?_⟩
   intro x hx q form key held steps base
-  obtain ⟨ty,t,member,start,reads⟩ := selected f hf x hx q form key held steps base
-  obtain ⟨u,eq,root⟩ := local_.binding b o p I member
-  cases eq
+  obtain ⟨ty,t,root,start,reads⟩ := selected f hf x hx q form key held steps base
   refine ⟨t,?_,reads⟩
   unfold baseTy
   rw [root]

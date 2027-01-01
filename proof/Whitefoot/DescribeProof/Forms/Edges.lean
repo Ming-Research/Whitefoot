@@ -97,11 +97,7 @@ theorem binder_own (x : String) (pos : SPos) : referentBinding (binderName x pos
     unfold binderName
     rw [String.toList_append, eq, ← List.append_assoc, List.reverse_append]
     rfl
-  have off : constantOfRoot (binderName x pos) = none := by
-    refine constantOfRoot_last (front := (x ++ "@").toList ++ u) (last := ']') ?_ (by decide)
-    have back := congrArg List.reverse shape
-    rw [List.reverse_reverse, List.reverse_cons, List.reverse_reverse] at back
-    exact back
+  have off := RootTypes.binder_no_constant x pos
   unfold referentBinding
   rw [shape]
   exact off

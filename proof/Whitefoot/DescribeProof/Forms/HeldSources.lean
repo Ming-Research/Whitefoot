@@ -274,10 +274,8 @@ theorem held_typed (reads : StateReading src prm sp bound) (laws : StateLaws σ)
     have place : q = "place" := fit.self.2.1 rfl
     subst place
     refine ⟨rfl, bare, ?_⟩
-    obtain ⟨_, rd, _, _, ⟨_, _⟩, names, acts⟩ := acts_parts (prm := prm) (src := src) rfl (fun _ => rfl) gives x hx moved
-      (.node "place" (.node "pbase" [.leaf y] :: steps)) (by rw [shape]; exact List.mem_cons_self) rfl
-    obtain ⟨c, look, _⟩ := FormsProof.placeActs_rooted some_ owned bare acts
-    rw [names] at look
+    obtain ⟨c, look⟩ := (acts_parts (prm := prm) (src := src) rfl (fun _ => rfl) gives x hx moved).1 y.text
+      (by rw [text]; exact part)
     exact ⟨c, owner_ended moves one he ha part (by rw [← text]; exact look), look⟩
 
 end Reading

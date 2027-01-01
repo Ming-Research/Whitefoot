@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.AtomForms
+public import Whitefoot.DescribeProof.Expressions.Bases
 public import Whitefoot.DescribeProof.Expressions.LaterUses
 
 /-!

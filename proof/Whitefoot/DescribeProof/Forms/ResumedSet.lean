@@ -38,7 +38,7 @@ theorem Here.set_read (h : Here R src m prior s f strand fn s0 st0 inputs) (read
     {fuel : Nat} {written : Tree → Tree}
     (mem : (t, rd, fuel, f.point.pos, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) :
-    ∃ pm p e, SetRead (R.stateParams src) fn f.point.pos s0 t rd written pm p e ∧
+    ∃ pm p e, SetRead (R.params src) (R.source src) (R.stateParams src) fn f.point.pos s0 t rd written pm p e ∧
       ∀ k, written k = pm.written k := by
   unfold rowReads at mem
   rw [h.stands] at mem
@@ -67,7 +67,7 @@ theorem Here.target_fits (h : Here R src m prior s f strand fn s0 st0 inputs) (a
     (kind : s0.stmt.prod = "set_stmt")
     (update : updatedBy? (R.params src) (R.source src) fn.name (RootTypes.rowStmt fn f.point.pos s0) = none)
     {t p e : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {pm : PartMove}
-    (S : SetRead (R.stateParams src) fn f.point.pos s0 t rd written pm p e) :
+    (S : SetRead (R.params src) (R.source src) (R.stateParams src) fn f.point.pos s0 t rd written pm p e) :
     TargetFits st0 rd fuel f.point.pos p := by
   intro tag ws writes formed before act last
   rw [taken_name] at writes
@@ -99,7 +99,7 @@ theorem Here.target_fits (h : Here R src m prior s f strand fn s0 st0 inputs) (a
     decide
   have rooted : Rooted rd (nameTy (R.stateParams src) fn f.point.pos pm rootTy) st0 := by
     refine rooted_by (words reads h.mem) here (roots_typed reads h.mem map.toMapGiven wf typed) S.atoms
-      (fun _ free => nameTy_scope free) (fun x a held ver ty hv ht => ?_) S.names S.refers
+      (fun _ free => nameTy_scope free) (fun x a held ver ty hv ht => ?_) S.names S.refers S.constants
     exfalso
     have want := typed _ ty (rootTyOf_some hv ht)
     obtain ⟨i, at_⟩ := List.getElem?_of_mem (StateProof.mem_of_lookup _ held)

@@ -344,7 +344,7 @@ theorem length_evaluated (given : OperandPremises env start received m prior s f
       exact ite_eq_left ends
     rw [List.append_assoc] at edge
     have bound := withPlace_bound (prm := R.params src) (source := R.source src) (act := f.readAct) (pr := "place") (Q := Q)
-      scope fuel
+      (given.based.starts scope f.readAct) fuel
     rcases length with rfl | rfl
     · have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1) (.node "atom" [.node "place" ps]) :
           (Held → Row Q) → Row Q) = fun k => withPlace (R.params src) (R.source src) f.readAct rd.names fuel

@@ -133,38 +133,39 @@ theorem local_iff : LocalTypes b o p I f ↔
     change t = some a at ha
     exact ⟨by rw [ha]; rfl,ha.trans hb.symm⟩
   refine ⟨fun x hx => (binds x.1 x.2 hx).1,
-    fun k a c ha hc => (binds k a ha).2.trans (binds k c hc).2.symm,?_⟩
+    fun k a c ha hc => (binds k a ha).2.trans (binds k c hc).2.symm,?_,?_⟩
+  · intro c used
+    obtain ⟨t,ha,hb⟩ := h ((I.chapterSetting.constant c).map (·.1),root (State.constRootName c))
+      (List.mem_append_right _ (List.mem_append_left _ (List.mem_map.mpr ⟨c,used,rfl⟩)))
+    exact hb.trans ha.symm
   rintro ⟨i,e⟩ hx t ht
   have eq : (t,(sp).exprTy f i e) ∈ typeEquations p sp b.source f root (Laws.pageOf I) := by
-    refine List.mem_append_right _ (List.mem_filterMap.mpr ⟨(i,e),hx,?_⟩)
+    refine List.mem_append_right _ (List.mem_append_right _ (List.mem_filterMap.mpr ⟨(i,e),hx,?_⟩))
     exact Option.map_eq_some_iff.mpr ⟨t,ht,rfl⟩
   obtain ⟨a,ha,hb⟩ := h _ eq
   change t = some a at ha
   exact ⟨by rw [ha]; rfl,hb.trans ha.symm⟩
 
-theorem selection_iff (h : LocalTypes b o p I f) (pos : SPos) (q : Tree) :
+theorem selection_iff (pos : SPos) (q : Tree) :
     Laws.SelectionAt b o p I f pos q ↔
       @PlaceSelects I.chapterSetting p b.source f root pos q := by
   constructor
   · intro k name held steps eq
-    obtain ⟨ty,t,m,start,rest⟩ := k name held steps eq
-    obtain ⟨u,hu,found⟩ := h.binding b o p I m
-    cases hu
+    obtain ⟨ty,t,found,start,rest⟩ := k name held steps eq
     refine ⟨t,?_,rest⟩
     unfold baseTy
     rw [found]
     exact start
   · intro k name held steps eq
     obtain ⟨t,start,rest⟩ := k name held steps eq
-    unfold baseTy rootFor at start
-    cases get : (bindingTypes b.source p sp f).lookup name with
-    | none => cases held <;> simp [get] at start
-    | some a =>
-      cases a with
-      | none => cases held <;> simp [get] at start
-      | some ty =>
-        rw [get] at start
-        exact ⟨ty,t,ReadRecords.mem_of_lookup get,start,rest⟩
+    unfold baseTy at start
+    cases get : root name with
+    | none =>
+      rw [get] at start
+      cases held <;> cases start
+    | some ty =>
+      rw [get] at start
+      exact ⟨ty,t,get,start,rest⟩
 end Kernel.Review2427Again
 
 namespace Kernel.Review2427Again

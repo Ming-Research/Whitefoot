@@ -245,7 +245,7 @@ def EntriesForm : Prop :=
     (Q : Type) (E : Prop) (K : Walking (R.setting src) Q f.readAct E)
     (fn : SourceFn) (rd : ActReads (R.setting src)) (q : SPos) (written : Tree → Tree),
     OperandPremises env start received m prior s f K fn rd q written →
-    ∀ x r, List.lookup x rd.names = some r →
+    ∀ x r, rd.base x = some r →
     ∀ name ref step ty later st b held,
       K.Edge (.read ref r [] :: .refPart name ref [step] ty :: later) st b held →
       NamesPlaced rd.names f.readAct st b held →
@@ -678,7 +678,7 @@ def entriesRow (prm : RowParams) (source : Source) (act : ActId) (names : List (
 
 section Holder
 
-variable {t : Tok} {r pr : String}
+variable {t : Tok} {pr : String} {start : Place}
 
 theorem entriesRow_zero {holder : Tree} :
     (entriesRow prm source act names 0 holder : (Held → Row Q) → Row Q) =
@@ -687,19 +687,19 @@ theorem entriesRow_zero {holder : Tree} :
   unfold entriesRow
   rw [withPlace]
 
-theorem entriesRow_one (scope : List.lookup t.text names = some r) :
+theorem entriesRow_one (scope : Starts prm source act names t.text start) :
     (entriesRow prm source act names (0 + 1) (.node pr [.node "pbase" [.leaf t]]) : (Held → Row Q) → Row Q) =
       fun _ => .outside "a place nested deeper than its tokens" := by
   funext k
   unfold entriesRow
-  simp only [withPlace, Tree.kids, scope, withSteps]
+  exact (withPlace_steps (steps := []) rfl scope 0 _).trans (by rw [withSteps])
 
-theorem entriesRow_name (scope : List.lookup t.text names = some r) :
+theorem entriesRow_name (scope : Starts prm source act names t.text start) :
     (entriesRow prm source act names (fuel + 1 + 1) (.node pr [.node "pbase" [.leaf t]]) : (Held → Row Q) → Row Q) =
-      fun k => .read (Place.binding act r) (withEntriesLength fun word keys => k (.ref word keys)) := by
+      fun k => .read start (withEntriesLength fun word keys => k (.ref word keys)) := by
   funext k
   unfold entriesRow
-  rw [withPlace_name scope]
+  rw [withPlace_start scope]
 
 end Holder
 
@@ -796,7 +796,7 @@ and its acts read that binding and take one field step below what it holds. -/
 theorem entries_shape {base holder : Tree} {as : List (Act σ)} {at_ : PlaceAt}
     (found : placeActs rd name fuel p = some (as, at_)) {how : MeasureRead}
     (measure : measured? prm source p = some (base, how)) (held : referentHolder? base = some holder) :
-    ∃ (x : Tok) (r : String) (step : SStep), List.lookup x.text rd.names = some r ∧
+    ∃ (x : Tok) (r : String) (step : SStep), rd.base x.text = some r ∧
       holder = .node p.prod [.node "pbase" [.leaf x]] ∧ as = [.read (name ++ " reference") r []] ∧
       at_ = { root := rd.referent r, path := [step], through := some (name ++ " reference"), referent := rd.place r } ∧
       ∀ i, step ≠ .index i := by
@@ -941,10 +941,10 @@ theorem length_taken (entries : EntriesForm) (given : OperandPremises env start 
   | succ fuel =>
   cases fuel with
   | zero =>
-    rw [entriesRow_one scope]
+    rw [entriesRow_one (given.based.starts scope f.readAct)]
     exact .inr (.outside (by decide +kernel))
   | succ fuel =>
-  rw [entriesRow_name scope] at stands ⊢
+  rw [entriesRow_name (given.based.starts scope f.readAct)] at stands ⊢
   have edge_ : K.Edge ([.read (name ++ " reference") r []] ++
     .refPart name (name ++ " reference") [step] ty :: later) st b held := edge
   have along := (given.edge edge_).next
@@ -952,7 +952,7 @@ theorem length_taken (entries : EntriesForm) (given : OperandPremises env start 
   have formed : (Act.read (σ := R.setting src) (name ++ " reference") r []).formedIn st = true := by
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     exact formed.1
-  obtain ⟨own, _⟩ := along.named h.accepts h.reads h.laws given.fn_ listed scope
+  obtain ⟨own, _⟩ := along.based h.accepts h.reads h.laws given.based scope
   have captured : st.capturePath r [] = true := by
     have formed := formed
     simp only [Act.formedIn, Bool.and_eq_true] at formed
@@ -986,15 +986,16 @@ theorem length_taken (entries : EntriesForm) (given : OperandPremises env start 
   obtain ⟨map, es, ks, rfl⟩ := is
   have same := alike.leaf rfl
   subst same
-  rw [K.own] at there
+  rw [K.stays] at there valid
   obtain ⟨taken, holds⟩ := named_after (prior := held) (a := b) fun u ⟨v, before, first, _⟩ covers =>
-    whole_named h.laws wf formed own version covers (placed v before first _ _ scope) there
-      (valid r [] (K.own _) ⟨ver, StateProof.mem_of_lookup _ version⟩ (placed v before first _ _ scope))
+    have here := placed.base given.based before first scope
+    whole_named h.laws wf formed own version covers here there (given.base_valid along before scope here
+      fun below is => valid r below is ⟨ver, StateProof.mem_of_lookup _ version⟩)
   have roots := read_roots h.laws wf formed
   have after : K.Stands (k (.ref (map.below [Layout.lengths, es.length]) ks)) (acc ++ evs)
     (st.perform (.read (name ++ " reference") r [])) b := K.stands_kept next roots
   have ends : K.Ends (α := Held) b.store
-      (fun k => .read (Place.binding f.readAct r) (withEntriesLength fun word keys => k (.ref word keys)))
+      (fun k => .read (rootPlace f.readAct r) (withEntriesLength fun word keys => k (.ref word keys)))
       (.gives b.store evs (.ref (map.below [Layout.lengths, es.length]) ks)) := by
     have plain_ : (WalkEnd.gives b.store [] (Held.ref (map.below [Layout.lengths, es.length]) ks)).after evs =
         .gives b.store evs (.ref (map.below [Layout.lengths, es.length]) ks) := by

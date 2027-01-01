@@ -88,7 +88,7 @@ structure PlaceLinks : Prop where
   slots : SlotBounds r.input
   selected : ∀ f ∈ (src).fns, ∀ x ∈ typedExprs f, ∀ q, x.2 = placeExpr q →
     ∀ key held steps, placeBase? f x.1 q = some (key,held,steps) →
-      ∃ ty t, (key,some ty) ∈ bindingTypes src prm sp f ∧
+      ∃ ty t, rootFor r.built r.outer prm r.input f key = some ty ∧
         @startTy r.input.chapterSetting (some ty) held = some t ∧ Prefixes r t steps
   nodes : PropagationNodes r.built r.outer (selectedOf r.built) r.input r.calls
   constructions : ∀ f ∈ (src).fns, ∀ x ∈ typedExprs f, ∀ ck k names ty, x.2.kids = [.node "call" ck] →
@@ -139,8 +139,8 @@ theorem placesRead (read : readParallel g program = .ok r)
     PlacesRead.lists _ _ _ _ links.distinct (listDeclarations _ _ _ _ rfl links.lists),
     outcomesOfCalls read ok sites.nodes, other.releases, other.remains⟩
   · intro f hf x hx q form key held steps base
-    obtain ⟨ty,t,mem,start,walk⟩ := sites.selected f hf x hx q form key held steps base
-    exact ⟨ty,t,mem,start,prefixesSelect read sites.slots walk⟩
+    obtain ⟨ty,t,root,start,walk⟩ := sites.selected f hf x hx q form key held steps base
+    exact ⟨ty,t,root,start,prefixesSelect read sites.slots walk⟩
   obtain ⟨tc,h⟩ := releases read
   rw [h]
   exact PlacesRead.measures r.built r.outer

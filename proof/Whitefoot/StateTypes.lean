@@ -723,7 +723,7 @@ theorem TypesRead.parameter_place {src : Source} {prm : RowParams} {sp : SourceS
   have mem : (reachedTy pageTy (some ty) held path, sp.exprTy f pos (placeExpr (.node "place" ks))) ∈
       typeEquations prm sp src f rootTy pageTy := by
     unfold typeEquations
-    refine List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, hx, ?_⟩)
+    refine List.mem_append_right _ (List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, hx, ?_⟩))
     show (fixedType prm sp src rootTy pageTy f pos (placeExpr (.node "place" ks))).map _ = _
     rw [fixed]
     rfl

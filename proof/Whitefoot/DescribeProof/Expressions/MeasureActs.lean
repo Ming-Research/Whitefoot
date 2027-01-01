@@ -462,7 +462,7 @@ binding. -/
 theorem held_base {b : Tree} {fuel : Nat} {as : List (Act σ)} {at_ : PlaceAt} {ref : String}
     (found : placeActs rd name fuel b = some (as, at_)) (empty : at_.path = []) (through : at_.through = some ref)
     (borrow : runBorrow? b = none) :
-    ∃ x r t e, b.kids = [.node "pbase" [.leaf x], e] ∧ e.kids = [.leaf t] ∧ List.lookup x.text rd.names = some r ∧
+    ∃ x r t e, b.kids = [.node "pbase" [.leaf x], e] ∧ e.kids = [.leaf t] ∧ rd.base x.text = some r ∧
       as = [.read (name ++ " reference") r []] ∧ name ++ " reference" = ref := by
   cases fuel with
   | zero =>
@@ -552,17 +552,18 @@ theorem withAtom_entryCount (measure : measured? prm source (.node "place" ps) =
     rw [measure] <;> rfl
   · grind
 
-/-- A binding's name is where the binding is, whatever the fuel, or the walk stops for want
+/-- A name is where it starts, whatever the fuel, or the walk stops for want
 of it. -/
-theorem withPlace_bound {t : Tok} {r pr : String} (scope : List.lookup t.text names = some r) (fuel : Nat) :
+theorem withPlace_bound {t : Tok} {pr : String} {start : Place} (scope : Starts prm source act names t.text start)
+    (fuel : Nat) :
     (withPlace prm source act names fuel (.node pr [.node "pbase" [.leaf t]]) : (KeyedPlace → Row Q) → Row Q) =
         (fun _ => .outside "a place nested deeper than its tokens") ∨
       (withPlace prm source act names fuel (.node pr [.node "pbase" [.leaf t]]) : (KeyedPlace → Row Q) → Row Q) =
-        fun k => k { place := Place.binding act r } := by
+        fun k => k { place := start } := by
   match fuel with
   | 0 => exact .inl (funext fun k => withPlace_zero _ k)
   | 1 => exact .inl (funext fun k => (withPlace_steps (steps := []) rfl scope 0 k).trans (by rw [withSteps]))
-  | fuel + 2 => exact .inr (funext fun k => withPlace_name scope k)
+  | fuel + 2 => exact .inr (funext fun k => withPlace_start scope fuel k)
 
 end Walks
 

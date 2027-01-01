@@ -101,7 +101,14 @@ theorem RowRead.scrutinee (r : RowRead sp fn pos s0 pm s rd written) (reads : St
 measures as the reading does. -/
 theorem reads_own (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns) {pt : SourcePt} {fuel : Nat}
     (mem : (s, rd, fuel, pt.pos, written) ∈ rowReads prm sp src fn pt) :
-    rd.measure = measured? prm src ∧ ∀ x b, rd.names.lookup x = some b → referentBinding b = none := by
+    rd.measure = measured? prm src ∧ ∀ x b, rd.base x = some b → ∀ y, b ≠ referentName y := by
+  suffices own : rd.measure = measured? prm src ∧ ∀ x b, rd.names.lookup x = some b → referentBinding b = none by
+    refine ⟨own.1, fun x b base y is => ?_⟩
+    subst is
+    have off := constantOfRoot_referentName y
+    have named := own.2 x _ (ActReads.base_own base off)
+    rw [referentBinding_referentName] at named
+    cases named
   have scope : ∀ x b, (scopeAt fn pt.pos).lookup x = some b → referentBinding b = none := fun x b look =>
     (scopeAt_own (params_own reads hf) pt.pos (x, b) (StateProof.mem_of_lookup _ look)).1
   unfold rowReads at mem
@@ -132,7 +139,7 @@ theorem reads_own (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns) 
 /-- The acts of a binding on its own are none, and it is a root by its name. -/
 theorem binding_place {tag : String} {near : Nat} {x : Tok} {acts : List (Act σ)} {q : PlaceAt}
     (place : placeActs rd tag near (.node "place" [.node "pbase" [.leaf x]]) = some (acts, q)) :
-    acts = [] ∧ ∃ b, q.root = some b ∧ rd.names.lookup x.text = some b := by
+    acts = [] ∧ ∃ b, q.root = some b ∧ rd.base x.text = some b := by
   cases near with
   | zero => simp [placeActs] at place
   | succ n =>

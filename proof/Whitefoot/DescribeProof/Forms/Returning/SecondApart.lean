@@ -83,7 +83,7 @@ theorem Here.held_place_named (h : Here R src m prior s f strand fn s0 st0 input
     rcases names.same with H | gone
     · exact second_rooted reads h.mem map here wf wanted mem H
     refine rooted_by (words reads h.mem) here (roots_typed reads h.mem map.toMapGiven wf wanted)
-      names.atoms (fun _ free => nameTy_scope free) ?_ (fun _ => rfl) rfl
+      names.atoms (fun _ free => nameTy_scope free) ?_ (fun _ => rfl) rfl rfl
     intro x a ha ver ty hv _
     rw [gone (x, a) (StateProof.mem_of_lookup _ ha)] at hv
     cases hv
@@ -172,7 +172,7 @@ theorem Here.second_apart (h : Here R src m prior s f strand fn s0 st0 inputs)
     obtain ⟨_, look⟩ := direct_root gives direct at_
     exact ((states_referents premises.laws (acceptedCodeFormed R src premises.accepts premises.reads)
       (Formed.accepted_wellFormed R src premises.accepts premises.reads premises.laws) _ _ h.state).acts
-        premises.laws wf formed).own ((reads_own premises.reads h.mem row.reads).2 _ _ look)
+        premises.laws wf formed).plain ((reads_own premises.reads h.mem row.reads).2 _ _ look)
 
 /-- The held place is consumed before the bindings leave. The rewritten
 edge goes to the same successor as the source let. -/

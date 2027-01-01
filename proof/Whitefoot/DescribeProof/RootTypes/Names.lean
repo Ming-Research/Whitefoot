@@ -193,6 +193,7 @@ values do. -/
 structure Words (f : SourceFn) : Prop where
   refs : ∀ x ∈ f.refParams, x.toList.head? ≠ some '#'
   body : ∀ s ∈ f.body, Each Fit s
+  params : ∀ x ∈ f.refParams, x ∈ f.params
 
 theorem first_word {ks : List Tree} {t : Tok} (h : firstLeaf? ks = some t) : Tree.leaf t ∈ ks := by
   unfold firstLeaf? at h
@@ -203,7 +204,14 @@ theorem first_word {ks : List Tree} {t : Tok} (h : firstLeaf? ks = some t) : Tre
 
 theorem words {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) : Words f := by
-  refine ⟨?_, fun s hs => (body_derived reads hf s hs).imp fun _ h => h.fit⟩
+  refine ⟨?_, fun s hs => (body_derived reads hf s hs).imp fun _ h => h.fit, ?_⟩
+  rotate_left
+  · obtain ⟨d, rfl, _⟩ := decl_derived reads hf
+    intro x h
+    obtain ⟨p, hp, h⟩ := List.mem_filterMap.1 h
+    split at h
+    · exact List.mem_filterMap.2 ⟨p, hp, h⟩
+    · cases h
   obtain ⟨d, rfl, derived⟩ := decl_derived reads hf
   have fit : Each Fit d := derived.imp fun _ h => h.fit
   intro x hx
@@ -389,6 +397,63 @@ theorem held_referent (W : Words f) {r : String} (hr : r.toList.head? = some '#'
   unfold referentAt referentPlaceAt
   rw [within] <;> rfl
 
+/-- A binding's root ends with its position, so it is no constant's. -/
+theorem binder_no_constant (x : String) (pos : SPos) : constantOfRoot (binderName x pos) = none := by
+  obtain ⟨u, eq⟩ := position_closed pos
+  refine constantOfRoot_last (front := (x ++ "@").toList ++ u) (last := ']') ?_ (by decide)
+  unfold binderName
+  rw [String.toList_append, eq, List.append_assoc]
+
+theorem binder_not_constant {x c : String} {pos : SPos} (same : binderName x pos = State.constRootName c) : False := by
+  have off := binder_no_constant x pos
+  rw [same, constantOfRoot_name] at off
+  cases off
+
+/-- The code knows no referent of a constant's root that no binding has. -/
+theorem constant_referent (W : Words f) {c : String} (free : State.constRootName c ∉ bindingRoots f) :
+    referentAt f q (State.constRootName c) = none := by
+  have source : ∀ positions, referenceSource f positions (State.constRootName c) = none := by
+    intro positions
+    cases h : referenceSource f positions (State.constRootName c) with
+    | none => rfl
+    | some v =>
+      obtain ⟨at_, p, payload⟩ := v
+      obtain ⟨_, s, hs, h⟩ := source_of h
+      rcases h with ⟨⟨_, w, x, rest, _, _, _, hk, same, _⟩, _⟩ | ⟨_, k, a, _, _, b, _, _, ha, _, hb, same, _⟩
+      · exact (binder_not_constant same).elim
+      · exact (binder_not_constant same).elim
+  have static_ : (staticRefs f q).lookup (State.constRootName c) = none := by
+    cases h : (staticRefs f q).lookup (State.constRootName c) with
+    | none => rfl
+    | some u =>
+      have mem := StateProof.mem_of_lookup _ h
+      unfold staticRefs at mem
+      rcases List.mem_append.1 mem with mem | mem
+      · obtain ⟨x, hx, e⟩ := List.mem_map.1 mem
+        have same := (Prod.mk.inj e).1
+        exact absurd (List.mem_append_left _ (same ▸ W.params x hx)) free
+      · obtain ⟨at_, _, mem⟩ := List.mem_flatMap.1 mem
+        split at mem
+        · split at mem
+          · obtain ⟨⟨x, t⟩, _, e⟩ := List.mem_map.1 mem
+            exact (binder_not_constant (Prod.mk.inj e).1).elim
+          · cases mem
+        · cases mem
+  have within : ∀ n, referentWithin f (fnPositions f) n q (State.constRootName c) = none := by
+    intro n
+    cases n with
+    | zero => rfl
+    | succ n =>
+      unfold referentWithin
+      rw [static_, source]
+      cases rebindsRoot f (fnPositions f) (State.constRootName c) <;> rfl
+  unfold referentAt referentPlaceAt
+  rw [within] <;> rfl
+
+theorem constant_free {σ : StateSetting} {prm : RowParams} {src : Source} {c : String}
+    (used : usesConstant σ prm src f c = true) : State.constRootName c ∉ bindingRoots f :=
+  of_decide_eq_true (usesConstant_known used).2.1
+
 /-! ## The walks -/
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
@@ -438,12 +503,33 @@ binding's or its referent's by the source, and a slot's where it has a
 version. -/
 theorem rooted_by (W : Words f) (here : q ∈ fnPositions f) {phase : Nat}
     (roots : RootsTyped prm sp src f rootTy q phase st) (atoms : HeldAtoms m.held) {B : String → Option σ.Ty}
-    (free : ∀ x, m.held.lookup x = none → B x = ((scopeAt f q).lookup x).bind rootTy)
+    (free : ∀ x, m.held.lookup x = none → B x = rootTy (sourceRoot f q x))
     (slots : ∀ x a, m.held.lookup x = some a → ∀ ver ty, st.rootVer (binderName x q) = some ver →
       st.tyOf ver = some ty → B x = some ty)
-    (names : ∀ x, rd.names.lookup x = (m.names q ++ scopeAt f q).lookup x) (refers : rd.referent = referentAt f q) :
-    Rooted rd B st := by
-  intro x r hx
+    (names : ∀ x, rd.names.lookup x = (m.names q ++ scopeAt f q).lookup x) (refers : rd.referent = referentAt f q)
+    (constants : rd.constant = usesConstant σ prm src f) : Rooted rd B st := by
+  intro x r base
+  rcases ActReads.base_cases base with hx | ⟨none_, used, rfl⟩
+  rotate_left
+  · rw [constants] at used
+    have apart := constant_free used
+    rw [names, lookup_append] at none_
+    unfold PartMove.names at none_
+    rw [lookup_names] at none_
+    cases held : m.held.lookup x with
+    | some a =>
+      rw [held] at none_
+      cases none_
+    | none =>
+      rw [held] at none_
+      have none_ : (scopeAt f q).lookup x = none := none_
+      rw [free x held, sourceRoot_constant none_]
+      refine ⟨fun ty ht => ?_, fun u hu => ?_⟩
+      · obtain ⟨ver, hv, ht⟩ := rootTyOf_ver ht
+        rw [← roots.constants x used ver hv]
+        exact ht
+      · rw [refers, constant_referent W apart] at hu
+        cases hu
   rw [names, lookup_append] at hx
   unfold PartMove.names at hx
   rw [lookup_names] at hx
@@ -473,7 +559,7 @@ theorem rooted_by (W : Words f) (here : q ∈ fnPositions f) {phase : Nat}
     rw [held] at hx
     have hx : (scopeAt f q).lookup x = some r := hx
     have bound := scope_root here hx
-    rw [free x held, hx, Option.bind_some]
+    rw [free x held, sourceRoot_scope hx]
     refine ⟨fun ty ht => ?_, fun u hu ty ht => ?_⟩
     · obtain ⟨ver, hv, ht⟩ := rootTyOf_ver ht
       rw [← roots.bindings r bound ver hv]
@@ -488,9 +574,10 @@ trees, have the types of the names. -/
 theorem rooted_names (W : Words f) (here : q ∈ fnPositions f) {phase : Nat}
     (roots : RootsTyped prm sp src f rootTy q phase st) (H : HeldRead prm sp src f q m)
     (is : m ∈ heldMoves prm src f q phase ∨ m.held = [])
-    (names : ∀ x, rd.names.lookup x = (m.names q ++ scopeAt f q).lookup x) (refers : rd.referent = referentAt f q) :
-    Rooted rd (nameTy sp f q m rootTy) st := by
+    (names : ∀ x, rd.names.lookup x = (m.names q ++ scopeAt f q).lookup x) (refers : rd.referent = referentAt f q)
+    (constants : rd.constant = usesConstant σ prm src f) : Rooted rd (nameTy sp f q m rootTy) st := by
   refine rooted_by W here roots H.atoms (fun _ h => nameTy_scope h) (fun x a held ver ty hv ht => ?_) names refers
+    constants
   have mem : (x, a) ∈ m.held := StateProof.mem_of_lookup _ held
   have of : nameTy sp f q m rootTy x = operandTy sp f q (heldAtom a) := by
     unfold nameTy
@@ -528,13 +615,34 @@ theorem guard_scope {s : Tree} (hs : stmtAt f.body pos = some s) (is : s.stmt.pr
   unfold scopeAt
   rw [scope_inner pos f.body [] _ hs hb] <;> rfl
 
-theorem rooted_guard (here : pos ∈ fnPositions f) {phase : Nat} (roots : RootsTyped prm sp src f rootTy pos phase st)
+theorem rooted_guard (W : Words f) (here : pos ∈ fnPositions f) {phase : Nat} (roots : RootsTyped prm sp src f rootTy pos phase st)
     {s : Tree} (hs : stmtAt f.body pos = some s) (is : s.stmt.prod = "atomic_stmt") (none_ : m.held = [])
     (names : rd.names = boundIn s.stmt 0 (pos ++ [0]) ++ scopeAt f pos)
     (refers : rd.referent = fun r => if (boundIn s.stmt 0 (pos ++ [0])).any (·.2 == r) then
-      some (referentName r) else referentAt f pos r) :
+      some (referentName r) else referentAt f pos r)
+    (constants : rd.constant = usesConstant σ prm src f) :
     Rooted rd (nameTy sp f (pos ++ [0, 0]) m rootTy) st := by
-  intro y r hy
+  intro y r base
+  rcases ActReads.base_cases base with hy | ⟨none_, used, rfl⟩
+  rotate_left
+  · rw [constants] at used
+    have apart := constant_free used
+    rw [names] at none_
+    rw [nameTy_scope (by rw [none_]; rfl), sourceRoot_constant (by rw [guard_scope hs is]; exact none_), refers]
+    refine ⟨fun ty ht => ?_, fun u hu => ?_⟩
+    · obtain ⟨ver, hv, ht⟩ := rootTyOf_ver ht
+      rw [← roots.constants y used ver hv]
+      exact ht
+    · dsimp only at hu
+      split at hu
+      · next has =>
+        obtain ⟨e, mem, same⟩ := List.any_eq_true.1 has
+        unfold boundIn at mem
+        obtain ⟨x, _, shape⟩ := List.mem_map.1 mem
+        rw [← (Prod.mk.inj shape).2] at same
+        exact (binder_not_constant (eq_of_beq same)).elim
+      · rw [constant_referent W apart] at hu
+        cases hu
   rw [names] at hy
   have bound : r ∈ bindingRoots f := by
     rw [lookup_append] at hy
@@ -553,7 +661,7 @@ theorem rooted_guard (here : pos ∈ fnPositions f) {phase : Nat} (roots : Roots
     | none =>
       rw [e] at hy
       exact scope_root here hy
-  rw [nameTy_scope (by rw [none_]; rfl), guard_scope hs is, hy, Option.bind_some, refers]
+  rw [nameTy_scope (by rw [none_]; rfl), sourceRoot_scope (by rw [guard_scope hs is]; exact hy), refers]
   refine ⟨fun ty ht => ?_, fun u hu ty ht => ?_⟩
   · obtain ⟨ver, hv, ht⟩ := rootTyOf_ver ht
     rw [← roots.bindings r bound ver hv]
@@ -589,18 +697,18 @@ theorem row_walks (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {
     · cases mem
       exact ⟨⟨[], [], s0⟩, _, funext fun e => (own e).symm, WalkReads.types
         ⟨fun _ => rfl, fun e => (congrArg (sp.exprTy f _) (own e)).symm, rfl, rfl, plain.atoms, plain.same⟩,
-        rooted_names W here roots plain (.inr rfl) (fun _ => rfl) rfl⟩
+        rooted_names W here roots plain (.inr rfl) (fun _ => rfl) rfl rfl⟩
     · rcases List.mem_append.1 mem with mem | mem
       · obtain ⟨m, hm, e⟩ := List.mem_map.1 mem
         cases e
         obtain ⟨atoms, _, H | none_⟩ := held m hm
         · exact ⟨m, _, rfl, WalkReads.types ⟨fun _ => rfl, fun _ => rfl, rfl, rfl, H.atoms, H.same⟩,
-            rooted_names W here roots H (.inl hm) (fun _ => rfl) rfl⟩
+            rooted_names W here roots H (.inl hm) (fun _ => rfl) rfl rfl⟩
         · let B : String → Option σ.Ty := fun x =>
             match m.held.lookup x with
             | some _ => none
-            | none => ((scopeAt f pt.pos).lookup x).bind rootTy
-          have free : ∀ x, m.held.lookup x = none → B x = ((scopeAt f pt.pos).lookup x).bind rootTy := fun x hx => by
+            | none => rootTy (sourceRoot f pt.pos x)
+          have free : ∀ x, m.held.lookup x = none → B x = rootTy (sourceRoot f pt.pos x) := fun x hx => by
             simp only [B, hx]
           have untyped : ∀ x a, m.held.lookup x = some a → B x = none := fun x a hx => by simp only [B, hx]
           exact ⟨m, B, rfl,
@@ -610,14 +718,14 @@ theorem row_walks (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {
             rooted_by W here roots atoms free (fun x a hx ver ty hv _ => by
               have gone := none_ (x, a) (StateProof.mem_of_lookup _ hx)
               rw [gone] at hv
-              cases hv) (fun _ => rfl) rfl⟩
+              cases hv) (fun _ => rfl) rfl rfl⟩
       · split at mem
         · next guard =>
           have is : s0.stmt.prod = "atomic_stmt" := eq_of_beq (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp guard).1).2
           cases List.mem_singleton.1 mem
           refine ⟨⟨[], [], s0⟩, _, funext fun e => (own e).symm, WalkReads.types
             ⟨fun z => ?_, fun e => (congrArg (sp.exprTy f _) (own e)).symm, rfl, rfl, plain.atoms,
-              fun _ _ h => (by simp at h)⟩, rooted_guard here roots hs is rfl rfl rfl⟩
+              fun _ _ h => (by simp at h)⟩, rooted_guard W here roots hs is rfl rfl rfl rfl⟩
           rw [guard_scope hs is] <;> rfl
         · cases mem
 

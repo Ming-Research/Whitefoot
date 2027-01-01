@@ -35,6 +35,12 @@ theorem FormalsNamed.named {st : State σ} (h : FormalsNamed st) {r : String} {d
   · cases formal
   · exact h (r, d) (StateProof.mem_of_lookup _ formal)
 
+theorem FormalsNamed.plain {st : State σ} (h : FormalsNamed st) {r : String} (never : ∀ y, r ≠ referentName y) :
+    st.formal? r = none := by
+  cases formal : st.formal? r with
+  | none => rfl
+  | some d => exact absurd (h.named formal) (never _)
+
 /-- A root of no referent's name is no reference parameter's. -/
 theorem FormalsNamed.own {st : State σ} (h : FormalsNamed st) {r : String} (plain : referentBinding r = none) :
     st.formal? r = none := by

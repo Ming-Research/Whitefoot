@@ -120,7 +120,7 @@ theorem Here.opening_match (h : Here R src m prior s f strand fn s0 st0 inputs)
   · obtain ⟨rfl, b, root_, look⟩ := binding_place place
     obtain rfl := Option.some.inj (root_.symm.trans at_)
     exact (states_referents premises.laws (acceptedCodeFormed R src premises.accepts premises.reads)
-      (Formed.accepted_wellFormed R src premises.accepts premises.reads premises.laws) _ _ h.state).own (names _ _ look)
+      (Formed.accepted_wellFormed R src premises.accepts premises.reads premises.laws) _ _ h.state).plain (names _ _ look)
   · have word : Word x.2 := by
       refine in_word premises.reads h.mem h.stands (k := k) x.2 ?_
       have same : bindsIn s0 k = bindsIn s0.stmt k := by

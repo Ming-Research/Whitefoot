@@ -801,7 +801,7 @@ theorem second_assignment_typed {p expr original : Tree} {dc : DeclaredCall (R.s
     rcases (held_at h.reads here.mem map well kept mem).same with readHeld | gone
     · exact second_rooted h.reads here.mem map inside well kept mem readHeld
     refine rooted_by (words h.reads here.mem) inside (roots_typed h.reads here.mem map.toMapGiven well kept)
-      read.atoms (fun _ free => nameTy_scope free) ?_ read.names read.refers
+      read.atoms (fun _ free => nameTy_scope free) ?_ read.names read.refers read.constants
     intro x atom named ver ty lookup _
     rw [gone (x, atom) (StateProof.mem_of_lookup _ named)] at lookup
     cases lookup

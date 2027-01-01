@@ -532,7 +532,8 @@ def partMoveActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (pos : SPos
     Option (List (Act σ)) := do
   let holds ← m.held.mapM fun (x, a) => do
     let taken := if (movedPart? a).isSome then Tree.node a.prod (a.kids.drop 1) else a
-    guard !((movedPart? a).isSome && taken.kids.any fun p => (rd.measure p).isSome)
+    guard !((movedPart? a).isSome && ((taken.kids.any fun p => (rd.measure p).isSome) ||
+      ((movedPart? a).bind fun y => rd.names.lookup y).isNone))
     let (acts, v) ← atomActs rd (nm x) fuel taken
     return acts ++ [Act.declare x (binderName x pos) v (nm s!"{x} version")]
   return holds.flatten ++ m.ended.map fun r => .write r [] .consumed (nm s!"{r} ended")

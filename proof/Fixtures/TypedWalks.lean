@@ -267,21 +267,23 @@ def same : Option σ.Ty → Option σ.Ty → Bool
   | _, _ => false
 
 /-- The type the source gives each binding: a parameter's, or what the
-statement that introduces it does. -/
+statement that introduces it does; and each constant a body names. -/
 def rootTypes (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) : List (String × σ.Ty) :=
   (((sp.entry f).map (·.params)).getD []).map (fun (x, ty, _) => (x, ty)) ++
-    ((statementsOf f).flatMap fun (pos, s) => introduced prm sp src f pos s).filterMap fun (b, ty) => ty.map (b, ·)
+    ((statementsOf f).flatMap fun (pos, s) => introduced prm sp src f pos s).filterMap (fun (b, ty) => ty.map (b, ·)) ++
+    (usedConstantNames σ prm src f).filterMap fun c => (σ.constant c).map fun x => (State.constRootName c, x.1)
 
 /-- The roots of a state that have not the source's type, by the clause of
 `RootsTyped` they are of, with the number of roots compared. -/
-def wrongIn (sp : SourceStateParams σ) (f : SourceFn) (roots : List String) (held : List (String × Tree))
+def wrongIn (sp : SourceStateParams σ) (f : SourceFn) (roots constants : List String) (held : List (String × Tree))
     (rootTy : String → Option σ.Ty) (pos : SPos) (st : State σ) : Nat × List (String × String) :=
   let compare := fun (clause root : String) (ty : Option σ.Ty) => (st.rootVer root).map fun ver =>
     if same (st.tyOf ver) ty then none else some (clause, root)
   let found := roots.filterMap (fun b => compare "binding" b (rootTy b)) ++
     (roots.flatMap fun b => (referentName b :: (referentAt f pos b).toList).filterMap fun r =>
       compare "referent" r ((rootTy b).bind σ.referent)) ++
-    held.filterMap fun (x, a) => compare "held" (binderName x pos) (operandTy sp f pos (heldAtom a))
+    held.filterMap (fun (x, a) => compare "held" (binderName x pos) (operandTy sp f pos (heldAtom a))) ++
+    constants.filterMap fun c => compare "constant" (State.constRootName c) (rootTy (State.constRootName c))
   (found.length, found.filterMap id)
 
 /-- The same over every prefix of the acts of every edge of a function, with
@@ -299,7 +301,7 @@ def wrong (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (c : SrcC
         let held := ((heldMoves prm src f p.pos p.phase).flatMap (·.held)).filter fun x =>
           typed f p.pos (atomExpr (heldAtom x.2))
         (List.range (acts.length + 1)).map fun n =>
-          wrongIn sp f roots held (rootTy f) p.pos (st.applyAll (acts.take n))
+          wrongIn sp f roots (usedConstantNames σ prm src f) held (rootTy f) p.pos (st.applyAll (acts.take n))
     ((typeEquations prm sp src f (rootTy f) fun _ => none).all fun (a, b) => a.isSome && same a b,
       (found.map (·.1)).sum > 0, (found.flatMap (·.2)).eraseDups)
 

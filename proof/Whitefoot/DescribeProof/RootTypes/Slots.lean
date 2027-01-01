@@ -72,12 +72,12 @@ theorem scope_rooted (w : WF st) (typed : Typed (Want prm sp src f pos phase) st
         cases h
       same := fun _ a h => by
         have h : (none : Option Tree) = some a := h
-        cases h } (.inr rfl) (fun _ => rfl) rfl
+        cases h } (.inr rfl) (fun _ => rfl) rfl rfl
 
 theorem second_rooted (w : WF st) (typed : Typed (Want prm sp src f pos phase) st)
     (hm : m ∈ heldMoves prm src f pos phase) (H : HeldRead prm sp src f pos m) :
     Rooted (heldReads m pos (scopeReads prm sp src f pos)) (nameTy sp f pos m rootTy) st :=
-  rooted_names (words reads hf) here (roots_typed reads hf map.toMapGiven w typed) H (.inl hm) (fun _ => rfl) rfl
+  rooted_names (words reads hf) here (roots_typed reads hf map.toMapGiven w typed) H (.inl hm) (fun _ => rfl) rfl rfl
 
 include laws
 

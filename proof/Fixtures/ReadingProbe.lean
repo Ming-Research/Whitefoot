@@ -84,7 +84,7 @@ def probe (p : SourceProgram) : List String := Id.run do
   if let some .always := sp.rowReading {} "+" [] then bad := "always" :: bad
   if !(src.decls.all fun d => d.tokens.all (literalRead sp)) then bad := "literal" :: bad
   for f in src.fns do
-    let root := fun x => ((bindingTypes src prm sp f).lookup x).join
+    let root := ReadProgram.Laws.rootFor b o prm I f
     if !givesB (typeEquations prm sp src f root page) then bad := "expressions" :: bad
     if !fixesB (passedEquations prm sp src f) then bad := "passed" :: bad
     if f.results.length != 1 then

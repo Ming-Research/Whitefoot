@@ -226,7 +226,7 @@ def RunOrigin (bt : BodyTypes Ty) (f : SourceFn) (pos : SPos) (ak : List Tree) (
 def PlaceOrigin (bt : BodyTypes Ty) (f : SourceFn) (pos : SPos) (ak : List Tree) (q : Tree) : Prop :=
   match placeParts f pos q with
   | some (key,held,path) =>
-    ∃ a t, (key,some a) ∈ bindingTypes src p sp f ∧ @startTy σ (some a) held = some t ∧
+    ∃ a t, roots f key = some a ∧ @startTy σ (some a) held = some t ∧
       ∃ u, PathCells r t path u ∧ StorageAnswer r bt f pos ak u
   | none => RunOrigin r bt f pos ak q
 
@@ -311,6 +311,7 @@ theorem InfixSource.read {bt : BodyTypes Ty} {f : SourceFn} {pos : SPos} {e a op
 structure SourceForms (f : SourceFn) (bt : BodyTypes Ty) : Prop where
   body : bodyAt r.built f = some bt
   bindings : BindingSources r f bt
+  constants : ∀ c ∈ usedConstantNames σ p src f, ∀ t, (State.constRootName c,t) ∉ bindingTypes src p sp f
   infixes : ∀ x ∈ typedExprs f, ∀ a op rest, x.2.kids = [a,.node "infix_tail" (op :: rest)] →
     InfixSource r bt f x.1 x.2 a op
   truth : ∀ x ∈ typedExprs f, ∀ ks, x.2.kids = [.node "truth_apply" ks] →
@@ -336,7 +337,7 @@ local notation "pg" => pageOf I
 
 theorem originAnswer {g : Given} {program : SourceProgram} (read : readParallel g program = .ok r)
     {bt : BodyTypes Ty} {f : SourceFn} {pos : SPos} {ak : List Tree} {q : Tree} {t : Option MT}
-    (bindings : BindingSources r f bt) (origin : PlaceOrigin r bt f pos ak q)
+    (origin : PlaceOrigin r bt f pos ak q)
     (eq : sourcePlaceTy p sp src (roots f) pg f pos q = some t) :
     t.isSome = true ∧ atomAnswer r bt f pos ak = t := by
   have miss : entriesBorrow? ((p).key src) q = none := by
@@ -352,12 +353,7 @@ theorem originAnswer {g : Given} {program : SourceProgram} (read : readParallel 
   split at eq
   · rename_i key held path parts
     try rw [parts] at origin
-    obtain ⟨a,u,mem,start,v,answer,atom⟩ := origin
-    obtain ⟨ty,lookup⟩ := lookupPresent mem
-    have same := bindings.unique r mem (ReadRecords.mem_of_lookup lookup)
-    have root : roots f key = some a := by
-      unfold rootFor
-      erw [lookup,← same]; rfl
+    obtain ⟨a,u,root,start,v,answer,atom⟩ := origin
     unfold reachedTy at eq
     rw [root,start,Option.bind_some,answer.answer r] at eq
     cases eq; exact ⟨rfl,atom.answer r⟩
@@ -383,10 +379,16 @@ set_option maxHeartbeats 1000000 in
 theorem SourceForms.localTypes {g : Given} {program : SourceProgram} (read : readParallel g program = .ok r)
     {f : SourceFn} {bt : BodyTypes Ty} (h : SourceForms r f bt) :
     LocalTypes r.built r.outer p I f := by
-  refine ⟨?_,fun _ _ _ ha hb => h.bindings.unique r ha hb,?_⟩
+  refine ⟨?_,fun _ _ _ ha hb => h.bindings.unique r ha hb,?_,?_⟩
   · rintro ⟨k,t⟩ mem
     obtain ⟨m,rfl,_⟩ := h.bindings k t mem
     rfl
+  · intro c used
+    unfold rootFor
+    split
+    · next t found => exact absurd (ReadRecords.mem_of_lookup found) (h.constants c used t)
+    · rw [constantOfRoot_name]
+      rfl
   intro x hx t eq
   change fixedType p sp src (roots f) pg f x.1 x.2 = some t at eq
   change _ ∧ (sp).exprTy f x.1 x.2 = t
@@ -447,7 +449,7 @@ theorem SourceForms.localTypes {g : Given} {program : SourceProgram} (read : rea
     simp only [expressionType,shape,lit]
     exact ⟨literalAnswer lit,rfl⟩
   · rename_i tok q shape
-    have a := originAnswer r read h.bindings (h.moves x hx tok q shape) eq
+    have a := originAnswer r read (h.moves x hx tok q shape) eq
     rw [actual]
     unfold atomAnswer at a
     simp only [expressionType,shape]
@@ -474,7 +476,7 @@ theorem SourceForms.localTypes {g : Given} {program : SourceProgram} (read : rea
       cases eq; exact ⟨rfl,atom.answer r⟩
     · rename_i no
       rw [ite_eq_right no] at atom
-      exact originAnswer r read h.bindings atom eq
+      exact originAnswer r read atom eq
   · contradiction
 
 end Kernel.ReadProgram.Laws

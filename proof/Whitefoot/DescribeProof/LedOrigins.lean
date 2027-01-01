@@ -61,9 +61,16 @@ theorem DirectSource.place (src : DirectSource f rd) {p : Tree} {name : String} 
 
 theorem local_names {names extra : List (String × String)}
     (plain : ∀ x r, names.lookup x = some r → ∀ y, r ≠ referentName y)
-    (local_ : ∀ p ∈ extra, ∃ x pos, p.2 = binderName x pos) :
-    ∀ x r, (extra ++ names).lookup x = some r → ∀ y, r ≠ referentName y := by
-  intro x r hit y
+    (local_ : ∀ p ∈ extra, ∃ x pos, p.2 = binderName x pos) (same : rd.names = extra ++ names) :
+    ∀ x r, rd.base x = some r → ∀ y, r ≠ referentName y := by
+  intro x r base y
+  rcases ActReads.base_cases base with hit | ⟨_, _, rfl⟩
+  rotate_left
+  · intro is
+    have off := constantOfRoot_referentName y
+    rw [← is, constantOfRoot_name] at off
+    cases off
+  rw [same] at hit
   rw [RootTypes.lookup_append] at hit
   cases found : extra.lookup x with
   | none =>
@@ -88,11 +95,11 @@ theorem direct_row {src : Source} {prm : RowParams} {sp : SourceStateParams σ} 
       fun _ _ hit => binding_no_referent reads hf (scope_root (mem_bodyPositions hs) hit)
     rcases List.mem_cons.1 mem with mem | mem
     · cases mem
-      exact ⟨plain, fun _ _ _ hit => ⟨pt.pos, hit⟩⟩
+      exact ⟨local_names (extra := []) plain (fun _ mem => nomatch mem) rfl, fun _ _ _ hit => ⟨pt.pos, hit⟩⟩
     rcases List.mem_append.1 mem with mem | mem
     · obtain ⟨m, _, eq⟩ := List.mem_map.1 mem
       cases eq
-      refine ⟨local_names (extra := m.names pt.pos) plain ?_, fun _ _ _ hit => ⟨pt.pos, hit⟩⟩
+      refine ⟨local_names (extra := m.names pt.pos) plain ?_ rfl, fun _ _ _ hit => ⟨pt.pos, hit⟩⟩
       intro p h
       obtain ⟨⟨x, _⟩, _, rfl⟩ := List.mem_map.1 h
       exact ⟨x, pt.pos, rfl⟩
@@ -104,7 +111,7 @@ theorem direct_row {src : Source} {prm : RowParams} {sp : SourceStateParams σ} 
       intro p h
       obtain ⟨x, _, rfl⟩ := List.mem_map.1 h
       exact ⟨x, _, rfl⟩
-    refine ⟨local_names plain local_, ?_⟩
+    refine ⟨local_names plain local_ rfl, ?_⟩
     intro r y param hit
     change (if locals.any (·.2 == r) then some (referentName r) else referentAt f pt.pos r) =
       some (referentName y) at hit

@@ -485,6 +485,12 @@ theorem withPlace_zero (p : Tree) (k : KeyedPlace → Row Q) :
     withPlace prm source act names 0 p k = .outside "a place nested deeper than its tokens" := by
   rw [withPlace]
 
+/-- A name is where it starts. -/
+theorem withPlace_start {t : Tok} {pr : String} {start : Place} (scope : Starts prm source act names t.text start)
+    (fuel : Nat) (k : KeyedPlace → Row Q) :
+    withPlace prm source act names (fuel + 2) (.node pr [.node "pbase" [.leaf t]]) k = k { place := start } :=
+  (withPlace_steps (steps := []) rfl scope (fuel + 1) k).trans (by rw [withSteps])
+
 /-- What a row does with the base of a run it borrows. -/
 def withEnds (prm : RowParams) (source : Source) (act : ActId) (names : List (String × String)) (fuel : Nat)
     (s lo hi : Tree) (k : Held → Row Q) (base : Held) : Row Q :=

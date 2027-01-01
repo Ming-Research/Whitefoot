@@ -1,6 +1,7 @@
 import Whitefoot.StateTypesProof
 import Whitefoot.DescribeProof.RootTypes.Slots
 import Whitefoot.DescriptorFormation
+import Whitefoot.ReadProgram.Equations
 import Fixtures.ChapterSetting
 import Fixtures.DescriptorBorrows
 import Fixtures.ProgramStates
@@ -301,7 +302,7 @@ def equations (prog : SourceProgram) : Option (List (String × String)) := do
     | some (.unread _) => "unread"
     | none => "?"
   return b.source.fns.flatMap fun f =>
-    let root := fun x => ((bindingTypes b.source prm sp f).lookup x).join
+    let root := ReadProgram.Laws.rootFor b o prm I f
     let pairs : List (Option MT × Option MT) := typeEquations prm sp b.source f root page
     letI : DecidableEq I.chapterSetting.Ty := inferInstanceAs (DecidableEq MT)
     let bad := pairs.filterMap fun (l,r) => if l.isSome && decide (l = r) then none else some (render l, render r)

@@ -81,14 +81,23 @@ variable {σ : StateSetting} {source : Source} {prm : RowParams} {sp : SourceSta
   {bound : List (String × Owned)} {fn : SourceFn}
 
 /-- A walk of a statement reads the trees the source wrote over a part move's held
-atoms. A name the source writes has the root the scope at the walk's position gives it,
-a binding of the function. -/
+atoms. A name the source writes has the root the source gives it at the walk's position:
+a binding of the function, or a constant's, of which the walk knows no referent. -/
 theorem reading_scope (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns) {pt : SourcePt} {tree : Tree}
     {rd : ActReads σ} {fuel : Nat} {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈ rowReads prm sp source fn pt) :
     ∃ mv : PartMove, HeldAtoms mv.held ∧ written = mv.written ∧
-      (∀ x r, x.toList.head? ≠ some '#' → List.lookup x rd.names = some r →
-        (scopeAt fn q).lookup x = some r ∧ r ∈ bindingRoots fn) := by
+      (∀ x r, x.toList.head? ≠ some '#' → rd.base x = some r →
+        sourceRoot fn q x = r ∧ (r ∈ bindingRoots fn ∨
+          ∃ c, usesConstant σ prm source fn c = true ∧ r = State.constRootName c ∧ rd.referent r = none)) := by
+  have W := words reads hf
+  have constant : ∀ {x r : String} {p : SPos}, (scopeAt fn p).lookup x = none →
+      usesConstant σ prm source fn x = true → r = State.constRootName x →
+      (referentAt fn pt.pos (State.constRootName x) = none → rd.referent r = none) →
+      sourceRoot fn p x = r ∧ (r ∈ bindingRoots fn ∨
+        ∃ c, usesConstant σ prm source fn c = true ∧ r = State.constRootName c ∧ rd.referent r = none) :=
+    fun none_ used is none' =>
+      ⟨(sourceRoot_constant none_).trans is.symm, .inr ⟨_, used, is, none' (constant_referent W (constant_free used))⟩⟩
   unfold rowReads at listed
   split at listed
   · cases listed
@@ -98,27 +107,51 @@ theorem reading_scope (reads : StateReading source prm sp bound) (hf : fn ∈ so
     dsimp only at listed
     rcases List.mem_cons.1 listed with is | listed
     · cases is
-      exact ⟨⟨[], [], s0⟩, .nil, own, fun x r _ scope => ⟨scope, scope_root here scope⟩⟩
+      refine ⟨⟨[], [], s0⟩, .nil, own, fun x r _ base => ?_⟩
+      rcases ActReads.base_cases base with scope | ⟨none_, used, rfl⟩
+      · exact ⟨sourceRoot_scope scope, .inl (scope_root here scope)⟩
+      · exact constant none_ used rfl id
     · rcases List.mem_append.1 listed with listed | listed
       · obtain ⟨mv, hm, is⟩ := List.mem_map.1 listed
         cases is
         have all := held_reads (body_derived reads hf) hs hm
         have atoms : HeldAtoms mv.held := fun x hx => ⟨(all x hx).1, (all x hx).2.1⟩
-        refine ⟨mv, atoms, rfl, fun x r word scope => ?_⟩
+        refine ⟨mv, atoms, rfl, fun x r word base => ?_⟩
+        rcases ActReads.base_cases base with scope | ⟨none_, used, rfl⟩
+        rotate_left
+        · have none_ : (mv.names pt.pos ++ scopeAt fn pt.pos).lookup x = none := none_
+          rw [lookup_append] at none_
+          unfold PartMove.names at none_
+          rw [lookup_names, not_held atoms word] at none_
+          exact constant none_ used rfl id
         have scope : (mv.names pt.pos ++ scopeAt fn pt.pos).lookup x = some r := scope
         rw [lookup_append] at scope
         unfold PartMove.names at scope
         rw [lookup_names, not_held atoms word] at scope
         have scope : (scopeAt fn pt.pos).lookup x = some r := scope
-        exact ⟨scope, scope_root here scope⟩
+        exact ⟨sourceRoot_scope scope, .inl (scope_root here scope)⟩
       · split at listed
         · next guard =>
           have is : s0.stmt.prod = "atomic_stmt" :=
             eq_of_beq (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp guard).1).2
           cases List.mem_singleton.1 listed
-          refine ⟨⟨[], [], s0⟩, .nil, own, fun x r _ scope => ?_⟩
+          refine ⟨⟨[], [], s0⟩, .nil, own, fun x r _ base => ?_⟩
+          rcases ActReads.base_cases base with scope | ⟨none_, used, rfl⟩
+          rotate_left
+          · have none_ : (boundIn s0.stmt 0 (pt.pos ++ [0]) ++ scopeAt fn pt.pos).lookup x = none := none_
+            refine constant (by rw [guard_scope hs is]; exact none_) used rfl fun known => ?_
+            show (if (boundIn s0.stmt 0 (pt.pos ++ [0])).any (·.2 == State.constRootName x) then
+              some (referentName (State.constRootName x)) else referentAt fn pt.pos (State.constRootName x)) = none
+            split
+            · next has =>
+              obtain ⟨e, mem, same⟩ := List.any_eq_true.1 has
+              unfold boundIn at mem
+              obtain ⟨y, _, shape⟩ := List.mem_map.1 mem
+              rw [← (Prod.mk.inj shape).2] at same
+              exact (binder_not_constant (eq_of_beq same)).elim
+            · exact known
           have scope : (boundIn s0.stmt 0 (pt.pos ++ [0]) ++ scopeAt fn pt.pos).lookup x = some r := scope
-          refine ⟨by rw [guard_scope hs is]; exact scope, ?_⟩
+          refine ⟨sourceRoot_scope (by rw [guard_scope hs is]; exact scope), .inl ?_⟩
           rw [lookup_append] at scope
           cases e : (boundIn s0.stmt 0 (pt.pos ++ [0])).lookup x with
           | some r' =>
@@ -348,7 +381,7 @@ theorem _root_.Kernel.OnEdge.root_selects (accepts : R.Accepts src) (reads : R.R
     {p : Tree} {x : Tok} {steps more : List Tree} {r : String}
     (on : WalkSource fn q written (.node p.prod (p.kids ++ more)))
     (origin : RowOrigin R src f fn rd q written p) (kids : p.kids = .node "pbase" [.leaf x] :: steps)
-    (scope : List.lookup x.text rd.names = some r) :
+    (scope : rd.base x.text = some r) :
     ∃ rootTy : String → Option (R.setting src).Ty, (∀ ver, st.rootVer r = some ver → st.tyOf ver = rootTy r) ∧
       ((q, written (placeExpr (.node p.prod (p.kids ++ more)))) ∈ typedExprs fn → ∀ u, rd.referent r = some u →
         ∀ ver, st.rootVer u = some ver → st.tyOf ver = baseTy (R.setting src) rootTy r true) ∧
@@ -414,8 +447,17 @@ theorem _root_.Kernel.OnEdge.root_selects (accepts : R.Accepts src) (reads : R.R
         (List.append_assoc _ _ _)
       exact ⟨_, roots_typed reads hf map.toMapGiven wf wanted⟩
     obtain ⟨_, roots⟩ := roots
-    refine ⟨rootTy, fun ver at_ => roots.bindings r bound ver at_, fun _ u known ver at_ =>
-      roots.referents r bound u (reading_referent listed known) ver at_, ?_, fun t base => ?_⟩
+    have typedRoot : ∀ ver, st.rootVer r = some ver → st.tyOf ver = rootTy r := fun ver at_ => by
+      rcases bound with bound | ⟨c, used, rfl, _⟩
+      · exact roots.bindings r bound ver at_
+      · exact roots.constants c used ver at_
+    have typedReferent : ∀ u, rd.referent r = some u → ∀ ver, st.rootVer u = some ver →
+        st.tyOf ver = baseTy (R.setting src) rootTy r true := fun u known ver at_ => by
+      rcases bound with bound | ⟨_, _, _, none_⟩
+      · exact roots.referents r bound u (reading_referent listed known) ver at_
+      · rw [none_] at known
+        cases known
+    refine ⟨rootTy, typedRoot, fun _ => typedReferent, ?_, fun t base => ?_⟩
     · cases steps with
       | nil => exact .inl rfl
       | cons k rest =>

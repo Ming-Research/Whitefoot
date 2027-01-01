@@ -705,10 +705,11 @@ variable {σ : StateSetting} {sp : SourceStateParams σ} {bound : List (String �
   {rootTy : String → Option σ.Ty} {pageTy : σ.Ty → Option σ.Ty}
 
 /-- The acts read each part a part move takes as a place, and none is a
-measure. -/
+measure or is of a constant. -/
 def MovesParts (σ : StateSetting) (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (m : PartMove) : Prop :=
-  ∀ x ∈ m.held, (movedPart? x.2).isSome = true → ∀ p ∈ (heldAtom x.2).kids, p.prod = "place" →
-    measured? prm src p = none ∧ ∃ (rd : ActReads σ) (name : String) (fuel : Nat) (r : List (Act σ) × PlaceAt),
+  ∀ x ∈ m.held, (movedPart? x.2).isSome = true →
+    (∀ y, movedPart? x.2 = some y → ∃ c, (scopeAt f pos).lookup y = some c) ∧
+    ∀ p ∈ (heldAtom x.2).kids, p.prod = "place" → measured? prm src p = none ∧ ∃ (rd : ActReads σ) (name : String) (fuel : Nat) (r : List (Act σ) × PlaceAt),
       (∀ y, rd.names.lookup y = (scopeAt f pos).lookup y) ∧ placeActs rd name fuel p = some r
 
 theorem place_word : ("place" : String) ≠ "borrow_expr" := by decide
@@ -757,8 +758,8 @@ theorem moved_kids {a : Tree} (h : (movedPart? a).isSome = true) :
 theorem acts_parts {rd : ActReads σ} {fuel : Nat} {m : PartMove} {nm : String → String} {acts : List (Act σ)}
     (measure : rd.measure = measured? prm src) (names : ∀ y, rd.names.lookup y = (scopeAt f pos).lookup y)
     (h : partMoveActs rd fuel pos m nm = some acts) : MovesParts σ prm src f pos m := by
-  rintro ⟨x, a⟩ hx moved p hp is
-  dsimp only at moved hp
+  rintro ⟨x, a⟩ hx moved
+  dsimp only at moved
   unfold partMoveActs at h
   obtain ⟨holds, h, _⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨y, hy⟩ := mapM_each _ h (x, a) hx
@@ -767,7 +768,18 @@ theorem acts_parts {rd : ActReads σ} {fuel : Nat} {m : PartMove} {nm : String �
   obtain ⟨r, hy, _⟩ := Option.bind_eq_some_iff.1 hy
   have held : (if (movedPart? a).isSome = true then Tree.node a.prod (a.kids.drop 1) else a) = heldAtom a := rfl
   rw [held] at no hy
-  rw [moved, Bool.true_and, Bool.not_eq_true'] at no
+  rw [moved, Bool.true_and, Bool.not_eq_true', Bool.or_eq_false_iff] at no
+  obtain ⟨no, scope⟩ := no
+  refine ⟨fun y part => ?_, fun p hp is => ?_⟩
+  · have part : movedPart? a = some y := part
+    rw [part] at scope
+    have scope : (rd.names.lookup y).isNone = false := scope
+    rw [names] at scope
+    cases look : (scopeAt f pos).lookup y with
+    | some c => exact ⟨c, rfl⟩
+    | none =>
+      rw [look] at scope
+      cases scope
   have none_ : rd.measure p = none := by
     have no := List.any_eq_false.1 no p hp
     cases e : rd.measure p with
@@ -901,7 +913,7 @@ theorem held_read (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (
         List.mem_cons_self).kid List.mem_cons_self
     have is : q = "place" := fit.self.2.1 rfl
     subst is
-    obtain ⟨none_, rd, _, _, _, names, acts⟩ := parts _ hx moved (.node "place" (.node "pbase" [.leaf y] :: steps)) (by
+    obtain ⟨none_, rd, _, _, _, names, acts⟩ := (parts _ hx moved).2 (.node "place" (.node "pbase" [.leaf y] :: steps)) (by
       show _ ∈ (heldAtom _).kids
       rw [shape]
       exact List.mem_cons_self) rfl

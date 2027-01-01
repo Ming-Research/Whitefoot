@@ -55,7 +55,7 @@ theorem placeActs_rooted {rd : ActReads σ} {name : String} {fuel : Nat} {x : To
     {acts : List (Act σ)} {q : PlaceAt} (some_ : steps.isEmpty = false) (owned : steps.any isReferentStep = false)
     (bare : ∀ s ∈ steps, hasNode s.kids "range_tail" = false)
     (gives : placeActs rd name fuel (.node "place" (.node "pbase" [.leaf x] :: steps)) = some (acts, q)) :
-    ∃ root, rd.names.lookup x.text = some root ∧ q.root = some root ∧ q.through = none ∧ q.path ≠ [] := by
+    ∃ root, rd.base x.text = some root ∧ q.root = some root ∧ q.through = none ∧ q.path ≠ [] := by
   cases fuel with
   | zero => simp [placeActs] at gives
   | succ n =>
@@ -110,7 +110,8 @@ theorem atomActs_place {rd : ActReads σ} {name v : String} {fuel : Nat} {ap : S
 def heldActs (rd : ActReads σ) (fuel : Nat) (pos : SPos) (nm : String → String) :
     String × Tree → Option (List (Act σ)) := fun (x, a) => do
   let taken := if (movedPart? a).isSome then Tree.node a.prod (a.kids.drop 1) else a
-  guard !((movedPart? a).isSome && taken.kids.any fun p => (rd.measure p).isSome)
+  guard !((movedPart? a).isSome && ((taken.kids.any fun p => (rd.measure p).isSome) ||
+    ((movedPart? a).bind fun y => rd.names.lookup y).isNone))
   let (acts, v) ← atomActs rd (nm x) fuel taken
   return acts ++ [Act.declare x (binderName x pos) v (nm s!"{x} version")]
 
@@ -132,19 +133,30 @@ theorem heldActs_some {rd : ActReads σ} {fuel : Nat} {pos : SPos} {nm : String 
     {acts : List (Act σ)} (gives : heldActs rd fuel pos nm (x, a) = some acts) :
     ∃ as v, atomActs rd (nm x) fuel (if (movedPart? a).isSome then Tree.node a.prod (a.kids.drop 1) else a) =
         some (as, v) ∧ acts = as ++ [.declare x (binderName x pos) v (nm s!"{x} version")] ∧
-      ((movedPart? a).isSome = true → ∀ p ∈ a.kids.drop 1, rd.measure p = none) := by
+      ((movedPart? a).isSome = true → ∀ p ∈ a.kids.drop 1, rd.measure p = none) ∧
+      ∀ y, movedPart? a = some y → ∃ c, rd.names.lookup y = some c := by
   unfold heldActs at gives
   dsimp only at gives
   obtain ⟨_, plain, gives⟩ := Option.bind_eq_some_iff.1 gives
   obtain ⟨⟨as, v⟩, atom, gives⟩ := Option.bind_eq_some_iff.1 gives
   cases gives
-  refine ⟨as, v, atom, rfl, fun part p mem => ?_⟩
-  have none_ : (!(true && (a.kids.drop 1).any fun p => (rd.measure p).isSome)) = true := by
-    have holds := guard_some plain
-    rw [part] at holds
-    exact holds
-  rw [Bool.true_and, Bool.not_eq_true'] at none_
-  exact Option.not_isSome_iff_eq_none.1 (List.any_eq_false.1 none_ p mem)
+  have holds := guard_some plain
+  refine ⟨as, v, atom, rfl, fun part p mem => ?_, fun y part => ?_⟩
+  · have none_ : (!(true && (((a.kids.drop 1).any fun p => (rd.measure p).isSome) ||
+        ((movedPart? a).bind fun y => rd.names.lookup y).isNone))) = true := by
+      rw [part] at holds
+      exact holds
+    rw [Bool.true_and, Bool.not_eq_true', Bool.or_eq_false_iff] at none_
+    exact Option.not_isSome_iff_eq_none.1 (List.any_eq_false.1 none_.1 p mem)
+  · rw [part] at holds
+    have named : (rd.names.lookup y).isNone = false := by
+      rw [Option.isSome_some, Bool.true_and, Bool.not_eq_true', Bool.or_eq_false_iff] at holds
+      exact holds.2
+    cases look : rd.names.lookup y with
+    | some c => exact ⟨c, rfl⟩
+    | none =>
+      rw [look] at named
+      cases named
 
 theorem holding_crosses {act : Act σ} (h : holding act = true) : crosses act = false := by
   cases act <;> first | rfl | cases h
@@ -349,7 +361,7 @@ theorem does_holds (row : AtReads R src env entryStart m prior s f st0 strand fn
   | cons e ops ih =>
     obtain ⟨x, tree⟩ := e
     obtain ⟨one, more, rfl, first, others⟩ := DomainAtom.mapM_cons_some gives
-    obtain ⟨as, v, atom, rfl, measured⟩ := heldActs_some first
+    obtain ⟨as, v, atom, rfl, measured, _⟩ := heldActs_some first
     have whole : done ++ as ++ [.declare x (binderName x pos) v (nm s!"{x} version")] ++ more.flatten =
         done ++ ((as ++ [.declare x (binderName x pos) v (nm s!"{x} version")]) :: more).flatten := by simp
     rw [← whole] at edge rest
@@ -409,7 +421,7 @@ theorem does_holds (row : AtReads R src env entryStart m prior s f st0 strand fn
         (by simp [Tree.kids])
       obtain ⟨n, before, q, act, rfl, place, reading, rfl, rfl⟩ := atomActs_place measure atom
       obtain ⟨root', look', atRoot, through, steps_⟩ := placeActs_rooted some_ owned bare place
-      rw [look] at look'
+      rw [ActReads.base_bound look] at look'
       cases look'
       have eq : act = .read (nm x) root q.path := by
         unfold PlaceAt.reading at reading

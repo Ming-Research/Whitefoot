@@ -31,8 +31,8 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
 /-- The assignment `s` a row evaluates, by the reads `rd`, writes to the target
 `p` of the source's assignment, and its right side `e` is the source's once the
 held values' moves are written back. -/
-structure SetRead (sp : SourceStateParams σ) (fn : SourceFn) (pos : SPos) (s0 s : Tree) (rd : ActReads σ)
-    (written : Tree → Tree) (pm : PartMove) (p e : Tree) : Prop where
+structure SetRead (prm : RowParams) (src : Source) (sp : SourceStateParams σ) (fn : SourceFn) (pos : SPos)
+    (s0 s : Tree) (rd : ActReads σ) (written : Tree → Tree) (pm : PartMove) (p e : Tree) : Prop where
   target0 : s0.stmt.kids.find? (·.prod == "place") = some p
   expr0 : s0.stmt.kids.find? (·.prod == "expr") = some (pm.written e)
   target : s.kids.find? (·.prod == "place") = some p
@@ -43,11 +43,12 @@ structure SetRead (sp : SourceStateParams σ) (fn : SourceFn) (pos : SPos) (s0 s
   names : ∀ x, rd.names.lookup x = (pm.names pos ++ scopeAt fn pos).lookup x
   exprs : ∀ c, rd.exprTy c = sp.exprTy fn pos (pm.written c)
   refers : rd.referent = referentAt fn pos
+  constants : rd.constant = usesConstant σ prm src fn
   walked : (pos, placeExpr p) ∈ typedExprs fn → Walked fn pos written p
 
 /-- The source's own assignment is one. -/
 theorem set_source (grown : Grown s0.stmt) (kind : s0.stmt.prod = "set_stmt") :
-    ∃ p e, SetRead sp fn pos s0 s0.stmt (scopeReads prm sp src fn pos) id noMove p e := by
+    ∃ p e, SetRead prm src sp fn pos s0 s0.stmt (scopeReads prm sp src fn pos) id noMove p e := by
   obtain ⟨ks, eq⟩ := node_of kind (by decide)
   obtain ⟨x, p, y, e, z, rfl⟩ := set_kids (grown _ _ eq)
   have kids : s0.stmt.kids = [.leaf x, .node "place" p, .leaf y, .node "expr" e, .leaf z] := by rw [eq]; rfl
@@ -63,12 +64,13 @@ theorem set_source (grown : Grown s0.stmt) (kind : s0.stmt.prod = "set_stmt") :
     names := fun _ => rfl
     exprs := fun c => by rw [same]; rfl
     refers := rfl
+    constants := rfl
     walked := .inl }⟩
 
 /-- So is what a part move leaves of it. -/
 theorem set_second (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns) (hs : stmtAt fn.body pos = some s0)
     (kind : s0.stmt.prod = "set_stmt") {pm : PartMove} (moves : partMove? (scopeAt fn pos) s0.stmt = some pm) :
-    ∃ p e, SetRead sp fn pos s0 pm.stmt (heldReads pm pos (scopeReads prm sp src fn pos)) pm.written pm p e := by
+    ∃ p e, SetRead prm src sp fn pos s0 pm.stmt (heldReads pm pos (scopeReads prm sp src fn pos)) pm.written pm p e := by
   have grown := grown_at reads hf hs
   have root := root_of (stmt_derived reads hf hs)
   obtain ⟨ks, eq⟩ := node_of kind (by decide)
@@ -104,6 +106,7 @@ theorem set_second (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns)
     names := fun _ => rfl
     exprs := fun _ => rfl
     refers := rfl
+    constants := rfl
     walked := fun there => .inl ?_ }⟩
   have same : pm.written (placeExpr (.node "place" p)) = placeExpr (.node "place" p) := by
     unfold placeExpr
@@ -115,7 +118,7 @@ variable {rd : ActReads σ} {written : Tree → Tree} {pm : PartMove} {p e s : T
   {rootTy : String → Option σ.Ty}
 
 /-- The target is typed by the row's reads as by the source's. -/
-theorem SetRead.place_typed (S : SetRead sp fn pos s0 s rd written pm p e) (fit : Each Fit p) {o : Option σ.Ty}
+theorem SetRead.place_typed (S : SetRead prm src sp fn pos s0 s rd written pm p e) (fit : Each Fit p) {o : Option σ.Ty}
     (typed : PlaceTyped (scopeReads prm sp src fn pos) (nameTy sp fn pos noMove rootTy) p o) :
     PlaceTyped rd (nameTy sp fn pos pm rootTy) p o := by
   have base : ∀ {x : Tok} {steps : List Tree}, p.kids = .node "pbase" [.leaf x] :: steps →

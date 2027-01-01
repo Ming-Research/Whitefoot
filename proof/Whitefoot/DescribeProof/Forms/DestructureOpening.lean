@@ -100,10 +100,10 @@ theorem apart_untested {s p : Tree} (R : RootTypes.Root s) (is : s.prod = "let_s
   unfold testKind?
   rw [none_, Option.getD_none, is] <;> rfl
 
-/-- A place that is reached through no reference starts at a binding in scope. -/
+/-- A place that is reached through no reference starts at the root its name has. -/
 theorem direct_root {σ : StateSetting} {rd : ActReads σ} {tag root : String} {near : Nat} {p : Tree}
     {acts : List (Act σ)} {q : PlaceAt} (place : placeActs rd tag near p = some (acts, q)) (direct : q.through = none)
-    (at_ : q.root = some root) : ∃ x, rd.names.lookup x = some root := by
+    (at_ : q.root = some root) : ∃ x, rd.base x = some root := by
   cases near with
   | zero => simp [placeActs] at place
   | succ near =>
@@ -193,7 +193,7 @@ theorem Here.opening_destructure (h : Here R src m prior s f strand fn s0 st0 in
     obtain ⟨_, look⟩ := direct_root gives direct at_
     exact ((states_referents premises.laws (acceptedCodeFormed R src premises.accepts premises.reads)
       (Formed.accepted_wellFormed R src premises.accepts premises.reads premises.laws) _ _ h.state).acts
-        premises.laws wf formed).own ((reads_own premises.reads h.mem row.reads).2 _ _ look)
+        premises.laws wf formed).plain ((reads_own premises.reads h.mem row.reads).2 _ _ look)
 
 end Opening
 

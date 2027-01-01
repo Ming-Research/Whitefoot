@@ -64,7 +64,7 @@ theorem Here.second_assignment (h : Here R src m prior s f strand fn s0 st0 inpu
       rcases (held_at reads h.mem map wf typed mem).same with H | gone
       · exact second_rooted reads h.mem map here wf typed mem H
       refine rooted_by (words reads h.mem) here (roots_typed reads h.mem map.toMapGiven wf typed)
-        S.atoms (fun _ free => nameTy_scope free) ?_ S.names S.refers
+        S.atoms (fun _ free => nameTy_scope free) ?_ S.names S.refers S.constants
       intro x a ha ver ty hv _
       rw [gone (x, a) (StateProof.mem_of_lookup _ ha)] at hv
       cases hv

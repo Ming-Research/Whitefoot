@@ -32,7 +32,7 @@ private theorem kept_write {st : State σ} {made : List String} {act : Act σ}
 
 private theorem bare_target {rd : ActReads σ} {tag : String} {fuel : Nat} {p : Tree}
     {as : List (Act σ)} {q : PlaceAt} (found : placeActs rd tag fuel p = some (as, q))
-    (direct : q.through = none) (whole : q.path = []) (prm : RowParams) (src : Source) (act : ActId) :
+    (direct : q.through = none) (whole : q.path = []) (own : ∀ r, q.root = some r → constantOfRoot r = none) (prm : RowParams) (src : Source) (act : ActId) :
     ∃ name, ∀ k : KeyedPlace → Row SourcePt,
       withPlace prm src act rd.names fuel p k =
         if fuel = 1 then .outside "a place nested deeper than its tokens" else k { place := Place.binding act name } := by
@@ -52,6 +52,8 @@ private theorem bare_target {rd : ActReads σ} {tag : String} {fuel : Nat} {p : 
         cases direct
       · cases steps with
         | nil =>
+          cases h
+          have hr := ActReads.base_own hr (own r rfl)
           refine ⟨r, fun k => ?_⟩
           cases fuel <;> simp [withPlace, hk, hr, withSteps]
         | cons s ss =>
@@ -96,8 +98,13 @@ theorem borrow_target {rd : ActReads σ} {tag v : String} {fuel : Nat} {p : Tree
     simp [State.bindsWhole, value, refers] at whole
   | none =>
     simp only [PlaceAt.writing, direct] at write
-    obtain ⟨r, _, rfl⟩ := Option.map_eq_some_iff.mp write
-    refine bare_target found direct ?_ prm src act
+    obtain ⟨r, root, rfl⟩ := Option.map_eq_some_iff.mp write
+    have writable := (formed_append two).2
+    simp only [State.actsFormed, Act.formedIn, Bool.and_eq_true] at writable
+    refine bare_target found direct ?_ (fun r' at_ => ?_) prm src act
+    rotate_left
+    · cases root.symm.trans at_
+      exact State.writtenKept_plain writable.1.1.2.2
     cases path : q.path with
     | nil => rfl
     | cons s ss => simp [State.bindsWhole, value, refers, path] at whole
