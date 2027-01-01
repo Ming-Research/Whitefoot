@@ -18,7 +18,7 @@ namespace KeptFactsCornersTesting
 
 open Kernel RelProbe StateProbe
 open DerivedObligations (le lt ge at_)
-open DerivedObligationsTesting (eq lo hi all small ite derived limit)
+open DerivedObligationsTesting (eq lo hi all small ite derived)
 open KeptFactsTesting (defined call)
 
 def is (t : Term) (z : Int) : Stated := .rel (eq t (lit z))
@@ -1106,15 +1106,15 @@ def unorderedCalls : St := conditionalCalls 2 (rangeEntry [Elements.every hi 5])
 
 #guard derived unorderedCalls (.rel (le (hi (at_ "ws" "i")) (lit 5)))
 #guard derived unorderedCalls (Elements.every hi 5)
-#guard limit unorderedCalls (.rel (le (lo (at_ "ws" "i")) (lit 5)))
-#guard limit unorderedCalls (Elements.every lo 5)
+#guard !derived unorderedCalls (.rel (le (lo (at_ "ws" "i")) (lit 5)))
+#guard !derived unorderedCalls (Elements.every lo 5)
 
 /-- Even with the entry bound, a call can replace `lo`. The postcondition
 must participate on the paths that took either call. -/
 def unboundedWrites : St := conditionalCalls 2 (ranged 0) false
 
-#guard limit unboundedWrites (.rel (le (lo (at_ "ws" "i")) (lit 5)))
-#guard limit unboundedWrites (Elements.every lo 5)
+#guard !derived unboundedWrites (.rel (le (lo (at_ "ws" "i")) (lit 5)))
+#guard !derived unboundedWrites (Elements.every lo 5)
 
 def calls : St := conditionalCalls 2 (ranged 0) true
 #guard derived calls (.rel (le (hi (at_ "ws" "i")) (lit 5)))

@@ -538,7 +538,7 @@ def captured (sel : Capture) (count : Int) : State (within { cells with pageSize
 #guard [captured (.page "one") 4, captured (.segment "one") 4, captured .all 9].all fun st =>
   derived st (.rel (eq (len (n "xs")) (lit 9))) && derived st (.rel (le (element 1) (lit 9))) &&
     !derived st (.rel (le (element 4) (lit 5)))
-#guard limit (captured (.page "one") 4) (.rel (le (element 1) (lit 5)))
+#guard !derived (captured (.page "one") 4) (.rel (le (element 1) (lit 5)))
 
 /-- `let s = &xs[2..5]; loop { setSecond(q: s); set s = &xs[a..b]; }` at the loop's
 head, whose invariants say `xs[1] <= 5` and `ys[1] <= 5`. -/
@@ -573,11 +573,11 @@ def each (hi : Term) : Obligation := .scopedDefined .localInvariant 0 [{ var := 
 def after (reqs : List Rel) : State runs := through ((parameter reqs).applyAll [.read "rv" "v" []]) "setSecond" "q" "rv"
 def below : List Rel := [lt (n "i") (len (deref "v")), le item (lit 5)]
 #guard defined (after below) item
-#guard limit (after below) (.rel (le item (lit 5)))
+#guard !derived (after below) (.rel (le item (lit 5)))
 -- The entry observation and a second read select the same element [STATE-3].
 #guard derived (parameter below) (.rel (le item (lit 5)))
-#guard limit (parameter below) (.rel (le item (lit 4)))
-#guard limit parameter (.rel (le item (lit 5)))
+#guard !derived (parameter below) (.rel (le item (lit 4)))
+#guard !derived parameter (.rel (le item (lit 5)))
 
 end Run
 

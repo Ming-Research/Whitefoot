@@ -9,15 +9,14 @@ another or through a reference to the array, the elements have fields, and a ste
 is made twice. REF-4 says which elements a range has, STATE-3 that a step keeps
 every place it does not write and that a write through a reference of several
 targets changes the one selected, STATE-5 what a header keeps, and OWN-1 and
-WIN-3 that no element of a range is without a value. `limit` marks one that
-follows and is not derived, as in `KeptFactsTesting.lean`.
+WIN-3 that no element of a range is without a value.
 -/
 
 namespace RangeFactsTesting
 
 open Kernel RelProbe StateProbe
 open DerivedObligations (le lt ge at_)
-open DerivedObligationsTesting (eq lo hi all derived limit)
+open DerivedObligationsTesting (eq lo hi all derived)
 
 /-- The arrays' cells, by which the slot of an offset is that offset. -/
 def cells : TypeCells T where

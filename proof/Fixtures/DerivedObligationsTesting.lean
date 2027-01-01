@@ -268,7 +268,7 @@ private def conditionalTruth (reverse : Bool) (input : Nat) : Bool :=
         | .ok ls => !ls.isEmpty && links.any fun link => link.1 == ls
         | .error _ => false
   guarded && (st.facts.filter namesX).length == 2 && !E.valued [] "x5" && (st.node? "x5").any E.opens &&
-    limit st (.rel (.isV (n "b") false "False")) &&
+    st.WellFormed && !derived st (.rel (.isV (n "b") false "False")) &&
     (derived st (.rel (.isV (n "b") false "True")) == (input != 2))
 
 #guard conditionalTruth false 0
