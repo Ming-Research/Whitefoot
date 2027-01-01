@@ -177,10 +177,38 @@ theorem StoreOnly.put {s t : Store} (h : StoreOnly R s) {p : Place} {w : Option 
     cases hp
   · exact (quiet.refs r x found none_).elim (fun old => h r x old free) id
 
+/-- Each reference among the records selects, and is supported by, places `R` admits. -/
+def BindsOnly (R : ActId → String → Prop) (es : List RowEvent) : Prop :=
+  ∀ q ts b, RowEvent.refBind q ts b ∈ es → ∀ p, p ∈ ts ∨ p ∈ b.places → RootOk R p
+
+theorem BindsOnly.nil : BindsOnly R [] := fun _ _ _ no => nomatch no
+
+theorem BindsOnly.access {acc : List RowEvent} (old : BindsOnly R acc) (a : Access) (v : Option Held) :
+    BindsOnly R (acc ++ [.access a v]) := fun q ts b mem => by
+  rcases List.mem_append.mp mem with mem | mem
+  · exact old q ts b mem
+  · cases List.mem_singleton.mp mem
+
+theorem BindsOnly.write {acc : List RowEvent} (old : BindsOnly R acc) (a : Access) (p : Place) {v : Held}
+    (only : Only R v) : BindsOnly R (acc ++ RowEvent.ofWrite a p v) := fun q ts b mem => by
+  rcases List.mem_append.mp mem with mem | mem
+  · exact old q ts b mem
+  · unfold RowEvent.ofWrite at mem
+    split at mem
+    · rename_i us _ targets
+      rcases List.mem_cons.mp mem with no | mem
+      · cases no
+      · cases List.mem_singleton.mp mem
+        intro x hx
+        refine only x (List.mem_append.mpr (hx.imp_left fun h => ?_))
+        rw [targets]
+        exact h
+    · cases List.mem_singleton.mp mem
+
 theorem Forms.run {r : StrandReach} {row : Row P} (straight : r.redirect = []) (made : Forms Y R row) :
     ∀ (s : Store) (acc : List RowEvent) (t : Store) (es : List RowEvent) (ctl : Control P), StoreOnly R s →
       execRow r row s acc = .ok t es ctl → StoreOnly R t ∧ (∀ v ∈ ctl.passes, Only R v) ∧ ctl.Unopened Y ∧
-        ∀ X, SlotsUnopened X s → SlotsUnopened X t := by
+        (∀ X, SlotsUnopened X s → SlotsUnopened X t) ∧ (BindsOnly R acc → BindsOnly R es) := by
   have seen : ∀ {p : Place}, RootFree p → RootFree (p.redirectBy r.redirect) := fun free => by
     rw [straight]
     exact free
@@ -196,7 +224,9 @@ theorem Forms.run {r : StrandReach} {row : Row P} (straight : r.redirect = []) (
     simp only [execRow]
     split
     · rename_i v _ got
-      exact ih v (hs.get (seen free) got) _ _ _ _ _ hs
+      intro ran
+      obtain ⟨only, values, good, slots, binds⟩ := ih v (hs.get (seen free) got) _ _ _ _ _ hs ran
+      exact ⟨only, values, good, slots, fun old => binds (old.access _ _)⟩
     · intro no
       cases no
   | any _ ih =>
@@ -204,7 +234,9 @@ theorem Forms.run {r : StrandReach} {row : Row P} (straight : r.redirect = []) (
     simp only [execRow]
     split
     · rename_i v _ _
-      exact ih v _ _ _ _ _ hs
+      intro ran
+      obtain ⟨only, values, good, slots, binds⟩ := ih v _ _ _ _ _ hs ran
+      exact ⟨only, values, good, slots, fun old => binds (old.access _ _)⟩
     · intro no
       cases no
   | consume free _ ih =>
@@ -213,9 +245,10 @@ theorem Forms.run {r : StrandReach} {row : Row P} (straight : r.redirect = []) (
     split
     · rename_i v u _ got put
       intro ran
-      obtain ⟨only, values, good, slots⟩ := ih v (hs.get (seen free) got) _ _ _ _ _
+      obtain ⟨only, values, good, slots, binds⟩ := ih v (hs.get (seen free) got) _ _ _ _ _
         (hs.put put (by intro _ e; cases e)) ran
-      exact ⟨only, values, good, fun X hx => slots X (hx.put put fun no => absurd rfl no)⟩
+      exact ⟨only, values, good, fun X hx => slots X (hx.put put fun no => absurd rfl no),
+        fun old => binds (old.access _ _)⟩
     · intro no
       cases no
   | @write p v n named val _ ih =>
@@ -224,14 +257,15 @@ theorem Forms.run {r : StrandReach} {row : Row P} (straight : r.redirect = []) (
     split
     · rename_i u _ put
       intro ran
-      obtain ⟨only, values, good, slots⟩ := ih _ _ _ _ _ (hs.put put (by intro _ e; cases e; exact val)) ran
-      exact ⟨only, values, good, fun X hx => slots X (hx.put put fun _ => kept named)⟩
+      obtain ⟨only, values, good, slots, binds⟩ := ih _ _ _ _ _ (hs.put put (by intro _ e; cases e; exact val)) ran
+      exact ⟨only, values, good, fun X hx => slots X (hx.put put fun _ => kept named),
+        fun old => binds (old.write _ _ val)⟩
     · intro no
       cases no
   | finish good passes =>
     intro s acc t es ctl hs ran
     cases ran
-    exact ⟨hs, passes, good, fun _ hx => hx⟩
+    exact ⟨hs, passes, good, fun _ hx => hx, id⟩
 
 /-! ## What a borrow owes -/
 

@@ -116,7 +116,10 @@ theorem Here.opening_match (h : Here R src m prior s f strand fn s0 st0 inputs)
   · obtain ⟨_, _, _, measured0⟩ := measured_words (m := pm) measured
     rw [← r.same] at measured0
     exact measure_untagged here h.stands grown is0 premises.reads h.mem measured0
-      (by rw [← r.place, same, whole]) exprTy v typed
+      (by
+        rw [← r.place p fun t e => by
+          rw [e] at measured
+          exact Bool.noConfusion (show false = true from measured), same, whole]) exprTy v typed
   · obtain ⟨rfl, b, root_, look⟩ := binding_place place
     obtain rfl := Option.some.inj (root_.symm.trans at_)
     exact (states_referents premises.laws (acceptedCodeFormed R src premises.accepts premises.reads)

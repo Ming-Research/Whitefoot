@@ -105,9 +105,15 @@ theorem set_second (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns)
     exprs := fun _ => rfl
     refers := rfl
     walked := fun there => .inl ?_ }⟩
+  have free : ∀ t : Tok, Tree.node "place" p = .node "place" [.node "pbase" [.leaf t]] →
+      pm.held.lookup t.text = none := fun t e => by
+    have fit : Each Fit (Tree.node "place" p) :=
+      (root.derived.imp fun _ h => h.fit).kid (List.mem_of_find?_eq_some target0)
+    exact not_held back.atoms (place_shape (m := noMove) (x := t) (steps := []) HeldAtoms.nil
+      (by rw [written_none rfl]; exact fit) (by rw [e]; rfl)).2.2.2
   have same : pm.written (placeExpr (.node "place" p)) = placeExpr (.node "place" p) := by
     unfold placeExpr
-    rw [written_one (p := "expr") _ (by decide) (by decide), written_single, still]
+    rw [written_one (p := "expr") _ (by decide) (by decide), written_bare _ free, still]
   rw [same]
   exact there
 

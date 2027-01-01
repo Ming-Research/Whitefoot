@@ -141,10 +141,18 @@ theorem RowRead.one (r : RowRead sp fn pos s0 pm s rd written) (k : Tree) :
   rw [r.same]
   exact RootTypes.written_one k (by decide) (by decide)
 
-theorem RowRead.place (r : RowRead sp fn pos s0 pm s rd written) (p : Tree) :
+theorem RowRead.place (r : RowRead sp fn pos s0 pm s rd written) (p : Tree)
+    (free : ∀ t : Tok, p = .node "place" [.node "pbase" [.leaf t]] → pm.held.lookup t.text = none) :
     written (placeExpr p) = placeExpr (written p) := by
   rw [r.same]
-  exact (RootTypes.written_expr _).trans (congrArg atomExpr (RootTypes.written_single p))
+  exact (RootTypes.written_expr _).trans (congrArg atomExpr (RootTypes.written_bare p free))
+
+/-- A place whose written tree the source writes starts at no held binding. -/
+theorem RowRead.free (r : RowRead sp fn pos s0 pm s rd written) {p : Tree}
+    (fit : RootTypes.Each RootTypes.Fit (written p)) :
+    ∀ t : Tok, p = .node "place" [.node "pbase" [.leaf t]] → pm.held.lookup t.text = none := fun t e =>
+  RootTypes.not_held r.back.atoms (RootTypes.place_shape (x := t) (steps := []) r.back.atoms
+    (by rw [← r.same]; exact fit) (by rw [e]; rfl)).2.2.2
 
 /-- An expression of the row borrows a place only where the one the source wrote
 for it does. -/

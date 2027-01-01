@@ -183,20 +183,24 @@ theorem dispatched_back {c : Tree} (is : c.prod = "expr")
     rw [List.mem_singleton.1 ha] at moved
     obtain ⟨w, q, x, steps, hk⟩ := moved_shape moved
     have hk : al = [.leaf w, .node q (.node "pbase" [.leaf x] :: steps)] := hk
-    have two : ∃ u v, ak = [u, v] := by
+    have two : (∃ u v, ak = [u, v]) ∨ ∃ t, ak = [.node "place" [.node "pbase" [.leaf t]]] := by
       cases whole : movedWhole? "atom" ak with
       | some y =>
-        obtain ⟨_, u, t, e, _⟩ := moved_whole whole
-        exact ⟨_, _, e⟩
+        obtain ⟨_, t, ⟨u, e⟩ | e, _⟩ := moved_whole whole
+        · exact .inl ⟨_, _, e⟩
+        · exact .inr ⟨t, e⟩
       | none =>
         rw [written_kept whole (by decide), hk] at atom
         injection atom with _ atom
         obtain ⟨u, l1, rfl, _, rest⟩ := List.map_eq_cons_iff.1 atom
         obtain ⟨v, l2, rfl, _, rest⟩ := List.map_eq_cons_iff.1 rest
         cases List.map_eq_nil_iff.1 rest
-        exact ⟨u, v, rfl⟩
-    obtain ⟨u, v, rfl⟩ := two
-    refine away move ?_
+        exact .inl ⟨u, v, rfl⟩
+    have none_ : scrutineeThrough? (.node "expr" [.node "atom" ak]) = none := by
+      rcases two with ⟨u, v, rfl⟩ | ⟨t, rfl⟩
+      · exact move
+      · simp [scrutineeThrough?, Tree.kids, Tree.prod]
+    refine away none_ ?_
     rw [shape, List.map_cons, List.map_nil, atom, hk]
     exact move
   · refine away (other fun ak e => one ⟨ak, e⟩) ?_

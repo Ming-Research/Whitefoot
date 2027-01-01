@@ -1518,7 +1518,9 @@ theorem atoms_taken (forms : ReferencesForm) (entries : EntriesForm) (selections
   · exact borrow_taken forms entries selections given le places typed origin fuel' name acts x gives
   · exact move_taken given typed fuel' name acts x gives
   · have isPlace : p.prod = "place" := by
-      rw [back, written_expr, written_single] at typed
+      rcases written_read (m := mv) p with same | ⟨_, _, e, _⟩
+      case inr => rw [e]; rfl
+      rw [back, written_expr, same] at typed
       rcases atom_shape h.reads hf typed with ⟨t, e⟩ | ⟨_, _, e⟩ | ⟨_, e, is⟩ | ⟨o, p', e, _⟩
       · exact absurd (written_to_leaf held_ (List.cons.inj e).1) (leaf t)
       · exact absurd (List.cons.inj e).2 (by simp)

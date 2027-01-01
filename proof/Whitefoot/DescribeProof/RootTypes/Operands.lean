@@ -532,9 +532,9 @@ theorem held_name (n : Nat) : (s!"#held{n}").toList.head? = some '#' := by
 
 variable {scope : List (String × String)} {ended : List String}
 
-theorem holdAtom_reads {held : List (String × Tree)} {a : Tree} (hh : HeldReads t held) (ha : Reads t a) :
-    HeldReads t (holdAtom scope ended held a).2 := by
-  unfold holdAtom
+theorem holdAs_reads {as : String → Tree} {held : List (String × Tree)} {a : Tree} (hh : HeldReads t held) (ha : Reads t a) :
+    HeldReads t (holdAs as scope ended held a).2 := by
+  unfold holdAs
   split
   · exact hh
   · intro x hx
@@ -550,10 +550,10 @@ theorem holdStep_reads {st : List Tree × List (String × Tree)} {step : Tree} (
       | (done, held), step =>
         match step.kids with
         | bracket :: .node "atom" ks :: rest =>
-          let (offset, held) := holdAtom scope ended held (.node "atom" ks)
+          let (offset, held) := holdAs readOf scope ended held (.node "atom" ks)
           match rest with
           | .node "range_tail" [dots, hi] :: close =>
-            let (upper, held) := holdAtom scope ended held hi
+            let (upper, held) := holdAs readOf scope ended held hi
             (done ++ [.node step.prod (bracket :: offset :: .node "range_tail" [dots, upper] :: close)], held)
           | _ => (done ++ [.node step.prod (bracket :: offset :: rest)], held)
         | _ => (done ++ [step], held) : List Tree × List (String × Tree)).2 := by
@@ -562,17 +562,17 @@ theorem holdStep_reads {st : List Tree × List (String × Tree)} {step : Tree} (
   split
   · next bracket ks rest kids =>
     obtain ⟨first, second⟩ := hs bracket ks rest kids
-    have offset := holdAtom_reads (scope := scope) (ended := ended) h first
+    have offset := holdAs_reads (as := readOf) (scope := scope) (ended := ended) h first
     revert offset
-    generalize holdAtom scope ended held (.node "atom" ks) = one
+    generalize holdAs readOf scope ended held (.node "atom" ks) = one
     obtain ⟨offset', held₁⟩ := one
     intro offset
     dsimp only at offset ⊢
     split
     · next dots hi close =>
-      have upper := holdAtom_reads (scope := scope) (ended := ended) offset (second dots hi close rfl)
+      have upper := holdAs_reads (as := readOf) (scope := scope) (ended := ended) offset (second dots hi close rfl)
       revert upper
-      generalize holdAtom scope ended held₁ hi = two
+      generalize holdAs readOf scope ended held₁ hi = two
       obtain ⟨upper', held₂⟩ := two
       exact fun upper => upper
     · exact offset
@@ -585,7 +585,7 @@ theorem holdOperand_reads {held : List (String × Tree)} {a : Tree} (hh : HeldRe
   · next amp base steps kids =>
     exact SourceNames.folded (I := fun st : List Tree × List (String × Tree) => HeldReads t st.2) steps ([], held) hh
       fun st step hs h => holdStep_reads (scope := scope) (ended := ended) h (ha.steps amp base steps kids step hs)
-  · exact holdAtom_reads hh ha.self
+  · exact holdAs_reads hh ha.self
 
 theorem partMove_reads {s : Tree} {m : PartMove} (e : partMove? scope s = some m)
     (all : ∀ e ∈ rowExprs s, ∀ a ∈ operandsOf e, Operand t a) : HeldReads t m.held := by

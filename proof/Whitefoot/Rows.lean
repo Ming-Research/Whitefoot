@@ -1398,18 +1398,21 @@ def outlives (scope : List (String × String)) (ended : List String) (a : Tree) 
   | [.node "place" [.node "pbase" [.leaf x]]] | [.leaf _, .node "place" [.node "pbase" [.leaf x]]] => apart x
   | _ => false
 
-/-- An atom as the second row reads it, onto the held atoms: itself where it
-`outlives` the release, else a move of the binding that holds its value. -/
-def holdAtom (scope : List (String × String)) (ended : List String) (held : List (String × Tree)) (a : Tree) :
-    Tree × List (String × Tree) :=
+/-- A read of the binding `x` as an atom. -/
+def readOf (x : String) : Tree := .node "atom" [.node "place" [.node "pbase" [wordLeaf x]]]
+
+/-- An atom as the second row takes it, onto the held atoms: itself where it
+`outlives` the release, else what `as` makes of the binding that holds its value. -/
+def holdAs (as : String → Tree) (scope : List (String × String)) (ended : List String) (held : List (String × Tree))
+    (a : Tree) : Tree × List (String × Tree) :=
   if outlives scope ended a then (a, held)
   else
     let x := s!"#held{held.length}"
-    (moveOf x, held ++ [(x, a)])
+    (as x, held ++ [(x, a)])
 
 /-- An operand as the second row reads it, onto the held atoms: a borrow names
 its place still, with each offset and each endpoint of a run an atom of the
-second row. -/
+second row, which reads the held value. Any other operand moves it. -/
 def holdOperand (scope : List (String × String)) (ended : List String) (held : List (String × Tree)) (a : Tree) :
     Tree × List (String × Tree) :=
   match a.kids with
@@ -1417,15 +1420,15 @@ def holdOperand (scope : List (String × String)) (ended : List String) (held : 
     let (steps, held) := steps.foldl (init := (([] : List Tree), held)) fun (done, held) step =>
       match step.kids with
       | bracket :: .node "atom" ks :: rest =>
-        let (offset, held) := holdAtom scope ended held (.node "atom" ks)
+        let (offset, held) := holdAs readOf scope ended held (.node "atom" ks)
         match rest with
         | .node "range_tail" [dots, hi] :: close =>
-          let (upper, held) := holdAtom scope ended held hi
+          let (upper, held) := holdAs readOf scope ended held hi
           (done ++ [.node step.prod (bracket :: offset :: .node "range_tail" [dots, upper] :: close)], held)
         | _ => (done ++ [.node step.prod (bracket :: offset :: rest)], held)
       | _ => (done ++ [step], held)
     (.node "atom" [.node "borrow_expr" [amp, .node "place" (base :: steps)]], held)
-  | _ => holdAtom scope ended held a
+  | _ => holdAs moveOf scope ended held a
 
 /-- A statement that moves a part out of a binding: the bindings it ends,
 the atoms its first row evaluates, each with the name of the binding that
@@ -1566,9 +1569,11 @@ def placedLast? (p : Tree) : Option (Tree × Tree × Tree) :=
   | none => none
 
 /-- The places of the map and of the key set a borrow selects entries by, where
-its place ends in a subscript by a `KeySet` [OP-4]. -/
+its place ends in a subscript by a `KeySet` [OP-4]. No reference is formed by the
+key set a held binding has (`readOf`), whose name starts with `#`. -/
 def entriesBorrow? (key : Tree → Option KeyOffset) (p : Tree) : Option (Tree × Tree) :=
-  (placedLast? p).bind fun (m, s, q) => if key s = some .set then some (m, q) else none
+  (placedLast? p).bind fun (m, s, q) =>
+    if key s = some .set ∧ q.tokens.head?.bind (·.text.toList.head?) ≠ some '#' then some (m, q) else none
 
 /-- Go on from the number of elements of the run a reference names [REF-4]. -/
 def withCount {Q : Type} (k : Held → Row Q) (h : Held) : Row Q :=

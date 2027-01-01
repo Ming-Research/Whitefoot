@@ -437,7 +437,7 @@ theorem row_targets (formed : SitesFormed b.code) (texts : ReaderTexts b.code.ba
   have plainly : ∀ {row : Row SourcePt}, Forms (Foreign b.code) (Declared b.code m) row →
       execRow y.reach row m.store [] = .ok t evs ctl → RowKeeps b.code (Declared b.code m) m.store t ctl := by
     intro row forms run
-    obtain ⟨kept, values, good, slots⟩ := forms.run straight _ _ _ _ _ old run
+    obtain ⟨kept, values, good, slots, _⟩ := forms.run straight _ _ _ _ _ old run
     exact ⟨kept, fun _ h mem _ => values h (FrameReach.binds_passes mem), good, slots⟩
   have top : f ∈ y.frames := by rw [fr]; exact List.mem_cons_self
   change execRow y.reach (b.code.rowAt f.point f.act) m.store [] = _ at ran

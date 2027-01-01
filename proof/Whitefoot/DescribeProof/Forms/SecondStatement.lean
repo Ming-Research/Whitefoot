@@ -438,7 +438,8 @@ variable {scope : List (String × String)} {s e : Tree} {m : PartMove}
 theorem moved_written (moves : partMove? scope s = some m) (one : rowExprs s = [e]) (W : RootTypes.Written e) :
     ∃ ops, m.stmt = .node s.prod (withRowExprs s [withOperands e ops]).kids ∧ ops.map m.written = operandsOf e ∧
       m.written (withOperands e ops) = e ∧ Numbered m.held ∧ (∀ o ∈ ops, o.prod = "atom") ∧
-      ∀ z ∈ m.held, moveOf z.1 ∈ ops ∨ (∃ b ∈ ops, Borrowing b) ∧ ∃ a ∈ operandsOf e, Borrowing a := by
+      (∀ z ∈ m.held, moveOf z.1 ∈ ops ∨ (∃ b ∈ ops, Borrowing b) ∧ ∃ a ∈ operandsOf e, Borrowing a) ∧
+      ∀ o ∈ ops, o ∈ operandsOf e ∨ Borrowing o ∨ ∃ x, o = moveOf x := by
   unfold partMove? at moves
   generalize endedOwners scope s = ended at moves
   cases ended with
@@ -449,24 +450,32 @@ theorem moved_written (moves : partMove? scope s = some m) (one : rowExprs s = [
     have fits : ∀ a ∈ operandsOf e, Each Fit a := fun a ha => operand_fit W.fit a ha
     let I : List Tree → List Tree × List (String × Tree) → Prop := fun pre st => Restored [] pre st ∧
       (∀ o ∈ st.1, o.prod = "atom") ∧
-        ∀ z ∈ st.2, moveOf z.1 ∈ st.1 ∨ (∃ b ∈ st.1, Borrowing b) ∧ ∃ a ∈ pre, Borrowing a
+        (∀ z ∈ st.2, moveOf z.1 ∈ st.1 ∨ (∃ b ∈ st.1, Borrowing b) ∧ ∃ a ∈ pre, Borrowing a) ∧
+          ∀ o ∈ st.1, o ∈ operandsOf e ∨ Borrowing o ∨ ∃ x, o = moveOf x
     have inner := folded_along (I := I) ((operandsOf e).drop (updateOperands s))
       ((operandsOf e).take (updateOperands s)) ((operandsOf e).take (updateOperands s), [])
       ⟨⟨Numbered.nil, List.prefix_refl _,
           fun m _ n => written_all_fit n _ fun a ha => fits a (List.mem_of_mem_take ha)⟩,
-        fun o mem => W.atoms o (List.mem_of_mem_take mem), fun _ mem => absurd mem List.not_mem_nil⟩
+        fun o mem => W.atoms o (List.mem_of_mem_take mem), fun _ mem => absurd mem List.not_mem_nil,
+        fun o mem => .inl (List.mem_of_mem_take mem)⟩
       (f := fun (done, held) a =>
         let (a', held) := holdOperand scope (owner :: owners) held a
         (done ++ [a'], held))
       fun pre st a ha h => by
         obtain ⟨done, held⟩ := st
-        obtain ⟨restored, prods, each⟩ := h
+        obtain ⟨restored, prods, each, tops⟩ := h
         have ha := List.mem_of_mem_drop ha
         obtain ⟨ak, rfl⟩ := node_of (W.atoms a ha) (by decide)
         obtain ⟨prod, new⟩ := holdOperand_held (scope := scope) (ended := owner :: owners) held
           (a := .node "atom" ak) rfl
+        have top := holdOperand_top (scope := scope) (ended := owner :: owners) held (.node "atom" ak)
         refine ⟨restored.snoc (holdOperand_restores (scope := scope) (ended := owner :: owners) restored.1 (fits _ ha)),
-          fun o mem => ?_, fun z mem => ?_⟩
+          fun o mem => ?_, fun z mem => ?_, fun o mem => ?_⟩
+        rotate_left 2
+        · rcases List.mem_append.1 mem with mem | mem
+          · exact tops o mem
+          · rw [List.mem_singleton.1 mem]
+            exact top.imp_left fun same => by rw [same]; exact ha
         · rcases List.mem_append.1 mem with mem | mem
           · exact prods o mem
           · rw [List.mem_singleton.1 mem]
@@ -518,6 +527,7 @@ structure Restated (prm : RowParams) (src : Source) (written : Tree → Tree) (s
   resolved : resolveCall prm src (.node "call" ck') = resolveCall prm src (.node "call" ck)
   args : (argumentsOf ck').map written = argumentsOf ck
   atoms : ∀ a ∈ argumentsOf ck', a.prod = "atom"
+  bare : ∀ k, .node "atom" [k] ∈ argumentsOf ck' → written (.node "atom" [k]) = .node "atom" [written k]
   exprs : ∀ a, written (atomExpr a) = atomExpr (written a)
   binding : ∀ a y b k, s = SourceStarts.letCall a y b ck k → t = SourceStarts.letCall a y b ck' k
 
@@ -538,6 +548,7 @@ theorem restated_own (prm : RowParams) (src : Source) (kids : RowKids e s) (W : 
     resolved := rfl
     args := List.map_id _
     atoms := W.atoms
+    bare := fun _ _ => rfl
     exprs := fun _ => rfl
     binding := fun _ _ _ _ eq => eq }
 
@@ -549,7 +560,7 @@ theorem restated_moved (prm : RowParams) (src : Source) (moves : partMove? scope
     ∃ ck, Restated prm src m.written s m.stmt e e' ck ck' ∧ (∃ a ∈ argumentsOf ck, (movedPart? a).isSome = true) ∧
       ∀ z ∈ m.held, moveOf z.1 ∈ argumentsOf ck' ∨
         (∃ b ∈ argumentsOf ck', Borrowing b) ∧ ∃ a ∈ argumentsOf ck, Borrowing a := by
-  obtain ⟨ops, stmt, back, written, _, atoms, held⟩ := moved_written moves kids.rows W
+  obtain ⟨ops, stmt, back, written, numbered, atoms, held, tops⟩ := moved_written moves kids.rows W
   have shaped : RowKids (withOperands e ops) m.stmt := by
     rw [stmt]
     refine kids.moved W.prod fun c eq => ?_
@@ -582,6 +593,14 @@ theorem restated_moved (prm : RowParams) (src : Source) (moves : partMove? scope
     resolved := call_resolved prm src ops ck
     args := by rw [args]; exact back
     atoms := by rw [args]; exact atoms
+    bare := fun k mem => by
+      rw [args] at mem
+      rcases tops _ mem with own | ⟨w, p, kids⟩ | ⟨x, eq⟩
+      · have fit := operand_fit W.fit _ own
+        rw [written_fit numbered _ fit, written_fit numbered _ (fit.kid List.mem_cons_self)]
+      · obtain rfl : k = .node "borrow_expr" [w, p] := (List.cons.inj kids).1
+        exact written_single _ fun _ e => by cases e
+      · cases eq
     exprs := written_expr
     binding := fun a y b k eq => ?_ }, ?_, ?_⟩
   · rw [stmt, restated, eq]

@@ -64,7 +64,7 @@ theorem RowRead.scrutinee (r : RowRead sp fn pos s0 pm s rd written) (reads : St
       simp [Tree.prod, Tree.kids]
   have root := RootTypes.root_of (RootTypes.stmt_derived reads hf stands)
   obtain ⟨_, _, _, _, _, _, only⟩ := RootTypes.matched_back r.back root (RootTypes.matched_kind is.test)
-  obtain ⟨_, only⟩ := only (written c) is0.expr
+  obtain ⟨own0, only⟩ := only (written c) is0.expr
   obtain ⟨whole, through⟩ := RootTypes.dispatched_back r.back.atoms is.prod
     (r.back.plain.imp id fun ⟨e, he, moves⟩ => by
       rw [only e he, r.same] at moves
@@ -79,13 +79,16 @@ theorem RowRead.scrutinee (r : RowRead sp fn pos s0 pm s rd written) (reads : St
     have shown0 : dispatchedExpr (written c) = placeExpr p0 := by
       unfold dispatchedExpr
       rw [named0] <;> rfl
-    rw [shown, shown0, r.place] at whole
+    have fit : RootTypes.Each RootTypes.Fit (pm.written c) := by
+      rw [← r.same]
+      exact (own0.derived root).imp fun _ h => h.fit
+    rw [shown, shown0, r.place p (RootTypes.through_free r.back.atoms is.prod named fit)] at whole
     have same : written p = p0 := by simpa [placeExpr, atomExpr] using whole
     obtain ⟨ps, eq⟩ := through_place grown0 named0
     exact node_of_prod (by decide) (show p.prod = "place" by rw [← r.prod p, same, eq] <;> rfl)
   · cases moved : movedWhole? "atom" [.leaf w, p] with
     | some x =>
-      obtain ⟨_, _, _, eq, _⟩ := RootTypes.moved_whole moved
+      obtain ⟨_, _, _, eq, _⟩ := RootTypes.moved_two moved
       simp only [List.cons.injEq, and_true] at eq
       exact ⟨_, eq.2⟩
     | none =>

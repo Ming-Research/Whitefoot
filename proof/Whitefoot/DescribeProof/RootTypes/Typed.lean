@@ -860,12 +860,37 @@ theorem atom_typed {ak : List Tree} (mem : (q, atomExpr (m.written (.node "atom"
     AtomTyped rd B (.node "atom" ak) := by
   have reading : rd.exprTy (atomExpr (.node "atom" ak)) = sp.exprTy f q (atomExpr (m.written (.node "atom" ak))) := by
     rw [w.exprs, written_expr]
+  -- A held binding read or moved whole has the type of the atom it holds.
+  have slot : ∀ (t : Tok) a, m.held.lookup t.text = some a → (q, atomExpr a) ∈ typedExprs f →
+      PlaceTyped rd B (.node "place" [.node "pbase" [.leaf t]]) (sp.exprTy f q (atomExpr a)) := by
+    intro t a held mem
+    constructor
+    · intro x' steps held' path t' u hk below ht hu
+      have named : x' = t := by
+        have h := (List.cons.inj hk).1
+        cases h
+        rfl
+      have none_ : steps = [] := (List.cons.inj hk).2.symm
+      rw [named] at ht
+      rw [none_] at below
+      obtain ⟨first, as⟩ := below
+      have first : false = held' := first
+      subst first
+      cases path with
+      | nil =>
+        have ht : B t.text = some t' := ht
+        have hu : some t' = some u := hu
+        exact (w.held t.text a held mem t' ht).trans hu
+      | cons _ _ => exact False.elim as
+    · intro x' above s rest _ _ _ _ _ hk
+      have hk : [] = above ++ s :: rest := (List.cons.inj hk).2
+      cases above <;> cases hk
   constructor
   · intro t v hk hv
     have hk : ak = [.leaf t] := hk
     subst hk
     rw [reading, w.lits]
-    rw [written_single, written_leaf] at mem ⊢
+    rw [written_single _ (fun _ e => by cases e), written_leaf] at mem ⊢
     obtain ⟨_, e, h⟩ := map.expr mem (fixed_literal q hv)
     rw [e, h]
   · intro word p hk
@@ -889,7 +914,7 @@ theorem atom_typed {ak : List Tree} (mem : (q, atomExpr (m.written (.node "atom"
             rw [written_callee]
             exact ⟨_, rfl⟩
           · have whole : movedWhole? pr (.node "pbase" [.leaf x] :: steps) = none :=
-              not_whole fun _ _ e => by cases e
+              not_whole (fun _ _ e => by cases e) fun _ e => by cases e
             rw [written_kept whole callee, List.map_cons, written_base]
             exact ⟨_, rfl⟩
       exact move_place reads hf mem hk'
@@ -898,7 +923,7 @@ theorem atom_typed {ak : List Tree} (mem : (q, atomExpr (m.written (.node "atom"
       refine source ?_
       rw [written_kept hw (by decide), List.map_cons, written_leaf] <;> rfl
     | some x =>
-      obtain ⟨_, _, t, e, name⟩ := moved_whole hw
+      obtain ⟨_, _, t, e, name⟩ := moved_two hw
       cases e
       cases held : m.held.lookup x with
       | none =>
@@ -906,34 +931,17 @@ theorem atom_typed {ak : List Tree} (mem : (q, atomExpr (m.written (.node "atom"
         rw [written_unheld hw held, written_one (p := "place") _ (by decide) (by decide), written_base]
       | some a =>
         rw [written_held hw held] at mem ⊢
-        constructor
-        · intro x' steps held' path t' u hk below ht hu
-          have named : x' = t := by
-            have h := (List.cons.inj hk).1
-            cases h
-            rfl
-          have none_ : steps = [] := (List.cons.inj hk).2.symm
-          rw [named] at ht
-          rw [none_] at below
-          obtain ⟨first, as⟩ := below
-          have first : false = held' := first
-          subst first
-          cases path with
-          | nil =>
-            have ht : B t.text = some t' := ht
-            have hu : some t' = some u := hu
-            exact (w.held x a held mem t' (by rw [← name]; exact ht)).trans hu
-          | cons _ _ => exact False.elim as
-        · intro x' above s rest _ _ _ _ _ hk
-          have hk : [] = above ++ s :: rest := (List.cons.inj hk).2
-          cases above <;> cases hk
+        exact slot t a (by rw [name]; exact held) mem
   · intro p hk hm
     have hk : ak = [p] := hk
     subst hk
     rw [w.measure] at hm
+    have long : ∀ t, p ≠ .node "place" [.node "pbase" [.leaf t]] := fun t e => by
+      rw [e] at hm
+      cases hm
     obtain ⟨pr, ks, rfl, hm⟩ := measured_words (m := m) hm
     rw [reading]
-    rw [written_single] at mem ⊢
+    rw [written_single _ long] at mem ⊢
     cases hp : m.written (.node pr ks) with
     | leaf _ =>
       rw [hp] at hm
@@ -951,7 +959,12 @@ theorem atom_typed {ak : List Tree} (mem : (q, atomExpr (m.written (.node "atom"
     subst hk
     rw [w.measure] at hm
     rw [reading]
-    rw [written_single] at mem ⊢
+    rcases written_read (m := m) p with same | ⟨t, a, e, held, same⟩
+    case inr =>
+      rw [same] at mem ⊢
+      rw [e]
+      exact slot t a held mem
+    rw [same] at mem ⊢
     refine place_typed reads laws hf map w mem (fun _ _ _ => mem) fun x steps hk single => ?_
     have fit : Each Fit (m.written p) :=
       ((typed_fit reads hf _ mem).kid (k := .node "atom" [m.written p]) List.mem_cons_self).kid List.mem_cons_self

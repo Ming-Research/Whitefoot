@@ -369,9 +369,9 @@ private theorem operands_single {e c : Tree} {ops : List Tree} (kids : e.kids = 
 
 private theorem hold_from (ended : List String) (held : List (String × Tree)) (a : Tree) :
     (holdOperand scope ended held a).1.prod = "atom" ∨ (holdOperand scope ended held a).1 = a := by
-  have atom : ∀ a, (holdAtom scope ended held a).1.prod = "atom" ∨ (holdAtom scope ended held a).1 = a := by
+  have atom : ∀ a, (holdAs moveOf scope ended held a).1.prod = "atom" ∨ (holdAs moveOf scope ended held a).1 = a := by
     intro a
-    unfold holdAtom
+    unfold holdAs
     split
     · exact .inr rfl
     · exact .inl rfl

@@ -225,7 +225,7 @@ theorem length_typed (given : OperandPremises env start received m prior s f K f
   have source : mv.written (placeExpr (.node "place" (.node "pbase" [.leaf x] :: steps ++ [run.step] ++ [last]))) =
       placeExpr (mv.written (.node "place" (.node "pbase" [.leaf x] :: steps ++ [run.step] ++ [last]))) :=
     (written_expr (.node "atom" [.node "place" (.node "pbase" [.leaf x] :: steps ++ [run.step] ++ [last])])).trans
-      (congrArg atomExpr (written_single _))
+      (congrArg atomExpr (written_single _ fun _ e => by simp at e))
   rw [back, source] at mem
   have fit : Each Fit (mv.written (.node "place" (.node "pbase" [.leaf x] :: steps ++ [run.step] ++ [last]))) :=
     ((typed_fit prem.reads hf _ mem).kid

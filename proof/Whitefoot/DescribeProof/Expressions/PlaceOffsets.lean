@@ -223,7 +223,10 @@ theorem steps_seen {p : Tree} (is : p.prod = "place") (mem : (q, m.written (plac
   intro s hs step
   have source : m.written (placeExpr p) = placeExpr (m.written p) := by
     show m.written (atomExpr (.node "atom" [p])) = _
-    rw [written_expr, written_single] <;> rfl
+    rw [written_expr, written_single p fun t e => by
+      subst e
+      rw [List.mem_singleton.1 hs] at step
+      exact absurd step (show ("pbase" : String) ≠ "psuffix" by decide)] <;> rfl
   rw [source] at mem
   obtain ⟨t, W, he, all⟩ := typed_within reads hf mem
   obtain ⟨ks, rfl⟩ := node_of is (by decide)
@@ -279,7 +282,7 @@ theorem run_seen {e : Tree} {run : RunBorrow} (is : e.prod = "expr") (borrowed :
   have inner : m.written (.node "borrow_expr" [o, p]) = .node "borrow_expr" [m.written o, m.written p] :=
     written_node (by decide) (by decide)
   have mem : (q, m.written (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))) ∈ typedExprs f := mem
-  rw [written_expr, written_single, inner] at mem
+  rw [written_expr, written_single _ (fun _ e => by cases e), inner] at mem
   obtain ⟨t, W, he, all⟩ := typed_within reads hf mem
   obtain ⟨ks, rfl⟩ := node_of place (by decide)
   have shape : m.written (.node "place" ks) = .node "place" (ks.map m.written) := written_node (by decide) (by decide)
@@ -311,9 +314,9 @@ theorem run_seen {e : Tree} {run : RunBorrow} (is : e.prod = "expr") (borrowed :
             cases h : movedWhole? "atom" l with
             | none => rfl
             | some x =>
-              obtain ⟨_, _, _, e, _⟩ := moved_whole h
-              subst e
-              exact absurd ranged (by simp [hasNode, Tree.kids, Tree.prod])
+              obtain ⟨_, _, ⟨_, e⟩ | e, _⟩ := moved_whole h <;>
+              · subst e
+                exact absurd ranged (by simp [hasNode, Tree.kids, Tree.prod])
           rw [written_kept whole (by decide)] at here
           have both : hasNode (l.map m.written) "range_tail" = true := (has_written atoms _ _).trans ranged
           exact absurd (here.1 both).1 (by decide)
@@ -330,7 +333,11 @@ theorem run_seen {e : Tree} {run : RunBorrow} (is : e.prod = "expr") (borrowed :
   refine ⟨by rw [run_base found] <;> rfl, ?_, prod, ?_⟩
   · rw [based] at base
     show (q, m.written (atomExpr (.node "atom" [run.base]))) ∈ _
-    rw [written_expr, written_single]
+    have fitBase : Each Fit (m.written run.base) :=
+      ((typed_fit reads hf _ (all _ base)).kid (k := .node "atom" [m.written run.base]) List.mem_cons_self).kid
+        List.mem_cons_self
+    rw [written_expr, written_bare _ fun t e => not_held atoms
+      (place_shape (x := t) (steps := []) atoms fitBase (by rw [e]; rfl)).2.2.2]
     exact all _ base
   · have prod' := (written_prod atoms run.step).trans prod
     exact seen_of_own W all (own _ (by rw [mapped]; exact List.mem_map_of_mem last) prod') prod'
@@ -386,7 +393,7 @@ theorem run_ends {e : Tree} {run : RunBorrow} (is : e.prod = "expr") (borrowed :
   have inner : m.written (.node "borrow_expr" [o, p]) = .node "borrow_expr" [m.written o, m.written p] :=
     written_node (by decide) (by decide)
   have mem : (q, m.written (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))) ∈ typedExprs f := mem
-  rw [written_expr, written_single, inner] at mem
+  rw [written_expr, written_single _ (fun _ e => by cases e), inner] at mem
   have plain := reads.borrows f hf _ mem
   rw [run_operands found'] at plain
   refine ⟨⟨lo, loTyped, outright_back reads hf atoms loTyped ?_⟩, hi, hiTyped, outright_back reads hf atoms hiTyped ?_⟩
@@ -411,7 +418,7 @@ theorem run_referent {e : Tree} {run : RunBorrow} {ty : σ.Ty} (is : e.prod = "e
     written_node (by decide) (by decide)
   have mem : (q, m.written (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))) ∈ typedExprs f := mem
   have type : sp.exprTy f q (m.written (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))) = some ty := type
-  rw [written_expr, written_single, inner] at mem type
+  rw [written_expr, written_single _ (fun _ e => by cases e), inner] at mem type
   obtain ⟨target, _, refers, _⟩ := reads.types.runs f hf _ mem run' ty found' type
   exact ⟨target, refers⟩
 

@@ -669,6 +669,34 @@ theorem back_arms (kind : (testKind? s).getD s.prod = "match_stmt") {c : Tree}
     rw [ite_eq_right (by decide)]
     exact ⟨bound, root⟩
 
+omit reads laws hf map here hs b w in
+/-- What a scrutinee names through a reference starts at no held binding. -/
+theorem through_free (atoms : HeldAtoms m.held) {c p : Tree} (is : c.prod = "expr")
+    (through : scrutineeThrough? c = some p) (fit : Each Fit (m.written c)) :
+    ∀ t : Tok, p = .node "place" [.node "pbase" [.leaf t]] → m.held.lookup t.text = none := by
+  intro t e
+  subst e
+  unfold scrutineeThrough? at through
+  split at through
+  · next w p' kids =>
+    cases through
+    obtain ⟨l, rfl⟩ := node_of is (by decide)
+    have kids : l = [.node "atom" [.node "borrow_expr" [w, .node "place" [.node "pbase" [.leaf t]]]]] := kids
+    subst kids
+    rw [written_one (p := "expr") _ (by decide) (by decide), written_single _ (fun _ e => by cases e),
+      written_node (p := "borrow_expr") (by decide) (by decide), List.map_cons, List.map_singleton] at fit
+    have inner := ((fit.kid (k := .node "atom" [.node "borrow_expr"
+      [m.written w, m.written (.node "place" [.node "pbase" [.leaf t]])]]) List.mem_cons_self).kid
+        (k := .node "borrow_expr" [m.written w, m.written (.node "place" [.node "pbase" [.leaf t]])])
+        List.mem_cons_self).kid (List.mem_cons_of_mem _ List.mem_cons_self)
+    exact not_held atoms (place_shape (x := t) (steps := []) atoms inner rfl).2.2.2
+  · split at through
+    · next test =>
+      cases through
+      simp [Tree.kids] at test
+    · cases through
+  · cases through
+
 omit laws map here w in
 /-- What a scrutinee names through a reference is a place. -/
 theorem back_dispatch (kind : (testKind? s).getD s.prod = "match_stmt") {c p : Tree}
@@ -691,7 +719,8 @@ theorem back_dispatch (kind : (testKind? s).getD s.prod = "match_stmt") {c p : T
     unfold dispatchedExpr at back
     rw [through, there] at back
     dsimp only at back
-    rw [written_one (p := "expr") _ (by decide) (by decide), written_single] at back
+    have free := through_free b.atoms (found_prod expr) through ((own.derived R).imp fun _ h => h.fit)
+    rw [written_one (p := "expr") _ (by decide) (by decide), written_bare p free] at back
     have e := (List.cons.inj (Tree.node.inj (List.cons.inj (Tree.node.inj back).2).1).2).1
     refine ⟨?_, by rw [e]; exact (through_place R own there).1⟩
     rw [← written_prod b.atoms p, e]
@@ -1053,7 +1082,7 @@ theorem second_place {scope : List (String × String)} {p : Tree} (R : Root s0.s
   subst one
   have ha : a ∈ [Tree.node "atom" [wordLeaf "move", p]] := ha
   rw [List.mem_singleton.1 ha] at moved
-  obtain ⟨numbered, es', stmt, back, prods⟩ := partMove_restored moves all
+  have numbered := (partMove_restored moves all).1
   have single : rowExprs s0.stmt = [.node "expr" [.node "atom" [wordLeaf "move", p]]] := by
     have shape : ∃ o : Option Tree, rowExprs s0.stmt = o.toList := by
       unfold rowExprs
@@ -1062,46 +1091,23 @@ theorem second_place {scope : List (String × String)} {p : Tree} (R : Root s0.s
     obtain ⟨o, shape⟩ := shape
     rw [shape] at he ⊢
     rw [Option.mem_toList.1 he] <;> rfl
-  rw [single] at back
-  obtain ⟨e1, l1, rfl, back1, rest⟩ := List.map_eq_cons_iff.1 back
-  cases List.map_eq_nil_iff.1 rest
-  obtain ⟨l', rfl, inner⟩ := expr_back (prods e1 List.mem_cons_self) back1
-  obtain ⟨a', l2, rfl, atom, rest⟩ := List.map_eq_cons_iff.1 inner
-  cases List.map_eq_nil_iff.1 rest
-  obtain ⟨al, rfl⟩ := node_of (show a'.prod = "atom" by rw [← written_prod atoms a', atom]; rfl) (by decide)
-  -- The row's place is the source's, or the name that holds its value.
-  have key : ∃ w' v, al = [.leaf w', v] ∧ v.prod = "place" ∧ PlaceOrigin m p v := by
-    cases whole : movedWhole? "atom" al with
-    | some x =>
-      obtain ⟨_, w', y, rfl, rfl⟩ := moved_whole whole
-      refine ⟨w', _, rfl, rfl, .inr ⟨y, rfl, ?_, moved⟩⟩
-      cases held : m.held.lookup y.text with
-      | none =>
-        rw [written_unheld whole held] at atom
-        cases atom
-        exact absurd (show false = true from moved) (by decide)
-      | some a =>
-        rw [written_held whole held] at atom
-        subst atom
-        rfl
-    | none =>
-      rw [written_kept whole (by decide)] at atom
-      injection atom with _ atom
-      obtain ⟨w', l3, rfl, word, rest⟩ := List.map_eq_cons_iff.1 atom
-      obtain ⟨v, l4, rfl, same, rest⟩ := List.map_eq_cons_iff.1 rest
-      cases List.map_eq_nil_iff.1 rest
-      obtain rfl := written_word atoms word
-      exact ⟨_, v, rfl, by rw [← written_prod atoms v, same]; exact place,
-        .inl same⟩
-  obtain ⟨w', v, rfl, isPlace, origin⟩ := key
+  -- The row's place is the name that holds the value.
+  obtain ⟨z, held, atom, _, stmt⟩ := lone_operand moves single rfl
+  have stmt : m.stmt = .node s0.stmt.prod (withRowExprs s0.stmt
+      [.node "expr" [.node "atom" [wordLeaf "move", .node "place" [.node "pbase" [wordLeaf z.1]]]]]).kids := stmt
+  let v : Tree := .node "place" [.node "pbase" [wordLeaf z.1]]
+  have isPlace : v.prod = "place" := rfl
+  have origin : PlaceOrigin m p v := by
+    have mem : z ∈ m.held := by rw [held]; exact List.mem_cons_self
+    refine .inr ⟨_, rfl, ?_, moved⟩
+    rw [← atom]
+    exact numbered.mem mem
   have kids : m.stmt.kids = s0.stmt.kids.map fun k => if k.prod == "place" then v else k := by
     rw [stmt]
     unfold withRowExprs
     rw [is0]
     refine List.map_congr_left fun k hk => ?_
-    have found : [Tree.leaf w', v].find? (·.prod == "place") = some v := by
-      have word : ((Tree.leaf w').prod == "place") = false := (by decide : (("" : String) == "place") = false)
-      rw [List.find?_cons, word, List.find?_cons, beq_iff_eq.2 isPlace]
+    have found : [wordLeaf "move", v].find? (·.prod == "place") = some v := rfl
     have none_ : ∀ {n : String}, letParts.contains n = true → n ≠ "place" → k.prod ≠ n := fun hn ne e =>
       absurd (beq_iff_eq.2 e) (List.find?_eq_none.1
         (let_alone R.derived.self is0 mem (by rw [place]; decide) hn (by rw [place]; exact ne)) k hk)
@@ -1112,7 +1118,7 @@ theorem second_place {scope : List (String × String)} {p : Tree} (R : Root s0.s
     rw [ite_eq_right c1, ite_eq_right c2]
     by_cases kind : (k.prod == "place") = true
     · rw [ite_eq_left kind, ite_eq_left kind]
-      show ([Tree.leaf w', v].find? (·.prod == "place")).getD k = v
+      show ([wordLeaf "move", v].find? (·.prod == "place")).getD k = v
       rw [found] <;> rfl
     · rw [ite_eq_right kind, ite_eq_right kind]
   exact ⟨by rw [stmt]; exact is0, v, kids, isPlace, origin⟩

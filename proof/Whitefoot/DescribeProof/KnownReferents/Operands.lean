@@ -142,9 +142,9 @@ theorem held_clear {y : String} (q : SPos) (word : y.toList.head? = some '#') :
   rw [RootTypes.held_referent (RootTypes.words reads hf) head] at point
   cases point
 
-/-- A move of a generated holding variable cannot consume a source binding. -/
+/-- A generated holding variable is no reference, so its move or read takes no whole a source binding. -/
 theorem held_path (w : RowNames sp f q m rd) {a : Tree} (held : m.held.lookup x.text = some a) :
-    PathInput (sourceFixes sp f) rd (Operand f q m) false (.node "place" [.node "pbase" [.leaf x]]) := by
+    PathInput (sourceFixes sp f) rd (Operand f q m) bare (.node "place" [.node "pbase" [.leaf x]]) := by
   intro y ss hk
   cases hk
   refine ⟨fun r hr known => ?_, fun s hs => by cases hs⟩
@@ -190,7 +190,7 @@ theorem source_inputs (w : RowNames sp f q m rd) : Inputs (sourceFixes sp f) rd 
       obtain ⟨ks, rfl⟩ := node_of is (by decide)
       have hk : ks = [.node "borrow_expr" [amp, p]] := hk
       subst ks
-      rw [written_single, written_node (p := "borrow_expr") (by decide) (by decide)] at seen
+      rw [written_single _ (fun _ e => by cases e), written_node (p := "borrow_expr") (by decide) (by decide)] at seen
       change Seen f q (.node "atom" [.node "borrow_expr" [m.written amp, m.written p]]) at seen
       have borrow := seen.kid (a := .node "borrow_expr" [m.written amp, m.written p]) List.mem_cons_self (show "borrow_expr" ∈ exprNames by decide)
       have place := RootTypes.borrow_place borrow.derived.self
@@ -220,7 +220,7 @@ theorem source_inputs (w : RowNames sp f q m rd) : Inputs (sourceFixes sp f) rd 
         refine original ?_
         rw [RootTypes.written_kept hw (by decide), List.map_cons, written_leaf] <;> rfl
       | some y =>
-        obtain ⟨_, _, t, e, name⟩ := RootTypes.moved_whole hw
+        obtain ⟨_, _, t, e, name⟩ := RootTypes.moved_two hw
         cases e
         cases held : m.held.lookup y with
         | none =>
@@ -239,7 +239,11 @@ theorem source_inputs (w : RowNames sp f q m rd) : Inputs (sourceFixes sp f) rd 
       obtain ⟨ks, rfl⟩ := node_of is (by decide)
       have hk : ks = [p] := hk
       subst ks
-      rw [written_single] at seen
+      rcases RootTypes.written_read (m := m) p with same | ⟨t, a, e, held, _⟩
+      case inr =>
+        rw [e]
+        exact held_path reads hf w held
+      rw [same] at seen
       intro x steps kids
       have fit := (seen.derived.kid (k := m.written p) List.mem_cons_self).imp fun _ h => h.fit
       obtain ⟨_, _, shape, _⟩ := place_shape w.atoms fit kids

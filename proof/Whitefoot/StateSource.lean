@@ -569,10 +569,11 @@ def partMoveActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (pos : SPos
     return acts ++ [Act.declare x (binderName x pos) v (nm s!"{x} version")]
   return holds.flatten ++ m.ended.map fun r => .write r [] .consumed (nm s!"{r} ended")
 
-/-- The binding a node moves whole, where it is an atom that does. -/
+/-- The binding a node moves or reads whole, where it is an atom that does. -/
 def movedWhole? (p : String) (kids : List Tree) : Option String :=
   match p, kids with
   | "atom", [.leaf _, .node "place" [.node "pbase" [.leaf x]]] => some x.text
+  | "atom", [.node "place" [.node "pbase" [.leaf x]]] => some x.text
   | _, _ => none
 
 mutual

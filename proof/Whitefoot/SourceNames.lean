@@ -777,13 +777,15 @@ private theorem moveOf {x : String} (h : OpenName x) : (Kernel.moveOf x).Clean :
 operands so far. -/
 abbrev Read (r : Tree × List (String × Tree)) : Prop := r.1.Clean ∧ Holds r.2
 
-private theorem holdAtom {scope : List (String × String)} {ended : List String} {held : List (String × Tree)}
-    {a : Tree} (hh : Holds held) (ha : a.Clean) :
-    Read (Kernel.holdAtom scope ended held a) := by
-  unfold Kernel.holdAtom
+private theorem readOf {x : String} (h : OpenName x) : (Kernel.readOf x).Clean := single (single (single (word h)))
+
+private theorem holdAs {as : String → Tree} (clean : ∀ x, OpenName x → (as x).Clean) {scope : List (String × String)}
+    {ended : List String} {held : List (String × Tree)} {a : Tree} (hh : Holds held) (ha : a.Clean) :
+    Read (Kernel.holdAs as scope ended held a) := by
+  unfold Kernel.holdAs
   split
   · exact ⟨ha, hh⟩
-  · refine ⟨moveOf (heldName _), fun e he => ?_⟩
+  · refine ⟨clean _ (heldName _), fun e he => ?_⟩
     rcases List.mem_append.mp he with he | he
     · exact hh e he
     · obtain rfl := List.mem_singleton.mp he
@@ -807,10 +809,10 @@ private theorem holdStep {scope : List (String × String)} {ended : List String}
       | (done, held), step =>
         match step.kids with
         | bracket :: .node "atom" ks :: rest =>
-          let (offset, held) := Kernel.holdAtom scope ended held (.node "atom" ks)
+          let (offset, held) := Kernel.holdAs Kernel.readOf scope ended held (.node "atom" ks)
           match rest with
           | .node "range_tail" [dots, hi] :: close =>
-            let (upper, held) := Kernel.holdAtom scope ended held hi
+            let (upper, held) := Kernel.holdAs Kernel.readOf scope ended held hi
             (done ++ [.node step.prod (bracket :: offset :: .node "range_tail" [dots, upper] :: close)], held)
           | _ => (done ++ [.node step.prod (bracket :: offset :: rest)], held)
         | _ => (done ++ [step], held)) := by
@@ -819,21 +821,21 @@ private theorem holdStep {scope : List (String × String)} {ended : List String}
   split
   · rename_i bracket ks rest kids
     have all : ∀ x ∈ bracket :: .node "atom" ks :: rest, x.Clean := fun x hx => kid hs (by rw [kids]; exact hx)
-    have offset := holdAtom (scope := scope) (ended := ended) h.2
+    have offset := holdAs (as := Kernel.readOf) (fun _ => readOf) (scope := scope) (ended := ended) h.2
       (all _ (List.mem_cons_of_mem _ List.mem_cons_self))
     have others : ∀ x ∈ rest, x.Clean := fun x hx => all x (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hx))
     revert offset
-    generalize Kernel.holdAtom scope ended held (.node "atom" ks) = one
+    generalize Kernel.holdAs Kernel.readOf scope ended held (.node "atom" ks) = one
     obtain ⟨offset', held₁⟩ := one
     intro offset
     dsimp only at offset ⊢
     split
     · rename_i dots hi close
       have range := others _ List.mem_cons_self
-      have upper := holdAtom (scope := scope) (ended := ended) offset.2
+      have upper := holdAs (as := Kernel.readOf) (fun _ => readOf) (scope := scope) (ended := ended) offset.2
         (kid range (show hi ∈ [dots, hi] by simp))
       revert upper
-      generalize Kernel.holdAtom scope ended held₁ hi = two
+      generalize Kernel.holdAs Kernel.readOf scope ended held₁ hi = two
       obtain ⟨upper', held₂⟩ := two
       intro upper
       dsimp only at upper ⊢
@@ -876,7 +878,7 @@ private theorem holdOperand {scope : List (String × String)} {ended : List Stri
       rcases List.mem_cons.mp hy with rfl | hy
       · exact kid place List.mem_cons_self
       · exact kept.1 y hy
-  · exact holdAtom hh ha
+  · exact holdAs (fun _ => moveOf) hh ha
 
 /-- A statement that moves a part, as its second row reads it, and the
 bindings that hold its operands name no copy and no temporary. -/

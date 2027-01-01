@@ -29,20 +29,32 @@ theorem HeldAtoms.nil : HeldAtoms [] := fun _ h => by cases h
 /-! ## One node -/
 
 theorem moved_whole {p x : String} {kids : List Tree} (h : movedWhole? p kids = some x) :
-    p = "atom" ∧ ∃ w t, kids = [.leaf w, .node "place" [.node "pbase" [.leaf t]]] ∧ t.text = x := by
+    p = "atom" ∧ ∃ t, ((∃ w, kids = [.leaf w, .node "place" [.node "pbase" [.leaf t]]]) ∨
+      kids = [.node "place" [.node "pbase" [.leaf t]]]) ∧ t.text = x := by
   unfold movedWhole? at h
   split at h
   · cases h
-    exact ⟨rfl, _, _, rfl, rfl⟩
+    exact ⟨rfl, _, .inl ⟨_, rfl⟩, rfl⟩
+  · cases h
+    exact ⟨rfl, _, .inr rfl, rfl⟩
   · cases h
 
+/-- An atom of two parts that names a whole binding moves it. -/
+theorem moved_two {p x : String} {a b : Tree} (h : movedWhole? p [a, b] = some x) :
+    p = "atom" ∧ ∃ w t, [a, b] = [.leaf w, .node "place" [.node "pbase" [.leaf t]]] ∧ t.text = x := by
+  obtain ⟨is, t, ⟨w, e⟩ | e, name⟩ := moved_whole h
+  · exact ⟨is, w, t, e, name⟩
+  · cases e
+
 theorem not_whole {p : String} {kids : List Tree}
-    (no : ∀ w t, kids ≠ [.leaf w, .node "place" [.node "pbase" [.leaf t]]]) : movedWhole? p kids = none := by
+    (no : ∀ w t, kids ≠ [.leaf w, .node "place" [.node "pbase" [.leaf t]]])
+    (bare : ∀ t, kids ≠ [.node "place" [.node "pbase" [.leaf t]]]) : movedWhole? p kids = none := by
   cases h : movedWhole? p kids with
   | none => rfl
   | some x =>
-    obtain ⟨_, w, t, e, _⟩ := moved_whole h
-    exact absurd e (no w t)
+    obtain ⟨_, t, ⟨w, e⟩ | e, _⟩ := moved_whole h
+    · exact absurd e (no w t)
+    · exact absurd e (bare t)
 
 variable {m : PartMove}
 
@@ -88,9 +100,35 @@ theorem written_one {p : String} (k : Tree) (atom : p ≠ "atom") (callee : p �
     m.written (.node p [k]) = .node p [m.written k] :=
   written_node atom callee
 
-/-- An atom of one tree. -/
-theorem written_single (k : Tree) : m.written (.node "atom" [k]) = .node "atom" [m.written k] :=
-  written_kept (not_whole fun _ _ e => by cases e) (by decide)
+/-- An atom of one tree that is no whole binding. -/
+theorem written_single (k : Tree) (no : ∀ t, k ≠ .node "place" [.node "pbase" [.leaf t]]) :
+    m.written (.node "atom" [k]) = .node "atom" [m.written k] :=
+  written_kept (not_whole (fun _ _ e => by cases e) fun t e => no t (List.cons.inj e).1) (by decide)
+
+/-- An atom that reads one tree keeps it, or reads a binding that holds a value. -/
+theorem written_read (k : Tree) : m.written (.node "atom" [k]) = .node "atom" [m.written k] ∨
+    ∃ t a, k = .node "place" [.node "pbase" [.leaf t]] ∧ m.held.lookup t.text = some a ∧
+      m.written (.node "atom" [k]) = a := by
+  by_cases whole : ∃ t, k = .node "place" [.node "pbase" [.leaf t]]
+  · obtain ⟨t, rfl⟩ := whole
+    have is : movedWhole? "atom" [.node "place" [.node "pbase" [.leaf t]]] = some t.text := rfl
+    cases held : m.held.lookup t.text with
+    | some a => exact .inr ⟨t, a, rfl, held, written_held is held⟩
+    | none =>
+      have base : m.written (.node "pbase" [.leaf t]) = .node "pbase" [.leaf t] := by
+        rw [written_node (by decide) (by decide), List.map_singleton, written_leaf]
+      refine .inl ?_
+      rw [written_unheld is held, written_node (p := "place") (by decide) (by decide), List.map_singleton, base]
+  · exact .inl (written_single k fun t e => whole ⟨t, e⟩)
+
+/-- An atom that reads one tree keeps it, where no binding of that name holds a value. -/
+theorem written_bare (k : Tree)
+    (free : ∀ t : Tok, k = .node "place" [.node "pbase" [.leaf t]] → m.held.lookup t.text = none) :
+    m.written (.node "atom" [k]) = .node "atom" [m.written k] := by
+  rcases written_read (m := m) k with same | ⟨t, a, e, held, _⟩
+  · exact same
+  · rw [free t e] at held
+    cases held
 
 theorem written_expr (a : Tree) : m.written (atomExpr a) = atomExpr (m.written a) :=
   written_node (by decide) (by decide)
@@ -100,7 +138,7 @@ theorem written_borrow (p : Tree) : m.written (borrowOf p) = borrowOf (m.written
   have inner : m.written (.node "borrow_expr" [wordLeaf "&", p]) =
       .node "borrow_expr" [m.written (wordLeaf "&"), m.written p] := written_node (by decide) (by decide)
   have word : m.written (wordLeaf "&") = wordLeaf "&" := written_leaf _
-  rw [written_expr, written_single, inner, word] <;> rfl
+  rw [written_expr, written_single _ (fun _ e => by cases e), inner, word] <;> rfl
 
 theorem map_same {f : Tree → Tree} : ∀ {ks : List Tree}, (∀ k ∈ ks, f k = k) → ks.map f = ks
   | [], _ => rfl
@@ -114,9 +152,12 @@ theorem written_words {s : Tree} (words : ∀ k ∈ s.kids, ∃ t, k = .leaf t) 
     by_cases hc : p = "callee"
     · subst hc
       exact written_callee ks
-    · have whole : movedWhole? p ks = none := not_whole fun w t e => by
+    · have whole : movedWhole? p ks = none := not_whole (fun w t e => by
         obtain ⟨t', e'⟩ := words (.node "place" [.node "pbase" [.leaf t]])
           (by show _ ∈ ks; rw [e]; exact List.mem_cons_of_mem _ List.mem_cons_self)
+        cases e') fun t e => by
+        obtain ⟨t', e'⟩ := words (.node "place" [.node "pbase" [.leaf t]])
+          (by show _ ∈ ks; rw [e]; exact List.mem_cons_self)
         cases e'
       have same : ks.map m.written = ks := map_same fun k hk => by
         obtain ⟨t, rfl⟩ := words k hk
@@ -384,7 +425,8 @@ theorem place_shape {p : Tree} {x : Tok} {steps : List Tree} (fit : Each Fit (m.
       exact absurd (fit.self.2.1 (has_kid List.mem_cons_self rfl)) (by decide)
     · have e : m.written (.node q (.node "pbase" [.leaf x] :: steps)) =
           .node q (.node "pbase" [.leaf x] :: steps.map m.written) := by
-        have whole : movedWhole? q (.node "pbase" [.leaf x] :: steps) = none := not_whole fun _ _ e => by cases e
+        have whole : movedWhole? q (.node "pbase" [.leaf x] :: steps) = none :=
+          not_whole (fun _ _ e => by cases e) fun _ e => by cases e
         rw [written_kept whole callee, List.map_cons, written_base]
       rw [e] at fit
       have is : q = "place" := fit.self.2.1 (has_kid List.mem_cons_self rfl)
@@ -425,10 +467,13 @@ theorem measured_words {prm : RowParams} {src : Source} {p : Tree} (h : (measure
         · subst callee
           rw [written_callee]
           exact last
-        · rw [written_kept (not_whole fun w t e => ?_) callee]
+        · rw [written_kept (not_whole (fun w t e => ?_) fun t e => ?_) callee]
           · show (ks.map m.written).getLast? = _
             rw [List.getLast?_map, last]
             exact congrArg some (written_words words)
+          · rw [e] at last
+            cases last
+            cases two
           · rw [e] at last
             cases last
             cases two
@@ -473,10 +518,13 @@ theorem measured_same {prm : RowParams} {src : Source} {p b : Tree} {how : Measu
           · subst callee
             rw [written_callee]
             exact step
-          · rw [written_kept (not_whole fun w t e => ?_) callee]
+          · rw [written_kept (not_whole (fun w t e => ?_) fun t e => ?_) callee]
             · show (ks.map m.written).getLast? = _
               rw [List.getLast?_map, step]
               exact congrArg some (written_words words)
+            · rw [e] at step
+              cases step
+              cases two
             · rw [e] at step
               cases step
               cases two

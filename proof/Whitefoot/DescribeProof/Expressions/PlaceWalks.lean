@@ -37,7 +37,10 @@ theorem place_run_typed {σ : StateSetting} {src : Source} {prm : RowParams} {sp
     (q, m.written (borrowOf (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [s])))) ∈ typedExprs f := by
   have source : m.written (placeExpr p) = placeExpr (m.written p) := by
     show m.written (atomExpr (.node "atom" [p])) = _
-    rw [written_expr, written_single] <;> rfl
+    rw [written_expr, written_single p fun t e => by
+      rw [e] at kids
+      have none_ : [] = above ++ s :: rest := (List.cons.inj kids).2
+      cases above <;> cases none_] <;> rfl
   rw [source] at mem
   have fit : Each Fit (m.written p) :=
     ((typed_fit reads hf _ mem).kid (k := .node "atom" [m.written p]) List.mem_cons_self).kid List.mem_cons_self
@@ -250,9 +253,19 @@ theorem walked_steps (given : OperandPremises env start received m prior s f K f
   obtain ⟨mv, held_, back, _, _⟩ := reading_written h.reads hf listed
   rcases walked with mem | bare
   · rw [back] at mem
+    rcases written_read (m := mv) p with same | ⟨t, _, e, _⟩
+    case inr =>
+      have none_ : steps = [] := by
+        rw [e] at kids
+        exact (List.cons.inj kids).2.symm
+      subst none_
+      refine ⟨fun _ mem => (by cases mem), fun above k rest split => ?_⟩
+      have n := congrArg List.length split
+      simp only [List.length_append, List.length_cons, List.length_nil] at n
+      omega
     have source : mv.written (placeExpr p) = placeExpr (mv.written p) := by
       show mv.written (atomExpr (.node "atom" [p])) = _
-      rw [written_expr, written_single] <;> rfl
+      rw [written_expr, same] <;> rfl
     have fit : Each Fit (mv.written p) := by
       have typed := mem
       rw [source] at typed

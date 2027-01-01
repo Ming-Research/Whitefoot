@@ -386,7 +386,7 @@ open DescribeProof.RootTypes
 variable {scope : List (String × String)} {ended : List String}
 
 /-- An operand as the second row reads it: a borrow still, or the held values are
-those before and one that it moves. -/
+those before and one that it moves whole. -/
 theorem holdOperand_held (held : List (String × Tree)) {a : Tree} (atom : a.prod = "atom") :
     (holdOperand scope ended held a).1.prod = "atom" ∧
       ((Borrowing (holdOperand scope ended held a).1 ∧ Borrowing a) ∨
@@ -395,7 +395,7 @@ theorem holdOperand_held (held : List (String × Tree)) {a : Tree} (atom : a.pro
   split
   · rename_i amp base steps kids
     exact ⟨rfl, .inl ⟨⟨amp, _, rfl⟩, ⟨amp, _, kids⟩⟩⟩
-  · unfold holdAtom
+  · unfold holdAs
     split
     · exact ⟨atom, .inr fun z mem => .inl mem⟩
     · refine ⟨rfl, .inr fun z mem => ?_⟩
@@ -403,6 +403,19 @@ theorem holdOperand_held (held : List (String × Tree)) {a : Tree} (atom : a.pro
       · exact .inl mem
       · rw [List.mem_singleton.1 mem]
         exact .inr rfl
+
+/-- It is the operand itself, a borrow or a move. -/
+theorem holdOperand_top (held : List (String × Tree)) (a : Tree) :
+    (holdOperand scope ended held a).1 = a ∨ Borrowing (holdOperand scope ended held a).1 ∨
+      ∃ x, (holdOperand scope ended held a).1 = moveOf x := by
+  unfold holdOperand
+  split
+  · rename_i amp base steps kids
+    exact .inr (.inl ⟨amp, _, rfl⟩)
+  · unfold holdAs
+    split
+    · exact .inl rfl
+    · exact .inr (.inr ⟨_, rfl⟩)
 
 end Operands
 

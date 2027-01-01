@@ -82,13 +82,14 @@ variable {σ : StateSetting} {source : Source} {prm : RowParams} {sp : SourceSta
 
 /-- A walk of a statement reads the trees the source wrote over a part move's held
 atoms. A name the source writes has the root the scope at the walk's position gives it,
-a binding of the function. -/
-theorem reading_scope (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns) {pt : SourcePt} {tree : Tree}
+a binding of the function. The code knows no referent of a binding that holds a value. -/
+theorem reading_slots (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns) {pt : SourcePt} {tree : Tree}
     {rd : ActReads σ} {fuel : Nat} {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈ rowReads prm sp source fn pt) :
     ∃ mv : PartMove, HeldAtoms mv.held ∧ written = mv.written ∧
       (∀ x r, x.toList.head? ≠ some '#' → List.lookup x rd.names = some r →
-        (scopeAt fn q).lookup x = some r ∧ r ∈ bindingRoots fn) := by
+        (scopeAt fn q).lookup x = some r ∧ r ∈ bindingRoots fn) ∧
+      ∀ x a r, mv.held.lookup x = some a → List.lookup x rd.names = some r → rd.referent r = none := by
   unfold rowReads at listed
   split at listed
   · cases listed
@@ -98,13 +99,31 @@ theorem reading_scope (reads : StateReading source prm sp bound) (hf : fn ∈ so
     dsimp only at listed
     rcases List.mem_cons.1 listed with is | listed
     · cases is
-      exact ⟨⟨[], [], s0⟩, .nil, own, fun x r _ scope => ⟨scope, scope_root here scope⟩⟩
+      exact ⟨⟨[], [], s0⟩, .nil, own, fun x r _ scope => ⟨scope, scope_root here scope⟩, fun _ _ _ none_ => by cases none_⟩
     · rcases List.mem_append.1 listed with listed | listed
       · obtain ⟨mv, hm, is⟩ := List.mem_map.1 listed
         cases is
         have all := held_reads (body_derived reads hf) hs hm
         have atoms : HeldAtoms mv.held := fun x hx => ⟨(all x hx).1, (all x hx).2.1⟩
-        refine ⟨mv, atoms, rfl, fun x r word scope => ?_⟩
+        refine ⟨mv, atoms, rfl, fun x r word scope => ?_, fun x a r held scope => ?_⟩
+        case refine_2 =>
+          have scope : (mv.names pt.pos ++ scopeAt fn pt.pos).lookup x = some r := scope
+          rw [lookup_append] at scope
+          unfold PartMove.names at scope
+          rw [lookup_names, held] at scope
+          have same : binderName x pt.pos = r := Option.some.inj scope
+          rw [← same]
+          exact held_referent (words reads hf) (by
+            have head : x.toList.head? = some '#' := (atoms _ (mem_of_lookup _ held)).1
+            unfold binderName
+            rw [String.toList_append, String.toList_append]
+            cases hl : x.toList with
+            | nil =>
+              rw [hl] at head
+              cases head
+            | cons c l =>
+              rw [hl] at head
+              exact head)
         have scope : (mv.names pt.pos ++ scopeAt fn pt.pos).lookup x = some r := scope
         rw [lookup_append] at scope
         unfold PartMove.names at scope
@@ -116,7 +135,7 @@ theorem reading_scope (reads : StateReading source prm sp bound) (hf : fn ∈ so
           have is : s0.stmt.prod = "atomic_stmt" :=
             eq_of_beq (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp guard).1).2
           cases List.mem_singleton.1 listed
-          refine ⟨⟨[], [], s0⟩, .nil, own, fun x r _ scope => ?_⟩
+          refine ⟨⟨[], [], s0⟩, .nil, own, fun x r _ scope => ?_, fun _ _ _ none_ => by cases none_⟩
           have scope : (boundIn s0.stmt 0 (pt.pos ++ [0]) ++ scopeAt fn pt.pos).lookup x = some r := scope
           refine ⟨by rw [guard_scope hs is]; exact scope, ?_⟩
           rw [lookup_append] at scope
@@ -136,6 +155,15 @@ theorem reading_scope (reads : StateReading source prm sp bound) (hf : fn ∈ so
             rw [e] at scope
             exact scope_root here scope
         · cases listed
+
+theorem reading_scope (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns) {pt : SourcePt} {tree : Tree}
+    {rd : ActReads σ} {fuel : Nat} {q : SPos} {written : Tree → Tree}
+    (listed : (tree, rd, fuel, q, written) ∈ rowReads prm sp source fn pt) :
+    ∃ mv : PartMove, HeldAtoms mv.held ∧ written = mv.written ∧
+      (∀ x r, x.toList.head? ≠ some '#' → List.lookup x rd.names = some r →
+        (scopeAt fn q).lookup x = some r ∧ r ∈ bindingRoots fn) := by
+  obtain ⟨mv, atoms, same, names, _⟩ := reading_slots reads hf listed
+  exact ⟨mv, atoms, same, names⟩
 
 /-- A walk of a statement types an expression as the source types what it wrote there. -/
 theorem reading_types {pt : SourcePt} {tree : Tree} {rd : ActReads σ} {fuel : Nat} {q : SPos} {written : Tree → Tree}
@@ -382,14 +410,26 @@ theorem _root_.Kernel.OnEdge.root_selects (accepts : R.Accepts src) (reads : R.R
     · rw [bare_steps kids bare]
       exact .nil
   case inl =>
-    obtain ⟨mv, atoms, rfl, namesBound⟩ := reading_scope reads hf listed
+    obtain ⟨mv, atoms, rfl, namesBound, unreferred⟩ := reading_slots reads hf listed
     have whole : (Tree.node p.prod (p.kids ++ more)).kids = .node "pbase" [.leaf x] :: (steps ++ more) := by
       show p.kids ++ more = _
       rw [kids, List.cons_append]
+    rcases written_read (m := mv) (.node p.prod (p.kids ++ more)) with kept | ⟨t, _, slot, heldAt, _⟩
+    case inr =>
+      -- A whole binding that holds a value is no reference and takes no step.
+      have parts : Tree.node "pbase" [.leaf x] :: (steps ++ more) = [.node "pbase" [.leaf t]] :=
+        whole.symm.trans (congrArg Tree.kids slot)
+      obtain ⟨first, rest⟩ := List.cons.inj parts
+      cases first
+      obtain ⟨rfl, rfl⟩ := List.append_eq_nil_iff.1 rest
+      have none_ := unreferred _ _ _ heldAt scope
+      exact ⟨fun _ => (st.rootVer r).bind st.tyOf, fun ver at_ => by rw [at_, Option.bind_some],
+        fun _ u known => absurd (none_.symm.trans known) (fun no => by cases no), .inl rfl,
+        fun t _ => ⟨[], fun _ => rfl, .nil⟩⟩
     have typed : (q, placeExpr (mv.written (.node p.prod (p.kids ++ more)))) ∈ typedExprs fn := by
       rw [show mv.written (placeExpr (.node p.prod (p.kids ++ more))) =
           placeExpr (mv.written (.node p.prod (p.kids ++ more))) from
-        (written_expr (.node "atom" [.node p.prod (p.kids ++ more)])).trans (congrArg atomExpr (written_single _))] at typed
+        (written_expr (.node "atom" [.node p.prod (p.kids ++ more)])).trans (congrArg atomExpr kept)] at typed
       exact typed
     have fit : Each Fit (mv.written (.node p.prod (p.kids ++ more))) :=
       ((typed_fit reads hf _ typed).kid (k := .node "atom" [mv.written (.node p.prod (p.kids ++ more))])
@@ -652,7 +692,10 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
       have typed : (q, placeExpr (mv.written (.node p.prod (p.kids ++ more)))) ∈ typedExprs fn := by
         rw [show mv.written (placeExpr (.node p.prod (p.kids ++ more))) =
             placeExpr (mv.written (.node p.prod (p.kids ++ more))) from
-          (written_expr (.node "atom" [.node p.prod (p.kids ++ more)])).trans (congrArg atomExpr (written_single _))] at typed
+          (written_expr (.node "atom" [.node p.prod (p.kids ++ more)])).trans (congrArg atomExpr (written_single _ fun t e => by
+            have e := whole.symm.trans (congrArg Tree.kids e)
+            have none_ : above ++ s1 :: rest ++ more = [] := (List.cons.inj e).2
+            simp at none_))] at typed
         exact typed
       have fit : Each Fit (mv.written (.node p.prod (p.kids ++ more))) :=
         ((typed_fit reads hf _ typed).kid (k := .node "atom" [mv.written (.node p.prod (p.kids ++ more))])

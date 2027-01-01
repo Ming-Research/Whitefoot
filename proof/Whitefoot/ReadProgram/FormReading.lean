@@ -342,10 +342,7 @@ theorem originAnswer {g : Given} {program : SourceProgram} (read : readParallel 
   have miss : entriesBorrow? ((p).key src) q = none := by
     obtain ⟨tc,h⟩ := releases read
     rw [h]
-    unfold entriesBorrow?
-    cases placedLast? q with
-    | none => rfl
-    | some x => rcases x with ⟨_,_,_⟩; rfl
+    exact entriesBorrow?_unkeyed (fun _ => rfl) q
   erw [sourcePlaceTy_plain miss] at eq
   unfold selectedTy at eq
   unfold PlaceOrigin at origin

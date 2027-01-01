@@ -20,14 +20,15 @@ namespace Kernel.FormsProof
 open DescribeProof.RootTypes
 
 private theorem referred_not_moved {a p : Tree} (move : PartMove) (atom : a.prod = "atom")
+    (bare : ∀ k, a = .node "atom" [k] → move.written (.node "atom" [k]) = .node "atom" [move.written k])
     (refers : referredPlace? a = some p) : movedPart? (move.written a) = none := by
   obtain ⟨ks, rfl⟩ := node_of atom (by decide)
   unfold referredPlace? at refers
   simp only [Tree.kids] at refers
   split at refers
-  · rw [written_single]
+  · rw [bare _ rfl]
     rfl
-  · rw [written_single]
+  · rw [bare _ rfl]
     rfl
   · cases refers
 
@@ -54,7 +55,7 @@ theorem second_no_exchange {σ : StateSetting} {prm : RowParams} {sp : SourceSta
     unfold argumentsOf at there
     rw [eq, List.map_map] at there
     obtain ⟨z, hz, rfl⟩ := List.mem_map.1 there
-    rw [referred_not_moved move atom (each z hz)] at moved
+    rw [referred_not_moved move atom (fun k eq => same.bare k (eq ▸ there)) (each z hz)] at moved
     cases moved
   · cases places
 

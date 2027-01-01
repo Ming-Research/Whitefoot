@@ -66,10 +66,10 @@ section Operands
 
 variable {scope : List (String × String)} {ended : List String}
 
-theorem holdAtom_grows {held : List (String × Tree)} {a : Tree} :
-    ∀ x ∈ held, x ∈ (holdAtom scope ended held a).2 := by
+theorem holdAs_grows {as : String → Tree} {held : List (String × Tree)} {a : Tree} :
+    ∀ x ∈ held, x ∈ (holdAs as scope ended held a).2 := by
   intro x mem
-  unfold holdAtom
+  unfold holdAs
   split
   · exact mem
   · exact List.mem_append_left _ mem
@@ -79,10 +79,10 @@ theorem holdStep_grows {st : List Tree × List (String × Tree)} {step : Tree} :
       | (done, held), step =>
         match step.kids with
         | bracket :: .node "atom" ks :: rest =>
-          let (offset, held) := holdAtom scope ended held (.node "atom" ks)
+          let (offset, held) := holdAs readOf scope ended held (.node "atom" ks)
           match rest with
           | .node "range_tail" [dots, hi] :: close =>
-            let (upper, held) := holdAtom scope ended held hi
+            let (upper, held) := holdAs readOf scope ended held hi
             (done ++ [.node step.prod (bracket :: offset :: .node "range_tail" [dots, upper] :: close)], held)
           | _ => (done ++ [.node step.prod (bracket :: offset :: rest)], held)
         | _ => (done ++ [step], held) : List Tree × List (String × Tree)).2 := by
@@ -91,17 +91,17 @@ theorem holdStep_grows {st : List Tree × List (String × Tree)} {step : Tree} :
   dsimp only at mem ⊢
   split
   · next bracket ks rest kids =>
-    have one := holdAtom_grows (scope := scope) (ended := ended) (a := .node "atom" ks) x mem
+    have one := holdAs_grows (as := readOf) (scope := scope) (ended := ended) (a := .node "atom" ks) x mem
     revert one
-    generalize holdAtom scope ended held (.node "atom" ks) = first
+    generalize holdAs readOf scope ended held (.node "atom" ks) = first
     obtain ⟨offset, held₁⟩ := first
     intro one
     dsimp only at one ⊢
     split
     · next dots hi close =>
-      have two := holdAtom_grows (scope := scope) (ended := ended) (a := hi) x one
+      have two := holdAs_grows (as := readOf) (scope := scope) (ended := ended) (a := hi) x one
       revert two
-      generalize holdAtom scope ended held₁ hi = second
+      generalize holdAs readOf scope ended held₁ hi = second
       obtain ⟨upper, held₂⟩ := second
       exact fun two => two
     · exact one
@@ -114,7 +114,7 @@ theorem holdOperand_grows {held : List (String × Tree)} {a : Tree} :
   split
   · next amp base steps kids =>
     exact fold_grows (fun st step => holdStep_grows (scope := scope) (ended := ended)) steps ([], held) x mem
-  · exact holdAtom_grows x mem
+  · exact holdAs_grows x mem
 
 /-- An operand that moves a part is held. -/
 theorem holdOperand_moved {held : List (String × Tree)} {a : Tree} {y : String} (moved : movedPart? a = some y) :
@@ -131,9 +131,9 @@ theorem holdOperand_moved {held : List (String × Tree)} {a : Tree} {y : String}
       all_goals first
         | rfl
         | (exfalso; simp_all; done)
-  have atom : holdAtom scope ended held a =
+  have atom : holdAs moveOf scope ended held a =
       (moveOf s!"#held{held.length}", held ++ [(s!"#held{held.length}", a)]) := by
-    unfold holdAtom
+    unfold holdAs
     rw [short] <;> rfl
   unfold holdOperand
   split

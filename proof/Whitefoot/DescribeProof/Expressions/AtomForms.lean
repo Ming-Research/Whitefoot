@@ -132,7 +132,7 @@ theorem reading_literal {pt : SourcePt} {tree : Tree} {rd : ActReads σ} {fuel :
       · obtain ⟨mv, _, is⟩ := List.mem_map.1 listed
         cases is
         refine ⟨rfl, ?_⟩
-        rw [written_expr, written_single, written_leaf]
+        rw [written_expr, written_single _ (fun _ e => by cases e), written_leaf]
         rfl
       · split at listed
         · cases List.mem_singleton.1 listed

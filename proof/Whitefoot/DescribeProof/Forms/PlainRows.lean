@@ -201,7 +201,9 @@ theorem opening_takes {pm : PartMove}
       have inside : (f.point.pos, written e') ∈ typedExprs fn := by rw [back]; exact inside0
       have within : Walked fn f.point.pos written p' := by
         refine .inl ?_
-        rw [r.place, backTarget]
+        have fit : RootTypes.Each RootTypes.Fit (.node "place" p) :=
+          ((RootTypes.stmt_derived reads mem stands).imp fun _ h => h.fit).kid (List.mem_of_find?_eq_some target0)
+        rw [r.place p' (r.free (by rw [backTarget]; exact fit)), backTarget]
         exact kid_place here stands whole (List.mem_of_find?_eq_some target0) live rfl
       obtain ⟨call, declared, _, object, _, _⟩ := calls e' (by simp [rowExprs, kind, expr])
       have update : updateOf (R.params src) (R.source src) pi.stmt = none := by

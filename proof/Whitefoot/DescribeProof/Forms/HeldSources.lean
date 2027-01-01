@@ -67,9 +67,9 @@ section Operands
 
 variable {scope : List (String × String)} {ended : List String} {P : Tree → Prop}
 
-theorem holdAtom_all {held : List (String × Tree)} {a : Tree} (hh : ∀ x ∈ held, P x.2) (ha : P a) :
-    ∀ x ∈ (holdAtom scope ended held a).2, P x.2 := by
-  unfold holdAtom
+theorem holdAs_all {as : String → Tree} {held : List (String × Tree)} {a : Tree} (hh : ∀ x ∈ held, P x.2) (ha : P a) :
+    ∀ x ∈ (holdAs as scope ended held a).2, P x.2 := by
+  unfold holdAs
   split
   · exact hh
   · intro x hx
@@ -85,10 +85,10 @@ theorem holdStep_all {st : List Tree × List (String × Tree)} {step : Tree} (h 
       | (done, held), step =>
         match step.kids with
         | bracket :: .node "atom" ks :: rest =>
-          let (offset, held) := holdAtom scope ended held (.node "atom" ks)
+          let (offset, held) := holdAs readOf scope ended held (.node "atom" ks)
           match rest with
           | .node "range_tail" [dots, hi] :: close =>
-            let (upper, held) := holdAtom scope ended held hi
+            let (upper, held) := holdAs readOf scope ended held hi
             (done ++ [.node step.prod (bracket :: offset :: .node "range_tail" [dots, upper] :: close)], held)
           | _ => (done ++ [.node step.prod (bracket :: offset :: rest)], held)
         | _ => (done ++ [step], held) : List Tree × List (String × Tree)).2, P x.2 := by
@@ -97,17 +97,17 @@ theorem holdStep_all {st : List Tree × List (String × Tree)} {step : Tree} (h 
   split
   · next bracket ks rest kids =>
     obtain ⟨first, second⟩ := hs bracket ks rest kids
-    have offset := holdAtom_all (scope := scope) (ended := ended) h first
+    have offset := holdAs_all (as := readOf) (scope := scope) (ended := ended) h first
     revert offset
-    generalize holdAtom scope ended held (.node "atom" ks) = one
+    generalize holdAs readOf scope ended held (.node "atom" ks) = one
     obtain ⟨offset', held₁⟩ := one
     intro offset
     dsimp only at offset ⊢
     split
     · next dots hi close =>
-      have upper := holdAtom_all (scope := scope) (ended := ended) offset (second dots hi close rfl)
+      have upper := holdAs_all (as := readOf) (scope := scope) (ended := ended) offset (second dots hi close rfl)
       revert upper
-      generalize holdAtom scope ended held₁ hi = two
+      generalize holdAs readOf scope ended held₁ hi = two
       obtain ⟨upper', held₂⟩ := two
       exact fun upper => upper
     · exact offset
@@ -122,7 +122,7 @@ theorem holdOperand_all {held : List (String × Tree)} {a : Tree} (hh : ∀ x �
       fun st step hs h => holdStep_all (scope := scope) (ended := ended) h fun bracket ks rest at_ =>
         ⟨offsets _ ⟨amp, base, steps, step, bracket, ks, rest, kids, hs, at_, .inl rfl⟩, fun dots hi close eq =>
           offsets _ ⟨amp, base, steps, step, bracket, ks, rest, kids, hs, at_, .inr ⟨dots, close, eq⟩⟩⟩
-  · exact holdAtom_all hh ha
+  · exact holdAs_all hh ha
 
 /-- A part move holds the operands of its expressions and the subscripts of the
 places they borrow. -/

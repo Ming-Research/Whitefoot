@@ -188,7 +188,7 @@ private theorem source_move {o : Tok} {p : Tree} (atoms : HeldAtoms m.held)
   cases whole : movedWhole? "atom" [.leaf o, p] with
   | none => rw [written_kept whole (by decide), List.map_cons, written_leaf]; rfl
   | some x =>
-    obtain ⟨_, _, t, eq, rfl⟩ := moved_whole whole
+    obtain ⟨_, _, t, eq, rfl⟩ := moved_two whole
     cases eq
     rw [written_unheld whole (not_held atoms (plain t rfl)),
       written_node (p := "place") (by decide) (by decide), List.map_singleton, written_base]
@@ -205,7 +205,9 @@ private theorem place_of_atom (reads : StateReading src prm sp bound) (hf : fn �
   obtain ⟨ks, rfl⟩ := node_of is (by decide)
   rw [written_expr] at typed
   change _ ∧ (pos, m.written (atomExpr (.node "atom" [p]))) ∈ typedExprs fn
-  rw [written_expr, written_single]
+  have free : ∀ t : Tok, p = .node "place" [.node "pbase" [.leaf t]] → m.held.lookup t.text = none := fun t e =>
+    not_held atoms (plain t (by rw [e]; rfl))
+  rw [written_expr, written_bare p free]
   have shapes : (∃ o, ks = [.leaf o, p]) ∨ ks = [p] := by
     unfold updatedPlace? at updated
     rw [show (Tree.node "atom" ks).kids = ks from rfl] at updated
@@ -223,7 +225,7 @@ private theorem place_of_atom (reads : StateReading src prm sp bound) (hf : fn �
         (List.mem_cons_of_mem _ List.mem_cons_self)
     obtain ⟨eq, _, form, _⟩ := place_shape atoms fitP base
     exact ⟨congrArg Tree.prod eq, move_place reads hf (x := x) (steps := steps.map m.written) typed (by rw [form]; rfl)⟩
-  · rw [written_single] at typed
+  · rw [written_bare _ free] at typed
     have fit := typed_fit reads hf _ typed
     have fitP : Each Fit (m.written p) :=
       (fit.kid (k := .node "atom" [m.written p]) List.mem_cons_self).kid List.mem_cons_self

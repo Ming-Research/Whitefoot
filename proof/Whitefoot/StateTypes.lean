@@ -350,9 +350,10 @@ theorem entriesBorrow?_unkeyed {key : Tree → Option KeyOffset} (none_ : ∀ s,
   cases placedLast? p with
   | none => rfl
   | some r =>
-    show (if key r.2.1 = some .set then some (r.1, r.2.2) else none) = none
-    rw [none_]
-    rfl
+    rw [Option.bind_some]
+    exact if_neg fun both => by
+      rw [none_] at both
+      cases both.1
 
 /-- The last step of a place whose borrow selects entries. -/
 theorem entriesBorrow?_last {key : Tree → Option KeyOffset} {p : Tree} {r : Tree × Tree} (h : entriesBorrow? key p = some r) :
@@ -371,9 +372,21 @@ theorem entriesBorrow?_last {key : Tree → Option KeyOffset} {p : Tree} {r : Tr
       rw [Option.bind_some] at h
       dsimp only at h
       split at h
-      · assumption
+      · next both => exact both.1
       · cases h
     · cases h
+
+/-- The key set of such a borrow starts at no held binding. -/
+theorem entriesBorrow?_source {key : Tree → Option KeyOffset} {p map set : Tree}
+    (h : entriesBorrow? key p = some (map, set)) : set.tokens.head?.bind (·.text.toList.head?) ≠ some '#' := by
+  unfold entriesBorrow? at h
+  obtain ⟨⟨map', step, set'⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
+  dsimp only at h
+  split at h
+  · next both =>
+    cases h
+    exact both.2
+  · cases h
 
 /-- The place an expression borrows, where it borrows no run. -/
 def borrowedOutright (e : Tree) : Option Tree :=
