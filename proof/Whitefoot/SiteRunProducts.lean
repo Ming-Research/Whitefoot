@@ -161,7 +161,8 @@ structure TableFormed (c : SrcCode (siteStateSetting src)) (derive : SiteState s
   outside : ∀ p, ¬ region p → ∀ st, SiteSteps.siteAt c derive p = some st → ∀ z ∈ savedAt available p, SavedNode st z
 
 /-- A point with a state is one the walk has. -/
-theorem listed_of_state {p : SPt} {st : SiteState src} (look : SiteSteps.siteAt c derive p = some st) : p ∈ c.order := by
+theorem listed_of_state {p : SPt} {st : SiteState src} (look : SiteSteps.siteAt c derive p = some st) :
+    p ∈ c.order := by
   refine Classical.byContradiction fun absent => ?_
   have none_ := SoloTable.untouched c derive c.order [] p absent
   have whole : SiteSteps.siteAt c derive p = none := none_
@@ -236,8 +237,8 @@ private theorem node_step (laws : StateLaws (siteStateSetting src)) (ordered : S
       (closed laws wf).1 (closed laws wf).2
   | header p acts info =>
     obtain ⟨t, eq, rfl⟩ := Option.map_eq_some_iff.mp
-      (show ((SiteSteps.siteAt c derive p).map fun st => siteActs st acts).map (fun st => header _ derive st info) = some raw
-        from made)
+      (show ((SiteSteps.siteAt c derive p).map fun st => siteActs st acts).map
+        (fun st => header _ derive st info) = some raw from made)
     obtain ⟨st, at_, rfl⟩ := Option.map_eq_some_iff.mp eq
     obtain ⟨wf, nodes⟩ := along p acts st (List.mem_singleton.mpr rfl) (List.mem_singleton.mpr rfl) at_
     obtain ⟨nexts, formed⟩ := header_ p acts info st rfl at_
