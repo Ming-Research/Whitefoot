@@ -884,6 +884,7 @@ public import Whitefoot.DescribeProof.RowBorrows
 public import Whitefoot.DescribeProof.MemberRowTargets
 public import Whitefoot.DescribeProof.ScopeOutside
 public import Whitefoot.DescribeProof.MemberNesting
+public import Whitefoot.DescribeProof.HeldReferents
 public import Whitefoot.DescribeProof.MemberDeclared
 public import Whitefoot.DescribeProof.SlotsEmpty
 public import Whitefoot.DescribeProof.ScopeRoots
