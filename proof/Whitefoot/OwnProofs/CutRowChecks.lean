@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.OwnProofs.AttemptsRealized
-public import Whitefoot.OwnProofs.RowPart
 
 /-!
 # The comparisons of a row up to a cut, access by access (part L4)

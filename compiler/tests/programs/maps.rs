@@ -452,3 +452,12 @@ fn split_writes_in_a_branch_of_a_statement_wake_what_waits_for_them() {
         }
     }
 }
+
+/// [SHARE-2, SHARE-3, WAIT-2] statements that hold several cancellation
+/// states beside one object, in several written orders and some of them twice,
+/// see every state at one point while the states fire in turn, keep every
+/// update and end; guards over several states wake on the last firing.
+#[test]
+fn several_cancellations_beside_an_object_are_held_at_one_point() {
+    runs("cancellation_groups.wf", &["1", "4"], 2);
+}

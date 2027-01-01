@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Forms.Start
 public import Whitefoot.DescribeProof.Forms.Grown
 public import Whitefoot.DescribeProof.Forms.Scopes
+public import Whitefoot.RowActsStatements.Forms
 
 /-!
 # The rows of the plain group (part L8, #2025)
@@ -231,13 +232,13 @@ theorem Here.begun (h : Here R src m prior s f strand fn s0 st0 inputs)
   exact stood
 
 /-- What a form of the plain group is read by. -/
-theorem Here.atRow (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
+theorem Here.atRow (h : Here R src m prior s f strand fn s0 st0 inputs) (ordinary : (R.code src).preparationNames f.point = none) {w : Witness R} {permits : HostPermits}
     (premises : StaticPremises w permits src env entryStart received)
     (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior)
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written) :
     AtRow R src env entryStart m prior s f st0 strand fn f.point pi rd fuel written :=
-  { h.atPoint premises.static read with opening := fun first => .inl (read.whole first).2, expressions, writes, reads := read.reads }
+  { h.atPoint premises.static read with ordinary, opening := fun first => .inl (read.whole first).2, expressions, writes, reads := read.reads }
 
 end Begins
 

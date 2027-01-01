@@ -1,5 +1,5 @@
 import Fixtures.ConstructionTables
-import Fixtures.DescriptorPrograms
+import Fixtures.DescriptorPrograms.Programs
 import Whitefoot.CodeProgress
 
 namespace Review1926Again

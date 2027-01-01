@@ -1,0 +1,19 @@
+fn exchange<T: drop>(object: &Shared<T>, fresh: T) -> result: unit reads(object) waits {
+  let other = move fresh;
+  atomic s = &object^ {
+    let r = &s^;
+    swap(first: &other, second: r);
+  }
+  return unit;
+}
+
+fn forward<U: drop>(object: &Shared<U>, fresh: U) -> result: unit reads(object) waits {
+  exchange::<U>(object: object, fresh: move fresh);
+  return unit;
+}
+
+fn main(h: Shared<std::time::CancelState>, n: Shared<u8>, fresh: std::time::CancelState) -> result: unit pure waits {
+  forward::<u8>(object: &n, fresh: 1_u8);
+  forward::<std::time::CancelState>(object: &h, fresh: move fresh);
+  return unit;
+}
