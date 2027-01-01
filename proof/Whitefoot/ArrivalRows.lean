@@ -102,7 +102,7 @@ private theorem pendingBinding {m u : Machine P} {st : Strand P} {a : ActId} {x 
       cases step
       apply endOfLife_same (u := w) done
       intro q hit
-      exact ⟨fun eq => nomatch eq, fun eq => nomatch eq, fun eq => nomatch eq, (away q hit).symm⟩
+      refine ⟨?_, ?_, ?_, (away q hit).symm⟩ <;> intro eq <;> cases eq
     · cases step
   | drop b =>
     simp only [pendingStep] at step
