@@ -193,7 +193,8 @@ theorem passDependencies {σ τ : StateSetting} (f : SourceFn) (left right : SPo
         · contradiction
         · simp only [passChain, a, b]
           apply next
-          simp only [List.map_append, List.map_cons, List.map_nil, Into.deps, eq]
+          rw [List.map_append, List.map_append]
+          exact congrArg (fun rows => rows ++ [({ base with tag := s!"{label} invariant {j}" }, [start])]) eq
   exact walk ps same p xs ys 0 [] [] rfl
 
 /-- Entry reads agree on the presence of each local invariant by the
@@ -215,12 +216,12 @@ theorem entryDependencies {R : Reader} {src : SourceProgram} (read : R.Reads src
   have b := read.locals fn listed (p, t) found
   change ((siteSourceParams (R.source src) (R.params src)).localInvariant fn p).isSome = _
   by_cases inv : t.stmt.prod = "invariant_stmt"
-  · simp only [inv, if_true] at a b
+  · simp only [inv, ite_true] at a b
     obtain ⟨_, _, ha⟩ := a
     obtain ⟨_, _, hb⟩ := b
     rw [ha, hb]
     rfl
-  · simp only [inv, if_false] at a b
+  · simp only [inv, ite_false] at a b
     rw [a, b]
 
 #print axioms passDependencies
