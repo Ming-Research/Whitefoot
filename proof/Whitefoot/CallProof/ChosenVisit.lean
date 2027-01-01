@@ -61,7 +61,7 @@ theorem alone_value {history : Machine SourcePt → Ledger} {q : SitePlace} {v :
     (fixed : FixedBefore c env history m₀ f q v)
     (reads : ∀ n', Agree (fun act => ¬ Same act start q₀) y n n' →
       ReadHere n g q v (VisitSaved c env history m₀ f q y q₀ y n'))
-    (kept : ∀ i r, q.offsets[i]? = some (SiteOffset.value r q.here) →
+    (kept : ∀ (i : Nat) (r : String), q.offsets[i]? = some (SiteOffset.value r q.here) →
       ∀ act name, (memberBinding g r).root = .binding act name → Same act start q₀) :
     SiteValue c env m₀ f k.index q v history := by
   obtain ⟨n', run', A⟩ := T.run run

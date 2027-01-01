@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.GuardProgress
 public import Whitefoot.PlaceAccesses
 public import Whitefoot.IndependentOperand
 
@@ -268,7 +269,7 @@ theorem operand_reads (mem : Tree.node "atom" [.node "place" ks] ∈ x.operandsA
     (names : ∀ (y : Tok) (r : String) (d : ResolvedPlace), Based 7 (.node "atom" [.node "place" ks]) y →
       List.lookup y.text (scopeAt x.f q.pos) = some r → d.place.root = .binding r → x.cellOf d = none)
     (places : ∀ d, some d ∈ x.placesAt q.pos (.node "place" ks) true → x.cellOf d = none)
-    (prm : x.prm = c.marking.base.params) (src : x.src = c.base.source) (scope : pi.scope = scopeAt x.f q.pos)
+    (prm : x.prm = c.base.params) (src : x.src = c.base.source) (scope : pi.scope = scopeAt x.f q.pos)
     (plain : measured? x.prm x.src (.node "place" ks) = none) (written : Written (.node "place" ks))
     (agree : PlaceAgrees x.toFnReads q.pos (.node "place" ks))
     (among : ∀ b, through? x.f q.pos (.node "place" ks) = some b → now b ∈ x.targetsAt (q.pos, 0) b)
@@ -285,11 +286,12 @@ theorem operand_reads (mem : Tree.node "atom" [.node "place" ks] ∈ x.operandsA
     DescribeProof.Listed.own_near (n := 2)
       (DescribeProof.Listed.own_kid List.mem_cons_self rfl rfl (DescribeProof.Listed.own_self rfl)) (by omega)
   have go := operand_goes ran
-  rw [← prm, ← src, scope] at go
+  have marks := (RowProgress.marked (Q := Held) c act pi.scope pi.fuel).1
+  rw [marks, ← prm, ← src, scope] at go
   rcases operand_told (entry := true) (n := n) plain written agree among unkeyed go with
     no | ⟨h, ps, seen, _, told⟩
   · exact (operand_resolved mem node rfl no).elim
-  rw [prm, src, ← scope] at seen
+  rw [prm, src, ← scope, ← marks] at seen
   refine ⟨ps, (operand_events ran seen).2.1, fun d from_ => ?_⟩
   cases told d from_ with
   | binding r y found named entry is => exact ⟨_, listed _ entry, names y r _ named found rfl, .binding r is⟩
