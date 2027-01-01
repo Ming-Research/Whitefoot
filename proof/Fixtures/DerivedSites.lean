@@ -442,7 +442,7 @@ def stateHandBack (inside : Bool) : Source :=
     let want := (inside, inside, if inside then [(p, 2, SiteForm.run)] else [])
     unless got == want do throw <| IO.userError s!"state hand-back at {p}: {reprStr got}"
 
-/-- On the second visit the name of the state is the same, but r may
+/- On the second visit the name of the state is the same, but r may
 still hold the first visit's reference. -/
 #guard Id.run do
   let src := programOf (["fn paint(h: &Shared<u64>, x: u64, flip: Bool) -> result: unit reads(h) waits {",
