@@ -29,11 +29,6 @@ theorem host_record (ok : (reader g std).Accepts p) {u : Modules.BoundUnit}
   simp [hostRecord,same,found] at checked
   exact ⟨checked.1.1,checked.1.2,by simpa using checked.2⟩
 
-def Built.symbolicRelations (b : Built) : RelSetting :=
-  { b.relationInput.relSetting with isInteger := fun t : MT => match t with
-      | .owned (.param _) => true
-      | u => b.relationInput.relSetting.isInteger u }
-
 def Built.admitsInvariants (b : Built) (id : DeclId) : Bool :=
   match id with
   | .program m name =>
@@ -51,10 +46,10 @@ theorem invariant_checked (ok : (reader g std).Accepts p) {id : DeclId} {d : Dec
     (member : (id,d) ∈ (builtOf g p).carrying.table) :
     let b := builtOf g p
     let ty := MT.owned (symbolicType id d)
-    let items := d.invariants.map (·.measures b.symbolicRelations ty)
-    ∀ item ∈ items, typeInvariantFailure b.symbolicRelations
+    let items := d.invariants.map (·.measures (b.symbolicRelations d) ty)
+    ∀ item ∈ items, typeInvariantFailure (b.symbolicRelations d)
       { declAdmits := b.admitsInvariants id, binder := some (item.binder,ty)
-        consts := b.constantNames } items item = none := by
+        consts := d.constParams.map (·.1) ++ b.constantNames } items item = none := by
   have all := invariant_formed ok
   unfold Built.invariantFailures at all
   have empty := List.flatMap_eq_nil_iff.mp all (id,d) member

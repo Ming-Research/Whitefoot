@@ -31,7 +31,8 @@ private theorem fromPiece {b : Parts} {i : Modules.Inst} {m : Modules.ModId} {fi
     (node : declarationNode b.trees file d = some (.node "fn_decl" ks))
     (sh : Shapes (.ref "fn_decl") [.node "fn_decl" ks])
     (tree : (pieceOf b i m file d).tree s k = some t) :
-    ∃ mode, stream (some mode) (.node "fn_decl" ks) = stream none t := by
+    ∃ mode cut, (∀ k : Tree, k.prod ≠ "contract_block" → cut k = k) ∧ (∀ k : Tree, (cut k).prod = k.prod) ∧
+      stream (some mode) (.node "fn_decl" (ks.map cut)) = stream none t := by
   have valid := (piece_tree tree).2.1
   rw [(piece_tree tree).1] at valid
   have eq := pieceWords tree
@@ -43,13 +44,18 @@ private theorem fromPiece {b : Parts} {i : Modules.Inst} {m : Modules.ModId} {fi
     subst n
     rw [node,args,fns] at eq
     obtain ⟨a,b',gs,l,ps,r,ar,rs,es,tail,rfl,ha,hb,_⟩ := openFn sh
-    have witness : ∃ mode : Header.Mode, t.tokens.map token =
-        (named mode.setting (.node "fn_decl" (.leaf a :: .leaf b' ::
-          (gs ++ .leaf l :: (ps ++ .leaf r :: .leaf ar :: (rs ++ .node "effects" es :: tail)))))
+    obtain ⟨after,whole⟩ : ∃ after, after = gs ++ .leaf l :: (ps ++ .leaf r :: .leaf ar ::
+        (rs ++ .node "effects" es :: tail)) := ⟨_, rfl⟩
+    rw [← whole] at eq ⊢
+    have witness : ∃ (mode : Header.Mode) (starts : List Nat), t.tokens.map token =
+        (named mode.setting (.node "fn_decl" ((.leaf a :: .leaf b' :: after).map (withoutClauses starts)))
           .ident (.lower,b.name i)).toks.map token := by
-      exact ⟨⟨_, b, rfl, rfl⟩, eq⟩
-    obtain ⟨mode,out⟩ := witness
-    refine ⟨mode,?_⟩
+      exact ⟨⟨_, b, rfl, rfl⟩, _, eq⟩
+    obtain ⟨mode,starts,out⟩ := witness
+    have plain : ∀ x : Tok, withoutClauses starts (.leaf x) = .leaf x := fun x =>
+      withoutClauses_other starts _ (by change "" ≠ "contract_block"; decide)
+    refine ⟨mode,withoutClauses starts,withoutClauses_other starts,withoutClauses_prod starts,?_⟩
+    rw [List.map_cons,List.map_cons,plain,plain] at out ⊢
     rw [stream,stream,out]
     rw [namedStream mode a b' _ _ ha hb,namedStream mode a b' _ _ ha hb]
   · exact absurd rfl valid
@@ -70,9 +76,9 @@ theorem names {g : Given} {p : SourceProgram} (t : Tree) (mem : t ∈ (builtOf g
   obtain ⟨prod,w,outer,params,results⟩ := data info.2
   obtain ⟨ks,rfl⟩ := FormsProof.node_of_prod (by decide) prod
   obtain ⟨ls,rfl⟩ := FormsProof.node_of_prod (by decide) fn
-  obtain ⟨mode,eq⟩ := fromPiece (b := (builtOf g p).parts) origin good.shapes tree
+  obtain ⟨mode,cut,same,keeps,eq⟩ := fromPiece (b := (builtOf g p).parts) origin good.shapes tree
   have valid : Valid (.node "fn_decl" ks) := fun t ht => Bool.or_eq_true_iff.mpr (.inl (good.tokens t ht))
-  obtain ⟨start,_,input⟩ := analyze (some mode) w valid good.shapes (by intro h; cases h)
+  obtain ⟨start,_,input⟩ := analyzeCut (some mode) w cut same keeps valid good.shapes (by intro h; cases h)
   have ready := derived g p _ mem
   obtain ⟨_,_,output⟩ := analyze none w ready.tokens ready.shapes (by rw [← eq]; exact fun _ => start)
   rw [eq,output] at input

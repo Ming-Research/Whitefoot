@@ -169,7 +169,8 @@ def inactive (d : SiteTypes) (t : MT) (i : TypeInvariant) : Bool :=
   match t with
   | .owned (.named id (_ :: _) cs fs) =>
     let fails := fun (σ : RelSetting) (u : σ.Ty) (items : List TypeInvariant) (item : TypeInvariant) =>
-      (typeInvariantFailure σ { binder := some (item.binder, u) } items item).isSome
+      (typeInvariantFailure σ { binder := some (item.binder, u)
+                                consts := item.stated.names.filter fun x => (σ.constant x).isSome } items item).isSome
     if !fails d.base t (d.declared t) i then false else
       let symbolic := { d.base with isInteger := fun
         | .owned (.param _) => true

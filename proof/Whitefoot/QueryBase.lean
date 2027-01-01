@@ -81,8 +81,9 @@ structure Visit (base : Base tc b j st path last) (a : ArrivalAt σ) (act : ActI
     Slots σ tc a.store val base.rt sel base.rest dest
 
 theorem Base.read {base : Base tc b j st path last} (cover : CoversUnder σ st a u)
-    (formation : Formation b j st a act val) (keys : KeyVals val v) {dest : Sel}
-    (visit : Visit base a act val dest) {t : Term} {ot : σ.Ty} (tr : placeTerm b j st path = some (t, ot)) :
+    (formation : Formation b j st a act val) {term : Sym → Option Term} {dest : Sel}
+    (visit : Visit base a act val dest)
+    (indices : PathOffsets b j st a val v term base.rest) {t : Term} {ot : σ.Ty} (tr : placeTerm b j st path term = some (t, ot)) :
     ot = last ∧ PathRead st a t last dest ∧ concretize tc v a.store act path = some dest := by
   rcases base with ⟨r, x, ty, rt, rest, name, type, origin, trail⟩
   obtain ⟨h, sel, get, load, valid, slots⟩ := visit.read
@@ -106,21 +107,21 @@ theorem Base.read {base : Base tc b j st path last} (cover : CoversUnder σ st a
         refine ⟨⟨trivial, Or.inr (Or.inl ⟨_, _, _, _, cell⟩)⟩, _, ?_, .held cell.held⟩
         have free : (a.frameOf st).bound = [] := rfl
         simp [readAt, free, cell.lookup cover]
-      have steps : stepsTerm b j st (.name x, ty) rest = some (t, ot) := by
+      have steps : stepsTerm σ term (.name x, ty) rest = some (t, ot) := by
         have unroll : ∀ xs : List (StepR T), (∀ tail, xs ≠ .deref :: tail) →
-            placeTerm b j st ⟨.binding r, xs⟩ = stepsTerm b j st (.name x, ty) xs := by
+            placeTerm b j st ⟨.binding r, xs⟩ term = stepsTerm σ term (.name x, ty) xs := by
           intro xs no
           cases xs with
           | nil => simp [placeTerm, rootTerm, name, type]
           | cons first tail =>
             cases first <;> first | exact (no tail rfl).elim | simp [placeTerm, rootTerm, name, type]
         rwa [← unroll rest plain]
-      exact trail.read cover formation keys slots start steps
+      exact trail.read slots start indices steps
   | deref isRef ref =>
     simp [List.take] at load
     cases load with
     | ref target =>
-      have steps := trail.read cover formation keys slots (refRead _ ref target)
+      have steps := trail.read slots (refRead _ ref target) indices
         (out := t) (ot := ot) (by simpa [placeTerm, rootTerm, name, type, isRef, ref] using tr)
       refine ⟨steps.1, steps.2.1, ?_⟩
       have root : selStep tc v a.store (.one (Place.binding act r)) .deref = some sel := by
@@ -132,7 +133,7 @@ theorem Base.read {base : Base tc b j st path last} (cover : CoversUnder σ st a
     simp only [Nat.sub_self, List.take_zero] at load
     cases load with
     | param target saved =>
-      have steps := trail.read cover formation keys slots (refRead _ ref target)
+      have steps := trail.read slots (refRead _ ref target) indices
         (out := t) (ot := ot) (by simpa [placeTerm, rootTerm, name, type, entry, ref] using tr)
       refine ⟨steps.1, steps.2.1, ?_⟩
       have root : rootSel a.store act (.refParam r) = some sel := by

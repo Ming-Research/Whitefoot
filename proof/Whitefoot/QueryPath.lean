@@ -99,11 +99,25 @@ theorem indexRead {t off : Term} {ty et : σ.Ty} {sel next : Sel} {n : Nat}
   simp only [readAt, value, read]
   exact moved
 
-theorem Trail.read (cover : CoversUnder σ st a u) (formation : Formation b j st a act val)
-    (keys : KeyVals val v) {ty last : σ.Ty} {steps : List (StepR T)}
+/-- The terms used for the indices along this particular path must denote
+the captured offsets, also when a reader supplies literal terms. -/
+def PathOffsets (b : Body T) (j : Nat) (st : State σ) (a : ArrivalAt σ)
+    (val v : Valuation) (term : Sym → Option Term) (steps : List (StepR T)) : Prop :=
+  ∀ tag i, StepR.index tag i ∈ steps → OffsetAt b j st i → ∀ off, term i = some off →
+    v i = val i ∧ Operand st a off ∧ evalInt σ.toRelSetting (a.frameOf st) off = some (v i : Int)
+
+theorem pathOffsets (cover : CoversUnder σ st a u) (formation : Formation b j st a act val)
+    (keys : KeyVals val v) (steps : List (StepR T)) :
+    PathOffsets b j st a val v (symTerm b j st) steps := by
+  intro tag i _ site off hi
+  have plain : i.keyed = false := by cases i <;> first | rfl | cases hi
+  exact ⟨keys i plain, offsetTerm cover formation site hi keys⟩
+
+theorem Trail.read {term : Sym → Option Term} {ty last : σ.Ty} {steps : List (StepR T)}
     (trail : Trail tc b j st ty steps last) {sel dest : Sel} (slots : Slots σ tc a.store val ty sel steps dest)
     {t out : Term} {ot : σ.Ty} (base : PathRead st a t ty sel)
-    (tr : stepsTerm b j st (t, ty) steps = some (out, ot)) :
+    (indices : PathOffsets b j st a val v term steps)
+    (tr : stepsTerm σ term (t, ty) steps = some (out, ot)) :
     ot = last ∧ PathRead st a out last dest ∧ follow tc v a.store (some sel) steps = some dest := by
   induction trail generalizing sel t with
   | stop =>
@@ -111,12 +125,12 @@ theorem Trail.read (cover : CoversUnder σ st a u) (formation : Formation b j st
     cases tr
     exact ⟨rfl, base, rfl⟩
   | @index ty et tag i rest last site elem cell _ ih =>
-    cases hi : symTerm b j st i with
+    cases hi : term i with
     | none => simp [stepsTerm, hi] at tr
     | some off =>
-      have plain : i.keyed = false := by cases i <;> first | rfl | cases hi
-      have same := keys i plain
-      obtain ⟨idx, value⟩ := offsetTerm cover formation site hi keys
+      obtain ⟨same, idx, value⟩ := indices tag i (List.mem_cons_self ..) site off hi
+      have later : PathOffsets b j st a val v term rest :=
+        fun t k mem => indices t k (List.mem_cons_of_mem _ mem)
       rw [same] at value
       simp only [stepsTerm, hi, elem] at tr
       cases slots with
@@ -132,7 +146,7 @@ theorem Trail.read (cover : CoversUnder σ st a u) (formation : Formation b j st
             refine ⟨d, ?_, there⟩
             have cv := loc.valueAt get
             cases loc <;> simp only [stepIndex, elem, cv, slot, layout.1, part, Option.map_some])
-        obtain ⟨eq, path, found⟩ := ih tail next tr
+        obtain ⟨eq, path, found⟩ := ih tail next later tr
         refine ⟨eq, path, ?_⟩
         simpa [follow, selStep, desc, same, slotPlaces] using found
       | @range _ et' base' es _ _ _ _ p w atIdx got el tail =>
@@ -142,7 +156,7 @@ theorem Trail.read (cover : CoversUnder σ st a u) (formation : Formation b j st
           cases loc
           refine ⟨.place _ _, ?_, .place _⟩
           simp [stepIndex, elem, derefStep, atIdx, got])
-        obtain ⟨eq, path, found⟩ := ih tail next tr
+        obtain ⟨eq, path, found⟩ := ih tail next later tr
         refine ⟨eq, path, ?_⟩
         simpa [follow, selStep, same, atIdx] using found
 

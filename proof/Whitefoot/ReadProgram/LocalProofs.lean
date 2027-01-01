@@ -106,8 +106,12 @@ def withProducts (made : HeldProducts) (b : Built) (o : Outer) (prm : RowParams)
       guard (target.same (.rel inv.rel) && uses.length == steps.length &&
         (uses.zip steps).all fun (x,y) => sameUse x y)
       let l := LocalScope.atPoint sp f pos
+      let gone := ((b.callable? f.name).map fun c => b.parts.inactiveNames c.inst).getD []
       let sc := l.scope (rs := I.chapterSetting.toRelSetting)
-        { ctx := { st.placeCtx target with consts := b.constantNames, pending := pendingAt f pos } }
+        { ctx := { st.placeCtx target with consts := b.constantNames, pending := pendingAt f pos }
+          concrete := if gone.isEmpty then none else some fun
+            | .named n _ => gone.contains n
+            | _ => false }
       let ranges ← capturedRanges b o prm f st
       let cfg := l.setting (localBase made b I sc.ctx ranges)
       let names := made.map (·.2.2) ++ ranges.flatMap (·.fact.stated.names) ++ CertifiedAt.copiedOffsets st ranges

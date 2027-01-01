@@ -85,39 +85,41 @@ theorem lengthValue (laws : StateLaws σ) (cell : LengthCell σ ty)
       exact ⟨⟨trivial, trivial⟩, rfl⟩
 
 theorem lengthComparison (pt : AtPoint st a u) (formation : Formation b j st a act val)
-    (keys : KeyVals val v) {op : Cmp} {off : Option Term} {k : Nat} (offset : OffsetValue st a off k)
+    {terms : Sym → Option Term} {op : Cmp} {off : Option Term} {k : Nat} (offset : OffsetValue st a off k)
     {base : Base tc b j st path ty} {sel : Sel} (visit : Visit base a act val sel)
     (cell : LengthCell σ ty) (extent : Extent σ ty a.store sel) {o : Obligation}
-    (tr : lenObligation σ op off (placeTerm b j st path) = some o)
+    (indices : PathOffsets b j st a val v terms base.rest)
+    (tr : lenObligation σ op off (placeTerm b j st path terms) = some o)
     {answer : Prop} (transfer : ∀ n : Nat, lenOf tc v a.store act path = some n →
       op.eval k n = true → answer) : Checked st a u o answer := by
   cases off with
   | none => simp [lenObligation] at tr
   | some off =>
-    cases hp : placeTerm b j st path with
+    cases hp : placeTerm b j st path terms with
     | none => simp [hp, lenObligation] at tr
     | some pair =>
       obtain ⟨term, ot⟩ := pair
-      obtain ⟨rfl, read, selected⟩ := Base.read pt.cover formation keys visit hp
+      obtain ⟨rfl, read, selected⟩ := Base.read pt.cover formation visit indices hp
       simp only [hp, lenObligation, Option.some.injEq] at tr
       subst o
       obtain ⟨n, len, value⟩ := lengthValue pt.laws cell read extent selected
       exact comparison pt (offset _ rfl) value (transfer n len)
 
 theorem pageComparison (pt : AtPoint st a u) (formation : Formation b j st a act val)
-    (keys : KeyVals val v) {i : Sym} {off : Option Term} (offset : OffsetValue st a off (v i))
+    {terms : Sym → Option Term} {i : Sym} {off : Option Term} (offset : OffsetValue st a off (v i))
     {base : Base tc b j st path ty} {p w n} (visit : Visit base a act val (.one p))
     {tag : T} (cell : PageCell σ ty tc tag) (word : StorageWord σ ty a.store p w n) {o : Obligation}
-    (tr : pageCountObligation σ off (placeTerm b j st path) = some o) :
+    (indices : PathOffsets b j st a val v terms base.rest)
+    (tr : pageCountObligation σ off (placeTerm b j st path terms) = some o) :
     Checked st a u o ((Query.ltPageCount tag i path).holds tc v a.store act = true) := by
   cases off with
   | none => simp [pageCountObligation] at tr
   | some off =>
-    cases hp : placeTerm b j st path with
+    cases hp : placeTerm b j st path terms with
     | none => simp [hp, pageCountObligation] at tr
     | some pair =>
       obtain ⟨term, ot⟩ := pair
-      obtain ⟨rfl, read, selected⟩ := Base.read pt.cover formation keys visit hp
+      obtain ⟨rfl, read, selected⟩ := Base.read pt.cover formation visit indices hp
       simp only [hp, pageCountObligation] at tr
       split at tr
       · cases tr

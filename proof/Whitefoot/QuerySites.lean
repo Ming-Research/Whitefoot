@@ -27,14 +27,14 @@ def Evidence (tc : TypeCells T) (b : Body T) (j : Nat) (st : State σ) (a : Arri
   | .ne x y | .lt x y | .le x y => OffsetValue st a (term x) (v x) ∧ OffsetValue st a (term y) (v y)
   | .ltLen i p | .leLen i p => OffsetValue st a (term i) (v i) ∧
       ∃ (ty : σ.Ty) (base : Base tc b j st p ty) (sel : Sel),
-        Visit base a act val sel ∧ LengthCell σ ty ∧ Extent σ ty a.store sel
+        Visit base a act val sel ∧ PathOffsets b j st a val v term base.rest ∧ LengthCell σ ty ∧ Extent σ ty a.store sel
   | .ltPageCount tag i p => OffsetValue st a (term i) (v i) ∧
       ∃ (ty : σ.Ty) (base : Base tc b j st p ty) (q : Place) (w : Owned) (n : Nat),
-        Visit base a act val (.one q) ∧ PageCell σ ty tc tag ∧ StorageWord σ ty a.store q w n
+        Visit base a act val (.one q) ∧ PathOffsets b j st a val v term base.rest ∧ PageCell σ ty tc tag ∧ StorageWord σ ty a.store q w n
   | _ => True
 
 /-- One analysis of the questions serves every choice of terms. -/
-theorem checkedBy (pt : AtPoint st a u) (formation : Formation b j st a act val) (keys : KeyVals val v)
+theorem checkedBy (pt : AtPoint st a u) (formation : Formation b j st a act val)
     {term : Sym → Option Term} {q : Query T} (evidence : Evidence tc b j st a act val v term q)
     {o : Obligation} (tr : q.translate term b j st = some o) :
     Checked st a u o (q.holds tc v a.store act = true) := by
@@ -54,18 +54,18 @@ theorem checkedBy (pt : AtPoint st a u) (formation : Formation b j st a act val)
     intro h
     simpa [Query.holds, Cmp.eval] using h
   | ltLen i p =>
-    obtain ⟨offset, _, _, _, visit, cell, extent⟩ := evidence
-    refine lengthComparison pt formation keys (op := .lt) offset visit cell extent tr ?_
+    obtain ⟨offset, _, _, _, visit, indices, cell, extent⟩ := evidence
+    refine lengthComparison pt formation (op := .lt) offset visit cell extent indices tr ?_
     intro n read h
     simpa [Query.holds, read, Cmp.eval] using h
   | leLen i p =>
-    obtain ⟨offset, _, _, _, visit, cell, extent⟩ := evidence
-    refine lengthComparison pt formation keys (op := .le) offset visit cell extent tr ?_
+    obtain ⟨offset, _, _, _, visit, indices, cell, extent⟩ := evidence
+    refine lengthComparison pt formation (op := .le) offset visit cell extent indices tr ?_
     intro n read h
     simpa [Query.holds, read, Cmp.eval] using h
   | ltPageCount tag i p =>
-    obtain ⟨offset, _, _, _, _, _, visit, cell, word⟩ := evidence
-    exact pageComparison pt formation keys offset visit cell word tr
+    obtain ⟨offset, _, _, _, _, _, visit, indices, cell, word⟩ := evidence
+    exact pageComparison pt formation offset visit cell word indices tr
   | _ => cases tr
 
 /-- As in Ev.capturesSymbol, a substituted effect is not an operand. -/
@@ -157,20 +157,20 @@ theorem checkedAt (pt : AtPoint st a u) {sites : Sites tc b j st answers} (row :
   obtain ⟨_, pos, offsets⟩ := listed
   have offset (i : Sym) (h : sites.offset i) : OffsetValue st a (symTerm b j st i) (v i) :=
     offsetValue pt.cover row.formation (sites.typed i h) keys
-  refine checkedBy pt row.formation keys ?_ tr
+  refine checkedBy pt row.formation ?_ tr
   cases q with
   | ne x y => exact ⟨offset x offsets.1, offset y offsets.2⟩
   | lt x y => exact ⟨offset x offsets.1, offset y offsets.2⟩
   | le x y => exact ⟨offset x offsets.1, offset y offsets.2⟩
   | ltLen i p =>
     obtain ⟨sel, visit, extent⟩ := row.lengths _ _ _ (sites.lengthPosition i p true pos)
-    exact ⟨offset i offsets, _, _, sel, visit, sites.lengthCell i p true pos, extent⟩
+    exact ⟨offset i offsets, _, _, sel, visit, pathOffsets pt.cover row.formation keys _, sites.lengthCell i p true pos, extent⟩
   | leLen i p =>
     obtain ⟨sel, visit, extent⟩ := row.lengths _ _ _ (sites.lengthPosition i p false pos)
-    exact ⟨offset i offsets, _, _, sel, visit, sites.lengthCell i p false pos, extent⟩
+    exact ⟨offset i offsets, _, _, sel, visit, pathOffsets pt.cover row.formation keys _, sites.lengthCell i p false pos, extent⟩
   | ltPageCount tag i p =>
     obtain ⟨q, w, n, visit, word⟩ := row.pages _ _ _ (sites.pagePosition tag i p pos)
-    exact ⟨offset i offsets, _, _, q, w, n, visit, sites.pageCell tag i p pos, word⟩
+    exact ⟨offset i offsets, _, _, q, w, n, visit, pathOffsets pt.cover row.formation keys _, sites.pageCell tag i p pos, word⟩
   | _ => cases tr
 
 /-- Static provenance of the reader's affirmative obligation answers.

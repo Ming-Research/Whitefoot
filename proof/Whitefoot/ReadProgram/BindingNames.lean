@@ -707,15 +707,31 @@ end Kernel.ReadProgram.Declarations.Header
 namespace Kernel.ReadProgram.Declarations.Header
 open DeliveryProof ReadRecords Ebnf
 
-theorem analyze (m : Option Mode) (w : Where) {ks : List Tree}
+/-- The words of a header give its binding names, whatever `cut` leaves of the
+contract block. -/
+theorem analyzeCut (m : Option Mode) (w : Where) {ks : List Tree} (cut : Tree → Tree)
+    (same : ∀ k : Tree, k.prod ≠ "contract_block" → cut k = k) (keeps : ∀ k : Tree, (cut k).prod = k.prod)
     (v : Valid (.node "fn_decl" ks)) (h : Shapes (.ref "fn_decl") [.node "fn_decl" ks]) :
-    let n := Tree.node "fn_decl" ks
-    (m = none → (stream m n).head? = some (.punct,"(")) →
-    (stream m n).head? = some (.punct,"(") ∧
-    fields w n = ((Kernel.readFn n).params,(Kernel.readFn n).results) ∧
-    marks (stream m n) "" = (Kernel.readFn n).params.map some ++ none :: (Kernel.readFn n).results.map some := by
+    (m = none → (stream m (.node "fn_decl" (ks.map cut))).head? = some (.punct,"(")) →
+    (stream m (.node "fn_decl" (ks.map cut))).head? = some (.punct,"(") ∧
+    fields w (.node "fn_decl" ks) = ((Kernel.readFn (.node "fn_decl" ks)).params,(Kernel.readFn (.node "fn_decl" ks)).results) ∧
+    marks (stream m (.node "fn_decl" (ks.map cut))) "" =
+      (Kernel.readFn (.node "fn_decl" ks)).params.map some ++ none :: (Kernel.readFn (.node "fn_decl" ks)).results.map some := by
   obtain ⟨a,b,gs,l,ps,rt,arr,rs,es,tail,rfl,ha,hb,hg,hl,hp,hr,har,hs,he,ht⟩ := openFn h
-  intro n start
+  have plain : ∀ {es : List Tree} {e : Ebnf}, Shapes e es → "contract_block" ∉ refsE e → es.map cut = es :=
+    fun sh no => (List.map_congr_left (g := id) fun k hk => same k (excludes sh (by decide) no k hk)).trans (List.map_id _)
+  have one : ∀ t : Tok, cut (.leaf t) = .leaf t := fun t => same _ (by change "" ≠ "contract_block"; decide)
+  have row : cut (.node "effects" es) = .node "effects" es := same _ (by change "effects" ≠ "contract_block"; decide)
+  have whole : (.leaf a :: .leaf b :: (gs ++ .leaf l :: (ps ++ .leaf rt :: .leaf arr ::
+      (rs ++ .node "effects" es :: tail)))).map cut = .leaf a :: .leaf b :: (gs ++ .leaf l :: (ps ++ .leaf rt ::
+        .leaf arr :: (rs ++ .node "effects" es :: tail.map cut))) := by
+    simp only [List.map_cons, List.map_append, one, row, plain hg (by decide), plain hp (by decide), plain hs (by decide)]
+  rw [whole]
+  intro start
+  let n := Tree.node "fn_decl" (.leaf a :: .leaf b :: (gs ++ .leaf l :: (ps ++ .leaf rt :: .leaf arr ::
+    (rs ++ .node "effects" es :: tail))))
+  let c := Tree.node "fn_decl" (.leaf a :: .leaf b :: (gs ++ .leaf l :: (ps ++ .leaf rt :: .leaf arr ::
+    (rs ++ .node "effects" es :: tail.map cut))))
   have gp := nos hg (q := "param_list") (by decide) (by decide)
   have rp := nos hs (q := "param_list") (by decide) (by decide)
   have tp := nos ht (q := "param_list") (by decide) (by decide)
@@ -733,22 +749,26 @@ theorem analyze (m : Option Mode) (w : Where) {ks : List Tree}
     simp [Tree.prod]
   have pg := nos hp (q := "generics") (by decide) (by decide)
   have rg := nos hs (q := "generics") (by decide) (by decide)
-  have tg := nos ht (q := "generics") (by decide) (by decide)
-  have keep : (ps ++ .leaf rt :: .leaf arr :: (rs ++ .node "effects" es :: tail)).filter
-      (·.prod != "generics") = ps ++ .leaf rt :: .leaf arr :: (rs ++ .node "effects" es :: tail) := by
+  have tg : (tail.map cut).filter (·.prod != "generics") = tail.map cut :=
+    List.filter_eq_self.mpr fun k hk => by
+      obtain ⟨x,hx,rfl⟩ := List.mem_map.mp hk
+      rw [keeps]
+      simpa using excludes ht (q := "generics") (by decide) (by decide) x hx
+  have keep : (ps ++ .leaf rt :: .leaf arr :: (rs ++ .node "effects" es :: tail.map cut)).filter
+      (·.prod != "generics") = ps ++ .leaf rt :: .leaf arr :: (rs ++ .node "effects" es :: tail.map cut) := by
     simp only [List.filter_append,List.filter_cons]
-    rw [pg.2.2,rg.2.2,tg.2.2]
+    rw [pg.2.2,rg.2.2,tg]
     simp [Tree.prod]
   have vl : Valid (.leaf l) := under v (by simp)
   have vr : Valid (.leaf rt) := under v (by simp)
   have va : Valid (.leaf arr) := under v (by simp)
   have ve : Valid (.node "effects" es) := under v (by simp)
   have input := words ha hb hg hl vl keep m start
-  have enough : ∃ fuel, steps n = fuel + 3 := by
-    have pos : n.size ≥ 1 := by unfold n; rw [Tree.size]; omega
-    exact ⟨steps n - 3, by unfold steps; omega⟩
+  have enough : ∃ fuel, steps c = fuel + 3 := by
+    have pos : c.size ≥ 1 := by unfold c; rw [Tree.size]; omega
+    exact ⟨steps c - 3, by unfold steps; omega⟩
   obtain ⟨fuel,hf⟩ := enough
-  change stream m n = _ :: List.flatMap (emit m (steps n)) _ at input
+  change stream m c = _ :: List.flatMap (emit m (steps c)) _ at input
   rw [hf] at input
   obtain ⟨pq,pScan⟩ := paramList m w fuel (fun k hk => under v (by simp [hk])) hp
   obtain ⟨rq,rScan⟩ := resultList m w fuel (fun k hk => under v (by simp [hk])) hs
@@ -756,15 +776,26 @@ theorem analyze (m : Option Mode) (w : Where) {ks : List Tree}
   have arWord := fixed (sh := .punct) va har (by decide +kernel) (by decide)
   rw [List.flatMap_append,List.flatMap_cons,List.flatMap_cons,List.flatMap_append,List.flatMap_cons,
     leaf m _ (.inr (congrArg Prod.fst rtWord)),leaf m _ (.inr (congrArg Prod.fst arWord)),rtWord,arWord] at input
-  refine ⟨by rw [input]; rfl, ?_, ?_⟩
+  refine ⟨by change (stream m c).head? = _; rw [input]; rfl, ?_, ?_⟩
   · rw [projections]
     change _ = ((params n.kids).filterMap byTree,(bindings "result_binding" n.kids).filterMap byTree)
     rw [pp,rr,pq,rq]
-  · change _ = ((params n.kids).filterMap byTree).map some ++
+  · change marks (stream m c) "" = ((params n.kids).filterMap byTree).map some ++
       none :: ((bindings "result_binding" n.kids).filterMap byTree).map some
     rw [pp,rr,input]
     have close : Gives [(.punct,")")] [] := skip (by intro x hx; cases List.mem_singleton.mp hx; rfl)
-    have end_ := stop m (fuel+1) he ve (tail.flatMap (emit m (fuel+3)))
+    have end_ := stop m (fuel+1) he ve ((tail.map cut).flatMap (emit m (fuel+3)))
     exact pScan _ _ (close _ _ (arrow _ _ (rScan _ _ end_) ) ) "(" |>.trans (by simp)
+
+theorem analyze (m : Option Mode) (w : Where) {ks : List Tree}
+    (v : Valid (.node "fn_decl" ks)) (h : Shapes (.ref "fn_decl") [.node "fn_decl" ks]) :
+    let n := Tree.node "fn_decl" ks
+    (m = none → (stream m n).head? = some (.punct,"(")) →
+    (stream m n).head? = some (.punct,"(") ∧
+    fields w n = ((Kernel.readFn n).params,(Kernel.readFn n).results) ∧
+    marks (stream m n) "" = (Kernel.readFn n).params.map some ++ none :: (Kernel.readFn n).results.map some := by
+  have whole := analyzeCut m w id (fun _ _ => rfl) (fun _ => rfl) v h
+  rw [List.map_id] at whole
+  exact whole
 
 end Kernel.ReadProgram.Declarations.Header

@@ -167,12 +167,21 @@ def inputType (pt : SourcePt) : Option MT := do
 
 end Parallel
 
-def Built.invariantFailures (b : Built) : List Failure :=
-  let σ : RelSetting := { b.relationInput.relSetting with
+/-- The relations a type's invariants are formed with, at its symbolic instance
+[REL-3]: a value whose type is a type parameter is taken as an integer, and a
+const parameter of the type is a constant of its integer type [REL-2]. -/
+def Built.symbolicRelations (b : Built) (d : DeclaredInvariants) : RelSetting :=
+  { b.relationInput.relSetting with
     isInteger := fun t : MT => match t with
       | .owned (.param _) => true
-      | u => b.relationInput.relSetting.isInteger u }
+      | u => b.relationInput.relSetting.isInteger u
+    constant := fun x => match d.constParams.lookup x with
+      | some (bits, signed) => some ((.owned (.int bits signed) : MT), none)
+      | none => b.relationInput.relSetting.constant x }
+
+def Built.invariantFailures (b : Built) : List Failure :=
   b.carrying.table.flatMap fun (id, d) =>
+    let σ := b.symbolicRelations d
     let ty : Ty := .named id ((List.range d.typeParams.length).map Ty.param)
       ((List.range d.constParams.length).map CArg.param) []
     let admits := match id with
@@ -185,7 +194,7 @@ def Built.invariantFailures (b : Built) : List Failure :=
     let items := d.invariants.map (·.measures σ (MT.owned ty))
     items.filterMap fun item =>
       typeInvariantFailure σ { declAdmits := admits, binder := some (item.binder, MT.owned ty)
-                               consts := b.constantNames } items item
+                               consts := d.constParams.map (·.1) ++ b.constantNames } items item
 
 abbrev Report := Modules.Stage × Modules.Rejection
 

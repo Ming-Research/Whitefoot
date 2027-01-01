@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ReadBodies.Types
+public import Whitefoot.ReadProgram.Inactive
 public import Whitefoot.ReadProgram.Instances
 public import Whitefoot.ReadProgram.Names
 public import Whitefoot.ReadTrees
@@ -431,7 +432,8 @@ def copiedMoves (b : Parts) (i : Inst) (f : FileId) (n : Tree) : List Site :=
             else none
         else []
 
-/-- The declaration `d` of module `m` in record `f` at an instance of it. -/
+/-- The declaration `d` of module `m` in record `f` at an instance of it, without
+the clauses that are inactive there [REL-3]. -/
 def pieceOf (b : Parts) (i : Inst) (m : ModId) (f : FileId) (d : DeclView) : Piece :=
   let scope := NameScope.of b.given.modules b.given.types b.raw m f d
   let nt := (typeBinders d.header.generics).length
@@ -447,9 +449,21 @@ def pieceOf (b : Parts) (i : Inst) (m : ModId) (f : FileId) (d : DeclView) : Pie
   match declarationNode b.trees f d, instanceArgs b.inv nt i.tys, instanceFns b.inv i.fns with
   | some n, some (σ, ρ), some φ =>
     { inst := some i, name := b.name i, site := d.site, production := n.prod,
-      out := named { scope, name := b.name, called, inst := some (i, σ, ρ, φ), copied := copiedMoves b i f n } n .ident (.lower, b.name i) }
+      out := named { scope, name := b.name, called, inst := some (i, σ, ρ, φ), copied := copiedMoves b i f n }
+        (dropClauses ((inactiveClauses scope b.inv σ ρ φ n).map (·.start)) n) .ident (.lower, b.name i) }
   | _, _, _ => { inst := some i, name := b.name i, site := d.site, production := "",
                  out := { unread := [{ site := d.site, form := .unbuiltDeclaration }] } }
+
+/-- The names of the range clauses that an instance's source leaves out. -/
+def Parts.inactiveNames (b : Parts) (i : Inst) : List String :=
+  match Modules.definitionOf b.raw i.fn with
+  | none => []
+  | some (m, f, d) =>
+    match declarationNode b.trees f d, instanceArgs b.inv (typeBinders d.header.generics).length i.tys,
+        instanceFns b.inv i.fns with
+    | some n, some (σ, ρ), some φ =>
+      (inactiveClauses (.of b.given.modules b.given.types b.raw m f d) b.inv σ ρ φ n).filterMap (·.name)
+    | _, _, _ => []
 
 /-- The function of an instance, or nothing for one without a source body. -/
 def functionUnit (b : Parts) (i : Inst) : Option Piece :=

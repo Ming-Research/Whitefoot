@@ -177,32 +177,33 @@ def fieldAtOrdinal (σ : StateSetting) (ty : σ.Ty) (i : Nat) : Option (String �
 
 /-- Each subscript below a base selects its element at the captured offset
 [OP-4]. A descriptor step names the type's measure [WIN-1, TYPE-12]. -/
-def stepsTerm (b : Body T) (j : Nat) (st : State σ) : Term × σ.Ty → List (StepR T) → Option (Term × σ.Ty)
+def stepsTerm (σ : StateSetting) (offset : Sym → Option Term) : Term × σ.Ty → List (StepR T) → Option (Term × σ.Ty)
   | acc, [] => some acc
   | (t, ty), .field i :: rest =>
     match fieldAtOrdinal σ ty i with
-    | some (f, child) => stepsTerm b j st (.field t f, child) rest
+    | some (f, child) => stepsTerm σ offset (.field t f, child) rest
     | none => none
   | (t, ty), .index _ i :: rest =>
-    match symTerm b j st i, σ.element ty with
-    | some it, some ety => stepsTerm b j st (Term.index t it, ety) rest
+    match offset i, σ.element ty with
+    | some it, some ety => stepsTerm σ offset (Term.index t it, ety) rest
     | _, _ => none
   | (t, ty), .measure k :: rest =>
     let m := if k == Layout.len then "len" else if k == Layout.cap then "cap" else "head"
-    if k ≤ Layout.head && σ.hasMeasure ty m then stepsTerm b j st (.measure t m, σ.int 64 false) rest
+    if k ≤ Layout.head && σ.hasMeasure ty m then stepsTerm σ offset (.measure t m, σ.int 64 false) rest
     else none
   | _, _ :: _ => none
 
 /-- The term of a place at a state, with its type. In addition to resolved
 paths, `boundedIn` asks about the written place including its initial
 referent step [REF-1, OP-4]. -/
-def placeTerm (b : Body T) (j : Nat) (st : State σ) (p : RPlace T) : Option (Term × σ.Ty) :=
+def placeTerm (b : Body T) (j : Nat) (st : State σ) (p : RPlace T)
+    (offset : Sym → Option Term := symTerm b j st) : Option (Term × σ.Ty) :=
   (rootTerm st p.root).bind fun (t, ty) =>
     match p.root, p.steps with
     | .binding x, .deref :: rest =>
-      if b.isRef x then (σ.referent ty).bind fun rt => stepsTerm b j st (.deref t, rt) rest
+      if b.isRef x then (σ.referent ty).bind fun rt => stepsTerm σ offset (.deref t, rt) rest
       else none
-    | _, _ => stepsTerm b j st (t, ty) p.steps
+    | _, _ => stepsTerm σ offset (t, ty) p.steps
 
 /-- The obligation that two terms compare. -/
 def cmpObligation (op : Cmp) : Option Term → Option Term → Option Obligation
@@ -230,9 +231,9 @@ def Query.translate (term : Sym → Option Term) (b : Body T) (j : Nat) (st : St
   | .ne x y => cmpObligation .ne (term x) (term y)
   | .lt x y => cmpObligation .lt (term x) (term y)
   | .le x y => cmpObligation .le (term x) (term y)
-  | .ltLen i p => lenObligation σ .lt (term i) (placeTerm b j st p)
-  | .leLen i p => lenObligation σ .le (term i) (placeTerm b j st p)
-  | .ltPageCount _ i p => pageCountObligation σ (term i) (placeTerm b j st p)
+  | .ltLen i p => lenObligation σ .lt (term i) (placeTerm b j st p term)
+  | .leLen i p => lenObligation σ .le (term i) (placeTerm b j st p term)
+  | .ltPageCount _ i p => pageCountObligation σ (term i) (placeTerm b j st p term)
   | .pageFilled .. => none
   | .variant .. => none
   | .apart .. => none

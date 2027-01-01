@@ -3742,6 +3742,7 @@ public import Whitefoot.ReadProgram.ViewBounds
 public import Whitefoot.ReadProgram.Remaining
 public import Whitefoot.ReadProgram.ViewParts
 public import Whitefoot.ReadProgram.ParameterExits
+public import Whitefoot.ReadProgram.Inactive
 public import Whitefoot.ReadProgram.InventoryChecks
 public import Whitefoot.ReadProgram.CellLaws
 public import Whitefoot.ReadProgram.AnswerSources

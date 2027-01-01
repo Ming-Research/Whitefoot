@@ -259,14 +259,43 @@ def Parallel.memberFailures (r : Parallel) : Option (List Failure) := do
   let raw ← r.built.callables.mapM (rawBindingFailures r)
   return groups.flatten ++ raw.flatten
 
+/-- REL-5 condition 7 is a question about all exits of one body. Checking
+what each exit owes separately cannot detect an unselected route. -/
+def bodySelectionFailures {σ : StateSetting} (derives : State σ → Obligation → Bool)
+    (sig : EntrySig σ) (ends : List ExitInfo) : List Failure :=
+  let posts := ((invariantPositions σ.toRelSetting sig.ctx).filter (·.2.2 == .postcondition)).length
+  let variants := sig.contract.ensures.map fun e => e.route.bind fun rt =>
+    sig.ctx.results.findSome? fun (x,ty) =>
+      if rt.result.all (· == x) then (σ.variants ty).bind (indexIn rt.variant) else none
+  match selectionFailure false ends variants posts with
+  | none => []
+  | some failure => if Uninhabited derives (stateAtEntry σ sig) then [] else [failure]
+
+/-- A named constant forms its value even when no body uses the name.
+Check INV-2 at that type before relying on its carried invariants. -/
+def Built.constantLimits (b : Built) : List Failure :=
+  let c := b.carrying
+  b.constants.filterMap fun x =>
+    match x.id with
+    | .parameter .. => none
+    | .named decl =>
+      match c.judged (.owned x.type) with
+      | .ok _ => none
+      | .error e =>
+        some (declarationFailure .typeInvariant "INV-2"
+          s!"{decl.text} carries {e.item.inv.name} on more than {16 * e.ways} paths")
+
 def Parallel.contractFailures (r : Parallel) : List Failure :=
-  r.built.callables.flatMap fun c =>
+  let exits := r.symbolic.exits
+  let derives := localDerives r.built r.outer r.code.base.params r.input
+  r.built.constantLimits ++ r.built.callables.flatMap fun c =>
     if !c.bodied then [] else
     match signatureOf r.built r.outer r.input.chapterSetting some c with
     | none => []
     | some sig =>
       let names := (r.built.source.fn? c.name).toList.flatMap (invariantNames · (factNames sig.contract))
-      names ++ signatureFailures (localDerives r.built r.outer r.code.base.params r.input)
-        sig (c.result r.built.parts).2
+      let ends := (exits.filter (·.point.fn == sig.fn)).map (·.info)
+      names ++ signatureFailures derives sig (c.result r.built.parts).2 ++
+        bodySelectionFailures derives sig ends
 
 end Kernel.ReadProgram

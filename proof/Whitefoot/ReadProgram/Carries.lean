@@ -69,7 +69,8 @@ def inactive (t : Ty) (i : TypeInvariant) : Bool :=
   match t with
   | .named id (_ :: _) cs fs =>
     let fails (σ : RelSetting) (u : σ.Ty) (items : List TypeInvariant) (item : TypeInvariant) : Bool :=
-      (typeInvariantFailure σ { binder := some (item.binder, u) } items item).isSome
+      (typeInvariantFailure σ { binder := some (item.binder, u)
+                                consts := item.stated.names.filter fun x => (σ.constant x).isSome } items item).isSome
     if !fails c.base (MT.owned t) (c.declared t) i then false else
       let symbolic : RelSetting := { c.input.relSetting with isInteger := fun (u : MT) =>
         match u with
