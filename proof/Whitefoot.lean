@@ -3704,6 +3704,7 @@ public import Whitefoot.DescribeProof.HostList
 public import Whitefoot.DescribeProof.HeldStatement
 public import Whitefoot.DescribeProof.HostFinish
 public import Whitefoot.DescribeProof.HostReturns
+public import Whitefoot.DescribeProof.HostOperandsAt
 public import Whitefoot.DescribeProof.HostTargets
 public import Whitefoot.DescribeProof.HostParts
 public import Whitefoot.DescribeProof.HostWriteBack

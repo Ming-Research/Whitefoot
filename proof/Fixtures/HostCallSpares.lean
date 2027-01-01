@@ -218,6 +218,6 @@ example {σ : StateSetting} (ty : σ.Ty) (sig : EntrySig σ)
   refine ⟨passes a, passes b, ?_, fun h => ?_⟩
   · exact (show DescribeProof.HostReferencesAt (ps a) [.ref a []] from fun _ _ found _ => found).mem
   · have mem := h _ List.mem_cons_self rfl
-    simp [ps, different] at mem
+    simp [different] at mem
 
 end HostCallSpares
