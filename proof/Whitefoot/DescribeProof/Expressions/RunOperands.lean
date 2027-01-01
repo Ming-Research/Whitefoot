@@ -548,6 +548,22 @@ theorem ExtendsSelection.canonical {memo : List (String × Option Held)} {parent
     | index x => exact proper x rfl
     | _ => cases first
 
+/-- Check strict descent on the selected parent before refPart supplies
+its fresh inputs. The valuation belongs to the actual prefix. -/
+def ParentDescent (S : State σ) (c : ArrivalAt σ) (inputs : SValuation → Prop)
+    (parent : String) (path : SPath) (result : Held) : Prop :=
+  ∀ u, inputs u → CoversUnder σ S c u → PassedLive.ParentValid S c u parent →
+    ∀ g rt base, contentIn (evalAll σ u S) (S.canon parent) = some g →
+      S.tyOf (S.canon parent) = some rt → σ.referent rt = some base →
+      SelectedSource σ S u c.store parent g base →
+      ExtendsSelection (evalAll σ u S) (S.canon parent) path result
+
+theorem ParentDescent.canonical {inputs : SValuation → Prop} {path : SPath}
+    (proper : ParentDescent st a inputs ref path h) :
+    ParentDescent st a inputs ref (path.canonical st.canon) h := by
+  intro u hu cu valid g rt base content typed refers selected
+  exact (proper u hu cu valid g rt base content typed refers selected).canonical st.canon
+
 /-- The projected target names the endpoint already reached through
 the parent. This uses the output valuation of the projection. -/
 def ProjectedAddress (S : State σ) (w : SValuation) (name : String) (part : RefTarget) (h : Held) : Prop :=
@@ -580,7 +596,7 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
         (st.holdersOf ref ≠ [] ∨ SelectedSource σ st u a.store ref g base ∧ TargetKept σ st u ref)) :
     let T := st.perform (.refPart name ref path tr)
     ∃ t, (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t] ∧
-      InputsKept T t.cond ∧ (ExtendsSelection (evalAll σ w T) (st.canon ref) (path.canonical st.canon) h →
+      InputsKept T t.cond ∧ (ParentDescent st a inputs ref (path.canonical st.canon) h →
         targetAt σ T w c.store t h ty = true) ∧
       (t.capture ≠ .plain → heldWithin σ T w t (t.capture.source (T.canon name)) = true) ∧
       ProjectedAddress T w name t h ∧ RunOrigins T w c t.root h ty := by
@@ -820,8 +836,8 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
       (fun x y => by intro bad; rw [cap] at bad; cases bad) ordinary hit src value sel pathType ?_
     · simp [ordinary, src, selected_ordinary laws sel]
     intro i pathEq b es keys eq
-    exact proper i pathEq b es keys ((after.content (has_of_tyOf typed)).trans
-      (value.trans (congrArg some eq))) p ks rfl
+    exact proper u admitted before valid g rt base inputValue typed refer ⟨parent, inputOne, resolved⟩
+      i pathEq b es keys (inputValue.trans (congrArg some eq)) p ks rfl
 
 /-- The selected target supplies the version. Only the type equality
 for a range may use another target from the same list. -/

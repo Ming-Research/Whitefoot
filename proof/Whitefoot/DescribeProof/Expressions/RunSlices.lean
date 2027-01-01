@@ -340,7 +340,7 @@ theorem projected_slice_paths (given : OperandPremises env start received m prio
     let T := st.perform (.refPart ref parent at_.path tr)
     CoversUnder (R.setting src) T a w →
     contentIn (evalAll (R.setting src) w T) (T.canon ref) = some (.ref p ks) →
-    (ExtendsSelection (evalAll (R.setting src) w T) (st.canon parent) at_.path (.ref p ks) →
+    (ParentDescent st a out parent at_.path (.ref p ks) →
       SelectedSource (R.setting src) T w a.store ref (.ref p ks) base) ∧
     (∃ t, (T.targetsOf T.nodes.length ref).filter (RefTarget.selected w (evalAll (R.setting src) w T)) = [t] ∧
       throughPlace (R.setting src) T w a.store ref t [] = some p) ∧
@@ -370,13 +370,13 @@ theorem projected_slice_paths (given : OperandPremises env start received m prio
     exact P.live.held _ _ _ _ edge v admitted before parent g rt b content type refer known valid holders
   suffices origin : ∃ part, (T.targetsOf T.nodes.length ref).filter
       (RefTarget.selected w (evalAll (R.setting src) w T)) = [part] ∧
-      InputsKept T part.cond ∧ (ExtendsSelection (evalAll (R.setting src) w T) (st.canon parent)
+      InputsKept T part.cond ∧ (ParentDescent st a out parent
         (at_.path.canonical st.canon) (.ref p ks) →
         targetAt (R.setting src) T w a.store part (.ref p ks) base = true) ∧
       (part.capture ≠ .plain → heldWithin (R.setting src) T w part (part.capture.source (T.canon ref)) = true) ∧
       ProjectedAddress T w ref part (.ref p ks) ∧ RunOrigins T w a part.root (.ref p ks) base by
     obtain ⟨actual, one, kept, hit, inside, address, _, _, _, _, paths⟩ := origin
-    refine ⟨fun proper => ⟨actual, one, hit (proper.canonical st.canon)⟩, ⟨actual, one, ?_⟩, ?_, ?_, ?_⟩
+    refine ⟨fun proper => ⟨actual, one, hit proper.canonical⟩, ⟨actual, one, ?_⟩, ?_, ?_, ?_⟩
     · have selected := (List.mem_filter.mp (show actual ∈ (T.targetsOf T.nodes.length ref).filter
           (RefTarget.selected w (evalAll (R.setting src) w T)) by rw [one]; exact List.mem_cons_self)).2
       refine through_ways selected value typed rfl ?_ ?_
@@ -537,7 +537,7 @@ theorem SliceAt.projected (given : OperandPremises env start received m prior s 
     CoversUnder (R.setting src) T a w →
     contentIn (evalAll (R.setting src) w T) (T.canon ref) = some (.ref p ks) →
     (PointProjection R src m prior s f st a out parent (.refPart ref parent at_.path tr) ∨
-      ExtendsSelection (evalAll (R.setting src) w T) (st.canon parent) at_.path (.ref p ks)) →
+      ParentDescent st a out parent at_.path (.ref p ks)) →
     SliceAt T a w ref p ks base := by
   intro T covers value proper
   obtain ⟨_, _, prem⟩ := given.premises
@@ -1165,6 +1165,39 @@ theorem RunActsOf.projection_cases (given : OperandPremises env start received m
       rw [eq, List.append_assoc acts suffix (ls ++ us)] at edge before part covers ⊢
       exact nested_point given plain borrowed ran edge before part List.mem_cons_self ⟨v, holds, covers⟩ safe
 
+/-- A physical slot has two more path steps than its storage. A
+subrange only drops elements and advances the logical start. -/
+theorem RunMade.strict_elements {sub : Option Subscript} {store : Store} {source : Held}
+    {rb : RunBase} {es : List Place}
+    (made : RunMade sub store z u source (.range rb es ks))
+    (prior : ∀ b whole keys, source = .range b whole keys → ∀ e ∈ whole, b.toPlace ≠ e) :
+    ∀ e ∈ es, rb.toPlace ≠ e := by
+  cases source with
+  | owned => exact False.elim made
+  | range b whole keys =>
+    obtain ⟨_, eq⟩ := made
+    cases eq
+    intro e mem
+    exact prior b whole keys rfl e (List.mem_of_mem_drop (List.mem_of_mem_take mem))
+  | ref q keys =>
+    obtain ⟨cell, hd, cp, _, _, _, eq⟩ := made
+    cases eq
+    intro e mem
+    unfold slotPlaces at mem
+    obtain ⟨j, _, rfl⟩ := List.mem_map.mp mem
+    intro same
+    have longer : q.path.length = (q.path ++ Layout.slotPath (cell.slot hd.toNat cp.toNat j)).length :=
+      congrArg (fun place : Place => place.path.length) same
+    simp [Layout.slotPath] at longer
+
+/-- When the continuation projects a field or continues beyond the
+first index, selection already descends strictly along that path. -/
+theorem ParentDescent.of_path {σ : StateSetting} {S : State σ} {c : ArrivalAt σ}
+    {inputs : SValuation → Prop} {path : SPath} {result : Held}
+    (more : ∀ i, path ≠ [.index i]) : ParentDescent S c inputs ref path result := by
+  intro _ _ _ _ _ _ _ _ _ _ _ i eq
+  exact False.elim (more i eq)
+
 /-- Use the actual base and endpoint prefix to take the projection and
 identify its storage at every output valuation. Only a continuation
 needs a separate strictness argument for a single range index. -/
@@ -1194,12 +1227,9 @@ theorem RunActsOf.projected_facts (given : OperandPremises env start received m 
         ∀ d, S.formal? t.root = some d →
           tagsAlike (R.setting src) S v a t.root (some (.ref kp.place [])) = true)
     (strict : let S := st.applyAll (bs ++ (ls ++ us))
-      let T := S.perform (.refPart ref parent at1.path tr)
       (∃ pt args info tail, SymCode.into (R.symbolic src) pt =
         .continuation (SPt.of f.point) args info tail ∧ info.refs = []) →
-      ∀ mid, ActsTaken (R.setting src) S [.refPart ref parent at1.path tr] a a out mid →
-      ∀ w, mid w → CoversUnder (R.setting src) T a w →
-        ExtendsSelection (evalAll (R.setting src) w T) (S.canon parent) at1.path kp.borrowed) :
+      ParentDescent S a out parent at1.path kp.borrowed) :
     let S := st.applyAll (bs ++ (ls ++ us))
     let T := S.perform (.refPart ref parent at1.path tr)
     ∃ mid baseTy, ActsTaken (R.setting src) S [.refPart ref parent at1.path tr] a a out mid ∧
@@ -1219,7 +1249,7 @@ theorem RunActsOf.projected_facts (given : OperandPremises env start received m 
   refine SliceAt.projected given targets P cut nonempty source took reserved (there _ source)
     holds covers (value w holds) ?_
   exact (parts.projection_cases given cut.through edge before took
-    (acts_back took ⟨w, holds, covers⟩).1).imp_right fun called => strict called mid took w holds covers
+    (acts_back took ⟨w, holds, covers⟩).1).imp_right strict
 
 /-- A bare slice through a binding starts with a single read. Its type
 at the endpoint cut is still the source binding's type, so the row
@@ -1362,6 +1392,7 @@ theorem RunActsOf.of_bare (given : OperandPremises env start received m prior s 
 #print axioms RunActsOf.inner_held
 #print axioms RunForm.live_input
 #print axioms RunActsOf.projection_cases
+#print axioms RunMade.strict_elements
 #print axioms RunActsOf.projected_facts
 #print axioms PointProjection.selected
 #print axioms SliceAt.projected
