@@ -401,7 +401,7 @@ private theorem call_below {node a : Tree} {ck : List Tree} {label : Option Stri
     · cases got
   · cases arg
 
-private theorem binary_below {node a e : Tree} {z : String × Tree × Tree}
+theorem binary_below {node a e : Tree} {z : String × Tree × Tree}
     (expr : e.prod = "expr") (binary : binaryRow? x.prm x.src e = some z)
     (side : a = z.2.1 ∨ a = z.2.2) (atom : a.prod = "atom") (seen : Below node a) :
     Below node e := by
@@ -443,7 +443,7 @@ private theorem binary_below {node a e : Tree} {z : String × Tree × Tree}
     · cases binary
   · cases binary
 
-private theorem assigned_expr {r : SRoot} {e : Tree}
+theorem assigned_expr {r : SRoot} {e : Tree}
     (formed : DescribeProof.RootTypes.Each DescribeProof.RootTypes.Derived t)
     (dest : x.assigned? p t = some (r, e)) :
     e.prod = "expr" ∧ e.size ≤ (e.tokens.length + 1) * 128 := by

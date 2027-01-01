@@ -11,9 +11,9 @@ public import Whitefoot.OwnProofs.Overlap
 reads through. `operand_told_at_launch` concludes that each such entry covers the
 place read, where the launch's reading has the member's values (`values`) and the
 reference each place goes through is the one its resolved place begins with
-(`StartHeld`). The facts about the
-references held at a launch and in a member's run are of #2395, and a place that
-goes through no reference has it at once (`StartHeld.direct`).
+(`StartHeld`). The facts about the references held at a launch and in a member's
+run are of #2395, and a place that goes through no reference has it at once
+(`StartHeld.direct`).
 -/
 
 @[expose] public section
@@ -46,6 +46,13 @@ variable {c : Started SiteCode} {env : Env} {history : Machine SourcePt → Ledg
   {target : Option TargetPlace} {r : ResolvedPlace} {d : Place}
   {values : Machine SourcePt → Frame SourcePt → Nat → SitePlace → Valuation → Prop}
 
+theorem Begins.binding {start : ResolvedPlace} {y : Sel} {first : List Place}
+    (begins : Begins get x.toFnReads p act t target start y first) (no : through? x.f p t = none) :
+    ∃ b ty, start = { place := ⟨.binding b, []⟩, ty } ∧ y = .one (Place.binding act b) := by
+  cases begins with
+  | direct b ty => exact ⟨b, ty, rfl, rfl⟩
+  | referent _ _ _ _ _ by_ => rw [no] at by_; cases by_
+
 /-- The place read begins at the launch where its row found it, and its steps
 stand there: `v` numbers the offsets the place begins with, each fixed before the
 launch or when the member formed the reference (`saved`). -/
@@ -73,27 +80,22 @@ theorem StartHeld.direct {saved : SitePlace → Nat → SiteOffset → Nat → P
     (reads : Readable m₀.store (S.ds.map (Place.renamed g'))) (plain : Ordinary f (S.ds.map (Place.renamed g'))) :
     StartHeld c env history m₀ f values saved g' S v := by
   have none_ : S.start.offsets = [] := by
-    cases S.begins with
-    | direct => rfl
-    | referent _ _ _ _ _ by_ => rw [no] at by_; cases by_
+    obtain ⟨_, _, hs, _⟩ := S.begins.binding no
+    rw [hs]
   refine ⟨fun j o hit => ?_, fun j o hit => ?_, ?_, stands, reads, plain⟩
   · rw [none_] at hit
     cases hit
   · rw [none_] at hit
     cases hit
-  · obtain ⟨start, from_, first, added, os, ks, ds, begins, adds, _, _, _⟩ := S
-    cases begins with
-    | referent _ _ _ _ _ by_ => rw [no] at by_; cases by_
-    | direct b ty =>
-      have root : r.place.root = .binding b := by rw [adds.place]; rfl
-      have name : ReferenceSelection.rename g' (.one (Place.binding act b)) =
-          .one (Place.binding (ReferenceSelection.owner f b) b) := by
-        show Sel.one ⟨g' (.binding act b), []⟩ = _
-        rw [homes b root]
-        rfl
-      dsimp only
-      rw [name]
-      exact Origin.direct b
+  · obtain ⟨b, ty, hs, hf⟩ := S.begins.binding no
+    have root : r.place.root = .binding b := by rw [S.adds.place, hs]; rfl
+    have name : ReferenceSelection.rename g' (.one (Place.binding act b)) =
+        .one (Place.binding (ReferenceSelection.owner f b) b) := by
+      show Sel.one ⟨g' (.binding act b), []⟩ = _
+      rw [homes b root]
+      rfl
+    rw [hs, hf, name]
+    exact Origin.direct b
 
 end Start
 

@@ -1450,6 +1450,7 @@ public import Whitefoot.CallProof.MemberHistory
 public import Whitefoot.CallProof.LocalHistory
 public import Whitefoot.CallProof.AloneAtLaunch
 public import Whitefoot.CallProof.ChosenVisit
+public import Whitefoot.CallProof.OperandAlone
 public import Whitefoot.CallProof.MemberWalk
 public import Whitefoot.CallProof.MemberStart
 public import Whitefoot.CallProof.MemberTouches
@@ -2087,6 +2088,7 @@ public import Whitefoot.ReferenceStorage
 public import Whitefoot.PlaceWalk
 public import Whitefoot.PlaceAccesses
 public import Whitefoot.OperandReads
+public import Whitefoot.OperandForms
 public import Whitefoot.WalkAtLaunch
 public import Whitefoot.OrderedReading
 public import Whitefoot.ReadValues
