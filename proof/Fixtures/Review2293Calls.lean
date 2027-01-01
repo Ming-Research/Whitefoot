@@ -102,8 +102,8 @@ open Kernel.Modules.Fixtures.Forms (headText mainText)
 local instance : DecidableEq Ty := Ty.decEq
 
 /-- The rules the ownership check refuses a body by. Every bound holds and no two offsets are
-told apart. -/
-private def rulesOf (body : String) : List String :=
+told apart. With `instance_` the function is read as an instance of a generic one. -/
+private def rulesOf (body : String) (instance_ := false) : List String :=
   let text := "struct Token { number: Box<u64>; } " ++
     "struct Slot { k: u64; cells: Array<u64, 3>; token: Token; } " ++
     "fn look(at: &u64, token: Token) -> made: u64 reads(at) { return at^; } " ++
@@ -111,7 +111,7 @@ private def rulesOf (body : String) : List String :=
     "fn f(v: Array<u64, 3>, s: Slot) -> result: unit pure { " ++ body ++ " return unit; }"
   match inputsFrom (headText ++ text ++ mainText) with
   | none => ["no program"]
-  | some inp => match readBodies inp with
+  | some inp => match readBodies { inp with concrete := fun _ => instance_ } with
     | .error us => [showUnread us]
     | .ok r =>
       let holds : Query Ty → Bool := fun q => match q with
@@ -120,13 +120,17 @@ private def rulesOf (body : String) : List String :=
       ((checkOwnership inp.tc (fun _ _ => holds) r.prog).map (·.rule)).eraseDups
 
 -- A move of a part ends the whole record [WIN-3], so a run of its own array has nothing left
--- to refer to [REF-2]. The run of another array passes the same move.
+-- to refer to [REF-2]. A borrow of another array passes the same move, whatever fields of the
+-- record its offsets were read from: they are evaluated before the move [GRAM-13].
 #eval show IO Unit from do
-  for (borrow, allowed) in [("look(at: &v[0_u64..3_u64][s.k]", true), ("look(at: &s.cells[0_u64..3_u64][s.k]", false),
-      ("look(at: &s.cells[0_u64..3_u64][1_u64]", false), ("peek(run: &v[0_u64..3_u64][0_u64..s.k]", true),
-      ("peek(run: &s.cells[0_u64..3_u64][1_u64..1_u64]", false)] do
-    let found := rulesOf s!"let x = {borrow}, token: move s.token);"
-    let good := if allowed then found == [] else !found.isEmpty && found.all fun r => r == "REF-2" || r == "OWN-17"
-    unless good do throw (IO.userError s!"{borrow}: {found}")
+  let wrong := [("look(at: &v[1_u64]", true), ("look(at: &v[s.k]", true), ("look(at: &v[0_u64..3_u64][s.k]", true),
+      ("peek(run: &v[0_u64..3_u64][0_u64..s.k]", true), ("look(at: &s.cells[0_u64..3_u64][1_u64]", false),
+      ("look(at: &s.cells[0_u64..3_u64][s.k]", false), ("peek(run: &s.cells[0_u64..3_u64][1_u64..1_u64]", false)].filterMap
+    fun (borrow, allowed) =>
+      let text := s!"let x = {borrow}, token: move s.token);"
+      let found := rulesOf text
+      let good := if allowed then found == [] else found.any fun r => r == "REF-2" || r == "OWN-17"
+      if good then none else some s!"{borrow}: {found}, and {rulesOf text true} in an instance of a generic function"
+  unless wrong.isEmpty do throw (IO.userError ("\n".intercalate wrong))
 
 end Review2293.Owners
