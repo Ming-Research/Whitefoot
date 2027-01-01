@@ -1,4 +1,5 @@
 import Whitefoot.Attempts
+import Whitefoot.SafetyProof.Assembly
 import Whitefoot.OwnProofs.PlaceReads
 
 /-! # The attempt and guard checks on main's access lists (#2121) -/
@@ -92,8 +93,8 @@ theorem nested {c : Ctx Ty} (offsets : PlainOffsets c.body) (st : AState Ty) (i 
         | header => exact plain_nil
         | «at» m =>
           by_cases lt : m < n
-          · simpa only [dif_pos lt] using ih m lt
-          · simp only [dif_neg lt, plain_nil]
+          · simpa only [dite_eq_left lt] using ih m lt
+          · simp only [dite_eq_right lt, plain_nil]
 
 theorem resolved {c : Ctx Ty} (offsets : PlainOffsets c.body) (kw : ReadWidths)
     (st : AState Ty) (p : RPlace Ty) (h : StepR.content ∉ p.steps) :
@@ -460,3 +461,89 @@ theorem OldHeaders.current [PointReading P] {R : Realized C P Ty}
 #print axioms attemptRealizes_eq
 
 end Kernel.FrozenPremises
+
+namespace Kernel.SafetyAssembly
+open PrefixInduction ReadyArrivalsProof FrozenPremises
+
+variable {R : Reader}
+
+namespace Input
+variable (i : Input R) (d : Reading R)
+
+/-- The effects of one reading on f46ca5f214, expanding the two
+comparisons that gained checks of a completed crossing. -/
+structure OriginalEffects : Prop where
+  afterOverlap : RaceFreeRuns i.code i.env →
+    OwnershipStopsIn i.code i.env MembersOverlapped
+  counted : RaceFreeRuns i.code i.env →
+    RangesCounted (P := SourcePt) i.code i.env
+  constants : constantsHeld (R.cells i.src) (R.bodies i.src)
+    (Machine.start i.code : Machine SourcePt).store = true
+  attempts : RaceFreeRuns i.code i.env → OldRows (i.real d)
+  keys : RaceFreeRuns i.code i.env →
+    KeysFollowTheirNode i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src)
+      d.nodes d.types d.ownVal d.keyOrigins
+  borrows : RaceFreeRuns i.code i.env →
+    BorrowsFollowTheirNode i.src (i.real d)
+  headers : RaceFreeRuns i.code i.env → OldHeaders (i.real d)
+  named : programPlacesNamed (R.cells i.src) (R.answers i.src) (R.bodies i.src) = true
+  invariantReads : InvariantReadsListed (R.symbolic i.src) (R.stateAt i.src) (R.source i.src).fns d.nodes (R.bodies i.src)
+  certifiedSteps : CertifiedStepsWritten (R.stateParams i.src) (R.source i.src).fns (R.certified i.src)
+  states : readOnlyStatesKept (R.cells i.src) (R.answers i.src) (R.bodies i.src) = true
+  results : resultsReceived (R.cells i.src) (R.bodies i.src) = true
+  owners : programReleasesOwners (R.cells i.src) (R.answers i.src) (R.bodies i.src) = true
+  copies : RaceFreeRuns i.code i.env → ReturnedCopiesOwnNothing (i.real d)
+  handles : RaceFreeRuns i.code i.env → RowsKeepHandles (i.real d)
+  quiet : RaceFreeRuns i.code i.env → HostValuesHoldNoHandle (i.real d)
+  walks : RaceFreeRuns i.code i.env → ExitsWalkTheirType (i.real d)
+  starts : RaceFreeRuns i.code i.env → StartsWalkTheirType (i.real d)
+  edges : RaceFreeRuns i.code i.env → EdgeInputs (i.real d)
+  waits : ∃ waits, WaitsFormed waits (R.bodies i.src)
+  types : RaceFreeRuns i.code i.env → RowsKeepHandleTypes (i.real d)
+  literals : literalsWithoutHandles (R.bodies i.src) = true
+
+theorem OriginalEffects.current {i : Input R} {d : Reading R} (h : i.OriginalEffects d)
+    (old : OldNodes (i.real d).tc (i.real d).prog (i.real d).pr) : i.Effects d where
+  afterOverlap := h.afterOverlap
+  counted := h.counted
+  constants := h.constants
+  attempts := fun free => (h.attempts free).current old
+  keys := h.keys
+  borrows := h.borrows
+  headers := fun free => (h.headers free).current old
+  named := h.named
+  invariantReads := h.invariantReads
+  certifiedSteps := h.certifiedSteps
+  states := h.states
+  results := h.results
+  owners := h.owners
+  copies := h.copies
+  handles := h.handles
+  quiet := h.quiet
+  walks := h.walks
+  starts := h.starts
+  edges := h.edges
+  waits := h.waits
+  types := h.types
+  literals := h.literals
+
+end Input
+
+/-- For a launch, use just this input's chapter evidence, with the old
+attempts and headers at nodes whose paths have no content step. -/
+theorem launch_of_original_checks (i : Input R) (d : Reading R)
+    (launch : ¬ LaunchesNone i.code i.env)
+    (old : OldNodes (i.real d).tc (i.real d).prog (i.real d).pr)
+    (covered : StepStaysCovered) (typed : TypedRowsEnd)
+    (ordered : OrderedLaunchParts) (taken : LaunchParts true)
+    (s : i.Static d) (h : i.Local d i.sourceStore) (f : i.Formation d)
+    (effects : i.OriginalEffects d) (b : i.Members d) (t : i.Stops d) (r : i.RowInputs d) :
+    R.NeverStuckAt i.src i.env i.start ∧ R.FactsHoldAt i.src i.env i.start ∧ R.RaceFreeAt i.src i.env i.start := by
+  have chapters := Input.chapters covered s h f (effects.current old) b t r (frozenFit_of_launch i d launch)
+  exact chaptersGiveSafety ownershipStepsProgress CallProof.callStepsProgress covered HolderOrder.chapterTwelveRaceFree
+    typed (inOrder (ordered.parts typed)) (afterOverlap taken) R i.src i.permits i.env i.start i.base
+    i.accepts ⟨d.witness, chapters⟩
+
+#print axioms launch_of_original_checks
+
+end Kernel.SafetyAssembly
