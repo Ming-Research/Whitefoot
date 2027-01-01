@@ -358,6 +358,8 @@ fn a_copy_in_a_callee_reads_every_element() {
 #[test]
 fn a_guarded_call_keeps_the_mark() {
     let program = assert_rewritten(PROGRAM.as_bytes(), &["main"]);
+    assert_eq!(splits(&program, "callee_guarded"), 1);
+    assert!(groups(&program, "callee_guarded").contains(&2));
     let entered = marked(&program, "callee_guarded");
     assert!(
         matches!(entered.as_slice(), [guard] if guard.starts_with("_par_cond_callee_guarded.")),
@@ -370,6 +372,7 @@ fn a_guarded_call_keeps_the_mark() {
 #[test]
 fn a_mark_reaches_the_chunk_of_a_nested_loop() {
     let program = assert_rewritten(PROGRAM.as_bytes(), &["main"]);
+    assert_eq!(splits(&program, "callee_nested"), 2);
     let chunks = parts(&program, "callee_nested")
         .into_iter()
         .map(|function| entered(&program, function))

@@ -104,3 +104,8 @@ A one-call `if` with a call-free condition and total-read arguments is a PAR-1 m
 - replaced: Refusing every conditional statement as a group member was on main; the owner changed it, because PAR-1 already admits such a statement, and the refusal blocked every guarded call, not only Snowghost's.
 - rejected: an agent proposed a guarded hand-out operation in the emitter; the owner rejected it, because a guard function keeps every member a call in one block, so hand-out, join, call grain and recursion budget apply unchanged.
 - rejected: an agent proposed admitting every `if` and `match` statement and handing it out as an outlined task; the owner rejected it, because that needs captures, ownership transfer and frame sizing for forms no measured program needs, while a guarded call covers the measured shape.
+
+### decision split-reads-are-checked-against-concurrent-writes
+The scheduler checks necessary split reads against writes with the permission's proofs, using declared rows for calls and retaining a conflict only where a split can make the read.
+- rejected: an agent proposed ordering every call that writes elements against a change of length by signature alone; the owner rejected it, because calls without splits lose parallelism and copies of sibling windows and Box pointers still race.
+- rejected: an agent proposed deferring all pointer loads in every loop; the owner rejected it, because workers repeat loads even for stable pointers and allocating a copy still needs the length up front.
