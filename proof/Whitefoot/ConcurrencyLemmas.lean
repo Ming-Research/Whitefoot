@@ -3177,7 +3177,8 @@ structure MemberSuspension [Code C P] (c : C) (env : Env) (m : Machine P)
   saved : MemberWaiting c env b.start y k st b ids n
   path : Reaches c env b.start m
   paused : MemberPosition c env b.before y k b.starter (birth y k) n
-  added : ∀ z key, (z, key) ∈ b.start.members → (z, key) ∉ b.before.members →
+  /-- Only the children in this join belong to the suspended batch. -/
+  added : ∀ z ∈ ids, ∀ key, (z, key) ∈ b.start.members → (z, key) ∉ b.before.members →
     (z, key) ∈ m.members ∧ key.taken = true ∧ birth z key = b.start
 
 /-- One assignment of launches for the whole prefix, including children

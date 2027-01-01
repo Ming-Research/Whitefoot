@@ -314,7 +314,8 @@ theorem apart_keeps (all : Everywhere (P := P) c env J T) (reach : Reaches c env
     refine ⟨rest, ⟨k, starts, ?_⟩, copies, r', cs, red', fun X hX => ?_, alone, record, trace,
       fun X hX => ?_⟩
     · exact (memberKept reach (facts.faithful.counted n ⟨reach, .refl _⟩) (all.state reach live) step
-        look ly recorded starts.2.2.1 (Ne.symm (away z.id mem)) hz).2 _ _ pos
+        look ly recorded starts.2.2.1 (Ne.symm (away z.id mem)) hz).resolve_right
+          (fun gone => by rw [members z.id mem, hz] at gone; cases gone.2.1) |>.2 _ _ pos
     · rw [hold X hX]
       exact (keep.get? _ (region_targets ⟨X, hX, rfl⟩)).symm
     · obtain ⟨s, put⟩ := Option.isSome_iff_exists.mp (fits X hX)

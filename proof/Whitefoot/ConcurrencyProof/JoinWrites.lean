@@ -781,7 +781,7 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
         dsimp only at step
         have eq : w = v.setStrand { st with frames := g :: rest } := by
           simp only [resumeCaller, h.good.member, Bool.not_true, Bool.false_and,
-            Bool.false_eq_true, ↓reduceIte] at step
+            Bool.false_eq_true, ↓reduceIte] at step ⊢
           repeat' split at step
           all_goals cases step <;> rfl
         subst eq
