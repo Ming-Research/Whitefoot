@@ -128,6 +128,12 @@ theorem carry (path : OffsetsSeen c env y fn os start initial u seen L)
       obtain ⟨atRead, prior, before, reached, old, found, rest⟩ := ih.2 i o v hit value
       exact ⟨atRead, prior, before, reached, old, found, .step rest step read⟩
 
+/-- A successful current read replaces even a different earlier value. -/
+theorem current (path : OffsetsSeen c env y fn os start initial u seen L)
+    {i v : Nat} {o : SiteOffset} (hit : os[i]? = some o) (now : offsetAt y fn u o = some v) :
+    seen[i]?.join = some v := by
+  cases path <;> rw [update hit, now]
+
 theorem lastRead (path : OffsetsSeen c env y fn os start initial u seen L)
     {i v : Nat} {o : SiteOffset} (hit : os[i]? = some o) (value : seen[i]?.join = some v) :
     ∃ a prior l, OffsetsSeen c env y fn os start initial a prior l ∧

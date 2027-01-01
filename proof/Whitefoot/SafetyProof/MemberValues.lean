@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.SafetyProof.MemberRuns
-public import Whitefoot.SoloOffsets
+public import Whitefoot.SoloReadSources
 public import Whitefoot.SiteLaunch
 
 /-!
@@ -332,4 +332,88 @@ theorem shared_values {enter left right : SiteState src} {common v w : SValuatio
 #print axioms observed_value
 #print axioms last_observed
 
+end Kernel.SiteEdges
+
+namespace Kernel.SiteEdges
+open StateProof SiteSteps
+
+variable {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {g : Frame SourcePt}
+  {k l : Nat} {p q : SitePlace} {history : Ledger} {src : Source} {prm : RowParams} {f : SourceFn}
+
+/-- Inputs for a visit in the code before any row or call withdrawal.
+The two sides can have different point sets and loop entries. -/
+structure AccessPath (prm : RowParams) (src : Source) (f : SourceFn)
+    (a : SoloOffset.Visit c env m g k p history) where
+  entry : Entered src
+  row : List RowEntry
+  alive : String → Prop
+  domain : SPt → Prop
+  bound : List (String × Owned)
+  ground : RunGround prm src f p.path (siteJudge prm src f p.path) domain row alive (some entry) bound
+  localAt : Machine SourcePt → EdgeCut src → Prop
+  advance : Advances c env a.strand p.fn p.offsets prm f p.path (siteJudge prm src f p.path)
+    domain row alive (a.strand, 0) entry localAt
+  birth : localAt a.first (EnteredCut entry)
+  aligned : Aligned a.strand p.fn p.offsets a.first (EnteredCut entry)
+
+variable {a : SoloOffset.Visit c env m g k p history} {b : SoloOffset.Visit c env m g l q history}
+
+/-- The same valuation serves the run, its active loops and every direct
+read at the final visible point. This projection needs no second member. -/
+def AccessPath.AtAccess (h : AccessPath prm src f a) (st : SiteState src) (v : SValuation) : Prop :=
+  ∃ arrival prior loops,
+    MemberRun prm src f p.path (siteJudge prm src f p.path) h.domain h.row h.alive
+      (a.strand, 0) (some h.entry) { fn := p.fn, pos := p.here } arrival prior loops ∧
+    SitePoint h.row h.alive st arrival prior v ∧
+    Visited (soloCode prm src f p.path) (siteJudge prm src f p.path) h.row h.alive
+      (some h.entry) loops st v ∧
+    ∀ r x (i n : Nat), p.offsets[i]? = some (.value r p.here) → st.formal? r = none →
+      (SiteOffset.value r p.here).value? p.fn
+        (siteStatesOf (soloCode prm src f p.path) (siteJudge prm src f p.path)) = some x →
+      offsetAt a.strand p.fn a.last (.value r p.here) = some n →
+      (∀ launch, a.observed launch i (.value r p.here) = some n) ∧
+      ∃ z, contentIn (evalAll _ v st) x = some (.owned (.int 64 false z)) ∧ z.toNat = n
+
+theorem AccessPath.access (h : AccessPath prm src f a) {st : SiteState src}
+    (look : codeAt prm src f p.path (siteJudge prm src f p.path) { fn := p.fn, pos := p.here } = some st) :
+    ∃ v, h.AtAccess st v := by
+  obtain ⟨arrival, prior, loops, v, run, point, visits, reads⟩ :=
+    visible_values h.ground h.advance h.birth h.aligned a.path (visible_here a.here) look
+  refine ⟨v, arrival, prior, loops, run, point, visits, ?_⟩
+  intro r x i n hit own named now
+  exact ⟨fun _ => a.path.current hit now, reads r x i n hit own named now⟩
+
+/-- Keep both indexed births, the common ledger after handoff and the
+values chosen at the two accesses. Only nodes before the private entries
+are compared. -/
+theorem paired_access (reach : Reaches c env (Machine.start c) m)
+    (left : AccessPath prm src f a) (right : AccessPath prm src f b)
+    {enter s t : SiteState src} {common : SValuation}
+    (wf : enter.WellFormed = true)
+    (in₁ : ∀ n ∈ enter.nodes, n ∈ left.entry.state.nodes)
+    (in₂ : ∀ n ∈ enter.nodes, n ∈ right.entry.state.nodes)
+    (from₁ : KeepsInputs enter common left.entry.value) (from₂ : KeepsInputs enter common right.entry.value)
+    (look₁ : codeAt prm src f p.path (siteJudge prm src f p.path) { fn := p.fn, pos := p.here } = some s)
+    (look₂ : codeAt prm src f q.path (siteJudge prm src f q.path) { fn := q.fn, pos := q.here } = some t) :
+    ∃ (ka kb : MemberKey) (v w : SValuation), ka.index = k ∧ kb.index = l ∧
+      MemberEntry.Entry a.first a.strand ka ∧ MemberEntry.Entry a.first b.strand kb ∧ a.first = b.first ∧
+      OffsetsSeen c env a.strand p.fn p.offsets a.first (history.handoff c.code m g a.first)
+        a.last a.seen a.ledger ∧
+      OffsetsSeen c env b.strand q.fn q.offsets a.first (history.handoff c.code m g a.first)
+        b.last b.seen b.ledger ∧
+      left.AtAccess s v ∧ right.AtAccess t w ∧
+      ∀ n ∈ enter.nodes, contentIn (evalAll _ v s) n.name = contentIn (evalAll _ w t) n.name := by
+  have same := a.same_first reach b
+  obtain ⟨ka, ia, ea, _⟩ := a.begins.entryAt reach
+  obtain ⟨kb, ib, eb, _⟩ := b.begins.entryAt reach
+  obtain ⟨v, hv⟩ := left.access look₁
+  obtain ⟨w, hw⟩ := right.access look₂
+  refine ⟨ka, kb, v, w, ia, ib, ea, same.symm ▸ eb, same, a.path, ?_, hv, hw, ?_⟩
+  · rw [same]
+    exact b.path
+  · obtain ⟨_, _, _, _, point₁, visits₁, _⟩ := hv
+    obtain ⟨_, _, _, _, point₂, visits₂, _⟩ := hw
+    exact shared_values wf in₁ in₂ from₁ from₂ point₁ point₂ visits₁ visits₂
+
+#print axioms paired_access
 end Kernel.SiteEdges
