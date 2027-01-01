@@ -18,6 +18,52 @@ namespace Kernel.MemberEntry
 
 variable {C P T : Type} [Code C P] [DecidableEq T]
 
+/-- A declared reference written by an ordinary row has a bounded
+range at the end of that row. The projection uses the names of the
+running frame before the control can remove it. Only stores through
+that turn enter the reference tracking argument. -/
+theorem writtenRangeAtCut (d : RowDone C P T) {runs : Nat → String → Option Bool}
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    (formed : referencesFormed d.R.prog runs (Code.entryStart (P := P) d.R.code).args = true)
+    {ms : Nat → Machine SourcePt} {i : Nat}
+    (bounds : ∀ j ≤ i, DescribeProof.StoreCounts (ms j).store)
+    (earlier : ∀ u, d.R.StrictlyBefore d.m u → HeaderStore ms i u.store)
+    {b : Machine P} {old left : InOrder.Kept}
+    (view : b.store = (ms i).asSource.store) (carry : old.Carries b d.m)
+    (retained : RetainedAt ms i old)
+    {t : Store} (out : d.store = left.store (t.renamed (viewNames (ms i).running)))
+    {act : ActId} {name x : String} {ty : T}
+    (mapped : viewNames (ms i).running (.binding act name) = .binding d.f.act x)
+    (decl : d.b.decl? x = some (ty, .ref))
+    {base : RunBase} {es keys : List Place}
+    (hit : t.root? (.binding act name) = some (.range base es keys)) :
+    es.length < 2 ^ 64 := by
+  have current := projectedCounts view carry (bounds i (Nat.le_refl _)) (retained.counts bounds)
+  have counts : ∀ u, d.R.UpTo d.m u → ∀ p h, u.store.get? p = some h → h.counted := by
+    rintro u (prior | ⟨_, rfl⟩)
+    · exact (earlier u prior).counts bounds
+    · exact current
+  obtain ⟨_, live, lookup, _, _, _, stack⟩ := d.running
+  have held := ReferenceKinds.held_before (R := d.R) named formed counts d.reached live
+    lookup stack d.fn d.j d.b d.point d.body
+  have finalKinds := ReferenceKinds.final d.toRowContext (RowShape.endShaped d) named
+    (runs := runs) (ReferenceKinds.events_formed formed d.body d.atWhole)
+    (ReferenceKinds.kinds_of d.toRowContext current held)
+  let rename := viewNames (ms i).running
+  have read : (t.renamed rename).get? (Place.binding d.f.act x) =
+      some ((Held.range base es keys).renamed rename) := by
+    have eq := Store.root?_renamed (viewNames_injective (ms i).running) t (.binding act name)
+    rw [mapped, hit] at eq
+    exact eq
+  have got : d.store.root? (.binding d.f.act x) = some ((Held.range base es keys).renamed rename) := by
+    rw [out]
+    exact KeptSteps.get_store left read
+  have small := (finalKinds x ty decl _ (.elems ⟨base.toPlace.renamed rename, base.start⟩
+    (es.map (·.renamed rename))) got rfl).2
+  simpa only [ReferenceKinds.Small, List.length_map] using small
+
+#print axioms writtenRangeAtCut
+
 /-- A boundary before one of the two events can only precede the
 first read or follow that read. In particular, the continuation after
 the second read need not have run or preserved the store. -/

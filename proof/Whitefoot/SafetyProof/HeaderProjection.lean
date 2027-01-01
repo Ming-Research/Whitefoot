@@ -229,8 +229,19 @@ theorem entryRangeBounds {T : Type} [DecidableEq T] {code : Started SiteCode}
 
 #print axioms entryRangeBounds
 
-/-- Sources still to check on the selected strand. The preparation
-precedes installation. A handback is handled by its reads and writes. -/
+/-- A range longer than any previously stored range. This excludes
+copies and subranges, even under another name or in a new activation. -/
+def LongerAt (ms : Nat → Machine SourcePt) (i : Nat) (es : List Place) : Prop :=
+  ∀ j ≤ i, ∀ p b ys ks, (ms j).store.get? p = some (.range b ys ks) → ys.length < es.length
+
+theorem LongerAt.of_unbounded {ms : Nat → Machine SourcePt} {i : Nat} {es : List Place}
+    (bounds : ∀ j ≤ i, DescribeProof.StoreCounts (ms j).store)
+    (large : ¬ es.length < 2 ^ 64) : LongerAt ms i es := by
+  intro j le p base ys keys hit
+  exact Nat.lt_of_lt_of_le (bounds j le p _ hit : ys.length < 2 ^ 64) (Nat.le_of_not_lt large)
+
+/-- Only ordinary rows can introduce a longer range. The launch case
+uses the earlier saved values and the handback case uses its actual writes. -/
 structure RangeSources (code : Started SiteCode) (env : Env)
     (ms : Nat → Machine SourcePt) (n : Nat) : Prop where
   ordinary : ∀ i < n, (∀ j ≤ i, DescribeProof.StoreCounts (ms j).store) →
@@ -240,7 +251,7 @@ structure RangeSources (code : Started SiteCode) (env : Env)
       f.point.phase = memberReturnPhase) →
     (¬ ∃ es cells dest, ctl = .overlap es cells dest) →
     ∀ act name base es keys,
-      (ms i).store.root? (.binding act name) ≠ some (.range base es keys) →
+      LongerAt ms i es →
       (ms (i+1)).store.root? (.binding act name) = some (.range base es keys) →
       (t.root? (.binding act name) = some (.range base es keys) ∨
         (name, Held.range base es keys) ∈ FrameReach.binds ctl) →
@@ -349,8 +360,10 @@ theorem physicalRangeBounds {code : Started SiteCode} {env : Env}
           ⟨reached, active, found, clear, mode, fs, frames⟩
         exact launchCountsFromRun inputs (run.before (Nat.le_of_lt lt)) frame made
           (fun j hj => counts j (Nat.le_of_lt hj)) e listed _ arg
+      by_cases small : es.length < 2 ^ 64
+      · exact small
       exact sources.ordinary i lt counts st f fs t evs ctl running selected back launch
-        act name base es keys kept hit (source.imp_right And.right)
+        act name base es keys (LongerAt.of_unbounded counts small) hit (source.imp_right And.right)
 
 #print axioms physicalRangeBounds
 
