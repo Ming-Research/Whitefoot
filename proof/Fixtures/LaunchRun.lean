@@ -1398,3 +1398,32 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
   MemberEntry.placedBatch (witness := witness) (run := run) L inputs atSite loop found lookup caller counter
 
 end LaunchRun
+
+namespace LaunchRun
+open Kernel Kernel.CallProof
+
+/-- The frame reads ordinary bindings through its actual owner, including
+inside an atomic body. Keep all the names in a captured reference. -/
+example {code : Started SiteCode} {env : Env} {m : Machine SourcePt} {g : Frame SourcePt}
+    (history : Machine SourcePt → Ledger) (x : String)
+    (plain : openingKey g.act (.binding g.act x) = false) :
+    (siteLaunchStore code env m g history).root? (.binding g.act x) =
+      (m.store.root? (.binding (homeIn g.point.inside g.act x) x)).map
+        (Held.renamed (swapOwner g.act (homeIn g.point.inside g.act))) :=
+  MemberEntry.siteBinding history x plain
+
+/-- The physical activation remains live at launch for a present word,
+for the starter frame and for its enclosing homes even after consumption. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Launch.Entries SourcePt}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey} {ty : SourceTyping}
+    (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k) (history : Machine SourcePt → Ledger)
+    (r : Root)
+    (origin : ∀ act name, r = .binding act name →
+      act = g.act ∨ act = homeIn g.point.inside g.act name ∨
+      ((siteLaunchStore code env (ms j) g history).root? r).isSome = true) :
+    (ms j).store.rootExists r = true :=
+  MemberEntry.siteRootLive inputs run L history r origin
+
+end LaunchRun
