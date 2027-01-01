@@ -32,6 +32,7 @@ open Addresses
 #print axioms ReferentVersions.BelowCut.along
 #print axioms ReferentVersions.ComparedAt.present
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.formal_from_row
+#print axioms DescribeProof.SavedPlaces.SelectionOrigin.formal_of_values
 #print axioms DescribeProof.SavedPlaces.selection_entering
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.first_placed
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.next_placed

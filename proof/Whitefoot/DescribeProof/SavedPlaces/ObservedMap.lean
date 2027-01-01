@@ -42,7 +42,7 @@ theorem ObservedAlong.whole {root : String} {projection : Option String} {p : Pl
     exact ⟨_, List.mem_cons_self, rfl, .inl ⟨q, rfl⟩⟩
   | true =>
     obtain ⟨el, he⟩ := elem mode
-    rw [projection_of_formal formal, mode, if_pos rfl] at proj
+    rw [projection_of_formal formal, mode, ite_eq_left rfl] at proj
     rw [← proj] at lands
     obtain ⟨b, es, ks, i, z, tail, parent, slot, rfl, _⟩ := lands
     rw [Option.bind_some, read] at parent

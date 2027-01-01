@@ -103,4 +103,12 @@ theorem ValueAt.agrees {s : Store} (value : ValueAt σ row alive s root d ty h x
     (e : RowEntry) (mem : e ∈ row) (cat : e.cat = .writes) (param : e.path.param = d.parameter) :
     AgreesAt s e h x := (value.compared e mem cat param).values
 
+/-- Express a property in terms of the actual capture and the type fixed
+at entry, so it is independent of which name a version has at a join. -/
+def AtFormals (st : State σ) (v : SValuation)
+    (P : String → FormalReads → σ.Ty → Held → Option Owned → Prop) : Prop :=
+  ∀ r d, st.formal? r = some d → ∃ ver ty h,
+    st.rootVer r = some ver ∧ st.tyOf (entryVerName r) = some ty ∧
+    contentIn (evalAll σ v st) d.capture = some h ∧ P r d ty h (contentValue (evalAll σ v st) ver)
+
 end Kernel.ReferentVersions

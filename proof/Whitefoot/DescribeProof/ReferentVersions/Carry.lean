@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Forms.Taken
 public import Whitefoot.DescribeProof.ReferentVersions.Entry
+public import Whitefoot.DescribeProof.ReferentVersions.RowBase
 public import Whitefoot.DescribeProof.VersionsKept
 public import Whitefoot.DescribeProof.RootTypes.Kept
 public import Whitefoot.DescribeProof.RootsFrom
@@ -24,14 +25,6 @@ namespace ReferentVersions
 open StateProof StateProof.Growing FormsProof
 
 variable {σ : StateSetting} {st T : State σ} {v w : SValuation} {a : ArrivalAt σ}
-
-/-- Express a property in terms of the actual capture and the type fixed
-at entry, so it is independent of which name a version has at a join. -/
-def AtFormals (st : State σ) (v : SValuation)
-    (P : String → FormalReads → σ.Ty → Held → Option Owned → Prop) : Prop :=
-  ∀ r d, st.formal? r = some d → ∃ ver ty h,
-    st.rootVer r = some ver ∧ st.tyOf (entryVerName r) = some ty ∧
-    contentIn (evalAll σ v st) d.capture = some h ∧ P r d ty h (contentValue (evalAll σ v st) ver)
 
 variable {P : String → FormalReads → σ.Ty → Held → Option Owned → Prop}
 

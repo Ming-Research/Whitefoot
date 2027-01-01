@@ -90,6 +90,17 @@ theorem SelectionOrigin.of_referent {σ : StateSetting} {S : State σ} {v : SVal
   exact atStore
 
 open ReferentVersions in
+/-- Paths beyond the captured range slot need a comparable write or a
+value observation. A whole observation includes each captured slot. -/
+def MapPathCovered {σ : StateSetting} (S : State σ) (v : SValuation) (a : ArrivalAt σ)
+    (row : List RowEntry) (d : FormalReads) (t : RefTarget) (p : Place) (ty : σ.Ty) (c : Held) : Prop :=
+  ∀ q, q ≠ [] → LandsFrom t.projection (v.place t.root)
+    (t.projection.bind (contentIn (evalAll σ v S))) p q →
+    (t.projection.isSome = true → ∀ i, q ≠ [i]) →
+      AlongCut row d c q ∨ ObservedAlong S v a d ty c q ∨
+      [] ∈ d.regions σ (frozenIndex S a.entry (evalAll σ v S) d) false
+
+open ReferentVersions in
 /-- In a partial version a map at a projected slot uses slot occupancy.
 A deeper map can lie on either side of the write along its path. -/
 theorem SelectionOrigin.formal_from_row {σ : StateSetting} {S : State σ} {v : SValuation}
@@ -102,11 +113,7 @@ theorem SelectionOrigin.formal_from_row {σ : StateSetting} {S : State σ} {v : 
     (tracked : Tracked row alive t.root d)
     (value : ValueAt σ row alive a.store t.root d ty c (contentValue (evalAll σ v S) ev))
     (under : contentValue (evalAll σ v S) ev ≠ ownedOf (rootContent S a t.root) →
-      ∀ q, q ≠ [] → LandsFrom t.projection (v.place t.root)
-        (t.projection.bind (contentIn (evalAll σ v S))) p q →
-        (t.projection.isSome = true → ∀ i, q ≠ [i]) →
-          AlongCut row d c q ∨ ObservedAlong S v a d ty c q ∨
-          [] ∈ d.regions σ (frozenIndex S a.entry (evalAll σ v S) d) false) :
+      MapPathCovered S v a row d t p ty c) :
     FormalSelection S v a t p ev d := by
   refine origin.of_referent laws cover caps formal ?_ ?_ ?_
   · intro h u actual type
@@ -137,7 +144,7 @@ theorem SelectionOrigin.formal_from_row {σ : StateSetting} {S : State σ} {v : 
       apply ObservedAlong.whole whole formal origin.2.1 read lands
       intro mode
       have base := value.base tracked
-      rw [ReadBase, mode, if_pos rfl] at base
+      rw [ReadBase, mode, ite_eq_left rfl] at base
       obtain ⟨el, _, he, _⟩ := base
       exact ⟨el, he⟩
     exact obs.present laws cover origin.1 formal read typed there (value.base tracked) actual
@@ -158,6 +165,37 @@ theorem SelectionOrigin.formal_from_row {σ : StateSetting} {S : State σ} {v : 
   obtain ⟨w, found, _⟩ := all _ List.mem_cons_self
   rw [one, index, found, Option.bind_some]
   exact value.filled tracked b es ks (Option.some.inj parent) j z slot w found
+
+open ReferentVersions in
+/-- Use the parameter comparison at the incoming valuation. The store
+witness is indexed by the entry type, even when a join renamed the version. -/
+theorem SelectionOrigin.formal_of_values {σ : StateSetting} {S : State σ} {v : SValuation}
+    {a : ArrivalAt σ} {x ev : String} {t : RefTarget} {p : Place} {el : σ.Ty} {d : FormalReads}
+    {row : List RowEntry} {alive : String → Prop}
+    (origin : SelectionOrigin S v a x t p el ev)
+    (laws : StateLaws σ) (cover : CoversUnder σ S a v) (caps : Captured S v a)
+    (formal : S.formal? t.root = some d)
+    (values : AtFormals S v (ValueAt σ row alive a.store))
+    (tracked : Tracked row alive t.root d)
+    (stored : ∀ ty c, S.tyOf (entryVerName t.root) = some ty →
+      contentIn (evalAll σ v S) d.capture = some c →
+      Tracked row alive t.root d → ReferentThere σ a.store ty c)
+    (under : contentValue (evalAll σ v S) ev ≠ ownedOf (rootContent S a t.root) →
+      ∀ ty c, S.tyOf (entryVerName t.root) = some ty → contentIn (evalAll σ v S) d.capture = some c →
+      MapPathCovered S v a row d t p ty c) :
+    FormalSelection S v a t p ev d := by
+  obtain ⟨ver, ty, c, root, entry, read, value⟩ := values t.root d formal
+  rw [Option.some.inj (root.symm.trans origin.1)] at value
+  have mem : (t.root, ev) ∈ S.roots := mem_of_lookup _ origin.1
+  have capture := (caps _ _ _ mem formal).symm.trans read
+  obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (t.root, ev) mem
+  dsimp only at agree
+  unfold RootAgreement at agree
+  rw [formal] at agree
+  obtain ⟨_, u, parts⟩ := Iterations.formalParts_of laws agree
+  have typed := parts.verTy.trans (parts.entryTy.symm.trans entry)
+  exact origin.formal_from_row laws cover caps formal capture typed (stored ty c entry read tracked)
+    tracked value (fun diff => under diff ty c entry read)
 
 variable {I : ChapterInput} {S : State I.chapterSetting} {v : SValuation}
   {a : ArrivalAt I.chapterSetting} {x ev : String} {t : RefTarget} {p : Place} {el : MT}
