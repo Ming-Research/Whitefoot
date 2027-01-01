@@ -161,6 +161,16 @@ def savePositions (source : String) : String := Id.run do
   return before ++ bindings ++ "  let x = " ++ saved
 
 
+def linkedResult (b : Built) (o : Outer) (prm : RowParams) (env : Env) : String :=
+  match Prelude.LinkedCode.ofSource b.inv env.inputs prm b.source posInfo (o.apps.map (·.1)) (o.names b) with
+  | none => "no link"
+  | some c =>
+    match Kernel.run c env 4000 with
+    | .ended [.owned (.int _ _ n)] _ => toString n
+    | .ended .. => "ended with no integer"
+    | .stopped ss _ => s!"stopped: {reprStr ss}"
+    | .outOfFuel _ => "out of fuel"
+
 def positionPrograms : List (String × Nat) := [
   (text "take(x: v[s.lo..s.hi][s.k..s.top].len, token: move s.token)", 0),
   (text "spawn take(x: v[s.lo..s.hi][s.k..s.top].len, token: move s.token)", 1)]
@@ -177,7 +187,11 @@ def positionPrograms : List (String × Nat) := [
         | .error es => reprStr (es.map ReadBodies.UnreadForm.form)
       let returned := (original.replace "status: std::process::ExitStatus" "result: u64").replace
         "return std::process::exit_status(code: 0_u8);" "return y;"
-      let result := Kernel.ReadProgram.Fixtures.runs (bundle returned)
+      let executable := builtOf given (bundle returned)
+      let outer := outerOf executable
+      let result := match readPoints executable outer [] with
+        | none => "unread ownership body"
+        | some ps => linkedResult executable outer ps.code.base.params {}
       IO.println s!"length probe starts={starts} saved={saved} read={reading} result={result} correct={reading == "ok" && result == "7"}"
 
 end Kernel.ReadProgram.Fixtures.LengthProbe
