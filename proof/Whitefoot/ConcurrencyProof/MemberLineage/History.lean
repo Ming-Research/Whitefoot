@@ -1,8 +1,7 @@
 module
 
 public import Whitefoot.ConcurrencyProof.MemberLineage.Divergence
-public import Whitefoot.ConcurrencyProof.MemberLineage.Schedule
-public import Whitefoot.ConcurrencyProof.MemberLineage.Frames
+public import Whitefoot.ConcurrencyProof.MemberLineage.Controls
 
 /-! # Project the history of a member from its actual birth step -/
 
@@ -148,6 +147,150 @@ theorem installation_history (birth : MemberStart c env n y k m) (live : Active 
   obtain ⟨early, late⟩ := same.split inv first rest
   have active := late.active (FrameStep.inv_reaches first inv) rest live
   exact ⟨active, fun _ _ pre old => early.key inv first active pre old⟩
+
+/-- A waiting starter cannot execute, produce a host result or be
+retired while a listed member is active. This uses the actual scheduler,
+including steps of a strand outside the waiting subtree. -/
+theorem blocked_lookup {parent : Strand P} {ids : List StrandId}
+    {cells : List Cell} {pt : P} (inv : FrameStep.Inv m)
+    (step : stepAt c env m src = some n) (get : m.strand? parent.id = some parent)
+    (open_ : parent.completed = false) (pending : parent.pending = [])
+    (mode : parent.mode = .joining ids cells pt) (listed : y ∈ ids)
+    (live : Active m y) : n.strand? parent.id = some parent := by
+  by_cases own : parent.id = src.concerns
+  · cases src with
+    | strand s =>
+      change parent.id = s at own
+      subst s
+      have run := scheduled (c := c) (env := env) (s := parent.id) (m := m) (n := n) step
+      cases waiting : waitingAtJoin m ids with
+      | none => exact False.elim (clear waiting y listed live)
+      | some z =>
+        unfold stepStrand at run
+        split at run
+        · cases run
+        · rw [get] at run
+          simp only [open_, Bool.false_eq_true, ↓reduceIte] at run
+          split at run
+          · cases run
+          · simp [pending, mode, waiting, Yields] at run
+    | host s =>
+      change parent.id = s at own
+      subst s
+      simp [stepAt, produceStep, get, mode] at step
+    | terminate =>
+      simp only [stepAt] at step
+      split at step <;> try contradiction
+      unfold terminateStep at step
+      split at step <;> try contradiction
+      split at step <;> try contradiction
+      cases step
+      exact get
+  exact ((FrameStep.stepAt_rel inv step).records.active own get open_).trans get
+
+theorem SameInstallation.suspended {parent : Strand P} {ids : List StrandId}
+    {cells : List Cell} {pt : P} (same : SameInstallation m n y)
+    (inv : FrameStep.Inv m) (path : Reaches c env m n) (live : Active n y)
+    (get : m.strand? parent.id = some parent) (open_ : parent.completed = false)
+    (pending : parent.pending = []) (mode : parent.mode = .joining ids cells pt)
+    (listed : y ∈ ids) : n.strand? parent.id = some parent := by
+  induction path with
+  | refl => exact get
+  | step a b d src step rest ih =>
+    have first := FrameStep.stepAt_rel inv step
+    have here : Reaches c env a b := .step a b b src step (.refl _)
+    have later := (same.split inv here rest).2
+    have now := same.active inv (append here rest) live
+    exact ih later first.now live (blocked_lookup inv step get open_ pending mode listed now)
+
+theorem Waiting.alongInstallation {b : MemberSite P} {parent t : Strand P}
+    {ids : List StrandId} (wait : Waiting b m st parent ids)
+    (same : SameInstallation m n st.id) (inv : FrameStep.Inv m)
+    (path : Reaches c env m n) (live : Active n st.id)
+    (member : st.member = true) (child : Continues st t) :
+    Waiting b n t parent ids := by
+  have held := same.suspended inv path live wait.atParent wait.active wait.pending wait.mode wait.listed
+  rw [foundId wait.lookup] at held
+  exact wait.ofLookup held member child
+
+section MemberInterval
+
+variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
+  {T : CellDomain} {t : Strand P}
+
+/-- On its own turn a member has the ordinary update. On another turn
+its live record survives even a retry by the other strand. -/
+theorem member_continues (facts : MemberFacts c env J V den T last)
+    (running : last.ended = none) (state : State c env last m)
+    (before : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
+    (after : Reaches c env n last) (get : m.strand? y = some st)
+    (member : st.member = true) (live : st.completed = false) :
+    ∃ v, n.strand? y = some v ∧ Continues st v := by
+  by_cases own : y = src.concerns
+  · subst y
+    cases src with
+    | strand s =>
+      obtain ⟨x, id, turn⟩ := turnOfStep (s := s) state before step after
+      have found : m.strand? s = some x := by rw [← id]; exact turn.get
+      change m.strand? s = some st at get
+      obtain rfl := Option.some.inj (found.symm.trans get)
+      have adv := turn.memberAdvance facts.faithful.stayLocal facts.faithful.sites
+        facts.permitted running (by rw [id]; exact step) (.inr member)
+      exact adv.strand _ _ get
+    | host s =>
+      exact (production facts.faithful.stayLocal state before step after).strand _ _ get
+    | terminate =>
+      have openEnd := openOfReaches after running
+      simp only [stepAt] at step
+      split at step <;> try contradiction
+      unfold terminateStep at step
+      split at step <;> try contradiction
+      split at step <;> try contradiction
+      cases step
+      cases openEnd
+  · have records := frameRecords _ _ c env m n src before step
+    exact ⟨st, (records.active own get live).trans get, .refl _⟩
+
+/-- Induct over the uninterrupted part of the actual execution. Only
+the member's record travels through the interval. -/
+theorem SameInstallation.continues (same : SameInstallation m n y)
+    (facts : MemberFacts c env J V den T last) (running : last.ended = none)
+    (states : ∀ v, PassesThrough c env last v → State c env last v)
+    (before : Reaches c env (Machine.start c) m) (path : Reaches c env m n)
+    (after : Reaches c env n last) (get : m.strand? y = some st)
+    (member : st.member = true) (live : Active n y) :
+    ∃ v, n.strand? y = some v ∧ Continues st v := by
+  induction path generalizing st with
+  | refl => exact ⟨_, get, .refl _⟩
+  | step a b d src step rest ih =>
+    have inv := FrameStep.inv_reaches before (FrameStep.inv_start c)
+    have here : Reaches c env a b := .step a b b src step (.refl _)
+    have later := (same.split inv here rest).2
+    have span := append here rest
+    obtain ⟨x, hx, ready⟩ := same.active inv span live
+    cases Option.some.inj (hx.symm.trans get)
+    have state := states a ⟨before, append span after⟩
+    obtain ⟨v, hv, kept⟩ := member_continues facts running state before step (append rest after)
+      get member ready
+    obtain ⟨w, hw, lastStep⟩ := ih later (append before here) after hv (kept.member.trans member) live
+    exact ⟨w, hw, kept.trans lastStep⟩
+
+theorem Waiting.current {b : MemberSite P} {parent : Strand P} {ids : List StrandId}
+    (wait : Waiting b m st parent ids) (same : SameInstallation m n st.id)
+    (facts : MemberFacts c env J V den T last) (running : last.ended = none)
+    (states : ∀ v, PassesThrough c env last v → State c env last v)
+    (before : Reaches c env (Machine.start c) m) (path : Reaches c env m n)
+    (after : Reaches c env n last) (get : m.strand? st.id = some st)
+    (member : st.member = true) (now : n.strand? st.id = some t)
+    (live : t.completed = false) :
+    Waiting b n t parent ids ∧ t.reach = st.reach := by
+  have active : Active n st.id := ⟨t, now, live⟩
+  obtain ⟨v, hv, kept⟩ := same.continues facts running states before path after get member active
+  cases Option.some.inj (hv.symm.trans now)
+  exact ⟨wait.alongInstallation same (FrameStep.inv_reaches before (FrameStep.inv_start c))
+    path active member kept, kept.inheritReach member⟩
+
+end MemberInterval
 
 end Installation
 

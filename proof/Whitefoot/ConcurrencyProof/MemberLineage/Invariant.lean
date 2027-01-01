@@ -190,12 +190,12 @@ structure Progress (m n : Machine P) : Prop where
     ∀ js cells next, p.mode = .joining js cells next →
       ∀ x ∈ js, Active m x → n.strand? p.id = some p
 
-theorem Waiting.move (h : Waiting b m st parent ids) (g : Progress m n)
-    (get : m.strand? st.id = some st) (live : st.completed = false)
+/-- Moving the child needs only its own continuity and the suspended
+parent's lookup. Unrelated completed siblings need not be retained. -/
+theorem Waiting.ofLookup (h : Waiting b m st parent ids)
+    (holds : n.strand? b.starter.id = some parent)
     (mem : st.member = true) (same : Continues st t) :
     Waiting b n t parent ids := by
-  have holds := g.blocked _ h.atParent h.pending _ _ _ h.mode _ h.listed ⟨_, get, live⟩
-  rw [foundId h.lookup] at holds
   have reach := same.inheritReach mem
   have redirect : t.redirect = st.redirect := by rw [← reachRedirect t, reach, reachRedirect]
   refine ⟨same.starter.trans h.starter, holds, h.active, h.pending, h.mode, ?_, h.siblings,
@@ -206,6 +206,14 @@ theorem Waiting.move (h : Waiting b m st parent ids) (g : Progress m n)
   · rw [redirect]; exact h.inherited
   · rw [redirect, same.id]; exact h.copies
   · rw [redirect, same.id]; exact h.exact
+
+theorem Waiting.move (h : Waiting b m st parent ids) (g : Progress m n)
+    (get : m.strand? st.id = some st) (live : st.completed = false)
+    (mem : st.member = true) (same : Continues st t) :
+    Waiting b n t parent ids := by
+  have holds := g.blocked _ h.atParent h.pending _ _ _ h.mode _ h.listed ⟨_, get, live⟩
+  rw [foundId h.lookup] at holds
+  exact h.ofLookup holds mem same
 
 /-- The conclusions needed from inversion of a single actual step. -/
 structure Advance (c : C) (env : Env) (last m n : Machine P) (s : StrandId)
