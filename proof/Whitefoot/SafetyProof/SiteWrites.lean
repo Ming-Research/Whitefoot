@@ -29,7 +29,7 @@ private theorem row_after (laws : StateLaws (siteStateSetting src))
   rw [eq] at knows
   have next : RowStart known body id (s.perform (taken s act)) b :=
     start.acts laws (acts := [taken s act]) (by simp [State.actsFormed, formed]) knows one ⟨w, m.input⟩
-  refine ⟨m.wf, by rw [eq]; exact knows, ?_, ?_, ?_, next.apart⟩
+  refine ⟨m.wf, by rw [eq]; exact knows, ?_, ?_, ?_, next.apart, next.elements⟩
   · rw [eq]
     exact next.entries
   · exact next.saved
