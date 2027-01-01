@@ -1538,14 +1538,17 @@ def Ev.memberPlaces (e : Ev Ty) (b : Body Ty) : List (RPlace Ty) :=
 
 /-- Whether the symbol of each key step a place writes is captured from a
 declared reference to a range of primitive elements, the byte run a map's
-subscript takes [OP-4]. Every other step takes no key. -/
+subscript takes [OP-4]. A composite integer operand must name a word,
+so a KeySet source cannot be shared with a numeric offset [TYPE-7]. -/
 def keysTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
   p.steps.all fun
     | .key i =>
       match (b.keyVar? i).bind b.decl? with
       | some (t, .ref) => (tc.rangeElem? t).any tc.primitive
       | _ => false
-    | _ => true
+    | .keys _ => true
+    | step => step.offsets.all fun i => (b.offset? i).all fun (q, _) =>
+        (b.placeTy tc q).any fun t => t == tc.word && !tc.keySet t
 
 /-- The places of a call's or an update's reference arguments. -/
 def Ev.refArgs : Ev Ty → List (RPlace Ty)
