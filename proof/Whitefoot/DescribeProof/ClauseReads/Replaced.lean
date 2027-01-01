@@ -114,19 +114,10 @@ theorem tail_apart {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P 
           rw [p] at here
           cases here
         | ref => exact ⟨x, t, rfl⟩
-    obtain ⟨v, hm, k, a', eq, actual', typed, arg, _⟩ := call.atParam bind param
+    obtain ⟨_, _, k, a', eq, actual', _, arg, _⟩ := call.atParam bind param
     obtain rfl : i = k := by omega
     obtain rfl : a = a' := Arg.ref.inj (Option.some.inj (actual.symm.trans actual'))
-    obtain ⟨nd, valid⟩ := (call.origin actual typed arg).ready good
-    obtain ⟨z, hz, _⟩ := arg.walk.concrete
-    have final := arg.formed.trans hz
-    have away := d.tailAway ctl hm hz
-    have cross : CrossesOutside d a := fun q hq => d.tailSelectors ctl hm hz q (by
-      rw [arg.keys]
-      exact List.mem_append_right _ hq)
-    have formed := ((call.origin actual typed arg).outer final away cross).formedAt (d.tailAgree events exits cut)
-      final away cross
-    obtain ⟨r, hr, right⟩ := RowComparison.operand (c := d.context) good shared nd valid formed
+    obtain ⟨_, r, _, hr, _⟩ := arg.location
     exact ⟨r, hr⟩
   have read := compare pre post ws dest eargs events located
   obtain ⟨v', hm, i, a, eq, actual, typed, arg, _⟩ := call.atParam bind param
@@ -143,14 +134,11 @@ theorem tail_apart {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P 
     exact List.mem_append_right _ hq)
   have formed := ((call.origin actual typed arg).outer final away cross).formedAt (d.tailAgree events exits cut)
     final away cross
-  obtain ⟨r, hr, right⟩ := RowComparison.operand (c := d.context) good shared nd valid formed
-  have dr := RowComparison.argumentSuffix (c := d.context) good nd hr
+  have wf := RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut
+  obtain ⟨sibs, located⟩ := RowComparison.operand (c := d.context) good shared wf nd valid formed
   have sel : ts = z.places ∧ v.base = z.base? := by
-    clear right hr formed
-    cases v with
-    | owned => cases ht
-    | ref => cases hz; cases ht; exact ⟨rfl, rfl⟩
-    | range => cases hz; cases ht; exact ⟨rfl, rfl⟩
+    have parts := RowFormedStep.held_parts hz
+    exact ⟨Option.some.inj (ht.symm.trans parts.1), parts.2⟩
   have keys := TailSteps.keys_apart (d := d) ctl bind outside
   intro f inRow cat w₀ copied c hc
   obtain ⟨k, a', w, row, copy, _⟩ :=
@@ -174,15 +162,26 @@ theorem tail_apart {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P 
     have same : w₀ = v := Option.some.inj (copy.symm.trans (bind.lookup passed))
     rw [same] at hc
     exact below_passed (fun r => whole _ passed r) ht hc
-  · obtain ⟨l, hl, y, hy, left⟩ := row.operand call good shared
-      (TailSteps.formed_before (d := d) ctl events exits bind call cut f k a' w₀ row) hc
+  · have plain := TailSteps.write_unfrozen (d := d) ctl bind inRow cat (by rw [bind.lookup copied]; exact hc)
+    cases side : z.inFrozen with
+    | true =>
+      -- What the row writes lies in no frozen value.
+      have proper := RowComparison.noProper (RowComparison.beside_frozen plain sibs side)
+      exact ⟨fun q hq => ov_unfrozen plain (proper.1 c (List.mem_singleton_self _) q (sel.1 ▸ hq)),
+        fun b hb => ov_unfrozen plain (proper.2 c (List.mem_singleton_self _) b (sel.2.symm.trans hb))⟩
+    | false =>
+    obtain ⟨r, hr, right⟩ := located side
+    have dr := RowComparison.argumentSuffix (c := d.context) good nd hr
+    obtain ⟨l, hl, y, hy, left⟩ := row.operand call good shared wf
+      (TailSteps.formed_before (d := d) ctl events exits bind call cut f k a' w₀ row) hc plain
     obtain ⟨nd', _⟩ := (call.origin row.actual typed₂ row.selection).ready good
     have dl := RowComparison.extendSuffix (RowComparison.argumentSuffix (c := d.context) good nd' hl) f.path.steps
     obtain ⟨extra, judged⟩ := read.judged k _ a written eq actual (l.extend (f.path.steps.map RowStep.toStepR))
       (by rw [RowComparison.resolve_row_subst]; exact List.mem_map_of_mem hl) r hr
     have proper := RowComparison.cutNoProper (c := d.context) facts roots (fun p q answer => d.grounded p q answer)
       (StatesApart.at_boundary d.toRowContext.toInput cut) read.order left right dl dr judged
-    exact ⟨fun q hq => proper.1 c hy q (sel.1 ▸ hq), fun b hb => proper.2 c hy b (sel.2.symm.trans hb)⟩
+    exact ⟨fun q hq => ov_unfrozen plain (proper.1 c hy q (sel.1 ▸ hq)),
+      fun b hb => ov_unfrozen plain (proper.2 c hy b (sel.2.symm.trans hb))⟩
 
 end Kernel.CallWrites
 

@@ -234,6 +234,15 @@ private theorem entry_under (ctl : d.ctl = .tail entry bindings rel) (bind : Ent
   exact cover _ (CallScope.tail_under_structural d.toRowWhole first written (row.structural bind.distinct hq parts)) q
     (held_places hq)
 
+/-- No entry of the row selects a frozen value's place in the new activation. -/
+theorem write_unfrozen (ctl : d.ctl = .tail entry bindings rel) (bind : EntryBindings d.b d.store act bindings)
+    {r : RowEntry} (hr : r ∈ d.b.row) (writes : r.cat = .writes) {q : Place}
+    (hq : q ∈ heldRowPlaces r.path ((bindArgs d.store act bindings).root? (.binding act (entryName r.path.param)))) :
+    q.root.isFrozen = false := by
+  obtain ⟨e, he, cat, w, hw, covers⟩ := (entry_under ctl bind hr writes hq).1
+  rw [ov_frozen_covers covers]
+  exact d.toRowContext.entry_unfrozen he cat hw
+
 /-- Carry the original caller's structural write boundary across a replacement.
 The full row checks the transfer, even when only a subset of its entries
 selects the places that can invalidate a waiting reference. -/
@@ -302,10 +311,7 @@ theorem keys_apart (ctl : d.ctl = .tail entry bindings rel) (bind : EntryBinding
   obtain ⟨i, a, v, row, copy, _⟩ := call.rowActual (e := r) bind
     (rowParameter params (List.mem_of_getElem? d.body) hr)
   have under := (entry_under ctl bind hr writes hp).1
-  have nf : p.root.isFrozen = false := by
-    obtain ⟨e, he, cat, w, hw, covers⟩ := under
-    rw [ov_frozen_covers covers]
-    exact d.toRowContext.entry_unfrozen he cat hw
+  have nf := write_unfrozen ctl bind hr writes hp
   rw [copy] at hp
   obtain ⟨l, hl, y, hy, left⟩ := row.operand call good (d.sharedAt shared.1 cut)
     (RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut) (formed_before ctl events exits bind call cut r i a v row) hp nf
