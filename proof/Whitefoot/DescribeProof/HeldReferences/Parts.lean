@@ -60,11 +60,11 @@ theorem extended_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} 
     · exact one
   have own' : tg'.projection = st.projectionOf tg'.root := by rw [proj, root, own]
   have placed := placed_led (was.places (q0, ty0) List.mem_cons_self) led
-  have words : ∀ x ∈ (Held.ref q ks).typedPlaces ty, Wordlike σ s (Reached σ s A) x.1 → ReadOnly st tg'.root := by
+  have words : ∀ x ∈ (Held.ref q ks).typedPlaces ty, Wordlike σ s (Reached σ s A) x.1 → Barred st tg'.root x.1 := by
     intro x mem word
-    rw [List.mem_singleton.1 mem] at word
+    rw [List.mem_singleton.1 mem] at word ⊢
     rw [root]
-    exact was.word (q0, ty0) List.mem_cons_self (placed.2 word)
+    exact (was.word (q0, ty0) List.mem_cons_self (placed.2 word)).at_root (covers_iff.1 (ledFrom_covers led)).1.symm
   have places : ∀ x ∈ (Held.ref q ks).typedPlaces ty, Placed σ s (Reached σ s A) x := by
     intro x mem
     rw [List.mem_singleton.1 mem]
@@ -228,9 +228,9 @@ theorem part_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a :
     rw [List.mem_singleton.1 mem]
     exact placed.1
   · intro x mem word
-    rw [List.mem_singleton.1 mem] at word
+    rw [List.mem_singleton.1 mem] at word ⊢
     rw [root]
-    exact was.word y0 mem0 (placed.2 word)
+    exact (was.word y0 mem0 (placed.2 word)).at_root (covers_iff.1 (ledFrom_covers led)).1.symm
   · intro ne p' v' baseTy' parent' h1 h2 h3 h4 y mem above
     obtain rfl := Option.some.inj (h1.symm.trans hp')
     obtain rfl := Option.some.inj (h2.symm.trans hr')
@@ -398,7 +398,8 @@ theorem run_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : 
     exact one
   · intro x mem word
     rw [root]
-    exact was.word (b.toPlace, ty0) List.mem_cons_self ((placed_led first (led x.1 (typedPlaces x mem).1)).2 word)
+    exact (was.word (b.toPlace, ty0) List.mem_cons_self ((placed_led first (led x.1 (typedPlaces x mem).1)).2 word)).at_root
+      (covers_iff.1 (ledFrom_covers (led x.1 (typedPlaces x mem).1))).1.symm
   · intro ne p' v' baseTy' parent' h1 h2 h3 h4 y mem above
     rw [path] at ne
     rw [root] at h1 h2 h4

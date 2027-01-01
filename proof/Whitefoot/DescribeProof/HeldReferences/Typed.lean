@@ -293,7 +293,7 @@ theorem typed_write (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tr
         rw [(passes_on after.wellFormed (node?_mem node).1 (.inr (.inl rfl))).2,
           known_in wf after.wellFormed adds.nodes has] at known
         obtain ⟨tg, one, settled⟩ := asks.tracked h ty el content typeX ref known
-        have outside := asks.outside wf cover al hr ht refers under apart has one settled
+        have outside := asks.outside wf cover al hr ht refers under apart (attributed_plain attributed) has one settled
         refine referent_move (was.2 _ before h ty el content typeX ref known) ?_
         intro q mem z at_ ok
         have off := FormalsApart.apart_of_root (outside q.1 (.inr (places_held mem))).symm
@@ -333,6 +333,29 @@ theorem typed_through (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = 
     intro _ _ _ _ _ _ known
     have unknown := unknown_of_kind after.wellFormed (node?_mem node).1 trivial
     exact Bool.noConfusion (known.symm.trans unknown)
+
+/-- The read of a constant leaves the store and every binding, so what each names is of its
+type still. The constant's own version holds no reference the state knows the places of. -/
+theorem typed_constant (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true)
+    {made : List String} {name k : String} (formed : (Act.constant name k : Act σ).formedIn S = true)
+    {a b : ArrivalAt σ} {v w : SValuation} {tr : Tracking σ}
+    (lasts : LastsWith tr S v a made) (was : TypedWith S v a made)
+    (taken : ActTaken σ S v a b (.constant name k)) (output : ActOutput S (.constant name k) v w) :
+    TypedWith (S.perform (.constant name k)) w b (madeNext S made (.constant name k)) := by
+  obtain ⟨same, c⟩ := constant_roots laws wf formed taken
+  subst same
+  obtain ⟨adds, well⟩ := perform_addsWF laws (wellFormed_iff.1 wf) _ formed
+  have move := fun x (has : S.has x = true) =>
+    typed_name_move wf well.wellFormed adds.nodes output.1 has (s := b.store)
+  obtain ⟨_, _, follows⟩ := lasts
+  refine ⟨?_, fun x mem => move x (follows x mem).1.1 (was.2 x mem)⟩
+  intro r ver p h t ty mem at_ valid
+  rcases c.roots _ mem with old | new
+  · exact move ver (has_of_isVer (wf_rootVer wf (r, ver) old))
+      (fun g u el => was.1 r ver p g u el old at_ valid) h t ty
+  · intro _ _ _ known
+    rw [(Prod.mk.inj new).2, c.unknown well.wellFormed] at known
+    cases known
 
 theorem typed_leave (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true)
     {made : List String} {root : String} (formed : (Act.leave root).formedIn S = true)

@@ -100,7 +100,7 @@ theorem aliveWith_open {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellF
     (named : ver ≠ entryVerName root)
     (still : ∀ rv ∈ S.roots, ∀ q h, a.place rv.1 = some q → a.store.get? q = some h → h.targets.isSome = true →
       σ.refValid b.history q.root = true → σ.refValid a.history q.root = true)
-    (bound : BoundWith σ T w after root ver)
+    (bound : BoundWith σ T w after root ver) (ordinary : p.root.isConstant = false)
     (insert : ∀ x, Inactive T w x → after x)
     (move : (∀ r, (S.rootVer r).isSome = true → w.place r = u.place r) →
       (∀ r k, S.rootVer r = some k → T.rootVer r = some k) → ∀ x, S.has x = true → before x → after x) :
@@ -138,13 +138,16 @@ theorem aliveWith_open {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellF
   have carried : CarriedWith σ S u a A T w b (With p ty A) (fun _ => True) before after :=
     ⟨wT, sub, keeps, entry, fun x has _ => move place stay x has, old.placed⟩
   have apart := away_inside cover al away
-  refine aliveWith_next wS cover insert al carried ?_ ?_ ?_ ?_ ?_ ?_
+  refine aliveWith_next wS cover insert al carried ?_ ?_ ?_ ?_ ?_ ?_ ?_
   · rcases opened with rfl | known
     · exact aligned_root (aligned_off agree al.aligned fun x tx one => ⟨apart x tx one, one⟩) apart
     · refine aligned_off agree al.aligned ?_
       rintro x tx (one | ⟨rfl, rfl⟩)
       · exact ⟨apart x tx one, one⟩
       · exact ⟨apart _ _ known, known⟩
+  · rintro x tx (one | ⟨rfl, _⟩)
+    · exact al.constants x tx one
+    · exact ordinary
   · rintro x tx (one | ⟨rfl, _⟩)
     · obtain ⟨y, mem, over⟩ := al.inside x tx one
       exact ⟨y, cover_kept wS wT sub keeps (fun r v root' => .inr ⟨⟨v, memT root'⟩, formals r, places r (off root')⟩) mem,
@@ -170,7 +173,7 @@ theorem aliveWith_open {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellF
       refine .inr ⟨?_, ?_, ?_, ?_, bound.1, .inr ⟨none_, ?_⟩, ?_⟩
       · intro _ q ty' at' typed'
         obtain rfl := Option.some.inj (at_.symm.trans at')
-        exact ⟨empty, .inr ⟨rfl, Option.some.inj (typed'.symm.trans typed)⟩⟩
+        exact ⟨empty, .inl (.inr ⟨rfl, Option.some.inj (typed'.symm.trans typed)⟩)⟩
       · intro _ q _ _
         by_cases active : ∃ t, T.tyOf v = some t ∧ (σ.referent t).isSome = true ∧ T.placesKnown v = true
         · obtain ⟨t, ht, ref, known⟩ := active
@@ -186,7 +189,7 @@ theorem aliveWith_open {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellF
         · exact one
         · rw [(one t typed' ref).1.1, (one t typed' ref).1.2] at formal
           rcases formal with formal | formal <;> cases formal
-      · intro q at' r' old q' mem' formal' place'
+      · intro q at' _ r' old q' mem' formal' place'
         obtain rfl := Option.some.inj (at_.symm.trans at')
         exact (separate (r', old) mem' formal' q' place').symm
       · intro t typed' ref known
@@ -210,10 +213,10 @@ theorem alive_open {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellForme
     (named : ver ≠ entryVerName root)
     (still : ∀ rv ∈ S.roots, ∀ q h, a.place rv.1 = some q → a.store.get? q = some h → h.targets.isSome = true →
       σ.refValid b.history q.root = true → σ.refValid a.history q.root = true)
-    (bound : Bound σ T w b.store (With p ty A) root ver) :
+    (bound : Bound σ T w b.store (With p ty A) root ver) (ordinary : p.root.isConstant = false) :
     Alive σ T w b (With p ty A) := by
   refine aliveWith_open wS wT sub formals keeps took entry cover coverT al empty at_ places away agree opened
-    separate newRoot own roots typed named still bound (fun _ => Inactive.tracked) ?_
+    separate newRoot own roots typed named still bound ordinary (fun _ => Inactive.tracked) ?_
   intro place stay x has
   exact (carried_open wS wT sub formals keeps took place entry (A := A) cover (p := p) away agree stay ty opened).tracked
     x has (fun _ _ => trivial)
@@ -280,7 +283,7 @@ theorem aliveWith_declare {tr : Tracking σ} (rules : OpeningRules tr) (laws : S
     Opening S a T b root ver ∧ (∃ t, S.tyOf (S.canon y) = some t ∧ T.node? ver = some ⟨ver, .ver (.value (S.canon y)), t⟩) := by
   have wf := wellFormed_iff.1 wS
   have wT := (perform_addsWF laws wf _ formed).2.wellFormed
-  obtain ⟨p, at_, put, entry, took, places, _, beside, _, hist, empty, _⟩ := taken
+  obtain ⟨p, at_, put, entry, took, places, ⟨constant, _⟩, beside, _, hist, empty, _⟩ := taken
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   obtain ⟨⟨h1, h2⟩, h3⟩ := formed
   have fresh := fresh_name h1
@@ -356,7 +359,7 @@ theorem aliveWith_declare {tr : Tracking σ} (rules : OpeningRules tr) (laws : S
   refine ⟨?_, ⟨rootsT, places, ⟨p.root, away, agree⟩, still⟩, ⟨ty, ht, node⟩⟩
   refine ⟨With p ty A, aliveWith_open wS wT sub formals output.1 took' entry cover coverT al empty at_ places away agree
     (.inl rfl) (fun rv mem _ => away rv mem) newRoot
-    own rootsT typed (ValueActs.fresh_ne_entry h1 root) still ⟨?_, ?_⟩ (fun _ => rules.ordinary)
+    own rootsT typed (ValueActs.fresh_ne_entry h1 root) still ⟨?_, ?_⟩ constant (fun _ => rules.ordinary)
         (fun _ _ => move), fun z has _ => move z has⟩
   · intro n old z here kind
     rw [node] at here
@@ -428,7 +431,8 @@ private theorem atomic_off {S : State σ} {a b : ArrivalAt σ} {u : SValuation}
     (empty : p.path = []) (matching : SameStateType S a p ty)
     (apart : StoreRootApart S a p.root ∨ b.store.root? p.root = a.store.root? p.root)
     (agree : AgreeOff p.root a.store b.store)
-    (separate : ∀ rv ∈ S.roots, (S.formal? rv.1).isSome = true → ∀ q, a.place rv.1 = some q → q.root ≠ p.root) :
+    (separate : ∀ rv ∈ S.roots, (S.formal? rv.1).isSome = true → ∀ q, a.place rv.1 = some q → q.root ≠ p.root)
+    (plain : p.root.isConstant = false) :
     ∃ r, Away S a r ∧ AgreeOff r a.store b.store ∧ (r = p.root ∨ A p ty) := by
   by_cases away : Away S a p.root
   · exact ⟨_, away, agree, .inl rfl⟩
@@ -448,7 +452,9 @@ private theorem atomic_off {S : State σ} {a b : ArrivalAt σ} {u : SValuation}
     rw [eq, path, empty]
   subst q
   obtain ⟨r, off⟩ := unused_root S a
-  refine ⟨r, off, ?_, .inr (al.root rv.1 rv.2 p ty mem ordinary placed (matching rv mem ordinary placed)).2⟩
+  refine ⟨r, off, ?_, 
+    .inr ((al.root rv.1 rv.2 p ty mem ordinary placed (matching rv mem ordinary placed)).2.resolve_right
+      (Bool.eq_false_iff.1 plain))⟩
   rcases apart with exclusive | unchanged
   · have test := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 exclusive rv mem)).1
     rw [placed, Option.all_some] at test
@@ -471,7 +477,7 @@ theorem aliveWith_atomic {tr : Tracking σ} (rules : OpeningRules tr) (laws : St
   have grownS := perform_addsWF laws wf _ formed
   have wT := grownS.2.wellFormed
   have sub := grownS.1.nodes
-  obtain ⟨p, ⟨at_, refs, apart⟩, _, entry, took, places, agree, _, _, _, _, hist, empty, matching⟩ := taken
+  obtain ⟨p, ⟨at_, refs, apart⟩, _, entry, took, places, agree, ⟨constant, _⟩, _, _, _, hist, empty, matching⟩ := taken
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   obtain ⟨⟨⟨⟨h1, h2⟩, _⟩, _⟩, _⟩ := formed
   have fresh := fresh_name h1
@@ -518,7 +524,7 @@ theorem aliveWith_atomic {tr : Tracking σ} (rules : OpeningRules tr) (laws : St
     have one := List.all_eq_true.1 refs rv here
     obtain ⟨d, found⟩ := Option.isSome_iff_exists.1 formal
     simpa [found, at'] using one
-  obtain ⟨changed, away, off, opened⟩ := atomic_off (b := b) wf al empty matching apart agree separate
+  obtain ⟨changed, away, off, opened⟩ := atomic_off (b := b) wf al empty matching apart agree separate constant
   have took' : w.took = u.took := by rw [coverT.1, cover.1, took]
   have place : ∀ r, (S.rootVer r).isSome = true → w.place r = u.place r := by
     intro r some_
@@ -549,7 +555,7 @@ theorem aliveWith_atomic {tr : Tracking σ} (rules : OpeningRules tr) (laws : St
     exact one.symm
   refine ⟨?_, ⟨rootsT, places, ⟨changed, away, off⟩, still⟩, unknown_of_kind wT mem trivial⟩
   refine ⟨With p ty A, aliveWith_open wS wT sub formals output.1 took' entry cover coverT al empty at_ places away off opened separate newRoot
-    own rootsT typed (ValueActs.fresh_ne_entry h1 root) still ⟨?_, .inl (unknown_of_kind wT mem trivial)⟩ (fun _ => rules.ordinary)
+    own rootsT typed (ValueActs.fresh_ne_entry h1 root) still ⟨?_, .inl (unknown_of_kind wT mem trivial)⟩ constant (fun _ => rules.ordinary)
       (fun _ _ => move), fun z has _ was => move z has was⟩
   · intro n old z here kind
     have same : T.node? ver = some ⟨ver, .ver .base, ty⟩ := node?_of_mem (wellFormed_iff.1 wT).nodup mem
@@ -699,7 +705,8 @@ theorem aliveWith_leave {tr : Tracking σ} (ordinary : ∀ {T w s B x}, Inactive
       refine ⟨one.imp (same' _ _ ne).2 (WordBeside.map fun z over => wordlike_off agree (fun x tx off => (same' x tx off).1)
         fun e => ne ((covers_iff.1 over).1.trans e)), fun word => ?_⟩
       exact wordlike_off agree.symm (fun x tx off => (same' x tx off).2) ne word
-  refine ⟨B, aliveWith_next wS cover (fun _ => ordinary) al carried ?_ (fun x tx one => one.2) ?_ ?_ ?_ ?_, fun x has kept was =>
+  refine ⟨B, aliveWith_next wS cover (fun _ => ordinary) al carried ?_ (fun x tx one => al.constants x tx one.1)
+    (fun x tx one => one.2) ?_ ?_ ?_ ?_, fun x has kept was =>
     carried.tracked x has (fun h content => kept h content _ ends) was⟩
   · rw [store]
     exact aligned_sub al.aligned fun x t one => one.1

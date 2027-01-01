@@ -34,10 +34,10 @@ theorem act_keepsConstants {st : State σ} {v : SValuation} {a a' : ArrivalAt σ
     obtain ⟨_, _, _, _, _, _, _, _, _, _, hs, _⟩ := h
     exact ⟨hs.1, hs.2.2.2⟩
   | declare =>
-    obtain ⟨_, _, _, he, _, _, hk, _⟩ := h
+    obtain ⟨_, _, _, he, _, _, ⟨_, hk⟩, _⟩ := h
     exact ⟨he, hk⟩
   | atomic =>
-    obtain ⟨_, _, _, he, _, _, _, hk, _⟩ := h
+    obtain ⟨_, _, _, he, _, _, _, ⟨_, hk⟩, _⟩ := h
     exact ⟨he, hk⟩
   | branch => exact same h.2.2
   | leave =>

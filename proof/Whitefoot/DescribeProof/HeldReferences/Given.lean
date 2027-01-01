@@ -173,13 +173,13 @@ theorem not_wordlike {s : Store} {A : Place → σ.Ty → Prop} {x : Place} {ty 
   cases none_
 
 /-- The place of a root whose paths may be named, and what they start from: places the
-arrival reads through, or words where nothing is written through the root. A path of a
+arrival reads through, or others where nothing is written through the root. A path of a
 referent root leads where one from what the parameter was passed does. -/
 theorem root_spots {st : State σ} (wf : st.WellFormed = true) {v : SValuation} {a : ArrivalAt σ} (cover : CoversUnder σ st a v)
     {A : Place → σ.Ty → Prop} {tr : String → Prop} (al : AliveWith σ st v a A tr) {root ver : String} {baseTy : σ.Ty} (hr : st.rootVer root = some ver)
     (hty : st.tyOf ver = some baseTy) (valid : formalValid st a root = true) (kept : st.passedKept root = true) :
     ∃ p parent, Stand σ st v root p baseTy parent ∧ a.place root = some p ∧
-      (∀ y ∈ parent.typedPlaces baseTy, Placed σ a.store A y ∧ (Wordlike σ a.store A y.1 → ReadOnly st root)) ∧
+      (∀ y ∈ parent.typedPlaces baseTy, Placed σ a.store A y ∧ (Wordlike σ a.store A y.1 → Barred st root y.1)) ∧
       ((st.formal? root).isSome = true → ∀ path, formalPlace σ st v a root path =
         selectedPlace σ a.store (contentIndex (evalAll σ v st)) baseTy parent (path.canonical st.canon)) := by
   have mem := mem_of_lookup _ hr
@@ -194,8 +194,7 @@ theorem root_spots {st : State σ} (wf : st.WellFormed = true) {v : SValuation} 
       rfl
     refine ⟨p, .ref p, stand_of cover hp hr hty (by rw [proj]; rfl), at_, fun y my => ?_, nofun⟩
     rw [List.mem_singleton.1 my]
-    have spot := (al.root root ver p baseTy mem formal at_ hty).2
-    exact ⟨.inl spot, fun word => absurd word (not_wordlike spot)⟩
+    exact al.spot mem formal at_ hty
   | some d =>
     obtain ⟨p', h, ty', at', content, entryContent, captured⟩ := formal_captured cover mem formal
     obtain rfl := Option.some.inj (at'.symm.trans at_)
@@ -214,8 +213,8 @@ theorem root_spots {st : State σ} (wf : st.WellFormed = true) {v : SValuation} 
       exact ((ordinary_held cover memP (al.own root d formal).1 at0).2 (has_of_isVer (wf_rootVer wf _ memP))).trans entryContent
     have spots := al.passed root ver d p0 h baseTy mem formal entered at0 refValid capt hty
     have each : ∀ y ∈ h.typedPlaces baseTy,
-        Placed σ a.store A y ∧ (Wordlike σ a.store A y.1 → ReadOnly st root) := fun y my =>
-      ⟨(spots y my).1, fun word => ⟨d, formal, (spots y my).2 word⟩⟩
+        Placed σ a.store A y ∧ (Wordlike σ a.store A y.1 → Barred st root y.1) := fun y my =>
+      ⟨(spots y my).1, fun word => ((spots y my).2 word).imp (fun none_ => ⟨d, formal, none_⟩) id⟩
     have leads : ∀ path, formalPlace σ st v a root path =
         selectedPlace σ a.store (contentIndex (evalAll σ v st)) baseTy h (path.canonical st.canon) := by
       intro path
@@ -243,7 +242,7 @@ theorem root_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {s :
     {tg : RefTarget} {ver : String} {p q : Place} {baseTy ty : σ.Ty} {parent : Held} (ks : List Place)
     (stand : Stand σ st v tg.root p baseTy parent) (hr : st.rootVer tg.root = some ver) (hv : st.isVer ver = true)
     (hty : st.tyOf ver = some baseTy) (spots : ∀ y ∈ parent.typedPlaces baseTy,
-      Placed σ s A y ∧ (Wordlike σ s A y.1 → ReadOnly st tg.root)) (plain : tg.capture = .plain)
+      Placed σ s A y ∧ (Wordlike σ s A y.1 → Barred st tg.root y.1)) (plain : tg.capture = .plain)
     (own : tg.projection = st.projectionOf tg.root) (typed : pathTy σ baseTy tg.path = some ty)
     (sel : selectedPlace σ s (contentIndex (evalAll σ v st)) baseTy parent tg.path = some q)
     (counts : CountedPath σ st v tg.path) (noLength : tg.entriesLength = false) :
@@ -258,7 +257,7 @@ theorem root_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {s :
     exact placed.1
   · intro x mem word
     rw [List.mem_singleton.1 mem] at word
-    exact (spots y0 mem0).2 (placed.2 word)
+    exact ((spots y0 mem0).2 (placed.2 word)).at_root (covers_iff.1 (ledFrom_covers led)).1.symm
   · intro _ p' v' baseTy' parent' h1 h2 h3 h4 y mem _
     obtain rfl := Option.some.inj (h1.symm.trans stand.place)
     obtain rfl := Option.some.inj (h2.symm.trans hr)

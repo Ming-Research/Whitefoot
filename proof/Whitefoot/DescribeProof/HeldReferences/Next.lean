@@ -110,7 +110,7 @@ abbrev Carried (σ : StateSetting) (S : State σ) (u : SValuation) (a : ArrivalA
 apart from all the old formal referents. -/
 structure RenewedWith (σ : StateSetting) (S T : State σ) (w : SValuation) (a b : ArrivalAt σ) (B : Place → σ.Ty → Prop)
     (after : String → Prop) (r ver : String) : Prop where
-  root : T.formal? r = none → ∀ p ty, b.place r = some p → T.tyOf ver = some ty → p.path = [] ∧ B p ty
+  root : T.formal? r = none → ∀ p ty, b.place r = some p → T.tyOf ver = some ty → p.path = [] ∧ RootSpot B p ty
   tracked : T.formal? r = none → ∀ p, b.place r = some p → σ.refValid b.history p.root = true →
     after ver
   refers : ∀ t, T.tyOf ver = some t → (σ.referent t).isSome = true → T.placesKnown ver = true →
@@ -119,8 +119,8 @@ structure RenewedWith (σ : StateSetting) (S T : State σ) (w : SValuation) (a b
     T.placesKnown ver = false
   plain : ∀ n old y, T.node? ver = some n → n.kind ≠ .ver (.write old [] (.value y))
   older : (∃ old, (r, old) ∈ S.roots ∧ S.tyOf old = T.tyOf ver ∧ b.place r = a.place r ∧ T.formal? r = S.formal? r) ∨
-    (T.formal? r = none ∧ ∀ p, b.place r = some p → ∀ r' old p', (r', old) ∈ S.roots → (S.formal? r').isSome = true → a.place r' = some p' →
-      p.root ≠ p'.root)
+    (T.formal? r = none ∧ ∀ p, b.place r = some p → p.root.isConstant = false → ∀ r' old p', (r', old) ∈ S.roots →
+      (S.formal? r').isSome = true → a.place r' = some p' → p.root ≠ p'.root)
   filled : Present σ T w ver
 
 abbrev Renewed (σ : StateSetting) (S T : State σ) (w : SValuation) (a b : ArrivalAt σ) (B : Place → σ.Ty → Prop)
@@ -131,7 +131,7 @@ theorem aliveWith_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValua
     (cover : CoversUnder σ S a u) {A B : Place → σ.Ty → Prop} {before after : String → Prop}
     (empty : ∀ ver, Inactive T w ver → after ver)
     (al : AliveWith σ S u a A before) {P : Held → Prop}
-    (c : CarriedWith σ S u a A T w b B P before after) (aligned : Aligned σ b.store B)
+    (c : CarriedWith σ S u a A T w b B P before after) (aligned : Aligned σ b.store B) (constants : OffConstants B)
     (inside : ∀ x tx, B x tx → ∃ y ∈ coverPlaces σ T w b, y.covers x = true)
     (formals : ∀ r d, T.formal? r = some d → S.formal? r = some d)
     (param : ∀ r old d, (r, old) ∈ S.roots → T.formal? r = some d → T.rootVer d.parameter = some (entryVerName d.parameter) →
@@ -156,20 +156,20 @@ theorem aliveWith_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValua
       exact al.clean r ver t old formal typed ref
     · exact new.clean t formal typed ref
   have older : ∀ r ver, (r, ver) ∈ T.roots → (∃ old, (r, old) ∈ S.roots ∧ S.tyOf old = T.tyOf ver ∧
-      b.place r = a.place r ∧ T.formal? r = S.formal? r) ∨ (T.formal? r = none ∧ ∀ p, b.place r = some p →
+      b.place r = a.place r ∧ T.formal? r = S.formal? r) ∨ (T.formal? r = none ∧ ∀ p, b.place r = some p → p.root.isConstant = false →
         ∀ r' old p', (r', old) ∈ S.roots → (S.formal? r').isSome = true → a.place r' = some p' → p.root ≠ p'.root) := by
     intro r ver mem
     rcases roots r ver mem with ⟨old, place, same, _⟩ | new
     · exact .inl ⟨ver, old, (typeS old).symm, place, same⟩
     · exact new.older
-  refine ⟨aligned, inside, ?_, ?_, ?_, ?_, clean, ?_, ?_, ?_, ?_⟩
+  refine ⟨aligned, inside, ?_, ?_, ?_, ?_, clean, ?_, ?_, ?_, ?_, constants⟩
   · intro r ver p ty mem formal at_ typed
     rcases roots r ver mem with ⟨old, place, same, stay⟩ | new
     · have formalS := same.symm.trans formal
       rw [place] at at_
       rw [typeS old] at typed
       obtain ⟨empty, spot⟩ := al.root r ver p ty old formalS at_ typed
-      exact ⟨empty, stay p ty formalS at_ empty spot⟩
+      exact ⟨empty, spot.imp (stay p ty formalS at_ empty) id⟩
     · exact new.root formal p ty at_ typed
   · intro r ver d p h ty mem formal entered at_ still captured typed x hx
     have formalS := formals r d formal
@@ -255,7 +255,7 @@ theorem aliveWith_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValua
     | some d' =>
       rw [formals _ _ here] at none_
       cases none_
-  · intro r ver t r' ver' p p' mem formal typed ref mem' formal' at_ at'
+  · intro r ver t r' ver' p p' mem formal typed ref mem' formal' at_ at' ordinary
     obtain ⟨old', m', _, place', same'⟩ : ∃ old, (r', old) ∈ S.roots ∧ S.tyOf old = T.tyOf ver' ∧
         b.place r' = a.place r' ∧ T.formal? r' = S.formal? r' := by
       rcases older r' ver' mem' with one | ⟨none_, _⟩
@@ -265,8 +265,8 @@ theorem aliveWith_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValua
     rw [place'] at at'
     rcases older r ver mem with ⟨old, m, e, place, same⟩ | ⟨_, off⟩
     · exact al.apart r old t r' old' p p' m (same.symm.trans formal) (e.trans typed) ref m'
-        (by rw [← same']; exact formal') (place.symm.trans at_) at'
-    · exact off p at_ r' old' p' m' (by rw [← same']; exact formal') at'
+        (by rw [← same']; exact formal') (place.symm.trans at_) at' ordinary
+    · exact off p at_ ordinary r' old' p' m' (by rw [← same']; exact formal') at'
   · intro r ver mem
     rcases roots r ver mem with ⟨old, _⟩ | new
     · exact present_move wS c.wf c.sub c.keeps (hasS old) (al.filled r ver old)
@@ -276,7 +276,7 @@ theorem aliveWith_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValua
 carried or is renewed. -/
 theorem alive_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValuation} {a b : ArrivalAt σ}
     (cover : CoversUnder σ S a u) {A B : Place → σ.Ty → Prop} (al : Alive σ S u a A) {P : Held → Prop}
-    (c : Carried σ S u a A T w b B P) (aligned : Aligned σ b.store B)
+    (c : Carried σ S u a A T w b B P) (aligned : Aligned σ b.store B) (constants : OffConstants B)
     (inside : ∀ x tx, B x tx → ∃ y ∈ coverPlaces σ T w b, y.covers x = true)
     (formals : ∀ r d, T.formal? r = some d → S.formal? r = some d)
     (param : ∀ r old d, (r, old) ∈ S.roots → T.formal? r = some d → T.rootVer d.parameter = some (entryVerName d.parameter) →
@@ -287,7 +287,7 @@ theorem alive_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValuation
     (roots : ∀ r ver, (r, ver) ∈ T.roots → ((r, ver) ∈ S.roots ∧ b.place r = a.place r ∧ T.formal? r = S.formal? r ∧
         ∀ p ty, S.formal? r = none → a.place r = some p → p.path = [] → A p ty → B p ty) ∨ Renewed σ S T w a b B r ver) :
     Alive σ T w b B := by
-  exact aliveWith_next wS cover (fun _ => Inactive.tracked) al c aligned inside formals param valid roots
+  exact aliveWith_next wS cover (fun _ => Inactive.tracked) al c aligned constants inside formals param valid roots
 
 /-- A state with the same roots at the same arrival, under a valuation that keeps what the
 older one held. -/
@@ -315,7 +315,7 @@ theorem aliveWith_same {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellF
   have old := carried_same wS wT sub roots formals keeps took place a A
   have carried : CarriedWith σ S u a A T w a A (fun _ => True) before after :=
     ⟨wT, sub, keeps, rfl, fun x has _ => move x has, old.placed⟩
-  refine aliveWith_next wS cover empty al carried al.aligned ?_ ?_ ?_ ?_ ?_
+  refine aliveWith_next wS cover empty al carried al.aligned al.constants ?_ ?_ ?_ ?_ ?_
   · intro x tx one
     obtain ⟨y, mem, over⟩ := al.inside x tx one
     refine ⟨y, cover_kept wS wT sub keeps (fun r ver root => .inr ⟨⟨ver, ?_⟩, formals r, rfl⟩) mem, over⟩

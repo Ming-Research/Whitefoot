@@ -357,7 +357,7 @@ declared write of one is no authority for it (`step`). A call's row can
 write one. A window part the function declares covers, of its own writes, the
 slot the part is there, and of a call's the slots the part's successive removals
 or appends reach (`RowRegion.reached`), as the call's own row is read. -/
-def attributedWrite {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
+def attributedRow {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
     (root : String) (p : Place) (step : Bool := false) : Bool :=
   match st.formal? root with
   | none => true
@@ -369,6 +369,35 @@ def attributedWrite {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
         ((if step then row else row.reached).places σ (fun x => eval (.name x)) ty h (captureContents a.store h)).any
           fun ps => ps.any fun q => q.covers p
     | _, _ => false
+
+/-- A write is attributed to the function's row (`attributedRow`) where it lies in no
+constant's storage, which no row writes [CONST-2]. -/
+def attributedWrite {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
+    (root : String) (p : Place) (step : Bool := false) : Bool :=
+  !p.root.isConstant && attributedRow st a root p step
+
+section Attributed
+
+variable {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {root : String} {p : Place} {step : Bool}
+
+theorem attributed_row (h : attributedWrite st a root p step = true) : attributedRow st a root p step = true :=
+  (Bool.and_eq_true_iff.1 h).2
+
+theorem attributed_plain (h : attributedWrite st a root p step = true) : p.root.isConstant = false := by
+  simpa using (Bool.and_eq_true_iff.1 h).1
+
+theorem attributed_intro (plain : p.root.isConstant = false) (row : attributedRow st a root p step = true) :
+    attributedWrite st a root p step = true := by
+  unfold attributedWrite
+  rw [plain, row]
+  rfl
+
+/-- The row of a function says nothing of the writes at a root of its own. -/
+theorem attributed_own (plain : p.root.isConstant = false) (own : st.formal? root = none) :
+    attributedWrite st a root p step = true :=
+  attributed_intro plain (by simp only [attributedRow, own])
+
+end Attributed
 
 /-- A new binding occupies its own storage even when an old formal is
 unused. This is stronger than the condition on writing an existing root. -/
@@ -614,14 +643,13 @@ def State.bindsWhole {σ : StateSetting} (st : State σ) : Act σ → Bool
   | _ => true
 
 /-- Whether an act is one that an edge of a function has. An effect stands for what a
-call leaves and is the call's own [EFF-1]. A constant's name gives its value, and no root
-of the state comes to be with it. No scope ends a parameter's referent, which is there
+call leaves and is the call's own [EFF-1]. No scope ends a parameter's referent, which is there
 from the function's entry [STATE-6] to its end [STATE-3], and no binding that comes to
 exist has the name of a referent's root (`referentName`). A consumption takes a binding of
 the function's own whole: a part is moved by a write of what is left, and nothing is moved
 out through a reference but in an update in place [OWN-1]. -/
 def State.edgeAct {σ : StateSetting} (st : State σ) : Act σ → Bool
-  | .write _ _ .effect _ | .through _ _ .effect _ | .through _ _ .consumed _ | .constant .. => false
+  | .write _ _ .effect _ | .through _ _ .effect _ | .through _ _ .consumed _ => false
   | .write root path .consumed _ => path.isEmpty && (st.formal? root).isNone
   | .leave root => (st.formal? root).isNone
   | .declare _ root .. => (referentBinding root).isNone
@@ -1147,7 +1175,7 @@ condition, a value of the truth type, holds that truth; a selection's arm
 where its facts hold, and a counted binder's edge likewise, where the reads
 `valuesFor` makes of the binder and the upper endpoint hold values
 (`HeldAt`); a constant's read
-where the store holds the constant at its root's place; the entry of an
+where the store holds the constant at the constant's own storage; the entry of an
 atomic statement's block places the state's root where the object's state is
 and gives its new version what the store holds there, the store agreeing
 with the arrival before it outside that root, since other strands' statements
@@ -1184,7 +1212,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
   | .declare y root x ver =>
     ∃ p, a'.place root = some p ∧ a.store.put p (contentIn (evalAll σ v st) (st.canon x)) = some a'.store ∧
       a'.entry = a.entry ∧ a'.took = a.took ∧ (∀ r, r ≠ root → a'.place r = a.place r) ∧
-      ConstantsKept σ.toRelSetting a.store a'.store ∧
+      (p.root.isConstant = false ∧ ConstantsKept σ.toRelSetting a.store a'.store) ∧
       FreshPlacement st a p ∧ StoreTyped σ (st.perform (.declare y root x ver)) a' ∧
       historyAfter st a a' p (contentIn (evalAll σ v st) (st.canon x)) (.write p) = true ∧ p.path = [] ∧
       ∀ q, a.place root = some q → p = q
@@ -1202,7 +1230,8 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
           (evalAll σ v (st.perform (.binder x upper inside site))) a.entry a.store a.history) fact.stated
   | .constant name k =>
     a' = a ∧ NewNodesTaken σ st v (.constant name k) ∧
-      ∃ p w ty folded, a.place (State.constRootName k) = some p ∧ a.store.get? p = some (.owned w) ∧
+      ∃ p w ty folded, (a.place (State.constRootName k) = some p ∧ p = { root := .constant k, path := [] }) ∧
+        a.store.get? p = some (.owned w) ∧
         v.base (State.constVersion k) = some w ∧ σ.constant k = some (ty, folded) ∧
         typedHeld σ (.owned w) ty = true ∧
         ∀ z, folded = some z → ∃ b s, w = .int b s z
@@ -1273,7 +1302,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       a'.store.get? p = contentIn (evalAll σ v (st.perform (.atomic root ver ty site))) ver ∧
       a'.entry = a.entry ∧ a'.took = a.took ∧ (∀ r, r ≠ root → a'.place r = a.place r) ∧
       (∀ q : Place, q.root ≠ p.root → a'.store.get? q = a.store.get? q) ∧
-      ConstantsKept σ.toRelSetting a.store a'.store ∧
+      (p.root.isConstant = false ∧ ConstantsKept σ.toRelSetting a.store a'.store) ∧
       NewNodesTaken σ st v (.atomic root ver ty site) ∧
       StoreTyped σ (st.perform (.atomic root ver ty site)) a' ∧
       (∀ fact ∈ (st.perform (.atomic root ver ty site)).facts, st.facts.all (·.id != fact.id) →

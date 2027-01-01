@@ -391,8 +391,8 @@ theorem reached_again {s : Store} {A : Place → σ.Ty → Prop} {y : Place} {ty
 theorem reached_mem {s : Store} {A : Place → σ.Ty → Prop} {y : Place} {ty : σ.Ty} (h : A y ty) : Reached σ s A y ty :=
   ⟨y, ty, h, ledFrom_self s _ _⟩
 
-/-- A place steps lead to from one the reference resolves through is one too, and is a word
-only where that is. -/
+/-- A place steps lead to from one the reference resolves through is one too, and is beside
+the set only where that is. -/
 theorem placed_led {s : Store} {A : Place → σ.Ty → Prop} {y : Place × σ.Ty} {q : Place} {el : σ.Ty}
     (at_ : Placed σ s A y) (way : LedFrom σ s y.1 y.2 q el) :
     Placed σ s (Reached σ s A) (q, el) ∧ (Wordlike σ s (Reached σ s A) q → Wordlike σ s A y.1) := by
@@ -402,12 +402,22 @@ theorem placed_led {s : Store} {A : Place → σ.Ty → Prop} {y : Place × σ.T
     have := no q el (reached_mem there)
     rw [covers_self] at this
     cases this
-  · obtain ⟨p, rfl, way⟩ := way
-    obtain ⟨rfl, rfl⟩ : p = [] ∧ y.2 = el :=
-      (leads_first way).elim id fun ⟨_, _, _, _, step, _⟩ => absurd step (word.type.whole _ _ _)
-    have same : y.1.below [] = y.1 := by simp [Place.below]
-    rw [same]
-    exact ⟨.inr (word.map fun z _ one x tx there => one x tx (reached_again there)), fun _ => word.beside⟩
+  · obtain ⟨p, rfl, _⟩ := way
+    have below : ∀ r : Path, r <+: p → Wordlike σ s (Reached σ s A) (y.1.below r) := fun r _ x tx there =>
+      wordlike_below word.beside (covers_iff.2 ⟨rfl, List.prefix_append y.1.path r⟩) x tx (reached_again there)
+    refine ⟨.inr ⟨below p (List.prefix_refl p), fun u n eq le => ?_⟩, fun _ => word.beside⟩
+    rcases List.eq_nil_or_concat p with rfl | ⟨r, k, rfl⟩
+    · have same : y.1.below [] = y.1 := by simp [Place.below]
+      exact fun x tx there => word.table u n (same.symm.trans eq) le x tx (reached_again there)
+    · have root : y.1.root = u.root := congrArg Place.root eq
+      have paths : (y.1.path ++ r) ++ [k] = u.path ++ [n] := by
+        have := congrArg Place.path eq
+        simpa [Place.below] using this
+      have same : y.1.below r = u := by
+        cases u
+        exact congr (congrArg Place.mk root) (List.append_inj' paths rfl).1
+      rw [← same]
+      exact below r ⟨[k], by simp⟩
 
 theorem placed_same {s : Store} {A : Place → σ.Ty → Prop} {y : Place × σ.Ty} (at_ : Placed σ s A y) :
     Placed σ s (Reached σ s A) y := (placed_led at_ (ledFrom_self s y.1 y.2)).1

@@ -170,7 +170,8 @@ theorem placed_of_attributed (lawful : LawfulCells tc) (cells : o.tc = tc) {D : 
     {step : Bool} (attributed : attributedWrite S a root p step = true) :
     Placed self o val s act d.parameter p := by
   subst cells
-  unfold attributedWrite at attributed
+  replace attributed := attributed_row attributed
+  unfold attributedRow at attributed
   simp only [hd, F.held, hver, Option.bind_some, hty] at attributed
   obtain ⟨row, mem, found⟩ := List.any_eq_true.1 attributed
   obtain ⟨_, found⟩ := Bool.and_eq_true_iff.1 found

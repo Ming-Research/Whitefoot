@@ -32,7 +32,7 @@ theorem alive_history {S : State σ} {v : SValuation} {a : ArrivalAt σ} {A : Pl
     (valid : ∀ r ver p, (r, ver) ∈ S.roots → referentBinding r = none → a.place r = some p →
       σ.refValid history p.root = true → σ.refValid a.history p.root = true) :
     Alive σ S v { a with history } A := by
-  refine ⟨al.aligned, al.inside, al.root, ?_, ?_, al.refers, al.clean, al.plain, al.own, al.apart, al.filled⟩
+  refine ⟨al.aligned, al.inside, al.root, ?_, ?_, al.refers, al.clean, al.plain, al.own, al.apart, al.filled, al.constants⟩
   · intro r ver d p h ty mem formal entered at_ still
     have was := valid d.parameter _ p (mem_of_lookup _ entered) (al.own r d formal).2 at_ still
     exact al.passed r ver d p h ty mem formal entered at_ was

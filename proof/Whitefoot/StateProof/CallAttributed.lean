@@ -675,7 +675,7 @@ theorem call_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ} {
         (frozenIndex S a.entry (a.inputs d) d) val ty t row us →
       (row.reached.places σ (fun x => frozenIndex S a.entry (a.inputs d) d (.name x)) ty h
         (captureContents a.store h)).isSome = true) :
-    attributedWrite S a root z = true := by
+    attributedRow S a root z = true := by
   obtain ⟨row, mem, goes, whole, measured⟩ := listed.counted _ val read c _ entry res
   obtain ⟨ps, places⟩ := Option.isSome_iff_exists.1 (found row mem ⟨⟨c, entry, res⟩, goes, whole, measured⟩)
   obtain ⟨Z, stands', vs', fits', c', hc', cov⟩ := selected_entry k stands vs fits nd one he
@@ -690,7 +690,7 @@ theorem call_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ} {
   have under := counted_places (row := row) (d := d) (eval := frozenIndex S a.entry (a.inputs d) d)
     (t := t) (ts := us) ⟨goes, whole, measured⟩ (nat row (List.mem_append_right _ mem))
     hmode sel named tags shaped hc' (ov_covers_trans cov hc) above places
-  unfold attributedWrite
+  unfold attributedRow
   simp only [hd, capture, rootVer, Option.bind_some, hty]
   refine List.any_eq_true.2 ⟨row, mem, ?_⟩
   rw [Bool.false_and, Bool.not_false, Bool.true_and, ite_eq_right Bool.false_ne_true, places]

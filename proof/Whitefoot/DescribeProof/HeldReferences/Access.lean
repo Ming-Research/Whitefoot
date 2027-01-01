@@ -213,17 +213,17 @@ theorem reference_spots (laws : StateLaws σ) {st : State σ} (wf : st.WellForme
     (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t]) {h : Held}
     {tr ty : σ.Ty} (content : contentIn (evalAll σ v st) (st.canon ref) = some h)
     (typed : st.tyOf (st.canon ref) = some tr) (ref' : σ.referent tr = some ty) :
-    ∀ y ∈ h.typedPlaces ty, Reached σ a.store A y.1 y.2 ∨ (Wordlike σ a.store A y.1 ∧ ReadOnly st t.root) := by
+    ∀ y ∈ h.typedPlaces ty, Reached σ a.store A y.1 y.2 ∨ (Wordlike σ a.store A y.1 ∧ Barred st t.root y.1) := by
   have canon := canon_of_has wf has
   intro y mem
   by_cases held : st.holdersOf ref = []
   · obtain ⟨t', one', _, _, led⟩ := resolves held h tr ty content typed ref'
     obtain rfl : t = t' := (List.cons.inj (one.symm.trans one')).1
     obtain ⟨_, u, spot, way⟩ := led y mem
-    suffices up : A u.1 u.2 ∨ (Wordlike σ a.store A u.1 ∧ ReadOnly st t.root) by
+    suffices up : A u.1 u.2 ∨ (Wordlike σ a.store A u.1 ∧ Barred st t.root u.1) by
       rcases up with up | ⟨word, only⟩
       · exact .inl ⟨u.1, u.2, up, way⟩
-      · exact .inr ⟨wordlike_below word (ledFrom_covers way), only⟩
+      · exact .inr ⟨wordlike_below word (ledFrom_covers way), only.at_root (covers_iff.1 (ledFrom_covers way)).1.symm⟩
     unfold rootSpots at spot
     rcases List.mem_append.1 spot with spot | spot
     · cases formal : st.formal? t.root with
@@ -238,7 +238,8 @@ theorem reference_spots (laws : StateLaws σ) {st : State σ} (wf : st.WellForme
             have eq : u = (p, b) := by simpa [formal, at_, typedV] using spot
             obtain ⟨ver, hv, typedV⟩ := Option.bind_eq_some_iff.1 typedV
             rw [eq]
-            exact .inl (al.root t.root ver p b (mem_of_lookup _ hv) formal at_ typedV).2
+            obtain ⟨placed, bar⟩ := al.spot (mem_of_lookup _ hv) formal at_ typedV
+            exact placed.imp id fun word => ⟨word.beside, bar word.beside⟩
     · obtain ⟨⟨r, ver⟩, root, spot⟩ := List.mem_flatMap.1 spot
       dsimp only at spot
       cases contentV : contentIn (evalAll σ v st) ver with
@@ -285,12 +286,23 @@ theorem readOnly_attributes {st : State σ} {a : ArrivalAt σ} {root : String} {
     (only : ReadOnly st root) : attributedWrite st a root p step = false := by
   obtain ⟨d, formal, none_⟩ := only
   unfold attributedWrite
+  refine Bool.and_eq_false_iff.2 (.inr ?_)
+  unfold attributedRow
   rw [formal]
   dsimp only
   split
   · rw [none_]
     rfl
   · rfl
+
+/-- No write at a place with the root of a barred one is attributed to the function's row. -/
+theorem barred_attributes {st : State σ} {a : ArrivalAt σ} {root : String} {x p : Place} {step : Bool}
+    (bar : Barred st root x) (same : p.root = x.root) : attributedWrite st a root p step = false := by
+  rcases bar with only | constant
+  · exact readOnly_attributes only
+  · unfold attributedWrite
+    rw [same, constant]
+    rfl
 
 /-- What `throughPlace` says of the reference it goes through. -/
 theorem through_parts {st : State σ} {v : SValuation} {s : Store} {ref : String} {t : RefTarget} {path : SPath} {p : Place}
@@ -433,7 +445,7 @@ theorem through_led (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = 
   rcases reference_spots laws wf cover al has valid resolves known one content typed ref' y mem with
     ⟨u, tu, spot, way'⟩ | ⟨_, only⟩
   · exact ⟨el, u, tu, spot, ledFrom_trans way' way⟩
-  · rw [readOnly_attributes only] at attributed
+  · rw [barred_attributes only (covers_iff.1 (ledFrom_covers way)).1] at attributed
     cases attributed
 
 end HeldReferences

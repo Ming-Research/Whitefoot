@@ -551,7 +551,8 @@ theorem whole_range (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} 
     have hmode : d.mode.isSome = false := (capture_mode F.held).symm
     have hz' : z = ⟨q.root, q.path ++ []⟩ := (Option.some.inj hz).symm
     rw [hz'] at hat
-    unfold attributedWrite at hat
+    replace hat := attributed_row hat
+    unfold attributedRow at hat
     cases hrv : st.rootVer r with
     | none => simp [hf, hcap, hrv] at hat
     | some o1 =>

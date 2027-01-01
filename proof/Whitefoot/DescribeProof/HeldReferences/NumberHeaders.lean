@@ -142,7 +142,8 @@ theorem alive_header (laws : StateLaws σ) (derives : State σ → Obligation �
     rw [name] at typed
     exact (al.root r x p _ mem ordinary place typed).1
   refine ⟨fun u tu x tx hu hx => al.aligned u tu x tx hu.1 hx.1,
-    ?_, ?_, ?_, ?_, ?_, ?_, header_plain laws derives A.wE formed (entered_plain stay), ?_, ?_, ?_⟩
+    ?_, ?_, ?_, ?_, ?_, ?_, header_plain laws derives A.wE formed (entered_plain stay), ?_, ?_, ?_,
+    fun x tx one => al.constants x tx one.1⟩
   · intro x tx spot
     obtain ⟨y, mem, covers⟩ := al.inside x tx spot.1
     exact ⟨y, header_covers laws derives A formed stay keeps apart
@@ -150,7 +151,7 @@ theorem alive_header (laws : StateLaws σ) (derives : State σ → Obligation �
   · intro r x p t mem ordinary place typed
     obtain ⟨y, old, yt⟩ := header_input_type laws derives A formed shares stay mem typed
     obtain ⟨empty, one⟩ := al.root r y p t old ((formal r).symm.trans ordinary) place yt
-    exact ⟨empty, one, r, x, p, mem, place, rfl⟩
+    exact ⟨empty, one.imp (fun one => ⟨one, r, x, p, mem, place, rfl⟩) id⟩
   · intro r x d p g t mem projection entry place valid capture typed
     obtain ⟨y, old, yt⟩ := header_input_type laws derives A formed shares stay mem typed
     intro z hz
@@ -188,14 +189,14 @@ theorem alive_header (laws : StateLaws σ) (derives : State σ → Obligation �
   · intro r d projection
     rw [formal] at projection ⊢
     exact al.own r d projection
-  · intro r x t r' x' p p' mem ordinary typed ref mem' other place place'
+  · intro r x t r' x' p p' mem ordinary typed ref mem' other place place' plain
     obtain ⟨y, old, yt⟩ := header_input_type laws derives A formed shares stay mem typed
     obtain ⟨n, hn, name⟩ := node_of_has (has_of_isVer (wf_rootVer final.wf (r', x') mem'))
     have typed' := tyOf_of_mem (wf_parts final.wf).1 hn
     rw [name] at typed'
     obtain ⟨z, old', _⟩ := header_input_type laws derives A formed shares stay mem' typed'
     rw [formal] at ordinary other
-    exact al.apart r y t r' z p p' old ordinary yt ref old' other place place'
+    exact al.apart r y t r' z p p' old ordinary yt ref old' other place place' plain
   · intro r x mem t typed ref known
     obtain ⟨ty, refers⟩ := Option.isSome_iff_exists.1 ref
     obtain ⟨y, old, yt, ky, same⟩ := header_binding laws derives A formed own described retained cover al after

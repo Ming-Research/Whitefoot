@@ -162,7 +162,8 @@ theorem change_act (K : RowFacts R w permits src env start received m prior s f 
     obtain ⟨own, _⟩ := stands
     have none_ := unreferred wf sep own
     obtain ⟨_, p0, _, _, hp0, root_⟩ := written_root laws wf cover formed at_ (r := root) rfl put
-    have attributed : attributedWrite st a root p true = true := by simp only [attributedWrite, none_]
+    have attributed : attributedWrite st a root p true = true :=
+      attributed_own (Root.plain_of (K.reach.writtenPlain _ st a held on v hv cover p h at_)) none_
     refine ⟨p, h, by simp only [formalValid, none_, Option.all_none], at_.1, at_.2, put, ⟨entry, place, took,
       kept_constants put ?_⟩, attributed, write_apart K outside on placed hv cover rfl at_ rfl put attributed, typed, ?_,
       by simp only [leadsAlike, none_, Option.isNone_none, Bool.true_or], leaves⟩
@@ -201,7 +202,7 @@ theorem change_act (K : RowFacts R w permits src env start received m prior s f 
     have new := declared_new formed
     refine ⟨Place.binding f.readAct root, by rw [place]; exact at_p, by rw [← value]; exact put, entry, took,
       fun r _ => by rw [place],
-      kept_constants put rfl, declared_fresh K.reach outside placed own new at_p, typed, ?_, rfl,
+      ⟨rfl, kept_constants put rfl⟩, declared_fresh K.reach outside placed own new at_p, typed, ?_, rfl,
       fun q at_q => Option.some.inj (at_p.symm.trans at_q)⟩
     obtain ⟨z, eq⟩ := Option.isSome_iff_exists.mp some_
     rw [← value]

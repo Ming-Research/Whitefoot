@@ -166,10 +166,12 @@ theorem call_written (K : RowFacts R w permits src env entryStart received m pri
     steps res (w.callVal m f) (K.node.projection y hy _ param)
   have direct := (ViewsProof.stepwise_at steps res).2.1
   obtain ⟨X, stands, q, hq, under⟩ := reaches.stands
-  refine ⟨reaches.writable, CallAttributed.call_attributed (k := k) F.listed F.read
+  refine ⟨reaches.writable, attributed_intro
+    (Root.plain_of (K.reach.calledPlain start before info after st0 a held into state on v hv cover z hz))
+    (CallAttributed.call_attributed (k := k) F.listed F.read
     (K.reach.evaluated [] _ a held on z.1 d hd).1 entry res' sh vals hd F.held hver hty F.mode F.sel stands reaches.variants
     reaches.fits (CallProof.deref_of.1 direct) reaches.measures hq under reaches.around
-    (fun row mem => found ver ty t' h k hver hty member F.held row mem us sh vals)⟩
+    (fun row mem => found ver ty t' h k hver hty member F.held row mem us sh vals))⟩
 
 /-- A place a call writes is attributed to the caller's row, and is apart from what every
 other root of the caller reads, but for the lengths elements are looked up by. -/
@@ -189,7 +191,8 @@ theorem call_apart (K : RowFacts R w permits src env entryStart received m prior
   obtain ⟨ver0, p0, mem0, hver0, hp0, root⟩ := place_root laws cover hz
   have attributed : attributedWrite (st0.applyAll before) a z.1 z.2 = true := by
     cases hd : (st0.applyAll before).formal? z.1 with
-    | none => simp only [attributedWrite, hd]
+    | none => exact attributed_own
+        (Root.plain_of (K.reach.calledPlain start before info after st0 a held into state on v hv cover z hz)) hd
     | some d => exact (call_written K into state on hv cover hz hd).2
   refine ⟨attributed, List.all_eq_true.2 fun ⟨r, ver⟩ mem => ?_⟩
   show (r == z.1 || match (st0.applyAll before).formal? r with

@@ -90,7 +90,7 @@ theorem through (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info
   have rooted := call_rooted laws wf formed
   have stored := write_typed_of_apart laws well rooted ok cov at_ (r0 := t.root) ⟨t, only, rfl⟩
     (a1 := b) put apart same.1 same.2.1
-    (through_typed laws well cov rooted goes known content.symm value owned storage regions put same.1 same.2.1)
+    (through_typed laws well cov rooted goes (attributed_plain attributed) known content.symm value owned storage regions put same.1 same.2.1)
   have picked := List.mem_filter.mp (only.symm ▸ List.mem_singleton_self t :
     t ∈ (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)))
   refine ⟨t, p, some result.held, picked.1, picked.2, only, valid, goes, gives, put, same, attributed,

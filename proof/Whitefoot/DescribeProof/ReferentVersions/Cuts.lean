@@ -129,7 +129,8 @@ theorem attributed_selection {step : Bool} {st : State σ} {a : ArrivalAt σ} {r
       ∃ part ∈ (if step then row else row.reached).parts σ
         (fun x => frozenIndex st a.entry (a.inputs d) d (.name x)) ty (captureContents a.store h) (isRange h),
         part.support = false ∧ ∃ z, physicalObservation h part = some z ∧ z.covers p = true := by
-  unfold attributedWrite at attr
+  replace attr := attributed_row attr
+  unfold attributedRow at attr
   simp only [formal, capture, version, Option.bind_some, type] at attr
   obtain ⟨row, listed, selected⟩ := List.any_eq_true.mp attr
   obtain ⟨ordinary, chose⟩ := Bool.and_eq_true_iff.mp selected

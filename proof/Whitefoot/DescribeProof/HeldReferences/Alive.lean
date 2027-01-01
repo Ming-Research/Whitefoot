@@ -17,7 +17,7 @@ their targets (`settled_put`).
 
 - `Settled` is of one reference and its selected target: the target resolves to what the
   reference holds, and the places it resolves through are among those places, or are
-  words, to which a parameter that is only read may refer.
+  words, to which a parameter that is only read may refer, or places of a constant.
 - `settled_move` carries it to another state and valuation that read the target alike.
 -/
 
@@ -116,6 +116,17 @@ theorem spares_of_event {p : Place} {w : WriteKind} {y : Option Held} {h : Held}
 def ReadOnly (st : State σ) (root : String) : Prop :=
   ∃ d, st.formal? root = some d ∧ d.writes = []
 
+/-- No write under the root lies at or below the place: its row writes nothing through the
+root, or the place is a constant's. -/
+def Barred (st : State σ) (root : String) (x : Place) : Prop :=
+  ReadOnly st root ∨ x.root.isConstant = true
+
+theorem Barred.at_root {st : State σ} {root : String} {x y : Place} (bar : Barred st root x) (same : x.root = y.root) :
+    Barred st root y := by
+  rcases bar with only | constant
+  · exact .inl only
+  · exact .inr (by rw [← same]; exact constant)
+
 /-- What is left of the path of `q` below the place the target's path names, with the type
 there. -/
 def pastAt (σ : StateSetting) (st : State σ) (v : SValuation) (tg : RefTarget) (q : Place) : Option (σ.Ty × Path) :=
@@ -182,7 +193,7 @@ structure Settled (σ : StateSetting) (st : State σ) (v : SValuation) (s : Stor
     (tg : RefTarget) (h : Held) (ty : σ.Ty) : Prop where
   at_ : targetAt σ st v s tg h ty = true
   places : ∀ x ∈ h.typedPlaces ty, Placed σ s A x
-  word : ∀ x ∈ h.typedPlaces ty, Wordlike σ s A x.1 → ReadOnly st tg.root
+  word : ∀ x ∈ h.typedPlaces ty, Wordlike σ s A x.1 → Barred st tg.root x.1
   base : tg.path ≠ [] → ∀ p ver baseTy parent, v.place tg.root = some p → st.rootVer tg.root = some ver →
     st.tyOf ver = some baseTy → parentIn (evalAll σ v st) (st.projectionOf tg.root) p = some parent →
     ∀ y ∈ parent.typedPlaces baseTy, (∃ x ∈ anchors h, y.1.covers x = true) → Placed σ s A y
@@ -283,8 +294,7 @@ theorem settled_move {A B : State σ} {u w : SValuation} {s : Store} {S : Place 
     Settled σ B w s S tg h ty := by
   obtain ⟨k, k', b, hk, hk', _, _, tk, tk'⟩ := alike.ver
   refine ⟨(alike.at_ s h ty).trans was.at_, was.places, fun x mem word => ?_, ?_, ?_, was.fixed.move alike⟩
-  · obtain ⟨d, formal, none_⟩ := was.word x mem word
-    exact ⟨d, alike.formal.trans formal, none_⟩
+  · exact (was.word x mem word).imp (fun ⟨d, formal, none_⟩ => ⟨d, alike.formal.trans formal, none_⟩) id
   · intro ne p ver baseTy parent hp hr hty hb
     rw [hk'] at hr
     obtain rfl := Option.some.inj hr
@@ -375,14 +385,18 @@ def Present (σ : StateSetting) (st : State σ) (v : SValuation) (x : String) : 
 
 /-! ## An arrival -/
 
+/-- The place of an ordinary root is one of the set, or a constant's. -/
+abbrev RootSpot (A : Place → σ.Ty → Prop) (p : Place) (ty : σ.Ty) : Prop := A p ty ∨ p.root.isConstant = true
+
 /-- The places `A`, each with its type, are ones the activation reads the arrival's store
 through, and each valid reference it holds is settled among them.
 
 - `inside`: the state covers them (`coverPlaces`), so no other activation changes what
   lies at one while this one stands at a point.
-- `root`: the place of each ordinary root is one.
+- `root`: the place of each ordinary root is one, but for a constant's.
 - `passed`: what a parameter was passed is among them while its binding is valid and holds
-  that still. It may be a word where the row writes nothing through it.
+  that still. It may be a word where the row writes nothing through it, or a place of a
+  constant, which no row writes.
 - `held`: the reference a valid binding holds, where each path gives it a known place.
 - `refers`: the version of a binding of a reference type holds a reference, valid or not.
 - `clean`: no version of a referent root, or of a shared object's state, is itself such a
@@ -391,18 +405,19 @@ through, and each valid reference it holds is settled among them.
   through a reference makes, for another version to choose [STATE-3].
 - `own`: a parameter's binding is no referent root, nor has the name of one.
 - `apart`: no parameter was passed a reference into a binding of a reference type.
-- `filled`: the version of a binding of a reference type has a content, valid or not. -/
+- `filled`: the version of a binding of a reference type has a content, valid or not.
+- `constants`: none of them is a constant's. -/
 structure AliveWith (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (A : Place → σ.Ty → Prop)
     (track : String → Prop) :
     Prop where
   aligned : Aligned σ a.store A
   inside : ∀ x tx, A x tx → ∃ y ∈ coverPlaces σ st v a, y.covers x = true
   root : ∀ r ver p ty, (r, ver) ∈ st.roots → st.formal? r = none → a.place r = some p → st.tyOf ver = some ty →
-    p.path = [] ∧ A p ty
+    p.path = [] ∧ RootSpot A p ty
   passed : ∀ r ver d p h ty, (r, ver) ∈ st.roots → st.formal? r = some d →
     st.rootVer d.parameter = some (entryVerName d.parameter) → a.place d.parameter = some p →
     σ.refValid a.history p.root = true → a.capture d = some h → st.tyOf ver = some ty →
-    ∀ x ∈ h.typedPlaces ty, Placed σ a.store A x ∧ (Wordlike σ a.store A x.1 → d.writes = [])
+    ∀ x ∈ h.typedPlaces ty, Placed σ a.store A x ∧ (Wordlike σ a.store A x.1 → d.writes = [] ∨ x.1.root.isConstant = true)
   held : ∀ r ver p, (r, ver) ∈ st.roots → a.place r = some p → σ.refValid a.history p.root = true →
     track ver
   refers : ∀ r ver t, (r, ver) ∈ st.roots → st.tyOf ver = some t → (σ.referent t).isSome = true →
@@ -414,11 +429,25 @@ structure AliveWith (σ : StateSetting) (st : State σ) (v : SValuation) (a : Ar
   own : ∀ r d, st.formal? r = some d → st.formal? d.parameter = none ∧ referentBinding d.parameter = none
   apart : ∀ r ver t r' ver' p p', (r, ver) ∈ st.roots → st.formal? r = none → st.tyOf ver = some t →
     (σ.referent t).isSome = true → (r', ver') ∈ st.roots → (st.formal? r').isSome = true → a.place r = some p →
-    a.place r' = some p' → p.root ≠ p'.root
+    a.place r' = some p' → p.root.isConstant = false → p.root ≠ p'.root
   filled : ∀ r ver, (r, ver) ∈ st.roots → Present σ st v ver
+  constants : OffConstants A
 
 abbrev Alive (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (A : Place → σ.Ty → Prop) :=
   AliveWith σ st v a A (Tracked σ st v a.store A)
+
+/-- The place of an ordinary root is one the arrival reads through or a constant's, which
+no write lies at. -/
+theorem AliveWith.spot {st : State σ} {v : SValuation} {a : ArrivalAt σ} {A : Place → σ.Ty → Prop}
+    {track : String → Prop} (al : AliveWith σ st v a A track) {r ver : String} {p : Place} {ty : σ.Ty}
+    (mem : (r, ver) ∈ st.roots) (own : st.formal? r = none) (at_ : a.place r = some p) (typed : st.tyOf ver = some ty) :
+    Placed σ a.store A (p, ty) ∧ (Wordlike σ a.store A p → Barred st r p) := by
+  rcases (al.root r ver p ty mem own at_ typed).2 with one | constant
+  · refine ⟨.inl one, fun word => ?_⟩
+    have none_ := word p ty ⟨p, ty, one, ledFrom_self a.store p ty⟩
+    rw [covers_self] at none_
+    cases none_
+  · exact ⟨.inr (constant_beside al.constants constant), fun _ => .inr constant⟩
 
 /-- What a path selects from what a reference holds is a place steps lead to from one it
 selects. -/
@@ -462,6 +491,7 @@ theorem write_led {st : State σ} (wf : st.WellFormed = true) {a : ArrivalAt σ}
     (valid : formalValid st a root = true) {p : Place} (under : placeUnder σ st v root place = some p)
     (attributed : attributedWrite st a root p true = true) (alike : leadsAlike σ st v a root place = true) :
     ∃ tp, Reached σ a.store A p tp := by
+  have plain := Bool.eq_false_iff.1 (attributed_plain attributed)
   cases formal : st.formal? root with
   | none =>
     have proj : st.projectionOf root = none := by
@@ -485,7 +515,7 @@ theorem write_led {st : State σ} (wf : st.WellFormed = true) {a : ArrivalAt σ}
     by_cases empty : (place.canonical st.canon).isEmpty = true
     · rw [ite_eq_left empty] at under
       obtain rfl := Option.some.inj under
-      exact ⟨ty, _, ty, spot, ledFrom_self _ _ _⟩
+      exact ⟨ty, _, ty, spot.resolve_right plain, ledFrom_self _ _ _⟩
     · rw [ite_eq_right empty, typed] at under
       obtain ⟨p1, at_, agrees⟩ := covers.2.2.2.1 (root, old) mem
       rw [show a.place root = some p1 from at_] at hp
@@ -508,7 +538,7 @@ theorem write_led {st : State σ} (wf : st.WellFormed = true) {a : ArrivalAt σ}
         case isFalse => cases eq
         case isTrue =>
           obtain rfl := Option.some.inj eq
-          refine ⟨t, _, ty, spot, q, rfl, ?_⟩
+          refine ⟨t, _, ty, spot.resolve_right plain, q, rfl, ?_⟩
           rw [tagsAt_owned (ownedAt_some (agrees.1.trans content))]
           exact leads_of_walk _ u ty t q walk
   | some d =>
@@ -538,7 +568,8 @@ theorem write_led {st : State σ} (wf : st.WellFormed = true) {a : ArrivalAt σ}
       exact (Option.any_eq_true _ _).1 valid
     have writes : d.writes ≠ [] := by
       intro none_
-      unfold attributedWrite at attributed
+      replace attributed := attributed_row attributed
+      unfold attributedRow at attributed
       rw [formal] at attributed
       dsimp only at attributed
       rw [captured, hv] at attributed
@@ -547,7 +578,9 @@ theorem write_led {st : State σ} (wf : st.WellFormed = true) {a : ArrivalAt σ}
       y mem
     rcases spot with one | one
     · exact ⟨el, y.1, y.2, one, led⟩
-    · exact absurd (word one.beside) writes
+    · exact ((word one.beside).resolve_left writes |> fun constant => plain (by
+        rw [(covers_iff.1 (ledFrom_covers led)).1]
+        exact constant)).elim
 
 end HeldReferences
 end DescribeProof

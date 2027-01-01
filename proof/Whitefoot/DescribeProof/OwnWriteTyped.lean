@@ -615,7 +615,7 @@ theorem direct_typed {σ : StateSetting} {st : State σ} {a a1 : ArrivalAt σ}
 theorem through_typed {σ : StateSetting} {st : State σ} {a a1 : ArrivalAt σ}
     (laws : StateLaws σ) (wf : st.WellFormed = true) {v : SValuation} (cover : CoversUnder σ st a v)
     (rooted : st.formalsRooted = true) {ref x ver : String} {path : SPath} {p : Place} {g : Held} {t : RefTarget}
-    (goes : throughPlace σ st v a.store ref t path = some p)
+    (goes : throughPlace σ st v a.store ref t path = some p) (plain : p.root.isConstant = false)
     (known : (Act.through ref path (.value x) ver : Act σ).WritesTyped st)
     (content : some g = contentIn (evalAll σ v st) (st.canon x)) (value : ValueTyped st v x)
     (owned : ∃ w, g = .owned w) (storage : TargetStorage st a v ref t.root) (regions : TargetRegions st a t.root)
@@ -628,7 +628,7 @@ theorem through_typed {σ : StateSetting} {st : State σ} {a a1 : ArrivalAt σ}
   obtain ⟨there, leads, captured⟩ := storage c rty hc hrty
   obtain ⟨z, hz, q2, tq, eqp, way2, pathed, _, got, _⟩ := selected_led laws sel there
   have present : (ownedAt a.store p).isSome = true := by rw [got]; rfl
-  obtain ⟨u, hu, q1, eqz, way1⟩ := leads z hz
+  obtain ⟨u, hu, q1, eqz, way1⟩ := leads z hz (by rw [eqp] at plain; exact plain)
   have eqp : p = u.1.below (q1 ++ q2) := by
     rw [eqp, eqz]
     simp only [Place.below, List.append_assoc]
@@ -754,7 +754,8 @@ theorem change_typed (K : RowFacts R w permits src env start received m prior s 
   | write root path wk ver =>
     obtain ⟨own, whole, value⟩ := stands
     have none_ := unreferred wf sep own
-    refine write_typed K outside on placed hv cover rfl at_ rfl put (by simp only [attributedWrite, none_]) entry place
+    refine write_typed K outside on placed hv cover rfl at_ rfl put
+      (attributed_own (Root.plain_of (K.reach.writtenPlain _ st a held on v hv cover p h at_)) none_) entry place
       fun old mem hold => ?_
     exact direct_typed laws wf cover none_ known at_ whole value put place old mem hold
   | through ref path wk ver =>
@@ -772,7 +773,8 @@ theorem change_typed (K : RowFacts R w permits src env start received m prior s 
       obtain ⟨content, some_⟩ := gives
       obtain ⟨g, rfl⟩ := Option.isSome_iff_exists.1 some_
       have owned := K.reach.owned ref path (.value x) ver st a held on v hv cover _ g at_'
-      refine through_typed laws wf cover rooted goes known content (value x rfl) owned
+      refine through_typed laws wf cover rooted goes
+        (Root.plain_of (K.reach.writtenPlain _ st a held on v hv cover p _ at_')) known content (value x rfl) owned
         (led s f ready ref path (.value x) ver st a held on v hv cover valid resolves t only)
         ?_ put entry place old mem hold
       intro old' mem' d hd ty hty

@@ -35,13 +35,13 @@ theorem aliveWith_reached (laws : StateLaws σ) {st : State σ} {v : SValuation}
     {tr out : String → Prop} (al : AliveWith σ st v a A tr) (move : ∀ x, tr x → out x) :
     AliveWith σ st v a (Reached σ a.store A) out := by
   refine ⟨aligned_reached laws al.aligned, ?_, ?_, ?_, fun r ver p mem at_ valid => move _ (al.held r ver p mem at_ valid),
-    al.refers, al.clean, al.plain, al.own, al.apart, al.filled⟩
+    al.refers, al.clean, al.plain, al.own, al.apart, al.filled, reached_constants al.constants⟩
   · rintro x tx ⟨u, tu, one, way⟩
     obtain ⟨y, mem, over⟩ := al.inside u tu one
     exact ⟨y, mem, covers_through over (ledFrom_covers way)⟩
   · intro r ver p ty mem formal at_ typed
     obtain ⟨empty, spot⟩ := al.root r ver p ty mem formal at_ typed
-    exact ⟨empty, reached_mem spot⟩
+    exact ⟨empty, spot.imp reached_mem id⟩
   · intro r ver d p h ty mem formal entered at_ valid captured typed x hx
     obtain ⟨spot, word⟩ := al.passed r ver d p h ty mem formal entered at_ valid captured typed x hx
     exact ⟨placed_same spot, fun w => word ((placed_led spot (ledFrom_self a.store x.1 x.2)).2 w)⟩

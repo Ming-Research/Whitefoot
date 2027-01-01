@@ -263,6 +263,8 @@ theorem attributed_at {a b : ArrivalAt σ} {r : String} {d : FormalReads} (hd : 
     (entry : b.entry = a.entry) (content : captureContents b.store c = captureContents a.store c) (p : Place) (k : Bool) :
     attributedWrite S b r p k = attributedWrite S a r p k := by
   unfold attributedWrite
+  refine congrArg (!p.root.isConstant && ·) ?_
+  unfold attributedRow
   rw [hd]
   dsimp only
   rw [capA, capB]
@@ -957,13 +959,14 @@ theorem attributed_through (K : RowFacts R w permits src env start received m pr
     (at_ : WrittenAt st v a p c (.through ref path wk ver)) {r : String}
     (into : WritesInto st v r (Act.through ref path wk ver)) {store : Store} (put : a.store.put p c = some store) :
     attributedWrite st a r p true = true := by
+  have plain := Root.plain_of (K.reach.writtenPlain _ st a held on v hv cover p c at_)
   letI := R.bodyTypes src
   have laws := K.premises.laws
   have rooted : st.formalsRooted = true := formed_rooted formed rfl
   obtain ⟨u, p0, mem, hver, _, _⟩ := written_root laws wf cover formed at_ into put
   cases hd : st.formal? r with
   | none =>
-    simp only [attributedWrite, hd]
+    exact attributed_own plain hd
   | some d =>
     obtain ⟨⟨t, only, goes⟩, _⟩ := at_
     obtain ⟨t', only', eq⟩ := into
@@ -975,7 +978,7 @@ theorem attributed_through (K : RowFacts R w permits src env start received m pr
       rw [only]
       exact List.mem_singleton.2 rfl
     obtain ⟨listed, selected⟩ := List.mem_filter.1 among
-    obtain ⟨y, hy, writes, param, steps, l, x, X, res, sel, plain, stands, variants, fits, z, hz, under⟩ :=
+    obtain ⟨y, hy, writes, param, steps, l, x, X, res, sel, straight, stands, variants, fits, z, hz, under⟩ :=
       K.reach.reached ref path wk ver st a held on v hv cover t listed selected d hd p goes
     obtain ⟨ty, _, _, h, x', hty, F, _, _⟩ := formal_at K on cover rooted mem hd (t := a.store) fun _ _ => rfl
     rw [F.root] at sel
@@ -983,8 +986,8 @@ theorem attributed_through (K : RowFacts R w permits src env start received m pr
     obtain ⟨e, k, us, entry, res', sh, vals⟩ := OwnEntry.written_entry K.node.eff2 K.node.bound hy writes param
       steps res (w.callVal m f) (K.node.projection y hy _ param)
     have direct := (ViewsProof.stepwise_at steps res).2.1
-    refine OwnEntry.written_attributed (k := k) F.listed F.read entry res' sh vals hd F.held hver hty F.mode F.typed F.sel stands
-      variants fits ?_ plain hz under fun e' l' ne above => ?_
+    refine attributed_intro plain (OwnEntry.written_attributed (k := k) F.listed F.read entry res' sh vals hd F.held hver hty F.mode F.typed F.sel stands
+      variants fits ?_ straight hz under fun e' l' ne above => ?_)
     · exact CallProof.deref_of.1 direct
     · obtain ⟨more, eq⟩ : ∃ more, p = e'.below (l' ++ more) := by
         obtain ⟨hr, more, hp⟩ := covers_iff.1 above

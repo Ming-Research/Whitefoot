@@ -46,7 +46,7 @@ theorem entry_tables {sig : EntrySig σ} {v : SValuation} {a : ArrivalAt σ}
     obtain ⟨⟨⟨⟨mode, rfl⟩, _⟩, _⟩, _⟩ := captured
     obtain ⟨u, led, shape, slots⟩ := ranges r tx q _ es ks el param at_ held refers
     refine ⟨⟨rfl, initial.2.1 ▸ place, "&" ++ r, es, ks, ?_, ?_, shape⟩,
-      u, slots, fun x t hx => ⟨?_, aligned_led laws T a.store _ _ _ _ hx.2 led⟩⟩
+      u, slots, fun x t hx => ⟨?_, aligned_led laws T a.store _ _ _ _ hx.2.1 led⟩⟩
     · change (entryRoots σ sig).projectionOf (referentName r) = _
       unfold State.projectionOf
       rw [(entry_formal ha.1 param).2]
@@ -55,7 +55,7 @@ theorem entry_tables {sig : EntrySig σ} {v : SValuation} {a : ArrivalAt σ}
     · have node : (⟨entryVerName r, .ver (.value ("&" ++ r)), tx⟩ : SNode σ) ∈ (entryRoots σ sig).nodes :=
         entryRoots_node_of ha.1 param (by simp [paramNodes, refers])
       exact (node_content (entryRoots_wellFormed laws ha.1) v node).symm.trans value
-    · refine component_wordlike laws (T := T) (A := EntryPlaces σ sig a v T) (fun _ _ one => one.2)
+    · refine component_wordlike laws (T := T) (A := EntryPlaces σ sig a v T) (fun _ _ one => one.2.1)
         led ?_ x t ⟨x, t, hx, ledFrom_self _ _ _⟩
       intro tag path el step
       obtain ⟨k, rfl⟩ := slots tag path el step
@@ -75,7 +75,7 @@ theorem entry_tables {sig : EntrySig σ} {v : SValuation} {a : ArrivalAt σ}
       exact ht
   intro x tx p base es ks ty mem place held ref
   obtain ⟨u, baseLed, _, slots⟩ := ranges x tx p base es ks ty mem place held ref
-  refine component_wordlike laws (T := T) (fun _ _ one => one.2) baseLed ?_
+  refine component_wordlike laws (T := T) (fun _ _ one => one.2.1) baseLed ?_
   intro tag path el step
   obtain ⟨k, rfl⟩ := slots tag path el step
   rfl

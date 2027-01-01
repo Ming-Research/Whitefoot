@@ -2579,6 +2579,7 @@ public import Whitefoot.DescribeProof.HeldReferences.ArgumentsHeld
 public import Whitefoot.DescribeProof.HeldReferences.Returns
 public import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
 public import Whitefoot.DescribeProof.HeldReferences.CallTakes
+public import Whitefoot.DescribeProof.HeldReferences.Constant
 public import Whitefoot.DescribeProof.HeldReferences.Consumed
 public import Whitefoot.DescribeProof.HeldReferences.ConsumedRows
 public import Whitefoot.DescribeProof.HeldReferences.WritePaths

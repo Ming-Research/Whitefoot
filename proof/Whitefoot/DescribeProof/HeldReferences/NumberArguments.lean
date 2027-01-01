@@ -34,11 +34,12 @@ theorem number_written_argument {v : SValuation} {a b : ArrivalAt σ}
     (formed : info.formedIn S = true) (back : CallReturned σ S info v a b params result)
     (mem : (ref, row) ∈ callWrites σ info S.canon)
     (tracked : TracksEither S v a.store A ref) (content : contentIn (evalAll σ v S) ref = some arg)
-    (typed : S.tyOf ref = some t) (refers : σ.referent t = some ty) (known : S.placesKnown ref = true) :
+    (typed : S.tyOf ref = some t) (refers : σ.referent t = some ty) (known : S.placesKnown ref = true)
+    (canon : S.canon ref = ref) :
     ∃ tg qs, (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [tg] ∧
       Settled σ S v a.store A tg arg ty ∧ rowPlaces σ S v a.store ref tg row = some qs ∧
       ∀ d ∈ qs, ∀ x ∈ arg.typedPlaces ty, A x.1 x.2 := by
-  refine written_argument back mem (tracked.ordinary ?_) content typed refers known
+  refine written_argument back mem (tracked.ordinary ?_) content typed refers known canon
   intro tg one
   exact call_writable formed mem (List.mem_filter.mp (show tg ∈
     (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) by
@@ -108,6 +109,7 @@ theorem number_call_arguments (know : FormalsApart.RunsKnown R src) (accepts : R
   refine ⟨A, al, ?_⟩
   intro ref row h t ty mem source content typed refers known
   refine number_written_argument (call_transfer accepts know.reads into state).2.2 back mem (tracked ref ?_) content typed refers known
+    (canon_of_has (call_continues know accepts into state).2.2.1 (has_of_tyOf typed))
   rcases source with held | made | ⟨before, act, since, eq, gives, old, new, operands, spare⟩
   · exact .inl held
   · exact .inr (.inl made)

@@ -247,7 +247,7 @@ theorem typed_step (laws : StateLaws σ)
   obtain ⟨lasts', was'⟩ := typed_supply wf cover lasts was fresh
   have cv := coversUnder_supply batch fresh cover
   cases act with
-  | constant => exact False.elim coded
+  | constant => exact typed_constant laws wf formed lasts' was' taken output
   | write => exact write_typed laws wf (params cv) formed coded kept cv lasts' was' taken output
   | through => exact through_typed laws wf formed coded cv lasts' was' taken output
   | declare => exact typed_declare laws wf formed coded kept cv lasts' was' taken output coverT

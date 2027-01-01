@@ -150,8 +150,8 @@ theorem other_admitted (laws : StateLaws σ) (formed : info.formedIn st = true) 
       cases ws : written.writes with
       | cons => rfl
       | nil =>
-        have auth := ret.attributed e he target ps chosen places p hp
-        unfold attributedWrite at auth
+        have auth := attributed_row (ret.attributed e he target ps chosen places p hp)
+        unfold attributedRow at auth
         simp [kind, actual written kind, ver, parts.verTy, ws] at auth
     refine admits_iff.mpr ⟨z, below_of_place place, (target.root, written, held'), ?_, ne, writes, y, hy,
       covers_trans above cov⟩

@@ -218,7 +218,7 @@ theorem written_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ
     (vs : VariantsHeld tc val a.store x ts) (fits : FitsAlong tc val a.store (Shaped tc) x ts) (nd : .deref ∉ ts)
     (nm : ∀ m, StepR.measure m ∉ ts) {e z : Place} (he : e ∈ X.places) (hc : e.covers z = true)
     (above : ∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt a.store c).isSome = true) :
-    attributedWrite S a root z true = true := by
+    attributedRow S a root z true = true := by
   obtain ⟨row, mem, goes, whole, measured⟩ := listed.counted _ val read c _ entry res
   have plain : row.measured = false := by
     cases hm : row.measured with

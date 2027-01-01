@@ -373,8 +373,9 @@ theorem settled_summary (laws : StateLaws σ) (A : Arrived E I h) (formed : h.fo
   rw [← SavedPaths.indexPath_named] at same
   refine ⟨good, old.places, ?_, ?_, ?_, fixed⟩
   · intro x mem word
-    obtain ⟨d, formal, writes⟩ := old.word x mem word
-    refine ⟨d, ?_, writes⟩
+    rcases old.word x mem word with ⟨d, formal, writes⟩ | constant
+    case inr => exact .inr constant
+    refine .inl ⟨d, ?_, writes⟩
     change (headerSummaries E h).formal? l.root = some d
     rw [root, JoinCovered.formal_same A.wI wf (made.rooted.known.trans A.known.symm)]
     exact formal

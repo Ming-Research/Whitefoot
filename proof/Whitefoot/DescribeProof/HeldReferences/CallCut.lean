@@ -226,7 +226,7 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
         (formalValid T a t.root = true ∧ T.passedKept t.root = true) ∨
         WholeCopy T a d t g ty ∨
         CaptureHolder T v a d) →
-      (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces T a t.root,
+      (∀ x ∈ g.typedPlaces ty, x.1.root.isConstant = false → ∃ u ∈ rootPlaces T a t.root,
         LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2) ∧
       ∀ d c base, T.formal? t.root = some d → a.capture d = some c →
         (T.rootVer t.root).bind T.tyOf = some base → ReferentThere (R.setting src) a.store base c) := by
@@ -371,7 +371,7 @@ theorem ProjectedPaths.at_arguments {R : Reader} {src : SourceProgram} {env : En
       | .field _ :: _ | .payload _ _ :: _ => False
       | _ => True)
     {base : (R.setting src).Ty} (type : ((S.applyAll pre).rootVer t.root).bind (S.applyAll pre).tyOf = some base) :
-    (∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces (S.applyAll pre) a t.root,
+    (∀ x ∈ g.typedPlaces ty, x.1.root.isConstant = false → ∃ y ∈ rootPlaces (S.applyAll pre) a t.root,
       LedFrom (R.setting src) a.store y.1 y.2 x.1 x.2) ∧
     ReferentThere (R.setting src) a.store base c := by
   obtain ⟨formed, listed⟩ := CallWriteApart.call_formed h.accepts h.reads at_.into at_.state

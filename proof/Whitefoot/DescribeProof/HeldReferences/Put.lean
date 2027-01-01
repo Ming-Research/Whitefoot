@@ -201,7 +201,8 @@ theorem aliveWith_put (laws : StateLaws σ) {S T : State σ} (wS : S.WellFormed 
   have carried : CarriedWith σ S u a A T w b (Spared p A) (fun h => h.endedBy (k.event p) = false) before after :=
     ⟨wT, sub, keeps, entry, move, fun h kept => ordinary.placed h (spares_of_event gone kept)⟩
   have spot : ∀ x ty, x.path = [] → A x ty → Spared p A x ty := fun x ty empty one => ⟨one, root_covered empty⟩
-  refine aliveWith_next wS cover empty al carried (spared_aligned al.aligned put) ?_ ?_ ?_ ?_ ?_
+  refine aliveWith_next wS cover empty al carried (spared_aligned al.aligned put) (fun x tx one => al.constants x tx one.1)
+    ?_ ?_ ?_ ?_ ?_
   · intro x tx one
     obtain ⟨z, mem, over⟩ := al.inside x tx one.1
     exact ⟨z, cover_kept wS wT sub keeps (fun r ver root => .inr ⟨stay r ver root, formals r, by rw [places]⟩) mem, over⟩
@@ -232,7 +233,7 @@ theorem aliveWith_put (laws : StateLaws σ) {S T : State σ} (wS : S.WellFormed 
         rw [formals r] at formal
         rw [places] at at_
         obtain ⟨empty, one⟩ := al.root r old q ty root formal at_ (typed.trans typed')
-        exact ⟨empty, spot q ty empty one⟩
+        exact ⟨empty, one.imp (spot q ty empty) id⟩
       · intro _ q _ _
         by_cases isRef : ∃ t, T.tyOf ver = some t ∧ (σ.referent t).isSome = true ∧ T.placesKnown ver = true
         · obtain ⟨t, ht, ref, known⟩ := isRef

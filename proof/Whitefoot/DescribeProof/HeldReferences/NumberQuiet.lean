@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.HeldReferences.Constant
 public import Whitefoot.DescribeProof.HeldReferences.NumberRuns
 public import Whitefoot.DescribeProof.HeldReferences.NumberEdge
 public import Whitefoot.DescribeProof.HeldReferences.NumberWrites
@@ -208,6 +209,15 @@ theorem number_leave (laws : StateLaws σ) {root : String} : NumberAct S (.leave
     (perform_addsWF laws (wellFormed_iff.mp wf) _ formed).2.wellFormed
   exact ⟨B, next, fun _ eq => nomatch eq⟩
 
+theorem grow_numbers : GrowMove (σ := σ) TracksEither := by
+  intro S T u w s A x wf well sub formals keeps took place stay has was
+  exact was.extend wf well sub formals keeps took (fun r _ => congrFun place r) has
+    (fun _ _ _ _ _ _ _ here typed => grow_types wf well sub stay here typed)
+
+theorem number_constant (laws : StateLaws σ) {name k : String} : NumberAct S (.constant name k) := by
+  intro made wf formed coded kept u w a b A cover al tracked there taken output after
+  exact ⟨A, aliveWith_constant Inactive.either grow_numbers laws wf formed cover al taken output after,
+    fun _ eq => nomatch eq⟩
 
 theorem write_numbers (laws : StateLaws σ) : WriteRules (σ := σ) TracksEither := by
   have rules := opening_numbers laws

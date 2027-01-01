@@ -310,7 +310,7 @@ theorem typed_at_arguments (h : DescribePremises w permits src env start receive
     (frames : FramesAgree) (reach : ParametersReachStorage) (ready : Ready made s g)
     (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
     (well : (st.applyAll before).WellFormed = true)
-    {v : SValuation} (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v)
+    {v : SValuation} (hv : args v) (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v)
     {finish : Store}
     (taken : ReplayedWrites (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 finish)
     (separate : let ws := callPlaces (R.setting src) (st.applyAll before) info v a1.store
@@ -322,7 +322,7 @@ theorem typed_at_arguments (h : DescribePremises w permits src env start receive
     (source : ∀ z ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
       ∃ c rty, (∃ p ∈ heldPlaces c, p.covers z.2 = true) ∧ ReferentThere (R.setting src) a1.store rty c ∧
         (∀ y ∈ c.typedPlaces rty, Part a1.store a2.store y) ∧
-        (∀ y ∈ c.typedPlaces rty, ∃ u ∈ rootPlaces (st.applyAll before) a1 z.1, ∃ q, y.1 = u.1.below q ∧
+        (∀ y ∈ c.typedPlaces rty, y.1.root.isConstant = false → ∃ u ∈ rootPlaces (st.applyAll before) a1 z.1, ∃ q, y.1 = u.1.below q ∧
           TypeLeads (R.setting src) (tagsAt a1.store u.1) u.2 q y.2) ∧
         ∀ d c ty, (st.applyAll before).formal? z.1 = some d → a1.capture d = some c →
           ((st.applyAll before).rootVer z.1).bind (st.applyAll before).tyOf = some ty →
@@ -343,7 +343,9 @@ theorem typed_at_arguments (h : DescribePremises w permits src env start receive
     apart (fun z hz => ?_) fun z hz d c ty hd cap hty => ?_
   · obtain ⟨c, rty, ⟨p, hp, over⟩, there, parts, leads, _⟩ := source z hz
     obtain ⟨el, mem⟩ := (named_typed there).1 p hp
-    exact ⟨(p, el), over, parts _ mem, leads _ mem⟩
+    refine ⟨(p, el), over, parts _ mem, leads _ mem ?_⟩
+    exact (congrArg Root.isConstant (covers_iff.1 over).1).symm.trans (Root.plain_of
+      (K.reach.calledPlain q before info after st a1 args at_.into at_.state on v hv cov z hz))
   · obtain ⟨_, _, _, _, _, _, captured⟩ := source z hz
     refine ⟨captured d c ty hd cap hty, ?_⟩
     obtain ⟨ver, hold, tyVer⟩ := Option.bind_eq_some_iff.1 hty
@@ -361,7 +363,7 @@ theorem typed_at_call (h : DescribePremises w permits src env start received) (c
     (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
     (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
     (well : (st.applyAll before).WellFormed = true)
-    {v : SValuation} (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v)
+    {v : SValuation} (hv : args v) (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v)
     (taken : TakenAfter R src (m :: prior) s made earlier g store events ctl
       (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 params atEnd)
     (separate : let ws := callPlaces (R.setting src) (st.applyAll before) info v a1.store
@@ -373,13 +375,13 @@ theorem typed_at_call (h : DescribePremises w permits src env start received) (c
     (source : ∀ z ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
       ∃ c rty, (∃ p ∈ heldPlaces c, p.covers z.2 = true) ∧ ReferentThere (R.setting src) a1.store rty c ∧
         (∀ y ∈ c.typedPlaces rty, Part a1.store a2.store y) ∧
-        (∀ y ∈ c.typedPlaces rty, ∃ u ∈ rootPlaces (st.applyAll before) a1 z.1, ∃ q, y.1 = u.1.below q ∧
+        (∀ y ∈ c.typedPlaces rty, y.1.root.isConstant = false → ∃ u ∈ rootPlaces (st.applyAll before) a1 z.1, ∃ q, y.1 = u.1.below q ∧
           TypeLeads (R.setting src) (tagsAt a1.store u.1) u.2 q y.2) ∧
         ∀ d c ty, (st.applyAll before).formal? z.1 = some d → a1.capture d = some c →
           ((st.applyAll before).rootVer z.1).bind (st.applyAll before).tyOf = some ty →
           ReferentThere (R.setting src) a1.store ty c) :
     StoreTyped (R.setting src) (st.applyAll before) a2 :=
-  typed_at_arguments h covered free (soFar_before so row.before) frames reach row.ready at_ well cov
+  typed_at_arguments h covered free (soFar_before so row.before) frames reach row.ready at_ well hv cov
     taken.toReplayedWrites separate apart lookups source
 
 /-- Type the replay from the argument prefix and the surviving typed
@@ -415,7 +417,7 @@ theorem replay_typed {finish : Store} (h : DescribePremises w permits src env st
   have source : ∀ z ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
       ∃ c rty, (∃ p ∈ heldPlaces c, p.covers z.2 = true) ∧ ReferentThere (R.setting src) a1.store rty c ∧
         (∀ y ∈ c.typedPlaces rty, Part a1.store a2.store y) ∧
-        (∀ y ∈ c.typedPlaces rty, ∃ u ∈ rootPlaces (st.applyAll before) a1 z.1, ∃ q, y.1 = u.1.below q ∧
+        (∀ y ∈ c.typedPlaces rty, y.1.root.isConstant = false → ∃ u ∈ rootPlaces (st.applyAll before) a1 z.1, ∃ q, y.1 = u.1.below q ∧
           TypeLeads (R.setting src) (tagsAt a1.store u.1) u.2 q y.2) ∧
         ∀ d c ty, (st.applyAll before).formal? z.1 = some d → a1.capture d = some c →
           ((st.applyAll before).rootVer z.1).bind (st.applyAll before).tyOf = some ty →
@@ -464,7 +466,7 @@ theorem replay_typed {finish : Store} (h : DescribePremises w permits src env st
       obtain ⟨_, _, mapped⟩ := Option.bind_eq_some_iff.mp places
       obtain ⟨_, _, physical⟩ := Extend.mapM_mem _ mapped z among
       exact FollowsProof.physical_held physical
-  exact typed_at_arguments h covered free so frames reach ready at_ well cov taken separate apart lookups source
+  exact typed_at_arguments h covered free so frames reach ready at_ well hv cov taken separate apart lookups source
 
 /-- Any candidate for this body return holds typed observations. Only the
 physical comparison is required, so typing can complete the place check. -/

@@ -1943,7 +1943,7 @@ theorem declare_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State 
     (hact : ActTaken σ st v a a' (.declare x root y ver)) :
     ∃ w, CoversUnder σ (st.perform (.declare x root y ver)) a' w ∧ ActOutput st (.declare x root y ver) v w := by
   have hw' := ((hx σ (fun _ _ => false) laws).2.1 st _ hw hform).2
-  obtain ⟨p, hp, hput, hent, htook, hplace, hconst, hfresh, htyped, _⟩ := hact
+  obtain ⟨p, hp, hput, hent, htook, hplace, ⟨_, hconst⟩, hfresh, htyped, _⟩ := hact
   have hform' : (st.fresh ver && st.placementFresh root && st.readsVal y) = true := hform
   simp only [Bool.and_eq_true] at hform'
   obtain ⟨⟨hver, hpl⟩, hy⟩ := hform'
@@ -2213,7 +2213,7 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
     ∃ w, CoversUnder σ (st.perform (.atomic root ver ty site)) a' w ∧
       ActOutput st (.atomic root ver ty site) v w := by
   have hw' := ((hx σ (fun _ _ => false) laws).2.1 st _ hw hform).2
-  obtain ⟨p, ⟨hp, _, happart⟩, hcontent, hent, htook, hplace, hstore, hconst, htaken, htyped, hhold, _⟩ := hact
+  obtain ⟨p, ⟨hp, _, happart⟩, hcontent, hent, htook, hplace, hstore, ⟨_, hconst⟩, htaken, htyped, hhold, _⟩ := hact
   have hform' : (st.fresh ver && st.placementFresh root && !st.has (versionReadName ver []) &&
       (st.aliases.lookup (versionReadName ver [])).isNone &&
       (σ.carries ty).all fun c => (State.atomicInvariant? σ ty (versionReadName ver []) c).isSome) = true := hform

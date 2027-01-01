@@ -134,14 +134,15 @@ theorem restoreWith {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A : Pl
       a.place r = some p → σ.refValid a.history p.root = true → σ.refValid b.history p.root = true →
       contentIn (evalAll σ v S) ver = some g → ∀ x ∈ heldPlaces g, TagsAbove a.store b.store x) :
     AliveWith σ S v b (UnchangedAbove a.store b.store A) out := by
-  refine ⟨aligned_return al.aligned, ?_, ?_, ?_, ?_, al.refers, al.clean, al.plain, al.own, ?_, al.filled⟩
+  refine ⟨aligned_return al.aligned, ?_, ?_, ?_, ?_, al.refers, al.clean, al.plain, al.own, ?_, al.filled,
+    fun x tx one => al.constants x tx one.1⟩
   · intro x tx hx
     obtain ⟨y, mem, above⟩ := al.inside x tx hx.1
     exact ⟨y, (cover_places place).2 mem, above⟩
   · intro r ver p ty mem own at_ typed
     rw [place] at at_
     obtain ⟨whole, spot⟩ := al.root r ver p ty mem own at_ typed
-    exact ⟨whole, spot, fun _ over ne => False.elim (ne (root_covered whole over))⟩
+    exact ⟨whole, spot.imp (fun spot => ⟨spot, fun _ over ne => False.elim (ne (root_covered whole over))⟩) id⟩
   · intro r ver d p g t mem hd entered at_ valid capture typed x hx
     rw [place] at at_
     unfold ArrivalAt.capture at capture
@@ -273,7 +274,7 @@ theorem aliveWith_call (laws : StateLaws σ) {S : State σ} {info : CallInfo σ}
     rcases call_root_version laws wf formed mem with old | ⟨_, _, y, root, ty⟩
     · exact ⟨x, old, (tyOf_cases wf well sub (.inl (has_of_isVer (wf_rootVer wf _ old)))).symm⟩
     exact ⟨y, mem_of_lookup _ root, ty.symm⟩
-  refine ⟨al.aligned, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨al.aligned, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, al.constants⟩
   · intro x tx hx
     obtain ⟨y, mem, over⟩ := al.inside x tx hx
     refine ⟨y, cover_kept wf well sub inputs ?_ mem, over⟩
@@ -370,6 +371,17 @@ theorem aliveNumbers_call (laws : StateLaws σ) {S : State σ} {info : CallInfo 
     exact TracksEither.extend track wf well sub formal inputs took (fun r _ => congrFun place r) has
       (fun tg _ _ _ _ k t => forward tg.root k t)
 
+/-- The places a settled reference refers to are under one store root. -/
+theorem Settled.one_root {S : State σ} {v : SValuation} {s : Store} {A : Place → σ.Ty → Prop}
+    {tg : RefTarget} {h : Held} {ty : σ.Ty} (settled : Settled σ S v s A tg h ty) {x y : Place}
+    (hx : x ∈ heldPlaces h) (hy : y ∈ heldPlaces h) : x.root = y.root := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, way⟩ := targetAt_open settled.at_ settled.fixed.noLength
+  cases h with
+  | owned _ => cases hx
+  | ref q ks => rw [List.mem_singleton.1 hx, List.mem_singleton.1 hy]
+  | range b es ks =>
+    exact (covers_iff.1 (way.2.each x hx).1).1.trans (covers_iff.1 (way.2.each y hy).1).1.symm
+
 /-- A row attributed to the selected root rules out a read-only
 argument. Keep the type of each argument place, even when the row
 writes only a part of it. An empty row supplies no attribution. -/
@@ -378,7 +390,8 @@ theorem written_argument {S : State σ} {info : CallInfo σ} {v : SValuation}
     {A : Place → σ.Ty → Prop} {ref : String} {row : RowRegion} {arg : Held} {t ty : σ.Ty}
     (back : CallReturned σ S info v a b params result) (mem : (ref, row) ∈ callWrites σ info S.canon)
     (tracked : Tracked σ S v a.store A ref) (content : contentIn (evalAll σ v S) ref = some arg)
-    (typed : S.tyOf ref = some t) (refers : σ.referent t = some ty) (known : S.placesKnown ref = true) :
+    (typed : S.tyOf ref = some t) (refers : σ.referent t = some ty) (known : S.placesKnown ref = true)
+    (canon : S.canon ref = ref) :
     ∃ tg qs, (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [tg] ∧
       Settled σ S v a.store A tg arg ty ∧ rowPlaces σ S v a.store ref tg row = some qs ∧
       ∀ d ∈ qs, ∀ x ∈ arg.typedPlaces ty, A x.1 x.2 := by
@@ -390,7 +403,13 @@ theorem written_argument {S : State σ} {info : CallInfo σ} {v : SValuation}
   rcases settled.places x hx with spot | word
   · exact spot
   have written := (each d hd).1
-  rw [readOnly_attributes (settled.word x hx word.beside)] at written
+  obtain ⟨arg', _, _, _, _, same, _, _, _, _, found, _⟩ := StateProof.CallWrites.rowPlaces_spec places
+  change contentIn (evalAll σ v S) (S.canon ref) = some arg' at same
+  rw [canon, content] at same
+  obtain rfl := Option.some.inj same
+  obtain ⟨q, hq, over⟩ := WaysKept.row_under found hd
+  rw [barred_attributes (settled.word x hx word.beside)
+    ((covers_iff.1 over).1.trans (settled.one_root hq (places_held hx)))] at written
   cases written
 
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
@@ -438,6 +457,7 @@ theorem Ordinary.call_arguments (know : FormalsApart.RunsKnown R src) (accepts :
   refine ⟨A, al, ?_⟩
   intro ref row h t ty mem source content typed refers known
   refine written_argument back mem (tracked ref ?_) content typed refers known
+    (canon_of_has (call_continues know accepts into state).2.2.1 (has_of_tyOf typed))
   rcases source with held | made | ⟨before, act, since, eq, gives, old, new, operands, spare⟩
   · exact .inl held
   · exact .inr (.inl made)

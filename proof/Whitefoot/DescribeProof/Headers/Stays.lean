@@ -40,10 +40,10 @@ theorem act_constants {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {v : S
     obtain ⟨_, _, _, _, _, _, _, _, _, _, ⟨_, _, _, kept⟩, _⟩ := taken
     exact kept
   | declare x root y ver =>
-    obtain ⟨_, _, _, _, _, _, kept, _⟩ := taken
+    obtain ⟨_, _, _, _, _, _, ⟨_, kept⟩, _⟩ := taken
     exact kept
   | atomic root ver ty site =>
-    obtain ⟨_, _, _, _, _, _, _, kept, _⟩ := taken
+    obtain ⟨_, _, _, _, _, _, _, ⟨_, kept⟩, _⟩ := taken
     exact kept
   | branch c truth site => exact same taken.2.2
   | leave root =>

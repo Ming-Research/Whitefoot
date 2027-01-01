@@ -209,7 +209,7 @@ theorem opening_taken (laws : StateLaws σ) {hist : Array Event → σ.History} 
         cases refers
   have entered : ActsTaken σ S [.atomic (referentName binder) (tag "state") sty (tag "atomic")] a a1 prior _ :=
     taken_one fun v _ covers => ⟨[(tag "state", some (.owned w))], (atomic_nodes well.wellFormed entry v typed).1,
-      atomic_taken laws well entry covers rooted (p := p) rfl (away o) same read typed constants
+      atomic_taken laws well entry covers rooted (p := p) rfl rfl (away o) same read typed constants
         (fun c _ _ _ => (alike.root (.constant c) trivial).symm) kept meets⟩
   -- the reference to the whole state
   obtain ⟨last, opened, content⟩ := opened_formed laws well1.wellFormed shape (a := a1) (p := p)

@@ -12,7 +12,8 @@ of types lead to (`Reached`), and that ends no such reference, leaves each such 
 place (`source_kept`).
 
 `Wordlike` is of a place no steps lead to or below: the word of a measure, to which a
-parameter that is only read may refer. A write at a place steps lead to keeps it so.
+parameter that is only read may refer, or a place of a named constant, which no row writes
+[CONST-2]. A write at a place steps lead to keeps it so.
 -/
 
 @[expose] public section
@@ -198,25 +199,46 @@ theorem selected_run {s : Store} {idx : String → Option Int} {b : RunBase} {es
   · rintro ⟨i, rest, z, el, e, rfl, hz, h0, hel, hq, h⟩
     simpa [selectedPlace, hz, h0, hel, guard, derefStep, hq] using h
 
-/-- A descriptor word, read at a word's type, that no steps lead to from a set of places.
+/-- A place no steps lead to from a set of places: a descriptor word, or a place of a
+constant.
 
-- `beside`: no steps lead to the word, so its type has no part they lead to.
+- `beside`: no steps lead to the place or below it.
 - `table`: a word past a storage's first three is in a table of the storage, beside
   whatever steps lead to as well. A key set keeps its keys at such parts, but steps
   lead to the key set. -/
 structure WordBeside (σ : StateSetting) (s : Store) (A : Place → σ.Ty → Prop) (x : Place × σ.Ty) : Prop where
   beside : Wordlike σ s A x.1
   table : ∀ u n, x.1 = u.below [n] → Layout.slots ≤ n → Wordlike σ s A u
-  type : WordType σ x.2
 
 /-- What keeps each place above a word beside a set keeps the word. -/
 theorem WordBeside.map {s t : Store} {A B : Place → σ.Ty → Prop} {x : Place × σ.Ty}
     (keep : ∀ y : Place, y.covers x.1 = true → Wordlike σ s A y → Wordlike σ t B y) (word : WordBeside σ s A x) :
     WordBeside σ t B x :=
   ⟨keep _ (covers_self _) word.beside, fun u n eq le =>
-    keep u (by rw [eq]; exact covers_iff.2 ⟨rfl, List.prefix_append _ _⟩) (word.table u n eq le), word.type⟩
+    keep u (by rw [eq]; exact covers_iff.2 ⟨rfl, List.prefix_append _ _⟩) (word.table u n eq le)⟩
 
-/-- Whether a place, read at a type, is one of a set, or a word no steps lead to. -/
+/-- No place of the set is a constant's. -/
+abbrev OffConstants (A : Place → σ.Ty → Prop) : Prop := ∀ x tx, A x tx → x.root.isConstant = false
+
+theorem constant_wordlike {s : Store} {A : Place → σ.Ty → Prop} (off : OffConstants A) {x : Place}
+    (constant : x.root.isConstant = true) : Wordlike σ s A x := by
+  rintro y ty ⟨u, tu, one, q, rfl, _⟩
+  refine Bool.eq_false_iff.2 fun over => ?_
+  have same : u.root = x.root := (covers_iff.1 over).1
+  rw [← same, off u tu one] at constant
+  cases constant
+
+/-- A place of a constant is beside a set that has none. -/
+theorem constant_beside {s : Store} {A : Place → σ.Ty → Prop} (off : OffConstants A) {x : Place × σ.Ty}
+    (constant : x.1.root.isConstant = true) : WordBeside σ s A x :=
+  ⟨constant_wordlike off constant, fun u n eq _ => constant_wordlike off (by rw [eq] at constant; exact constant)⟩
+
+theorem reached_constants {s : Store} {A : Place → σ.Ty → Prop} (off : OffConstants A) :
+    OffConstants (Reached σ s A) := by
+  rintro x tx ⟨u, tu, one, q, rfl, _⟩
+  exact off u tu one
+
+/-- Whether a place, read at a type, is one of a set, or one beside it. -/
 def Placed (σ : StateSetting) (s : Store) (A : Place → σ.Ty → Prop) (x : Place × σ.Ty) : Prop :=
   A x.1 x.2 ∨ WordBeside σ s A x
 

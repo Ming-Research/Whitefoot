@@ -258,7 +258,7 @@ theorem target_at_host {R : Reader} {w : Witness R} {permits : HostPermits} {src
       (S.tyOf (S.rangeSource t.root x.1).ref).bind (R.setting src).referent = some ty ∧
       captureTyped (R.setting src) ty (sig.ranges.lookup e.name) a1.store p e.held = true ∧
       ReferentThere (R.setting src) a1.store ty e.held ∧
-      (∀ y ∈ e.held.typedPlaces ty, ∃ u ∈ rootPlaces S a1 t.root, ∃ path, y.1 = u.1.below path ∧
+      (∀ y ∈ e.held.typedPlaces ty, y.1.root.isConstant = false → ∃ u ∈ rootPlaces S a1 t.root, ∃ path, y.1 = u.1.below path ∧
         TypeLeads (R.setting src) (tagsAt a1.store u.1) u.2 path y.2) ∧
       ∀ d c τ, S.formal? t.root = some d → a1.capture d = some c →
         (S.rootVer t.root).bind S.tyOf = some τ → ReferentThere (R.setting src) a1.store τ c := by
@@ -359,7 +359,7 @@ theorem typed_after_host {R : Reader} {w : Witness R} {permits : HostPermits} {s
   have reached := newest_reached (soFar_before so row.before).execution
   have pairwise : writes.Pairwise (fun p q => p.overlaps q = false) :=
     WaysKept.host_apart h free reached row
-  refine Returns.typed_at_call h covered free so frames reach row at_ well cov taken
+  refine Returns.typed_at_call h covered free so frames reach row at_ well hv cov taken
     (separate_targets (by rw [order]; exact pairwise)) (fun z hz => PhysicalApart.of_place (apart z hz)) lookups ?_
   rintro ⟨r, z⟩ hz
   obtain ⟨x, hx, t, chosen, rfl, among⟩ := mem_callPlaces.mp hz

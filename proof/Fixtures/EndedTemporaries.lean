@@ -183,8 +183,8 @@ def local_ : Act σ := .declare "k" "k" "w" "k1"
 -- What a call leaves is the call's own [EFF-1].
 #guard !start.edgeAct (.write "x^" [] .effect "x2") && start.edgeAct (.write "x^" [] (.value "z") "x2")
 #guard !start.edgeAct (.through "b" [] .effect "x2")
--- No edge gives a constant a root.
-#guard !start.edgeAct (.constant "c" "LIMIT") && start.edgeAct (.lit "c" (u 0) u64)
+-- An edge can name a constant and can name a literal.
+#guard start.edgeAct (.constant "c" "LIMIT") && start.edgeAct (.lit "c" (u 0) u64)
 -- A parameter's referent has no scope that ends, and no binding has its name.
 #guard !start.edgeAct (.leave "x^") && start.edgeAct (.leave "k")
 #guard !start.edgeAct (.declare "q" "q^" "w" "q1") && start.edgeAct (.declare "q" "q" "w" "q1")

@@ -35,11 +35,6 @@ namespace Kernel
 
 variable {C P : Type}
 
-/-- Whether a root is a named constant's. -/
-def Root.isConstant : Root → Bool
-  | .constant _ => true
-  | _ => false
-
 /-- An object's root is no named constant's. -/
 theorem ObjKind.root_not_constant (k : ObjKind) (o : ObjId) : (k.root o).isConstant = false := by
   cases k <;> rfl

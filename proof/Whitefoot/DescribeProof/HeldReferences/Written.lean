@@ -116,7 +116,7 @@ theorem PutsWith.outside {S : State σ} (wS : S.WellFormed = true) {u : SValuati
     (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} {track : String → Prop} (al : AliveWith σ S u a A track)
     {r old x : String} {ty : σ.Ty} (hr : S.rootVer r = some old) (ht : S.tyOf old = some ty)
     (ref : (σ.referent ty).isSome = true) {p : Place} (under : placeUnder σ S u r [] = some p)
-    (apart : PlaceApart S a r p) (asks : PutsWith S track r [] x) (hasS : S.has (S.canon x) = true)
+    (apart : PlaceApart S a r p) (ordinary : p.root.isConstant = false) (asks : PutsWith S track r [] x) (hasS : S.has (S.canon x) = true)
     {tg : RefTarget} {h : Held} {el : σ.Ty}
     (one : (S.targetsOf S.nodes.length (S.canon x)).filter (RefTarget.selected u (evalAll σ u S)) = [tg])
     (hit : targetAt σ S u a.store tg h el = true) :
@@ -150,7 +150,7 @@ theorem PutsWith.outside {S : State σ} (wS : S.WellFormed = true) {u : SValuati
       exact apart_roots empty (by simpa [ne, at'] using one)
     | some d =>
       exact (al.apart r old ty tg.root ver' p p' memOld asks.binding ht ref (mem_of_lookup _ hv')
-        (by rw [formal]; rfl) atRoot at').symm
+        (by rw [formal]; rfl) atRoot at' ordinary).symm
   intro z mem
   rw [inside z mem]
   exact rootsApart
@@ -159,12 +159,12 @@ theorem Puts.outside {S : State σ} (wS : S.WellFormed = true) {u : SValuation} 
     (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (al : Alive σ S u a A)
     {r old x : String} {ty : σ.Ty} (hr : S.rootVer r = some old) (ht : S.tyOf old = some ty)
     (ref : (σ.referent ty).isSome = true) {p : Place} (under : placeUnder σ S u r [] = some p)
-    (apart : PlaceApart S a r p) (asks : Puts σ S u a.store A r [] x) (hasS : S.has (S.canon x) = true)
+    (apart : PlaceApart S a r p) (ordinary : p.root.isConstant = false) (asks : Puts σ S u a.store A r [] x) (hasS : S.has (S.canon x) = true)
     {tg : RefTarget} {h : Held} {el : σ.Ty}
     (one : (S.targetsOf S.nodes.length (S.canon x)).filter (RefTarget.selected u (evalAll σ u S)) = [tg])
     (settled : Settled σ S u a.store A tg h el) :
     ∀ z, z ∈ anchors h ∨ z ∈ heldPlaces h → z.root ≠ p.root := by
-  exact PutsWith.outside wS cover al hr ht ref under apart asks hasS one settled.at_
+  exact PutsWith.outside wS cover al hr ht ref under apart ordinary asks hasS one settled.at_
 
 abbrev Tracking (σ : StateSetting) :=
   State σ → SValuation → Store → (Place → σ.Ty → Prop) → String → Prop
@@ -333,7 +333,7 @@ theorem aliveWith_write {tr : Tracking σ} (rules : WriteRules tr) (laws : State
           | none => rw [ref_] at ref; cases ref
           | some el =>
           obtain ⟨tg, one, hit⟩ := rules.source asks.tracked h ty el content typeX ref_ knownX
-          exact PutsWith.outside wS cover al hr ht ref under apart asks hasS one hit
+          exact PutsWith.outside wS cover al hr ht ref under apart (attributed_plain attributed) asks hasS one hit
         have contents : contentIn (evalAll σ w T) v = contentIn (evalAll σ w T) (S.canon x) :=
           content_node wT w node rfl
         have typeXT : T.tyOf (S.canon x) = some ty := by

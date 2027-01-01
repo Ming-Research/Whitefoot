@@ -79,7 +79,8 @@ same constants. The history after it can be another that counts the state's
 references as valid alike. -/
 theorem atomic_taken (laws : StateLaws σ) (well : Extend.WF st)
     (formed : (Act.atomic root ver ty site : Act σ).formedIn st = true) (cover : CoversUnder σ st a v)
-    (rooted : st.formalsRooted = true) {p : Place} (path : p.path = []) (apart : ReferentsApart st a p.root)
+    (rooted : st.formalsRooted = true) {p : Place} (path : p.path = []) (plain : p.root.isConstant = false)
+    (apart : ReferentsApart st a p.root)
     (same : SameStateType st a p ty) {w : Owned}
     (read : a.store.get? p = some (.owned w)) (typed : typedHeld σ (.owned w) ty = true)
     {seen : Store} (constants : ConstantsKept σ.toRelSetting a.entry seen)
@@ -98,7 +99,7 @@ theorem atomic_taken (laws : StateLaws σ) (well : Extend.WF st)
   simp only [Bool.and_eq_true] at checks
   have fresh := (placementFresh_parts checks.1.1.1.2).2.1
   refine ⟨p, ⟨ite_eq_left rfl, apart, .inr rfl⟩, read.trans base.symm, rfl, rfl, fun r ne => ite_eq_right ne, fun _ _ => rfl,
-    fun _ _ _ _ => rfl, nodes, atomic_store laws well.wellFormed after shape fresh rooted cover read typed,
+    ⟨plain, fun _ _ _ _ => rfl⟩, nodes, atomic_store laws well.wellFormed after shape fresh rooted cover read typed,
     atomic_facts laws well.wellFormed after formed v typed constants alike meets, kept, path, same⟩
 
 /-- The reference to the whole state names the place of the state, and carries no
@@ -202,7 +203,7 @@ theorem binding_taken (laws : StateLaws σ) {y x : String} (well : Extend.WF st)
         (typed_kept laws cover rooted (except := fun _ => false) (readsKept_fresh cover free put _) entry place mem rfl)
   rw [← content] at put after
   exact ⟨p, by rw [place]; exact at_, put, entry, took, fun _ _ => by rw [place],
-    DescribeProof.OwnWriteTaken.kept_constants put constant, free, stored, after, path,
+    ⟨constant, DescribeProof.OwnWriteTaken.kept_constants put constant⟩, free, stored, after, path,
     fun _ at_q => Option.some.inj (at_.symm.trans at_q)⟩
 
 end Kernel.FormsProof

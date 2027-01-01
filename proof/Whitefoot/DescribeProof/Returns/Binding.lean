@@ -51,12 +51,13 @@ typed observations even when the continuation has no actual result. -/
 theorem ordinary_writeback (laws : StateLaws σ) (cov : CoversUnder σ st a v)
     (rooted : st.formalsRooted = true) {r : String} {base : Place}
     (ordinary : st.formal? r = none) (here : a.place r = some base)
+    (plain : base.root.isConstant = false)
     (off : ∀ other, r ≠ other → ∀ q, a.place other = some q → base.root ≠ q.root)
     (path : SPath) (kind : WriteKind) (ver : String) :
     WriteBackApart st v a (.write r path kind ver) := by
   intro p found
   have root := ordinary_root ordinary (show v.place r = some base by rw [cov.2.1, here]) found
-  refine ⟨by simp [attributedWrite, ordinary], List.all_eq_true.mpr fun ⟨other, version⟩ mem => ?_⟩
+  refine ⟨attributed_own (by rw [root]; exact plain) ordinary, List.all_eq_true.mpr fun ⟨other, version⟩ mem => ?_⟩
   show (other == r || match st.formal? other with
     | none => (a.place other).all fun q => !q.overlaps p
     | some d => protectedApart st a d version p) = true
@@ -102,7 +103,7 @@ theorem binding_writeback {R : Reader} {w : Witness R} {src : SourceProgram}
     (path : SPath) (kind : WriteKind) (ver : String) :
     WriteBackApart state v atCut (.write r path kind ver) := by
   have here := value_place placed binding
-  refine ordinary_writeback laws cov rooted ordinary here ?_ path kind ver
+  refine ordinary_writeback laws cov rooted ordinary here rfl ?_ path kind ver
   intro other ne q found
   cases ref : referentBinding other with
   | none =>

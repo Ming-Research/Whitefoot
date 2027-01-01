@@ -1042,9 +1042,13 @@ def st' : Cx := st.perform (.constant "x" "N")
 #guard (a.store.get? (pl (State.constRootName "N"))).isNone
 
 /-- The arrival whose store holds `N` at its root's place. -/
-def aN : ArrivalAt cx := arriveCx [(State.constRootName "N", o 8)]
+def placeN : Place := { root := .constant "N", path := [] }
+def aN : ArrivalAt cx :=
+  { arriveCx [] with
+    store := ({} : Store).setRoot placeN.root (some (o 8)), entry := ({} : Store).setRoot placeN.root (some (o 8)),
+    place := fun r => some (if r = State.constRootName "N" then placeN else pl r) }
 
-#guard (aN.store.get? (pl (State.constRootName "N"))).isSome
+#guard (aN.store.get? placeN).isSome
 #guard covers st aN (val aN [])
 #guard covers st' aN (val aN [("K N", u 8)])
 
@@ -1077,7 +1081,7 @@ def spurious := st.addNode (entryVerName (State.constRootName "N")) (.ver .base)
 #guard !again.formedIn spurious
 
 example : ActTaken cx st (other.supply [("K N", some (o 8))]) aN aN (.constant "x" "N") := by
-  refine ⟨rfl, ?_, pl (State.constRootName "N"), u 8, u64, some 8, rfl, rfl, rfl, rfl, rfl, ?_⟩
+  refine ⟨rfl, ?_, placeN, u 8, u64, some 8, ⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, ?_⟩
   · intro node hn _
     change node ∈ ([⟨"x", .val (.read "K N" []), u64⟩,
       ⟨"K N", .ver .base, u64⟩] : List (SNode cx)) at hn
@@ -1094,9 +1098,7 @@ example : ActTaken cx st (other.supply [("K N", some (o 8))]) aN aN (.constant "
     exact ⟨64, false, rfl⟩
 
 example : ¬ ActTaken cx st other aN aN (.constant "x" "N") := by
-  rintro ⟨_, _, p, w, _, _, hp, hw, hb, _⟩
-  change some (pl (State.constRootName "N")) = some p at hp
-  cases hp
+  rintro ⟨_, _, p, w, _, _, ⟨_, rfl⟩, hw, hb, _⟩
   change some (.owned (u 8) : Held) = some (.owned w) at hw
   cases hw
   change some (u 7) = some (u 8) at hb

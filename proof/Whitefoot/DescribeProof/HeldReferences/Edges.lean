@@ -45,7 +45,6 @@ theorem coded_of {S : State σ} {act : Act σ} (h : S.edgeAct act = true)
     | value _ => exact ⟨(fun e => nomatch e), fun e => nomatch e⟩
     | consumed => exact (Bool.false_ne_true h).elim
   | entries => cases entries
-  | constant name c => exact (Bool.false_ne_true h).elim
   | leave root => exact Option.isNone_iff_eq_none.1 h
   | declare x root y ver => exact Option.isNone_iff_eq_none.1 h
   | _ => trivial

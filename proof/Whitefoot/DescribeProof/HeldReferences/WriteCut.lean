@@ -258,11 +258,11 @@ theorem holder_paths {σ : StateSetting} {T : State σ} {u : SValuation} {b : Ar
     (laws : StateLaws σ) (entry : HasEntry T) (cover : CoversUnder σ T b u)
     (al : AliveNumbers T u b A) (was : TypedAt T u b) (target : targetAt σ T u b.store t g ty = true)
     (spots : ∀ x ∈ g.typedPlaces ty, Reached σ b.store A x.1 x.2 ∨
-      (Wordlike σ b.store A x.1 ∧ ReadOnly T t.root))
+      (Wordlike σ b.store A x.1 ∧ Barred T t.root x.1))
     (ordinary : t.entriesLength = false) (rooted : T.formalsRooted = true)
     {d : FormalReads} (formal : T.formal? t.root = some d) (writes : d.writes ≠ [])
     (holder : CaptureHolder T u b d) :
-    (∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
+    (∀ x ∈ g.typedPlaces ty, x.1.root.isConstant = false → ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
     ∀ c base, b.capture d = some c → (T.rootVer t.root).bind T.tyOf = some base →
       ReferentThere σ b.store base c := by
   obtain ⟨p, ver, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open target ordinary
@@ -274,7 +274,7 @@ theorem holder_paths {σ : StateSetting} {T : State σ} {u : SValuation} {b : Ar
     have same : parent.typedPlaces base = c.typedPlaces base := by
       rw [← roots]
       simp [rootPlaces, hr, ht, formal, cap]
-    intro x hx
+    intro x hx plain
     have inside : Inside T t p parent x.1 := by
       cases g with
       | owned _ => cases hx
@@ -285,13 +285,14 @@ theorem holder_paths {σ : StateSetting} {T : State σ} {u : SValuation} {b : Ar
     obtain ⟨z, mem, above⟩ := (inside_iff stand).1 inside
     obtain ⟨el, hz⟩ := types z mem
     refine ⟨(z, el), by rw [roots]; exact hz, ?_⟩
-    rcases spots x hx with reached | ⟨_, other, found, empty⟩
+    rcases spots x hx with reached | ⟨_, ⟨other, found, empty⟩ | constant⟩
     · rw [same] at hz
       rcases placed _ hz with spot | word
       · exact aligned_leads laws al.aligned spot reached above
       · exact False.elim (Bool.eq_false_iff.1 (word _ _ reached) above)
     · obtain rfl := Option.some.inj (formal.symm.trans found)
       exact False.elim (writes empty)
+    · exact absurd constant (Bool.eq_false_iff.1 plain)
   · intro other t' found typed
     obtain rfl := Option.some.inj (cap.symm.trans found)
     obtain rfl := Option.some.inj (stand.typed.symm.trans typed)
@@ -302,7 +303,7 @@ can be recovered before proving occupancy of the complete parent. -/
 def ProjectedPaths {σ : StateSetting} (T : State σ) (u : SValuation) (b : ArrivalAt σ) (t : RefTarget)
     (g : Held) (ty : σ.Ty) : Prop :=
   ∀ d, T.formal? t.root = some d → t.path ≠ [] →
-    (∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
+    (∀ x ∈ g.typedPlaces ty, x.1.root.isConstant = false → ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
     (CaptureHolder T u b d → ∀ c base, b.capture d = some c →
       (T.rootVer t.root).bind T.tyOf = some base → ReferentThere σ b.store base c)
 
@@ -355,7 +356,7 @@ theorem ProjectedPaths.of_whole_write {σ : StateSetting} {T : State σ} {u : SV
     {d : FormalReads} (formal : T.formal? t.root = some d) (child : t.path ≠ [])
     {e : RowEntry} (mem : e ∈ row) (cat : e.cat = .writes) (param : e.path.param = d.parameter)
     (whole : e.path.steps = []) :
-    (∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
+    (∀ x ∈ g.typedPlaces ty, x.1.root.isConstant = false → ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
     ∀ c base, b.capture d = some c → (T.rootVer t.root).bind T.tyOf = some base →
       ReferentThere σ b.store base c := by
   refine ⟨(paths d formal child).1, ?_⟩
@@ -430,7 +431,7 @@ theorem ProjectedPaths.of_selected_write {σ : StateSetting} {T : State σ} {u :
       | .field _ :: _ | .payload _ _ :: _ => False
       | _ => True)
     {base : σ.Ty} (type : (T.rootVer t.root).bind T.tyOf = some base) :
-    (∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
+    (∀ x ∈ g.typedPlaces ty, x.1.root.isConstant = false → ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
     ReferentThere σ b.store base c := by
   obtain ⟨ver, hr, ht⟩ := Option.bind_eq_some_iff.mp type
   obtain ⟨p, original, _, actual, entered⟩ := entry_capture_typed laws cover rooted formal hr ht
@@ -461,7 +462,7 @@ theorem ProjectedPaths.on_edge {t : RefTarget} {g : Held} {ty : (R.setting src).
       | .field _ :: _ | .payload _ _ :: _ => False
       | _ => True)
     {base : (R.setting src).Ty} (type : (S.rootVer t.root).bind S.tyOf = some base) :
-    (∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces S a t.root,
+    (∀ x ∈ g.typedPlaces ty, x.1.root.isConstant = false → ∃ y ∈ rootPlaces S a t.root,
       LedFrom (R.setting src) a.store y.1 y.2 x.1 x.2) ∧
     ReferentThere (R.setting src) a.store base c := by
   obtain ⟨body, selected, values⟩ := edge_selected_values h covered free so filled cuts edge
@@ -493,13 +494,13 @@ theorem paths_from_target {σ : StateSetting} {T : State σ} {u : SValuation} {b
     (laws : StateLaws σ) (entry : HasEntry T) (cover : CoversUnder σ T b u)
     (al : AliveNumbers T u b A) (was : TypedAt T u b) (target : targetAt σ T u b.store t g ty = true)
     (spots : ∀ x ∈ g.typedPlaces ty, Reached σ b.store A x.1 x.2 ∨
-      (Wordlike σ b.store A x.1 ∧ ReadOnly T t.root))
+      (Wordlike σ b.store A x.1 ∧ Barred T t.root x.1))
     (ordinary : t.entriesLength = false) (rooted : T.formalsRooted = true)
     (casesAt : ∀ d, T.formal? t.root = some d → ¬ EmptyCapture b d →
       (d.writes ≠ [] ∧ formalValid T b t.root = true ∧ T.passedKept t.root = true) ∨
       (WholeCopy T b d t g ty ∧ ReferentThere σ b.store ty g) ∨
       (d.writes ≠ [] ∧ CaptureHolder T u b d)) :
-    (∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
+    (∀ x ∈ g.typedPlaces ty, x.1.root.isConstant = false → ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
     ∀ d c base, T.formal? t.root = some d → b.capture d = some c →
       (T.rootVer t.root).bind T.tyOf = some base → ReferentThere σ b.store base c := by
   by_cases formal : T.formal? t.root = none
@@ -509,7 +510,7 @@ theorem paths_from_target {σ : StateSetting} {T : State σ} {u : SValuation} {b
     cases found
   · obtain ⟨d, formal⟩ := Option.ne_none_iff_exists'.mp formal
     suffices localPaths :
-        (∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
+        (∀ x ∈ g.typedPlaces ty, x.1.root.isConstant = false → ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
         ∀ c base, b.capture d = some c → (T.rootVer t.root).bind T.tyOf = some base →
           ReferentThere σ b.store base c by
       refine ⟨localPaths.1, ?_⟩
@@ -549,7 +550,7 @@ theorem edge_write_paths (covered : RunsCovered) (formed : AcceptedCodeFormed)
     ((∀ d, S.formal? t.root = some d → ¬ EmptyCapture a d →
         (formalValid S a t.root = true ∧ S.passedKept t.root = true) ∨ WholeCopy S a d t g ty ∨
         CaptureHolder S v a d) →
-      (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root,
+      (∀ x ∈ g.typedPlaces ty, x.1.root.isConstant = false → ∃ u ∈ rootPlaces S a t.root,
         LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2) ∧
       ∀ d c base, S.formal? t.root = some d → a.capture d = some c →
         (S.rootVer t.root).bind S.tyOf = some base → ReferentThere (R.setting src) a.store base c) := by

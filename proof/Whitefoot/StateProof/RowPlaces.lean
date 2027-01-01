@@ -13,7 +13,7 @@ the other way, for a region that ends where the path does (`Whole`): each place
 the path selects is one the region observes (`seen_covers`, `run_covers`), where
 the write goes at or below it. So the places a state gives the region
 (`RowRegion.places`) cover the write (`row_covers`), which is what a write is
-attributed to a row by (`attributedWrite`).
+attributed to a row by (`attributedRow`).
 
 Nothing is asked of the type of the referent as a whole, since a row may have
 written part of it already: a window the path passes has its shape (`FitsAlong`),
@@ -732,8 +732,8 @@ theorem attributed_of {S : State σ} {a : ArrivalAt σ} {root : String} {d : For
     (hty : (S.rootVer root).bind S.tyOf = some ty) (mem : row ∈ d.writes) (plain : row.measured = false)
     (places : row.places σ (fun x => frozenIndex S a.entry (a.inputs d) d (.name x)) ty h
       (captureContents a.store h) = some ps)
-    (under : ∃ q ∈ ps, q.covers z = true) : attributedWrite S a root z true = true := by
-  unfold attributedWrite
+    (under : ∃ q ∈ ps, q.covers z = true) : attributedRow S a root z true = true := by
+  unfold attributedRow
   simp only [hd, capture, hty]
   refine List.any_eq_true.2 ⟨row, mem, ?_⟩
   rw [plain, ite_eq_left trivial, places]

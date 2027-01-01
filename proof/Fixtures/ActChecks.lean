@@ -429,7 +429,7 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
   | .declare y root x ver =>
     (a.place root).bind fun p =>
       (a.store.put p (contentIn (evalAll σ v st) (st.canon x))).bind fun s =>
-        if freshB st a p && storeTyped σ (st.perform (.declare y root x ver))
+        if !p.root.isConstant && freshB st a p && storeTyped σ (st.perform (.declare y root x ver))
             (changed history a (.declare y root x ver) p (contentIn (evalAll σ v st) (st.canon x)) s) &&
           historyAfter st a (changed history a (.declare y root x ver) p (contentIn (evalAll σ v st) (st.canon x)) s) p
             (contentIn (evalAll σ v st) (st.canon x)) (.write p) && p.path.isEmpty
@@ -596,7 +596,7 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
     · rename_i c
       cases h
       simp only [Bool.and_eq_true] at c
-      exact ⟨p, hp, hs, rfl, rfl, fun _ _ => rfl, kept _ _, freshB_sound c.1.1.1, c.1.1.2, c.1.2,
+      exact ⟨p, hp, hs, rfl, rfl, fun _ _ => rfl, ⟨by simpa using c.1.1.1.1, kept _ _⟩, freshB_sound c.1.1.1.2, c.1.1.2, c.1.2,
         List.isEmpty_iff.1 c.2, fun q at_q => Option.some.inj (hp.symm.trans at_q)⟩
     · cases h
   | branch c truth site =>

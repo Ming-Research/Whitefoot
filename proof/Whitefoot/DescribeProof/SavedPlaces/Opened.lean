@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.SavedPlaces.Written
+public import Whitefoot.DescribeProof.HeldReferences.Constant
 public import Whitefoot.DescribeProof.HeldReferences.Opened
 
 /-!
@@ -165,6 +166,34 @@ theorem atomic_names (laws : StateLaws σ) (root ver : String) (ty : σ.Ty) (sit
     rw [(Prod.mk.inj eq).2, unknown] at now
     cases now
   · exact .inl (opened_roots wf wt op (.inr known) old)
+
+/-- The read of a constant moves no root, so each target keeps its place and its version. -/
+theorem constant_names (laws : StateLaws σ) (name k : String) : NamesAct S (.constant name k) := by
+  intro made wf formed _ _ a b v w cover lasts was taken output after _ typed
+  obtain ⟨A, al, follows⟩ := lasts
+  obtain ⟨same, c⟩ := constant_roots laws wf formed taken
+  subst same
+  obtain ⟨adds, wellT⟩ := perform_addsWF laws (wellFormed_iff.1 wf) _ formed
+  have wt := wellT.wellFormed
+  have took : w.took = v.took := after.1.trans cover.1.symm
+  have place : w.place = v.place := after.2.1.trans cover.2.1.symm
+  have step : ∀ x t g el, S.has x = true → True → targetAt σ S v b.store t g el = true →
+      ReferentThere σ b.store el g → NamedTarget S v b x t g →
+      NamedTarget (S.perform (.constant name k)) w b x t g := by
+    intro _ t _ _ hx _ _ _ n
+    refine n.carried wf wt adds.nodes output.1 hx (congrFun place t.root) (c.formals t.root) ?_
+      fun ev is => ⟨ev, c.stay _ _ is, rfl, rfl⟩
+    unfold rootContent
+    rw [c.formals]
+  refine ⟨PlacesNamed.moved (fun _ => True) wf wt adds.nodes output.1 cover after took al typed.1 step ?_
+    was.named.1, fun z hz => NamedValue.carry (fun _ => True) wf wt adds.nodes output.1 took step
+      (follows z hz).1.1 (follows z hz).2 (typed.2 z hz) (fun _ _ _ _ => trivial) (was.named.2 z hz)⟩
+  intro r x mem
+  rcases c.roots _ mem with old | new
+  · exact .inl ⟨old, c.formals r, rfl, fun _ _ _ _ _ _ still => ⟨still, trivial⟩⟩
+  · refine .inr fun known _ => ?_
+    rw [(Prod.mk.inj new).2, c.unknown wt] at known
+    cases known
 
 /-- The scope's end asks that a reference that stays leads outside the
 root that leaves, so its root is another. -/

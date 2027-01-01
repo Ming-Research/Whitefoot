@@ -32,6 +32,16 @@ inductive Root where
   | word (o : ObjId)
   deriving DecidableEq, Repr
 
+/-- Whether a root is a named constant's. -/
+def Root.isConstant : Root → Bool
+  | .constant _ => true
+  | _ => false
+
+theorem Root.plain_of {r : Root} (no : ∀ c, r ≠ .constant c) : r.isConstant = false := by
+  cases r with
+  | constant c => exact absurd rfl (no c)
+  | _ => rfl
+
 /-- The three kinds of object [EXEC-2]. -/
 inductive ObjKind where
   | shared

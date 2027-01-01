@@ -59,11 +59,11 @@ theorem component_wordlike (laws : StateLaws σ) {s : Store} {T : Root → Optio
 the table it is in. -/
 theorem word_above_none (laws : StateLaws σ) (beside : WordsApart σ) {s : Store} {T : Root → Option σ.Ty}
     {A : Place → σ.Ty → Prop} (led : ∀ x t, A x t → PlaceLed σ T s x t)
-    {p : Place} {el : σ.Ty} (word : PlaceWord σ T s p) (type : WordType σ el) : WordBeside σ s A (p, el) := by
+    {p : Place} {el : σ.Ty} (word : PlaceWord σ T s p) : WordBeside σ s A (p, el) := by
   obtain ⟨d, ty, w, z, base, _, named, rfl⟩ := word
   obtain ⟨i, rest, rfl, low, short, apart⟩ := beside ty w z named
   have first := component_wordlike laws led base apart
-  refine ⟨wordlike_below first (covers_iff.2 ⟨rfl, (List.prefix_append_right_inj d.path).2 ⟨rest, rfl⟩⟩), ?_, type⟩
+  refine ⟨wordlike_below first (covers_iff.2 ⟨rfl, (List.prefix_append_right_inj d.path).2 ⟨rest, rfl⟩⟩), ?_⟩
   intro u n eq le
   have paths : d.path ++ i :: rest = u.path ++ [n] := congrArg Place.path eq
   have roots : d.root = u.root := by
@@ -88,10 +88,11 @@ theorem word_above_none (laws : StateLaws σ) (beside : WordsApart σ) {s : Stor
 
 variable {sig : EntrySig σ} {a : ArrivalAt σ} {v : SValuation}
 
-/-- Only the places read through the initial roots are needed after entry. -/
+/-- Only the places read through the initial roots are needed after entry, and no write
+reaches one in a constant's storage. -/
 def EntryPlaces (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) (v : SValuation)
     (T : Root → Option σ.Ty) (x : Place) (ty : σ.Ty) : Prop :=
-  x ∈ coverPlaces σ (entryRoots σ sig) v a ∧ PlaceLed σ T a.store x ty
+  x ∈ coverPlaces σ (entryRoots σ sig) v a ∧ PlaceLed σ T a.store x ty ∧ x.root.isConstant = false
 
 /-- The parameter's own target has an empty path. For a run, what lies
 past that path is the physical suffix from the captured base. -/
@@ -153,7 +154,8 @@ theorem entry_fixed (laws : StateLaws σ) (ha : EntryArrival σ sig a)
     exact .inl ⟨rfl, rfl⟩
 
 /-- A parameter may be passed a measure only if the row has no write
-through it. Each other place it receives is among those the state reads. -/
+through it. Each other place it receives is among those the state reads, or in a constant's
+storage. -/
 theorem entry_placed (laws : StateLaws σ) (beside : WordsApart σ) (ha : EntryArrival σ sig a)
     (cover : CoversUnder σ (entryRoots σ sig) a v) {T : Root → Option σ.Ty}
     {x : String} {tx ty : σ.Ty} {p : Place} {h : Held} (hp : (x, tx, true) ∈ sig.params)
@@ -161,18 +163,22 @@ theorem entry_placed (laws : StateLaws σ) (beside : WordsApart σ) (ha : EntryA
     (given : ∀ u ∈ h.typedPlaces ty, PlaceLed σ T a.store u.1 u.2 ∨
       (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1 ∧ WordType σ u.2) :
     ∀ u ∈ h.typedPlaces ty, Placed σ a.store (EntryPlaces σ sig a v T) u ∧
-      (Wordlike σ a.store (EntryPlaces σ sig a v T) u.1 → (formalReads σ sig x).writes = []) := by
+      (Wordlike σ a.store (EntryPlaces σ sig a v T) u.1 →
+        (formalReads σ sig x).writes = [] ∨ u.1.root.isConstant = true) := by
   intro u mem
-  rcases given u mem with led | ⟨readOnly, word, type⟩
+  cases constant : u.1.root.isConstant with
+  | true => exact ⟨.inr (constant_beside (fun _ _ one => one.2.2) constant), fun _ => .inr rfl⟩
+  | false =>
+  rcases given u mem with led | ⟨readOnly, word, _⟩
   · have node : (⟨entryVerName x, .ver (.value ("&" ++ x)), tx⟩ : SNode σ) ∈ (entryRoots σ sig).nodes :=
       entryRoots_node_of ha.1 hp (by simp [paramNodes, ref])
     have content : contentIn (evalAll σ v (entryRoots σ sig)) ("&" ++ x) = some h :=
       (entry_content laws ha.1 v node).symm.trans (entryRoots_root_content ha v cover hp at_ held)
     have here : EntryPlaces σ sig a v T u.1 u.2 :=
       ⟨cover_mem.2 ⟨_, _, entryRoots_root_mem_ref ha.1 hp,
-        .inr ⟨_, h, (entry_formal ha.1 hp).2, content, places_held mem⟩⟩, led⟩
+        .inr ⟨_, h, (entry_formal ha.1 hp).2, content, places_held mem⟩⟩, led, constant⟩
     exact ⟨.inl here, fun isWord => absurd isWord (not_wordlike here)⟩
-  · refine ⟨.inr (word_above_none laws beside (fun _ _ h => h.2) word type), fun _ => ?_⟩
+  · refine ⟨.inr (word_above_none laws beside (fun _ _ h => h.2.1) word), fun _ => .inl ?_⟩
     change ((σ.rowWrites sig.fn).filterMap fun (y, p) => if y == x then some p else none) = []
     refine List.filterMap_eq_nil_iff.2 ?_
     rintro ⟨y, row⟩ belongs
@@ -199,7 +205,7 @@ theorem entry_tracked (laws : StateLaws σ) (beside : WordsApart σ) (ha : Entry
   obtain rfl := Option.some.inj (refers.symm.trans ref)
   have placed := entry_placed laws beside ha cover hp at_ held ref (given _ _ _ at_ held ref)
   refine ⟨paramTarget σ sig x, ?_, entry_targetAt laws ha cover hp ref at_ held place captured _,
-    fun u mem => (placed u mem).1, fun u mem word => ⟨_, (entry_formal ha.1 hp).2, (placed u mem).2 word⟩,
+    fun u mem => (placed u mem).1, fun u mem word => ((placed u mem).2 word).imp (fun none_ => ⟨_, (entry_formal ha.1 hp).2, none_⟩) id,
     fun ne => (ne rfl).elim, ?_, entry_fixed laws ha cover args hp at_ held ref place captured⟩
   · rw [entry_ref_targets ha.1 hp ref]
     rfl
@@ -293,13 +299,18 @@ theorem entry_alive_at (laws : StateLaws σ) (beside : WordsApart σ) (ha : Entr
           (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1 ∧ WordType σ u.2) →
       Alive σ (entryRoots σ sig) v a (EntryPlaces σ sig a v T) := by
   intro T roots given
-  refine ⟨fun u tu x tx one two => aligned_led laws T a.store u tu x tx one.2 two.2,
-    fun x _ here => ⟨x, here.1, covers_self x⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨fun u tu x tx one two => aligned_led laws T a.store u tu x tx one.2.1 two.2.1,
+    fun x _ here => ⟨x, here.1, covers_self x⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    fun _ _ one => one.2.2⟩
   · intro r ver p ty mem ordinary place typed
     obtain ⟨t, b, hp, eq⟩ := entry_ordinary ha.1 mem ordinary
     obtain rfl := Option.some.inj (typed.symm.trans eq)
     obtain ⟨empty, root⟩ := roots _ _ _ _ hp place
-    exact ⟨empty, cover_mem.2 ⟨_, _, mem, .inl ⟨ordinary, place⟩⟩, _, root, by rw [empty]; exact .nil _ _⟩
+    cases constant : p.root.isConstant with
+    | true => exact ⟨empty, .inr constant⟩
+    | false =>
+      exact ⟨empty, .inl ⟨cover_mem.2 ⟨_, _, mem, .inl ⟨ordinary, place⟩⟩,
+        ⟨_, root, by rw [empty]; exact .nil _ _⟩, constant⟩⟩
   · intro r ver d p h ty mem formal _ place _ capture typed
     obtain ⟨x, t, hp, rfl, rfl⟩ := entry_observed ha.1 formal
     change a.place x = some p at place
@@ -336,7 +347,7 @@ theorem entry_alive_at (laws : StateLaws σ) (beside : WordsApart σ) (ha : Entr
   · intro r d formal
     obtain ⟨x, t, hp, rfl, rfl⟩ := entry_observed ha.1 formal
     exact ⟨formal?_of_name (entryRoots_names_param ha.1 hp), own _ hp⟩
-  · intro r ver _ r' ver' p q mem ordinary _ _ other formal place there
+  · intro r ver _ r' ver' p q mem ordinary _ _ other formal place there _
     obtain ⟨_, _, hp, _⟩ := entry_ordinary ha.1 mem ordinary
     obtain ⟨d, observed⟩ := Option.isSome_iff_exists.1 formal
     exact separate.values r (own _ hp) p place r' ⟨ver', other⟩

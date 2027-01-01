@@ -199,7 +199,8 @@ def rootPlaces {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : St
 
 /-- Where a write goes through a valid reference on an edge of a running frame, the
 reference refers to values of its type, and steps of types lead to each place it holds
-from one of the root its target names (`rootPlaces`). A parameter's referent the write
+from one of the root its target names (`rootPlaces`). A place in a constant's storage is
+left out, since no write reaches one (`ParametersReach.writtenPlain`). A parameter's referent the write
 goes to holds values of its type before it. The target of a reference that a loop's
 header saved says only that it lies somewhere below. -/
 def WritesLed (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt)
@@ -212,7 +213,7 @@ def WritesLed (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m :
     ∀ h rty, contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h →
       (st.tyOf (st.canon ref)).bind (R.setting src).referent = some rty →
       ReferentThere (R.setting src) a.store rty h ∧
-      (∀ x ∈ h.typedPlaces rty, ∃ u ∈ rootPlaces st a t.root, ∃ q, x.1 = u.1.below q ∧
+      (∀ x ∈ h.typedPlaces rty, x.1.root.isConstant = false → ∃ u ∈ rootPlaces st a t.root, ∃ q, x.1 = u.1.below q ∧
         TypeLeads (R.setting src) (tagsAt a.store u.1) u.2 q x.2) ∧
       ∀ d c ty, st.formal? t.root = some d → a.capture d = some c → (st.rootVer t.root).bind st.tyOf = some ty →
         ReferentThere (R.setting src) a.store ty c

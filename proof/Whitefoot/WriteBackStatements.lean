@@ -18,13 +18,14 @@ store the call left, and what a write there needs of the types on the way.
 namespace Kernel
 
 /-- The information about a reference and its enclosing storage used
-to type a write. It can come from a row or from a returned call. -/
+to type a write. It can come from a row or from a returned call. A place in a constant's
+storage is left out, since no write reaches one. -/
 def TargetStorage {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation)
     (ref root : String) : Prop :=
   ∀ h rty, contentIn (evalAll σ v st) (st.canon ref) = some h →
     (st.tyOf (st.canon ref)).bind σ.referent = some rty →
     ReferentThere σ a.store rty h ∧
-    (∀ x ∈ h.typedPlaces rty, ∃ u ∈ rootPlaces st a root, ∃ q, x.1 = u.1.below q ∧
+    (∀ x ∈ h.typedPlaces rty, x.1.root.isConstant = false → ∃ u ∈ rootPlaces st a root, ∃ q, x.1 = u.1.below q ∧
       TypeLeads σ (tagsAt a.store u.1) u.2 q x.2) ∧
     ∀ d c ty, st.formal? root = some d → a.capture d = some c → (st.rootVer root).bind st.tyOf = some ty →
       ReferentThere σ a.store ty c

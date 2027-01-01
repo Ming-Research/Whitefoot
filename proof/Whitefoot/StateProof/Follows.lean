@@ -332,7 +332,8 @@ theorem attributed_held {st : State σ} {a : ArrivalAt σ} {u : SValuation}
   · cases some_ : d.writes with
     | cons _ _ => rfl
     | nil =>
-      unfold attributedWrite at attributed
+      replace attributed := attributed_row attributed
+      unfold attributedRow at attributed
       simp [formal, cap, rootVer, F.verTy, some_] at attributed
   · obtain ⟨_, _, _, part, _, _, _, z, at_, cov⟩ :=
       attributed_part formal cap rootVer F.verTy index (capture_mode F.held) attributed

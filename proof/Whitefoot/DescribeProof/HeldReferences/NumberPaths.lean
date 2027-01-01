@@ -18,7 +18,7 @@ theorem alive_history {S : State σ} {v : SValuation} {a : ArrivalAt σ} {A : Pl
     (valid : ∀ r ver p, (r, ver) ∈ S.roots → referentBinding r = none → a.place r = some p →
       σ.refValid history p.root = true → σ.refValid a.history p.root = true) :
     AliveNumbers S v { a with history } A := by
-  refine ⟨al.aligned, al.inside, al.root, ?_, ?_, al.refers, al.clean, al.plain, al.own, al.apart, al.filled⟩
+  refine ⟨al.aligned, al.inside, al.root, ?_, ?_, al.refers, al.clean, al.plain, al.own, al.apart, al.filled, al.constants⟩
   · intro r ver d p h ty mem formal entered at_ still
     have was := valid d.parameter _ p (mem_of_lookup _ entered) (al.own r d formal).2 at_ still
     exact al.passed r ver d p h ty mem formal entered at_ was
@@ -227,7 +227,7 @@ theorem write_target {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     {h : Held} {ty : σ.Ty} (content : contentIn (evalAll σ v S) (S.canon ref) = some h)
     (typed : (S.tyOf (S.canon ref)).bind σ.referent = some ty) (noLength : t.entriesLength = false) :
     targetAt σ S v a.store t h ty = true ∧
-      ∀ x ∈ h.typedPlaces ty, Reached σ a.store A x.1 x.2 ∨ (Wordlike σ a.store A x.1 ∧ ReadOnly S t.root) := by
+      ∀ x ∈ h.typedPlaces ty, Reached σ a.store A x.1 x.2 ∨ (Wordlike σ a.store A x.1 ∧ Barred S t.root x.1) := by
   obtain ⟨tr, ht, refers⟩ := Option.bind_eq_some_iff.1 typed
   have has := has_of_tyOf ht
   refine ⟨?_, number_reference_spots laws wf cover al has valid resolves known one content ht refers noLength⟩
@@ -249,17 +249,16 @@ theorem ordinary_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     {h : Held} {ty : σ.Ty} (content : contentIn (evalAll σ v S) (S.canon ref) = some h)
     (typed : (S.tyOf (S.canon ref)).bind σ.referent = some ty) (ordinary : S.formal? t.root = none)
     (noLength : t.entriesLength = false) :
-    ∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2 := by
+    ∀ x ∈ h.typedPlaces ty, x.1.root.isConstant = false → ∃ u ∈ rootPlaces S a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2 := by
   obtain ⟨target, spots⟩ := write_target laws wf cover al valid resolves known one content typed noLength
   obtain ⟨p, ver, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open target noLength
   have stand := stand_of cover hp hr ht hb
   have place : a.place t.root = some p := by rw [← cover.2.1, hp]
   have spot := (al.root t.root ver p base (mem_of_lookup _ hr) ordinary place ht).2
-  intro x hx
+  intro x hx plain
   refine ⟨(p, base), by simp [rootPlaces, hr, ht, ordinary, place], ?_⟩
-  rcases spots x hx with reached | ⟨_, d, formal, _⟩
-  · refine aligned_leads laws al.aligned spot reached ?_
-    have inside : Inside S t p parent x.1 := by
+  rcases spots x hx with reached | ⟨_, ⟨d, formal, _⟩ | constant⟩
+  · have inside : Inside S t p parent x.1 := by
       cases h with
       | owned _ => cases hx
       | ref q ks =>
@@ -271,9 +270,11 @@ theorem ordinary_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     rw [proj] at hb
     obtain rfl : Held.ref p = parent := Option.some.inj hb
     rw [List.mem_singleton.1 mem] at above
-    exact above
+    have spot := spot.resolve_right (Bool.eq_false_iff.1 (by rw [← (covers_iff.1 above).1]; exact plain))
+    exact aligned_leads laws al.aligned spot reached above
   · rw [ordinary] at formal
     cases formal
+  · exact absurd constant (Bool.eq_false_iff.1 plain)
 
 /-- A captured range has an element type even when it names no places. -/
 theorem formal_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
@@ -287,7 +288,7 @@ theorem formal_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     {d : FormalReads} (formal : S.formal? t.root = some d) (writes : d.writes ≠ [])
     (live : formalValid S a t.root = true) (kept : S.passedKept t.root = true)
     (noLength : t.entriesLength = false) :
-    (∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2) ∧
+    (∀ x ∈ h.typedPlaces ty, x.1.root.isConstant = false → ∃ u ∈ rootPlaces S a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2) ∧
     ∀ cap base, a.capture d = some cap → (S.rootVer t.root).bind S.tyOf = some base →
       ReferentThere σ a.store base cap := by
   obtain ⟨target, spots⟩ := write_target laws wf cover al valid resolves known one content typed noLength
@@ -302,7 +303,7 @@ theorem formal_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
   obtain ⟨q, place, still⟩ := (Option.any_eq_true _ _).1 live
   have same := capture_places wf cover al hr formal hp hb entered place captured
   constructor
-  · intro x hx
+  · intro x hx plain
     have inside : Inside S t p parent x.1 := by
       cases h with
       | owned _ => cases hx
@@ -318,11 +319,16 @@ theorem formal_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     refine ⟨(y, el), by rw [roots]; exact hy, ?_⟩
     obtain ⟨placed, word⟩ := al.passed _ _ _ _ _ _ (mem_of_lookup _ hr) formal entered place still captured ht _ hy
     rcases placed with spot | off
-    · rcases spots x hx with reached | ⟨_, d', other, empty⟩
+    · rcases spots x hx with reached | ⟨_, ⟨d', other, empty⟩ | constant⟩
       · exact aligned_leads laws al.aligned spot reached above
-      obtain rfl := Option.some.inj (formal.symm.trans other)
-      exact False.elim (writes empty)
-    exact False.elim (writes (word off.beside))
+      · obtain rfl := Option.some.inj (formal.symm.trans other)
+        exact False.elim (writes empty)
+      · exact absurd constant (Bool.eq_false_iff.1 plain)
+    rcases word off.beside with empty | constant
+    · exact False.elim (writes empty)
+    · refine absurd ?_ (Bool.eq_false_iff.1 plain)
+      rw [(covers_iff.1 above).1]
+      exact constant
   · intro g b hg hty
     obtain rfl := Option.some.inj (captured.symm.trans hg)
     obtain rfl := Option.some.inj (stand.typed.symm.trans hty)
@@ -347,7 +353,7 @@ theorem ordinary_paths_on_edge {R : Reader} {src : SourceProgram} {m : Machine S
     (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v S)) = [t])
     {h : Held} {ty : (R.setting src).Ty} (content : contentIn (evalAll (R.setting src) v S) (S.canon ref) = some h)
     (typed : (S.tyOf (S.canon ref)).bind (R.setting src).referent = some ty) (ordinary : S.formal? t.root = none) :
-    ∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root, LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2 := by
+    ∀ x ∈ h.typedPlaces ty, x.1.root.isConstant = false → ∃ u ∈ rootPlaces S a t.root, LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2 := by
   obtain ⟨T, b, pre, post, inputs, listed, rfl, origin, taken⟩ := edge
   rw [List.append_assoc] at listed
   obtain ⟨wf, _, _, _, _, _, initial⟩ := edge_origin env start know accepts plain trace point listed origin

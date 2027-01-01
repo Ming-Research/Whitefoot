@@ -2161,7 +2161,7 @@ theorem constant_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State 
     (hf : (Act.constant name k : Act σ).formedIn st = true) (hc : CoversUnder σ st a v)
     (htk : ActTaken σ st v a a' (.constant name k)) :
     ∃ u, CoversUnder σ (st.perform (.constant name k)) a' u ∧ ActOutput st (.constant name k) v u := by
-  obtain ⟨rfl, _, p, w, tyk, folded, hplace, hget, hbase, hk, htyped, hfold⟩ := htk
+  obtain ⟨rfl, _, p, w, tyk, folded, ⟨hplace, _⟩, hget, hbase, hk, htyped, hfold⟩ := htk
   have hf' : (st.fresh name && st.constantFormed k) = true := hf
   rw [Bool.and_eq_true] at hf'
   obtain ⟨hfr, hcf⟩ := hf'
