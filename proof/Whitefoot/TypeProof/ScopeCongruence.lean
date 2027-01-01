@@ -360,7 +360,7 @@ theorem ScopeMap.itemAtEq (n : Nat)
     (hB : ∀ r b, bindingArgsAt n (φ sc) r b = bindingArgsAt n sc r b)
     (pt : Point) (site : Site) (t : TyW) :
     expandItemAt n (φ sc) pt site t = expandItemAt n sc pt site t := by
-  unfold expandItemAt
+  unfold expandItemAt expandItemWith
   simp only [S.constEq, S.fnArgTargetEq, S.groupTargetEq, hB, S.introductionOfEq, S.forwardedEq, S.tyEq]
 
 /-- At one bound on the bindings followed, a written list and the
@@ -373,20 +373,20 @@ theorem ScopeMap.layerEq (n : Nat)
       resolveFnsAt n (φ sc) pt site fuel xs = resolveFnsAt n sc pt site fuel xs := by
   have hA : ∀ pt site xs, expandArgsAt n (φ sc) pt site xs = expandArgsAt n sc pt site xs := by
     intro pt site xs
-    simp only [expandArgsAt, S.itemAtEq sc n hB]
+    simp only [expandArgsAt_eq, S.itemAtEq sc n hB]
   refine ⟨hA, fun pt site fuel => ?_⟩
   induction fuel with
   | zero =>
     intro xs
     induction xs with
-    | nil => simp only [resolveFnsAt]
-    | cons x rest ih => cases x <;> simp only [resolveFnsAt, ih]
+    | nil => simp only [resolveFnsAt_nil]
+    | cons x rest ih => cases x <;> simp only [resolveFnsAt_cons, ih]
   | succ f ihf =>
     intro xs
     induction xs with
-    | nil => simp only [resolveFnsAt]
+    | nil => simp only [resolveFnsAt_nil]
     | cons x rest ih =>
-      cases x <;> simp only [resolveFnsAt, ih, ihf, hA, hB, S.fnArgTargetEq, S.takesArgumentsEq]
+      cases x <;> simp only [resolveFnsAt_cons, ih, ihf, hA, hB, S.fnArgTargetEq, S.takesArgumentsEq]
 
 /-- A binding's list at every bound on the bindings followed, in every
 scope: its entries are read in its own scope, one bound lower. -/
@@ -396,7 +396,7 @@ theorem ScopeMap.bindingAtEq (n : Nat) : ∀ (s : NameScope) (r : DeclRef) (b : 
   | zero => exact fun s r b => by simp only [bindingArgsAt]
   | succ d ih =>
     intro s r b
-    simp only [bindingArgsAt, S.scopeOfEq, S.boundEq, S.bindingItemsEq]
+    simp only [bindingArgsAt_succ, S.scopeOfEq, S.boundEq, S.bindingItemsEq]
     cases scopeOf s r b with
     | none => rfl
     | some bs =>

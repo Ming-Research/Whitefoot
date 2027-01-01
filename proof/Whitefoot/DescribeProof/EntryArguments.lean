@@ -127,7 +127,7 @@ theorem realized_target (h : DescribePremises w permits src env entryStart recei
       rcases enters with ⟨_, _, same⟩ | ⟨_, _, _, same⟩ | ⟨_, same⟩ <;> cases same <;> rfl
     have own : f.name = fn := by simpa using List.find?_some found
     rw [point, own] at atEntry
-    have placed := h.calls.structural.2.1 _ _ _ entry found code atEntry
+    obtain ⟨_, placed, _⟩ := h.calls.structural.2.1 _ _ _ entry found code atEntry
     have absent := h.base.supplied.1 entry (by simp [mark])
     cases absent.symm.trans placed
   | call site' _ =>
@@ -156,7 +156,7 @@ theorem realized_target (h : DescribePremises w permits src env entryStart recei
         | none =>
           exact Option.some.inj (((h.base.supplied.2 _ _ lookup body host).1 entry atEntry).symm.trans mark)
         | some body' =>
-          have placed := h.calls.structural.2.1 _ _ _ entry lookup body atEntry
+          obtain ⟨_, placed, _⟩ := h.calls.structural.2.1 _ _ _ entry lookup body atEntry
           have absent := h.base.supplied.1 entry (by simp [mark])
           cases absent.symm.trans placed
   | _ => rw [n] at call; simp [NodeView.callSite?] at call

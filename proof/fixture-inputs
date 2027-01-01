@@ -1,12 +1,12 @@
 ?proof/Whitefoot/open/ChapterMeasureInside ParallelExact
 ?proof/Whitefoot/open/ChapterProjectionRowSlots ParallelExact
-lib/std/fs/module.wfm HostRunSource
-lib/std/io/module.wfm HostRunSource
-lib/std/modules.wfg HostRunSource
-lib/std/net/module.wfm HostRunSource
-lib/std/process/module.wfm ProgramCalls HostRunSource
-lib/std/text/module.wfm HostRunSource
-lib/std/time/module.wfm HostRunSource
+lib/std/fs/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFilesDefs HostRunSource
+lib/std/io/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFilesDefs HostRunSource
+lib/std/modules.wfg StandardInterfaces HostRunSource
+lib/std/net/module.wfm Whitefoot/ReadProgram/StandardInterfaces HostRunSource
+lib/std/process/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramCalls HostRunSource
+lib/std/text/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFilesDefs HostRunSource
+lib/std/time/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFilesDefs ProgramHostsDefs HostRunSource
 proof/Fixtures/DeclaredHeaderWrites/index.wf DeclaredHeaderWrites
 proof/Fixtures/DeclaredHeaderWrites/joined-undeclared.wf DeclaredHeaderWrites
 proof/Fixtures/DeclaredHeaderWrites/joined.wf DeclaredHeaderWrites

@@ -78,12 +78,18 @@ def RecordBody.afterInvariant (r : RecordBody) (pos : SPos) : Option RecordTarge
 /-- Give each structural vertex without an execution point a number
 above the body nodes. In particular an unreachable statement must remain
 in the traversal even when the machine has no point for it. -/
-def Points.control (ps : Points) (r : RecordBody) (nodes : List (NodeView Ty))
-    (contributes : Nat → List PathAccess) : Option (BodyView Ty × List (Nat × Modules.Site)) := do
+def Points.checkedControl (ps : Points) (r : RecordBody) (nodes : List (NodeView Ty))
+    (contributes : Nat → List PathAccess) :
+    Option { x : BodyView Ty × List (Nat × Modules.Site) //
+      x.1.numbered = true ∧ ∃ part, (ps.bodies.parts.lookup r.fn.name).join = some part ∧
+        x.1.nodes.length = part.body.nodes.length ∧ x.1.nodes.length = nodes.length } := do
   let ss := r.scope.d.stmts
   let name := r.fn.name
-  let part ← (ps.bodies.parts.lookup name).join
-  guard (nodes.length == part.body.nodes.length)
+  let found ← (match h : (ps.bodies.parts.lookup name).join with
+    | none => none
+    | some part => some (⟨part,h⟩ : { x // (ps.bodies.parts.lookup name).join = some x }))
+  let part := found.val
+  let equal ← (if h : nodes.length = part.body.nodes.length then some (PLift.up h) else none)
   let mut groups : List ((RecordTarget × Option Nat) × List Nat) := []
   for (pt, _) in part.points do
     let t ← r.controlPoint pt
@@ -142,42 +148,12 @@ def Points.control (ps : Points) (r : RecordBody) (nodes : List (NodeView Ty))
   let returnSink ← first .sink
   let succ := fun j => all.filterMap fun (a, b) => if a == j then some b else none
   let view : BodyView Ty := { nodes, statements, entry, normalExit, returnSink, vertices, succ, contributes }
-  guard view.numbered
-  return (view, written)
+  if hv : view.numbered then
+    return ⟨(view,written),hv,part,found.property,equal.down,rfl⟩
+  else none
 
-/-- Follow the block entry and any leading invariants up to the first
-executable node. No choice of branch or execution step is allowed. -/
-inductive EntryPath (b : BodyView Ty) : Nat → Nat → Prop where
-  | here {j} : j < b.nodes.length → EntryPath b j j
-  | step {v w j} : b.nodes.length ≤ v → v < b.vertices → b.succ v = [w] →
-      EntryPath b w j → EntryPath b v j
-
-def firstExecution (b : BodyView Ty) : Nat → Nat → Option Nat
-  | 0, _ => none
-  | n+1, v =>
-    if v < b.nodes.length then some v
-    else if v < b.vertices then
-      match b.succ v with
-      | [w] => firstExecution b n w
-      | _ => none
-    else none
-
-theorem entryPath {b : BodyView Ty} {j : Nat}
-    (found : firstExecution b b.vertices b.entry = some j) : EntryPath b b.entry j := by
-  suffices ∀ n v, firstExecution b n v = some j → EntryPath b v j from this _ _ found
-  intro n
-  induction n with
-  | zero => intro v h; cases h
-  | succ n ih =>
-    intro v h
-    rw [firstExecution] at h
-    split at h
-    · cases h
-      exact .here (by assumption)
-    · split at h
-      · split at h
-        · exact .step (by omega) (by assumption) (by assumption) (ih _ h)
-        · cases h
-      · cases h
+def Points.control (ps : Points) (r : RecordBody) (nodes : List (NodeView Ty))
+    (contributes : Nat → List PathAccess) : Option (BodyView Ty × List (Nat × Modules.Site)) :=
+  (ps.checkedControl r nodes contributes).map Subtype.val
 
 end Kernel.ReadProgram
