@@ -1576,7 +1576,8 @@ theorem strandStep [Code C P] [RecordFree C P] {c : C} {env : Env} {es : List Ef
       have nextBare : n.memberWindows = [] := by
         rw [h.rest]
         exact Machine.bare_members (m := m) bare
-      let x : Strand P := { st with frames := f :: fs, steps := st.steps + 1 }
+      let x : Strand P :=
+        { st with frames := f :: fs, mode := .run, pending := [], completed := false, steps := st.steps + 1 }
       have clear : x.windows = [] := Machine.bare_strand (st := st) bare found
       rw [rowStamp_bare c (Machine.bare_members bare) t clear, WindowStamp.kinds_none,
         windowBoundary_bare c m.store t clear, windowStrand_none] at raw
