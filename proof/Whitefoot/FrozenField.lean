@@ -141,12 +141,12 @@ open FrozenBorrow
 def handleRead (r : StrandReach) (p : KeyedPlace) (s : Store) (prior : List RowEvent) (o : ObjId) : Read :=
   ⟨prior, s, p.place, access r p, .owned (.handle o)⟩
 
-variable {c : Context P} {o : ObjId} {prm : RowParams} {src : Source} {a : ActId}
+variable {c : FrozenBorrow.Context P} {o : ObjId} {prm : RowParams} {src : Source} {a : ActId}
   {scope : List (String × String)} {fuel : Nat} {step : Tree} {rest : List Tree}
 
 /-- The cut immediately before the field projection. No success of the
 suffix or of the enclosing row is required. -/
-structure Cut (c : Context P) (prm : RowParams) (src : Source) (a : ActId)
+structure Cut (c : FrozenBorrow.Context P) (prm : RowParams) (src : Source) (a : ActId)
     (scope : List (String × String)) (fuel : Nat) (p : KeyedPlace) (step : Tree)
     (rest : List Tree) (k : KeyedPlace → Row P) (s : Store) (prior : List RowEvent) (o : ObjId) : Prop where
   shape : ∃ dot name, step.kids = [.leaf dot, .leaf name]
@@ -167,7 +167,7 @@ theorem Cut.crossing (cut : Cut c prm src a scope fuel p step rest k s prior o) 
   simp only [withSteps, shape, withField, cut.cell, ↓reduceIte] at path
   exact ⟨_, path⟩
 
-private theorem intactRead (c : Context P) (prior : List RowEvent) (p : KeyedPlace) (ls : List Link) :
+private theorem intactRead (c : FrozenBorrow.Context P) (prior : List RowEvent) (p : KeyedPlace) (ls : List Link) :
     Intact ls ((history c (prior ++ [.access (access c.strand.reach p) none])).toList.drop
       (history c prior).size) := by
   have eq : history c (prior ++ [.access (access c.strand.reach p) none]) =
@@ -179,6 +179,25 @@ private theorem intactRead (c : Context P) (prior : List RowEvent) (p : KeyedPla
   intro l _ e he
   obtain rfl := List.mem_singleton.mp he
   rfl
+
+/-- After crossing, the next read is at the actual suffix cut. -/
+theorem Cut.useRead (cut : Cut c prm src a scope fuel p step rest k s prior o)
+    {q : Place} {next : Held → Row P} {v : Held}
+    (suffix : withSteps prm src a scope fuel ⟨⟨.frozen o, []⟩, p.keys⟩ rest k = .read q next)
+    (defined : Access.defined { kind := .read, place := q.redirectBy c.strand.reach.redirect }
+      s c.strand.reach.holding = true)
+    (got : s.get? (q.redirectBy c.strand.reach.redirect) = some v) :
+    Occurs c ⟨prior ++ [.access (access c.strand.reach p) none], s, q,
+      { kind := .read, place := q.redirectBy c.strand.reach.redirect }, v⟩ := by
+  obtain ⟨dot, name, shape⟩ := cut.shape
+  have path := cut.path
+  simp only [withSteps, shape, withField, cut.cell, ↓reduceIte] at path
+  have after : RowPrefix c.strand.reach c.row c.machine.store
+      (withSteps prm src a scope fuel ⟨⟨.frozen o, []⟩, p.keys⟩ rest k) s
+      (prior ++ [.access (access c.strand.reach p) none]) :=
+    path.step (.read rfl cut.defined cut.got)
+  rw [suffix] at after
+  exact ⟨⟨next, after⟩, rfl, defined, got⟩
 
 /-- Only field and payload steps intervene here. The suffix supplies
 the exact read instruction, so a read elsewhere of an equal object
@@ -197,13 +216,34 @@ theorem Cut.direct (cut : Cut c prm src a scope fuel p step rest k s prior o)
     Checked c ⟨⟨prior ++ [.access (access c.strand.reach p) none], s, q,
       { kind := .read, place := q.redirectBy c.strand.reach.redirect }, v⟩,
       .direct (handleRead c.strand.reach p s prior o)⟩ o := by
-  obtain ⟨dot, name, shape⟩ := cut.shape
-  have path := (afterRead (f := c.frame) shape cut.cell cut.path cut.apart
-    (.inl ⟨loc, root⟩) cut.defined cut.got).1
-  rw [suffix] at path
-  exact ⟨⟨⟨next, path⟩, rfl, defined, got⟩,
+  exact ⟨cut.useRead suffix defined got,
     .direct cut.crossing loc root cut.got (intactRead c prior p _) target kind⟩
 
+/-- The previous crossing or saved loan must supply this very handle
+location. All parent links are retained at the child's read. -/
+theorem Cut.nested (cut : Cut c prm src a scope fuel p step rest k s prior o)
+    {parent : Route} {i : ObjId}
+    (fromParent : FrozenBorrow.Source c prior s (access c.strand.reach p).place parent i)
+    (safe : parent.protectedAt c.machine s
+      (history c (prior ++ [.access (access c.strand.reach p) none])))
+    (kind : FrozenBorrow.Kind c.machine o .frozen)
+    {q : Place} {next : Held → Row P} {v : Held}
+    (suffix : withSteps prm src a scope fuel ⟨⟨.frozen o, []⟩, p.keys⟩ rest k = .read q next)
+    (target : (q.redirectBy c.strand.reach.redirect).root = .frozen o)
+    (defined : Access.defined { kind := .read, place := q.redirectBy c.strand.reach.redirect }
+      s c.strand.reach.holding = true)
+    (got : s.get? (q.redirectBy c.strand.reach.redirect) = some v) :
+    Checked c ⟨⟨prior ++ [.access (access c.strand.reach p) none], s, q,
+      { kind := .read, place := q.redirectBy c.strand.reach.redirect }, v⟩,
+      .nested parent i (handleRead c.strand.reach p s prior o)⟩ o := by
+  refine ⟨cut.useRead suffix defined got,
+    .nested cut.crossing fromParent safe ?_ (intactRead c prior p _) target kind⟩
+  intro l hl
+  rcases List.mem_cons.mp hl with rfl | old
+  · exact cut.got
+  · exact (fromParent.chain.2 l old).2.1
+
+#print axioms Cut.nested
 #print axioms Cut.crossing
 #print axioms Cut.direct
 #print axioms beforeRead

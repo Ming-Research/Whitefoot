@@ -420,20 +420,23 @@ namespace Handles
 
 open DescribeProof
 
-/-- Resolving either h^ or h^.field reads the binding of h. Even if
+/-- Resolving either h^ or an ordinary h^.field reads the binding of h. Even if
 the object is occupied, exactly the validity of h is needed here. -/
 theorem via_reference (m : Machine SourcePt) (act : ActId) (t : Store) (name : String)
     (prm : RowParams) (src : Source) (caret dot field : Tok) (idx : Nat)
     (step : prm.step src (.node "step" [.leaf dot, .leaf field]) = some idx)
     (p : Place) (ks : List Place) (get : t.get? (Place.binding act name) = some (.ref p ks))
-    (project : Bool) :
+    (project : Bool)
+    (ordinary : project = true → prm.throughFrozen src (.node "step" [.leaf dot, .leaf field]) = false) :
     HandleReads m act t (withSteps prm src act [] 4 { place := Place.binding act name }
       (.node "step" [.leaf caret] :: if project then [.node "step" [.leaf dot, .leaf field]] else [])
       fun _ => .outside "end of handle resolution") ↔
       Kernel.refValid m.trace (.binding act name) = true := by
   unfold Place.binding at get
-  cases project <;>
-    simp [withSteps, Tree.kids, HandleReads, get, derefStep, step, Place.binding, Held.targets]
+  cases project
+  · simp [withSteps, Tree.kids, HandleReads, get, derefStep, Place.binding, Held.targets]
+  · simp [withSteps, Tree.kids, HandleReads, get, derefStep, step, Place.binding, Held.targets,
+      withField, ordinary rfl]
 
 end Handles
 

@@ -252,7 +252,7 @@ theorem Steps.later {s : Tree} {ss : List Tree} (h : c.Steps ss) : c.Steps (s ::
     | succ m =>
       cases ys with
       | nil =>
-        simp only [withSteps, withSlot]
+        simp only [withSteps, withSlot, withField]
         repeat' first
           | with_reducible exact .outside _
           | with_reducible exact steps _ _ _
@@ -263,7 +263,7 @@ theorem Steps.later {s : Tree} {ss : List Tree} (h : c.Steps ss) : c.Steps (s ::
           | (rename_i eq _; cases eq; done)
           | split
       | cons s' more =>
-        simp only [withSteps, withSlot]
+        simp only [withSteps, withSlot, withField]
         repeat' first
           | with_reducible exact .outside _
           | with_reducible exact steps _ _ _

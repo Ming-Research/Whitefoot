@@ -65,8 +65,8 @@ def fieldInput (prm : RowParams) (src : Source) (act : ActId) (names : List (Str
     (fuel : Nat) (d : DescriptorBorrow) : Option (KeyedPlace × Nat) :=
   match fuel, d.base.kids with
   | _+3, [.node "pbase" [.leaf x], step] =>
-    match step.kids, names.lookup x.text, prm.step src step with
-    | [.leaf _,.leaf _], some r, some j =>
+    match step.kids, names.lookup x.text, prm.step src step, prm.throughFrozen src step with
+    | [.leaf _,.leaf _], some r, some j, false =>
       let q : KeyedPlace := {place := Place.binding act r}
       match d.index with
       | none => some (q.below [j],0)
@@ -77,7 +77,7 @@ def fieldInput (prm : RowParams) (src : Source) (act : ActId) (names : List (Str
           | .ok v => (selectorWord (.owned v)).map fun n => (q.below [j],n)
           | _ => none
         | _ => none
-    | _,_,_ => none
+    | _,_,_,_ => none
   | _,_ => none
 
 theorem field_inputs {q : KeyedPlace} {idx : Nat}
@@ -88,13 +88,13 @@ theorem field_inputs {q : KeyedPlace} {idx : Nat}
   split at field <;> try contradiction
   rename_i n x s kids
   split at field <;> try contradiction
-  rename_i a b r j step lookup resolved
+  rename_i a b r j step lookup resolved ordinary
   dsimp only at field
   split at field
   · rename_i absent
     cases field
     funext k
-    simp only [descriptorInputs,withPlace,kids,lookup,withSteps,step,resolved,absent]
+    simp only [descriptorInputs,withPlace,kids,lookup,withSteps,withField,step,resolved,ordinary,Bool.false_eq_true,↓reduceIte,absent]
     rfl
   · rename_i atom index
     split at field <;> try contradiction
@@ -104,7 +104,7 @@ theorem field_inputs {q : KeyedPlace} {idx : Nat}
     obtain ⟨z,word,eq⟩ := Option.map_eq_some_iff.mp field
     cases eq
     funext k
-    simp only [descriptorInputs,withPlace,kids,lookup,withSteps,step,resolved,index,withAtom,token,lit,word]
+    simp only [descriptorInputs,withPlace,kids,lookup,withSteps,withField,step,resolved,ordinary,Bool.false_eq_true,↓reduceIte,index,withAtom,token,lit,word]
 
 /-- Supply the entire descriptor obligation for this occurrence. The
 walk may stop for a non-operation reason. When it continues, the
