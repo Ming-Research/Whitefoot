@@ -150,7 +150,16 @@ theorem run_place {t : Tree} (W : Within t) {o p : Tree}
       exact List.take_append_drop _ _
     rw [back]
     exact Listed.trees_place own rfl
-  unfold typedTrees at mem
+  rcases typedTrees_cases mem with mem | ⟨w, e, is, _, listed⟩
+  case inr =>
+    have e : Tree.node "expr" [.node "atom" [.node "borrow_expr" [o, p]]] =
+        .node "expr" [.node "atom" [.node "borrow_expr" [wordLeaf "&", w]]] := e
+    cases e
+    obtain ⟨ks, rfl⟩ := node_of is (by decide)
+    refine ⟨[], ?_⟩
+    rw [List.append_nil]
+    exact source_typed listed
+  unfold sourceTrees statementParts at mem
   dsimp only at mem
   simp only [List.mem_append] at mem
   rcases mem with (((mem | mem) | mem) | mem) | mem

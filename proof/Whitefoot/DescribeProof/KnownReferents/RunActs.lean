@@ -430,7 +430,7 @@ theorem measure_made {name b : String} {fuel : Nat} {p base : Tree} {how : Measu
       obtain ⟨_, _, got⟩ := Option.bind_eq_some_iff.1 got
       cases got
       exact ⟨as, _, rfl, placed h⟩
-  | constant _ | word _ =>
+  | word _ =>
     unfold measureActs at got
     obtain ⟨_, _, got⟩ := Option.bind_eq_some_iff.1 got
     obtain ⟨⟨as, q⟩, h, got⟩ := Option.bind_eq_some_iff.1 got

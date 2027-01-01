@@ -127,7 +127,7 @@ theorem StartsThrough.measured {p base : Tree} {b name : String} {fuel : Nat} {h
       cases got
       obtain ⟨t, rfl⟩ := sub.first found
       exact ⟨t, _, rfl⟩
-  | constant _ | word _ =>
+  | word _ =>
     unfold measureActs at got
     obtain ⟨_, _, got⟩ := Option.bind_eq_some_iff.1 got
     obtain ⟨⟨as, q⟩, found, got⟩ := Option.bind_eq_some_iff.1 got
