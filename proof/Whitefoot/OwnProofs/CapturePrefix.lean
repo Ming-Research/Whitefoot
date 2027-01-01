@@ -165,15 +165,11 @@ theorem projected_growth (start : S.At (ms 0))
     · exact Nat.lt_trans (ih (Nat.le_of_succ_le hj) i lt) more
     · exact more
 
-/-- On a finite projection, a path to a cut cannot use an edge from
-that cut or a later one. This includes shifts and repeated source points. -/
-theorem projected_before (start : S.At (ms 0))
+private theorem indexBefore (start : S.At (ms 0))
     (goes : ∀ i < n, ∃ src, S.Goes (ms i) src (ms (i + 1)))
-    (indexed : ∀ a src b, S.Goes a src b → ∃ i < n, a = ms i ∧ b = ms (i + 1))
-    {k : Nat} {u : Machine P} (before : S.StrictlyBefore (ms k) u) :
-    ∃ i < k, u = ms i := by
+    {k i : Nat} {u : Machine P} (before : S.StrictlyBefore (ms k) u)
+    (hi : i < n) (eq : u = ms i) : i < k := by
   obtain ⟨atU, v, src, step, path⟩ := before
-  obtain ⟨i, hi, eq, _⟩ := indexed u src v step
   have grows : ∀ a b, S.At a → S.Passes a b → a.taken ≤ b.taken := by
     intro a b atA passed
     change StepPath S.Goes a b at passed
@@ -183,12 +179,68 @@ theorem projected_before (start : S.At (ms 0))
       exact Nat.le_trans (Nat.le_of_lt (atA.taken_lt first)) (ih (atA.tail first))
   have less := Nat.lt_of_lt_of_le (atU.taken_lt step) (grows v _ (atU.tail step) path)
   rw [eq] at less
-  refine ⟨i, ?_, eq⟩
   rcases Nat.lt_trichotomy i k with lt | same | later
   · exact lt
   · exact False.elim (Nat.ne_of_lt less (congrArg (fun j => (ms j).taken) same))
   · exact False.elim (Nat.lt_asymm less (projected_growth start goes i (Nat.le_of_lt hi) k later))
 
+/-- A path to a cut cannot use an edge from that cut or a later one. -/
+theorem projected_before (start : S.At (ms 0))
+    (goes : ∀ i < n, ∃ src, S.Goes (ms i) src (ms (i + 1)))
+    (indexed : ∀ a src b, S.Goes a src b → ∃ i < n, a = ms i ∧ b = ms (i + 1))
+    {k : Nat} {u : Machine P} (before : S.StrictlyBefore (ms k) u) :
+    ∃ i < k, u = ms i := by
+  obtain ⟨v, t, step, _⟩ := before.2
+  obtain ⟨i, hi, eq, _⟩ := indexed u t v step
+  exact ⟨i, indexBefore start goes before hi eq, eq⟩
+
+/-- Keep the source of the actual step, including when it is a shift. -/
+theorem traceCrossed (start : S.At (ms 0)) (edges : S.Goes = traceEdges ms src n)
+    {k : Nat} (cut : k ≤ n) {a b : Machine P} {t : StepSource} :
+    S.Crossed (ms k) a t b ↔ traceEdges ms src k a t b := by
+  constructor
+  · rintro ⟨reach, step, rest⟩
+    have before : S.StrictlyBefore (ms k) a := ⟨reach, b, t, step, rest⟩
+    rw [edges] at step
+    obtain ⟨i, hi, ha, ht, hb⟩ := step
+    refine ⟨i, indexBefore start ?_ before hi ha, ha, ht, hb⟩
+    rw [edges]
+    exact fun j hj => ⟨src j, j, hj, rfl, rfl, rfl⟩
+  · rintro ⟨i, hi, rfl, rfl, rfl⟩
+    have lt := Nat.lt_of_lt_of_le hi cut
+    refine ⟨⟨start.1, start.2.trans (tracePath edges (Nat.zero_le _) (Nat.le_of_lt lt))⟩,
+      ?_, tracePath edges (i := i + 1) hi cut⟩
+    rw [edges]
+    exact ⟨i, lt, rfl, rfl, rfl⟩
+
+theorem traceBefore (start : S.At (ms 0)) (edges : S.Goes = traceEdges ms src n)
+    {k : Nat} (cut : k ≤ n) {u : Machine P} :
+    S.StrictlyBefore (ms k) u ↔ ∃ i < k, u = ms i := by
+  constructor
+  · rintro ⟨reach, v, t, step, rest⟩
+    obtain ⟨i, lt, eq, _, _⟩ := (traceCrossed start edges cut (a := u) (t := t) (b := v)).mp
+      ⟨reach, step, rest⟩
+    exact ⟨i, lt, eq⟩
+  · rintro ⟨i, lt, rfl⟩
+    have hit : S.Crossed (ms k) (ms i) (src i) (ms (i + 1)) :=
+      (traceCrossed start edges cut).mpr ⟨i, lt, rfl, rfl, rfl⟩
+    exact ⟨hit.1, ms (i + 1), src i, hit.2⟩
+
+theorem traceUpTo (start : S.At (ms 0)) (edges : S.Goes = traceEdges ms src n)
+    {k : Nat} (cut : k ≤ n) {u : Machine P} :
+    S.UpTo (ms k) u ↔ ∃ i ≤ k, u = ms i := by
+  constructor
+  · rintro (earlier | ⟨_, eq⟩)
+    · obtain ⟨i, lt, eq⟩ := (traceBefore start edges cut).mp earlier
+      exact ⟨i, Nat.le_of_lt lt, eq⟩
+    · exact ⟨k, Nat.le_refl _, eq⟩
+  · rintro ⟨i, le, eq⟩
+    rcases Nat.lt_or_eq_of_le le with lt | rfl
+    · exact .inl ((traceBefore start edges cut).mpr ⟨i, lt, eq⟩)
+    · exact .inr ⟨trivial, eq⟩
+
+#print axioms traceCrossed
+#print axioms traceUpTo
 #print axioms projected_before
 
 /-- A projection may shift between machine steps. Use the run's own edges. -/

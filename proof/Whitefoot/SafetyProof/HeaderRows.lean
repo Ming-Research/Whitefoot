@@ -386,15 +386,8 @@ theorem savedHeaderTurn {S : SeqRun C P T} {K : Type} {x : SourceTypes T} {start
     rw [atCut] at earlier
     have start : S.At (qs 0) := by
       rw [first]
-      exact ⟨reached.1.1, .refl _⟩
-    have goes : ∀ i < limit, ∃ src, S.Goes (qs i) src (qs (i + 1)) := by
-      rw [edges]
-      exact fun i hi => ⟨sources i, i, hi, rfl, rfl, rfl⟩
-    have indexed : ∀ a src b, S.Goes a src b → ∃ i < limit, a = qs i ∧ b = qs (i + 1) := by
-      rw [edges]
-      rintro a src b ⟨i, hi, left, _, right⟩
-      exact ⟨i, hi, left, right⟩
-    obtain ⟨i, lt, rfl⟩ := CapturePrefix.projected_before start goes indexed earlier
+      exact reached.2.2.1.start
+    obtain ⟨i, lt, rfl⟩ := (CapturePrefix.traceBefore start edges upto).mp earlier
     exact (history i (Nat.lt_of_lt_of_le lt upto) lt).counts physicalBounds
   have physicalCounts : ∀ loc h, m.store.get? loc = some h → h.counted := by
     rw [here]
