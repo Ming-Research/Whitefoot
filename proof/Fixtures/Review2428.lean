@@ -20,6 +20,15 @@ def modVerdict (p : SourceProgram) : String :=
 
 def tests := [dup, badMove, goodCopy, doubles, tooBig, collision, indexed, sliced, pathName, constants, carrying "4_u64", twice]
 
+-- Each owner has its own name domain, including unused declarations.
+def nameDomains := [
+  extra "struct Pair {\n  x: u8;\n  x: u8;\n}",
+  extra "enum Pick {\n  A();\n  A();\n}",
+  extra "enum Pick {\n  A(x: u8, x: u8);\n}",
+  extra "enum Pick {\n  A(x: u8);\n  B(x: u8);\n}"]
+
+#guard nameDomains.map modVerdict == ["TYPE-6", "TYPE-6", "TYPE-6", "ok"]
+
 def choose (p : SourceProgram) := match p.main with
   | .graph root => { given with entry := some (.decl ⟨root, []⟩ "run") }
   | _ => given
