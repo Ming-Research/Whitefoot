@@ -305,6 +305,7 @@ def bAt : Q := ⟨.refParam "b", [.index 0 0]⟩
 /-- What the row's answer reads of the parameters' types: they carry no
 invariant [EFF-5]. -/
 local instance : TypeSys Nat where
+  rangeReferent _ := false
   intRange _ := none
   variants _ := none
   resultParts _ := none
