@@ -240,6 +240,32 @@ theorem withheldCode_none (prm : RowParams) (src : Source) (f : SourceFn) (ms : 
   unfold withheldCode SrcCode.withholding
   exact ite_eq_left rfl
 
+private theorem memberStates_eq (prm : RowParams) (src : Source) (f : SourceFn)
+    (outer : List SoloMember) (m : SoloMember) :
+    (memberAnswers prm src f (siteStateParams src prm)
+        (Thunk.mk fun _ => soloCode prm src f outer) m).states =
+      Thunk.mk fun _ => SitePair.states prm src { f, outer, first := [m], second := [m] } false := by
+    refine congrArg Thunk.mk (funext fun _ => ?_)
+    have code : withheldCode prm src f (outer ++ [m]) {} = enterAlone src f.name (soloCode prm src f outer) m :=
+      (withheldCode_none ..).trans (soloCode_last ..)
+    show _ = siteStatesOf (withheldCode prm src f (outer ++ [m]) {})
+      (siteDerivationFor src (withheldCode prm src f (outer ++ [m]) {}))
+    rw [code]
+    rfl
+
+private theorem memberLaunch_eq (prm : RowParams) (src : Source) (f : SourceFn)
+    (outer : List SoloMember) (m : SoloMember) :
+    (memberAnswers prm src f (siteStateParams src prm)
+        (Thunk.mk fun _ => soloCode prm src f outer) m).launch =
+      Thunk.mk fun _ => SitePair.launch prm src { f, outer, first := [m], second := [m] } := by
+    refine congrArg Thunk.mk (funext fun _ => ?_)
+    cases m with
+    | statement first here => rfl
+    | iteration q =>
+      exact congrArg (fun c => headerLaunch (I := siteInput src) c
+        { fn := f.name, pos := q, tag := "header" })
+        (soloCode_last prm src f outer (.iteration q)).symm
+
 theorem tabledAnswers_direct (prm : RowParams) (src : Source) : tabledAnswers prm src = .direct prm src := by
   have known : ∀ {n outer m f} {x : MemberAnswers (siteInput src)},
       (siteTableIn prm src (siteStateParams src prm)).member? n outer m = some (f, x) →
@@ -290,27 +316,8 @@ theorem tabledAnswers_direct (prm : RowParams) (src : Source) : tabledAnswers pr
           obtain ⟨named, rfl⟩ := known entry
           show _ = (src.fn? n).map _
           rw [named]
-          have states : (memberAnswers prm src f (siteStateParams src prm)
-                (Thunk.mk fun _ => soloCode prm src f outer) m).states =
-              Thunk.mk fun _ => SitePair.states prm src { f, outer, first := [m], second := [m] } false := by
-            refine congrArg Thunk.mk (funext fun _ => ?_)
-            have code : withheldCode prm src f (outer ++ [m]) {} = enterAlone src f.name (soloCode prm src f outer) m :=
-              (withheldCode_none ..).trans (soloCode_last ..)
-            show _ = siteStatesOf (withheldCode prm src f (outer ++ [m]) {})
-              (siteDerivationFor src (withheldCode prm src f (outer ++ [m]) {}))
-            rw [code]
-            rfl
-          have launch : (memberAnswers prm src f (siteStateParams src prm)
-                (Thunk.mk fun _ => soloCode prm src f outer) m).launch =
-              Thunk.mk fun _ => SitePair.launch prm src { f, outer, first := [m], second := [m] } := by
-            refine congrArg Thunk.mk (funext fun _ => ?_)
-            cases m with
-            | statement first here => rfl
-            | iteration q =>
-              show _ = headerLaunch (I := siteInput src) (soloCode prm src f (outer ++ [.iteration q]))
-                { fn := f.name, pos := q, tag := "header" }
-              rw [soloCode_last]
-              rfl
+          have states := memberStates_eq prm src f outer m
+          have launch := memberLaunch_eq prm src f outer m
           exact congrArg some (congr (congrArg (SoloKey.readsWith prm src ⟨n, outer, [m], {}⟩ f) states) launch)
         · rfl
       · rfl
