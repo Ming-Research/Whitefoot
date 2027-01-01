@@ -2125,7 +2125,11 @@ entries fast:a1 fast:a2
 jq '.[0].key |= sub("Linux-cfg"; "Linux-other")' "$work/entries" > "$work/other-config"
 mv "$work/other-config" "$work/entries"
 held w1=tree/a2
-start_case expect_sweep "a work's older build of another configuration" '' '' 'fast-proof-v3-Linux-other-a1'
+start_case expect_sweep 'a work that tries a configuration main does not have' '' '' ''
+entries fast:a1 fast:a2 formal:root
+jq '.[0].key |= sub("Linux-cfg"; "Linux-other")' "$work/entries" > "$work/new"
+mv "$work/new" "$work/entries"
+start_case expect_sweep "a work's build of a configuration main has left" '' '' 'fast-proof-v3-Linux-other-on-a1.1-root-a1'
 jq '.[0].key |= sub("-[0-9a-f]+$"; "-'"$(tree_of a2)"'")' "$work/entries" > "$work/other-config"
 mv "$work/other-config" "$work/entries"
 start_case expect_sweep 'another configuration of the same sources' '' '' ''
