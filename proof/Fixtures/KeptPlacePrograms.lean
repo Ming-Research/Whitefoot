@@ -18,7 +18,8 @@ local instance : DecidableEq Ty := Ty.decEq
 
 private def selection (text : String) (expected : List String) : IO Unit := do
   let src := processBundle text
-  let .ok r := readParallel given src | throw (IO.userError "unread payload body")
+  let r ← IO.ofExcept ((readParallel given src).mapError fun forms =>
+    s!"unread payload body: {reprStr forms}")
   let ps := r.calls.points
   letI := r.built.typeSys
   let answers : Nat → Nat → Query Ty → Bool := fun k j q =>

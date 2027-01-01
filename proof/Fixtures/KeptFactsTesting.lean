@@ -482,12 +482,15 @@ def called : State runs := through cut "setSecond" "q" "rs"
 
 /-- `setAt(p: s, i: 1);`, whose row names the element at `i`. -/
 def named : State runs := through cut "setAt" "p" "rs" [("i", "one")]
-#guard outside named [3]
+-- Against a base index the range 2..5 is not transparent [OWN-7].
+-- Its relative index 1 does not separate xs[2] or xs[4].
+#guard outside named [2, 3, 4]
 
 /-- `let t = &s[1..3]; setSecond(q: t);`, elements 3 and 4 of `xs`. -/
 def sliced : State runs := through (cut.applyAll [.lit "three" (u 3) u64,
   .slice "rt" "tn" "rs" .contiguous "one" "three" (.ref (.arr u64)) (lit 2)]) "setSecond" "q" "rt"
-#guard outside sliced [3, 4]
+-- Even xs[2] overlaps the first range, before comparing the second.
+#guard outside sliced [2, 3, 4]
 
 /-- `let s = &rows[i][2..5]; setSecond(q: s);`. -/
 def row (x : String) (z : Int) : Term := .index (at_ "rows" x) (lit z)
