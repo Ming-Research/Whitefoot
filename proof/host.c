@@ -73,6 +73,46 @@ static int sink(const char *label) {
     return open(label, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
 }
 
+/* Populate the fresh invocation directory in manifest order. No parent
+ * component may leave the directory, including through a fixture link. */
+static void fixture(const char *kind) {
+    char *path = bytes(NULL);
+    if (!*path || *path == '/') fail("fixture path");
+    int dir = open(".", O_RDONLY | O_DIRECTORY);
+    char *part = path;
+    for (;;) {
+        char *slash = strchr(part, '/');
+        if (slash) *slash = 0;
+        if (!*part || !strcmp(part, ".") || !strcmp(part, "..")) fail("fixture component");
+        if (!slash) break;
+        if (mkdirat(dir, part, 0700) && errno != EEXIST) fail("fixture parent");
+        int child = openat(dir, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+        if (child < 0) fail("fixture directory");
+        close(dir);
+        dir = child;
+        part = slash + 1;
+    }
+    if (!strcmp(kind, "file")) {
+        size_t n;
+        char *data = bytes(&n);
+        int fd = openat(dir, part, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
+        if (fd < 0 || write(fd, data, n) != (ssize_t)n || close(fd)) fail("fixture file");
+        free(data);
+    } else if (!strcmp(kind, "directory")) {
+        if (mkdirat(dir, part, 0700) && errno != EEXIST) fail("fixture directory");
+        int fd = openat(dir, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+        if (fd < 0) fail("not a directory");
+        close(fd);
+    } else if (!strcmp(kind, "link")) {
+        char *target = bytes(NULL);
+        if (symlinkat(target, dir, part)) fail("fixture link");
+        free(target);
+    } else fail("expected arrangement");
+    close(dir);
+    free(path);
+    fputs("ready", answers);
+}
+
 static void begin(void) {
     char *out = bytes(NULL), *err = bytes(NULL);
     redirect(sink(out), STDOUT_FILENO);
@@ -144,7 +184,9 @@ static void dispatch(const char *fn) {
     } else fail("unsupported host request");
 }
 
-int main(void) {
+int wf__main_body(int argc, char **argv) {
+    (void)argc;
+    (void)argv;
     requests = fdopen(dup(STDIN_FILENO), "r");
     answers = fdopen(dup(STDOUT_FILENO), "w");
     if (!requests || !answers) return 1;
@@ -154,13 +196,21 @@ int main(void) {
         if (!fn) fail("empty request");
         if (!strcmp(fn, "end")) return active ? 0 : 1;
         if (!active) {
-            if (strcmp(fn, "begin")) fail("expected begin");
-            begin();
-            active = 1;
+            if (!strcmp(fn, "begin")) {
+                begin();
+                active = 1;
+            } else fixture(fn);
         } else dispatch(fn);
         if (strtok_r(NULL, " \n", &cursor)) fail("extra operand");
         fputc('\n', answers);
         if (fflush(answers)) return 1;
     }
     return 1;
+}
+
+int wf__floor_run(int argc, char **argv);
+
+int main(int argc, char **argv) {
+    alarm(60);
+    return wf__floor_run(argc, argv);
 }

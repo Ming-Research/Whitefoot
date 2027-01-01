@@ -18,6 +18,21 @@ structure InputValue where
   value : Owned
   identities : Identities := []
 
+def pack (xs : List Owned) (tag : Nat := 0) :=
+  Owned.agg false tag (Parts.ofList (xs.map some))
+
+def processEntry (inv : Invocation) (drivers pid : Nat) : Except String (List (String × InputValue)) := do
+  let h := pack []
+  let v := pack [h, .int 64 false drivers, pack [h, h], h, h, h, h, h, h, h, h,
+    pack [h] 1, pack [.int 64 false pid] 1, h]
+  let some decl := inv.built.callable? inv.built.source.entryPt.fn | throw "missing entry"
+  let [(name, .owned ty)] := decl.params | throw "expected one owned argument"
+  let tc := executionCells inv.built.inv {}
+  let fields ← requiredLeaves tc ty v
+  let ids := fields.zipIdx.map fun (leaf, i) =>
+    Identity.mk (.argument name) leaf i (some (.resource i))
+  return [(name, ⟨v, ids⟩)]
+
 structure Answer where
   origin : StrandId
   call : Nat

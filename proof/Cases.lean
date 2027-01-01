@@ -49,7 +49,7 @@ private def digit (c : Char) : Except String Nat :=
   else if 'a' ≤ c && c ≤ 'f' then pure (c.toNat - 'a'.toNat + 10)
   else throw "expected lowercase hex"
 
-private def pairs : List Char → Except String (List UInt8)
+def pairs : List Char → Except String (List UInt8)
   | [] => pure []
   | [_] => throw "odd byte string length"
   | a :: b :: rest => do

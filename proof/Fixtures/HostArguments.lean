@@ -7,7 +7,7 @@ open HostReplay Prelude
 private def program := HostRunSource.fromCase
   (include_str "../../tests/conformance/cases/run-sysarg-count-and-get.wf")
 
-private def invocation (arrange : Conformance.Arrangement) : HostReplay.Invocation :=
+def invocation (arrange : Conformance.Arrangement) : HostReplay.Invocation :=
   let b := builtOf given program
   let o := outerOf b
   let sel := selectedOf b
@@ -17,21 +17,6 @@ private def invocation (arrange : Conformance.Arrangement) : HostReplay.Invocati
         (o.apps.map Prod.fst) (o.names b) | throw "not linked"
     return c
   ⟨"run-sysarg-count-and-get", b, prepare, arrange⟩
-
-private def pack (xs : List Owned) (tag : Nat := 0) :=
-  Owned.agg false tag (Parts.ofList (xs.map some))
-
-private def entry (inv : HostReplay.Invocation) : Except String (List (String × HostReplay.InputValue)) := do
-  let h := pack []
-  let v := pack [h, .int 64 false 1, pack [h, h], h, h, h, h, h, h, h, h,
-    pack [h] 1, pack [.int 64 false 100] 1, h]
-  let some decl := inv.built.callable? inv.built.source.entryPt.fn | throw "missing entry"
-  let [(name, .owned ty)] := decl.params | throw "expected one owned argument"
-  let tc := executionCells inv.built.inv {}
-  let fields ← requiredLeaves tc ty v
-  let ids := fields.zipIdx.map fun (leaf, i) =>
-    HostReplay.Identity.mk (.argument name) leaf i (some (.resource i))
-  return [(name, ⟨v, ids⟩)]
 
 /-- Controlled successful closes and argument data for the transport test. -/
 private def provider (inv : HostReplay.Invocation) : HostReplay.Provider where
@@ -69,7 +54,7 @@ private def refuses (inv : HostReplay.Invocation) (record : HostReplay.Frozen) (
 
 private def check (args : List String) (expected : UInt8) : IO Unit := do
   let inv := invocation { argv := some (args.map fun s => .exact s.toUTF8.data.toList) }
-  let values ← IO.ofExcept (entry inv)
+  let values ← IO.ofExcept (processEntry inv 1 100)
   let record ← HostReplay.execute inv values (.generate (provider inv)) 200
   let again ← HostReplay.verify inv record
   unless record.steps == record.repeated && again.steps == again.repeated &&
