@@ -112,6 +112,7 @@ theorem trackedPrefix (rows : RowsStayLocalIn c env last)
     Tracked c env last n := by
   have along : ∀ m, Tracked c env last m → Reaches c env (Machine.start c) m →
       Reaches c env m n → Reaches c env n last → Tracked c env last n := by
+    clear path
     intro m h before steps after
     induction steps with
     | refl => exact h
@@ -397,6 +398,102 @@ theorem Waiting.current {b : MemberSite P} {parent : Strand P} {ids : List Stran
   cases Option.some.inj (hv.symm.trans now)
   exact ⟨wait.alongInstallation same (FrameStep.inv_reaches before (FrameStep.inv_start c))
     path active member kept, kept.inheritReach member⟩
+
+/-- An ancestor may itself be a member. Its activity at every cut
+suffices to transport the waiting relationship to its own starter. -/
+theorem Waiting.through {b : MemberSite P} {parent : Strand P} {ids : List StrandId}
+    (wait : Waiting b m st parent ids)
+    (facts : MemberFacts c env J V den T last) (running : last.ended = none)
+    (before : Reaches c env (Machine.start c) m) (path : Reaches c env m n)
+    (after : Reaches c env n last) (get : m.strand? y = some st) (member : st.member = true)
+    (alive : ∀ u, Reaches c env m u → Reaches c env u n → Active u y) :
+    ∃ v, n.strand? y = some v ∧ Waiting b n v parent ids ∧ v.reach = st.reach := by
+  induction path generalizing st with
+  | refl => exact ⟨st, get, wait, rfl⟩
+  | step a d z src step rest ih =>
+    have first : Reaches c env a d := .step a d d src step (.refl _)
+    have full := append first rest
+    have now := alive a (.refl _) full
+    obtain ⟨w, hw, ready⟩ := now
+    cases Option.some.inj (hw.symm.trans get)
+    have state := (trackedPrefix (n := a) facts.faithful.stayLocal facts.faithful.sites
+      facts.permitted running ⟨before, append full after⟩).state
+    obtain ⟨v, hv, keep⟩ := member_continues facts running state before step
+      (append rest after) get member ready
+    have held := blocked_lookup (FrameStep.inv_reaches before (FrameStep.inv_start c))
+      step wait.atParent wait.active wait.pending wait.mode wait.listed
+      (by rw [foundId get]; exact alive a (.refl _) full)
+    rw [foundId wait.lookup] at held
+    obtain ⟨t, ht, waiting, reach⟩ := ih (wait.ofLookup held member keep) (append before first)
+      after hv (keep.member.trans member) (fun u p => alive u (append first p))
+    exact ⟨t, ht, waiting, reach.trans (keep.inheritReach member)⟩
+
+/-- Intermediate records of the current installation, even across
+deciding returns in other subtrees. -/
+theorem SameInstallation.liveAt (same : SameInstallation m last y)
+    (facts : MemberFacts c env J V den T last) (running : last.ended = none)
+    (before : Reaches c env (Machine.start c) m) (get : last.strand? y = some st)
+    (live : st.completed = false) (key : Taken m y k)
+    (path : Reaches c env m u) (rest : Reaches c env u last) :
+    ∃ t, u.strand? y = some t ∧ t.completed = false ∧ t.reach = st.reach ∧
+      (∀ f ∈ t.frames, y <+: f.act.1 ∧ f.act ∈ u.store.acts) ∧
+      (∀ o ∈ t.reach.holding, ∃ h ∈ u.strands, h.id <+: y ∧ o ∈ h.holding) := by
+  have inv := FrameStep.inv_reaches before (FrameStep.inv_start c)
+  obtain ⟨early, late⟩ := same.split inv path rest
+  have active : Active last y := ⟨_, get, live⟩
+  have here := late.active (FrameStep.inv_reaches path inv) rest active
+  have state := (trackedPrefix facts.faithful.stayLocal facts.faithful.sites facts.permitted
+    running ⟨append before path, rest⟩).state
+  have taken : Taken u y k := ⟨early.key inv path here (self _) key.1, key.2⟩
+  obtain ⟨t, ht, ready⟩ := here
+  obtain ⟨v, hv, keep⟩ := late.continues facts running (append before path) rest (.refl _)
+    ht (state.member ht taken) active
+  cases Option.some.inj (hv.symm.trans get)
+  refine ⟨t, ht, ready, (keep.inheritReach (state.member ht taken)).symm, ?_, ?_⟩
+  · intro f hf
+    have frm := (state.get ht).stack.frame f hf
+    rw [← foundId ht]
+    exact ⟨frm.act.under, frm.live⟩
+  · rw [← foundId ht]
+    exact state.holder (lookupSelf ht) ready
+
+theorem SameInstallation.ancestors (same : SameInstallation m last y)
+    (facts : MemberFacts c env J V den T last) (running : last.ended = none)
+    (before : Reaches c env (Machine.start c) m) (path : Reaches c env m last)
+    (get : last.strand? y = some st) (live : st.completed = false) (key : Taken m y k)
+    (z : StrandId) (l : MemberKey) (record : (z, l) ∈ m.members) (tk : l.taken = true)
+    (pre : z <+: y) :
+    ∃ b : MemberSite P, b.Occurs c env last ∧ b.Starts z l ∧ Reaches c env b.start m ∧
+      ∀ u, Reaches c env m u → Reaches c env u last → b.Joining u z st.reach := by
+  have state := (trackedPrefix facts.faithful.stayLocal facts.faithful.sites facts.permitted
+    running ⟨before, path⟩).state
+  obtain ⟨child, hc, ready, reach, _⟩ :=
+    same.liveAt (u := m) facts running before get live key (.refl _) path
+  obtain ⟨t, b, parent, ids, ht, _, occurs, starts, since, wait, suffix⟩ :=
+    state.ancestor (lookupSelf hc) ready (x := z) (k := l) ⟨record, tk⟩
+      (by rw [foundId hc]; exact pre)
+  have marked := state.member ht (k := l) ⟨record, tk⟩
+  have inv := FrameStep.inv_reaches before (FrameStep.inv_start c)
+  have active : ∀ u, Reaches c env m u → Reaches c env u last → Active u z := by
+    intro u early late
+    have atU := (trackedPrefix facts.faithful.stayLocal facts.faithful.sites facts.permitted
+      running ⟨append before early, late⟩).state
+    obtain ⟨d, hd, unfinished, _⟩ := same.liveAt facts running before get live key early late
+    have kept := (same.split inv early late).1.key inv early ⟨_, hd, unfinished⟩ pre record
+    obtain ⟨v, _, _, _, hv, open_, _⟩ := atU.ancestor (lookupSelf hd) unfinished
+      (x := z) (k := l) ⟨kept, tk⟩ (by rw [foundId hd]; exact pre)
+    exact ⟨v, hv, open_⟩
+  refine ⟨b, occurs, starts, since, ?_⟩
+  intro u early late
+  obtain ⟨v, hv, held, eq⟩ := wait.through facts running before early late ht marked
+    (fun w p q => active w p (append q late))
+  obtain ⟨w, hw, unfinished⟩ := active u early late
+  cases Option.some.inj (hw.symm.trans hv)
+  have atU := (trackedPrefix facts.faithful.stayLocal facts.faithful.sites facts.permitted
+    running ⟨append before early, late⟩).state
+  apply held.joining atU hw unfinished
+  rw [← reachRedirect w, eq, reachRedirect, ← reach, reachRedirect]
+  exact suffix
 
 end MemberInterval
 
