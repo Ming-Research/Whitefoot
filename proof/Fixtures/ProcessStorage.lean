@@ -223,6 +223,13 @@ theorem refused (word : Bool) (inv : Inventory) {tc : TypeCells Ty}
 def check (g : ReadProgram.Given) (p : SourceProgram) (word : Bool) :=
   observeStart g p (partStart (project g p).calls.cells word) (callerType word) (contentType word) true
 
+private theorem walks (tc : TypeCells Ty) (word : Bool) :
+    ∀ i x, (partStart tc word).objects[i]? = some x → x.walk = releaseWalk tc (contentType word i) := by
+  intro i x get
+  match i with
+  | 0 | 1 => cases word <;> cases get <;> rfl
+  | _ + 2 => cases word <;> cases get
+
 /-- Neither start has a shared object. A word object and a host handle
 therefore need a separate creation check even under the value exclusion. -/
 theorem trusted (g : ReadProgram.Given) (p : SourceProgram) (word : Bool)
@@ -233,16 +240,44 @@ theorem trusted (g : ReadProgram.Given) (p : SourceProgram) (word : Bool)
   let tc := (project g p).calls.cells
   refine EntryExhaustion.Original.trusted ?_ (partContents tc word)
   refine original_of_checks g p permits (partStart tc word) (callerType word)
-    (contentType word) true ?_ ?_ ?_ ok
+    (contentType word) true ?_ (walks tc word) ?_ ok
   · cases word <;> exact historyOK
-  · intro i x get
-    match i with
-    | 0 | 1 => cases word <;> cases get <;> rfl
-    | _ + 2 => cases word <;> cases get
-  · intro _ i x get shared
+  · intro _
+    dsimp only
+    intro i x get shared
     match i with
     | 0 | 1 => cases word <;> cases get <;> cases shared
     | _ + 2 => cases word <;> cases get
+
+/-- Exhibit one typing of this retained storage, without claiming that
+it is unique. Object zero has the type used in the startup check. A
+faithful sharing table cannot certify that type for frozen creation. -/
+theorem checked_part (g : ReadProgram.Given) (p : SourceProgram) (word : Bool)
+    (permits : HostPermits) (historyOK : permits [])
+    (pass : checksPass (reader g p.stdRoot) p = true)
+    (ok : check g p word = (true, true, true, true, true)) :
+    let a := reader g p.stdRoot
+    let r := project g p
+    let s := partStart r.calls.cells word
+    let prog := r.calls.points.bodies.prog
+    a.Accepts p ∧ a.TrustedBase permits p EntryExhaustion.env s ∧
+    StartTyped r.calls.cells prog[0]? (prog.constants (Code.consts (a.code p))) s
+      (callerType word) (contentType word) ∧
+    ∀ table number valid decision,
+      HandleTypeAgreement r.calls.cells table number valid decision →
+      (table.facts (number (contentType word 0))).sharedAccess =
+        (rowOf r.built.inv (contentType word 0)).shared.filled →
+      ¬ FrozenTypeCases table number valid (contentType word 0) := by
+  intro a r s prog
+  refine ⟨ProgramReader.accepts pass, trusted g p word permits historyOK ok, ?_, ?_⟩
+  · simp only [check, observeStart, Prod.mk.injEq, Bool.and_eq_true] at ok
+    have storage := ok.1.1
+    obtain ⟨b, get, test⟩ := (Option.any_eq_true _ _).mp storage
+    have first : prog[0]? = some b := get
+    rw [first]
+    exact (checked_start (Bool.and_eq_true_iff.mp test).2 (walks r.calls.cells word)).2.2
+  · intro table number valid decision agree cell
+    exact refused word r.built.inv agree cell
 
 #eval show IO Unit from do
   let g := inputs processGraph (selecting "second").entry 64
@@ -251,6 +286,7 @@ theorem trusted (g : ReadProgram.Given) (p : SourceProgram) (word : Bool)
     unless actual == (true, true, true, true, true) do
       throw <| IO.userError s!"word={word}, (storage, confinement, entry, unsupplied, local row) = {reprStr actual}"
 
+#print axioms checked_part
 #print axioms trusted
 #print axioms refused
 end Parts
