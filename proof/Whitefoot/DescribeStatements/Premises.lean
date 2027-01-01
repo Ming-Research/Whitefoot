@@ -44,7 +44,7 @@ structure OneType (w : Witness R) (src : SourceProgram) (env : Env) (start : Ent
 
 end DescribeProof.GuardedStates
 
-/-- Reading a creation from the linked program (#2301). A symbolic
+/-- Reading a creation from the linked program (#2452). A symbolic
 creation belongs to a source node. For a private shared creation the
 declaration and operand correspond to the same row and ownership type.
 No judgment about the new state's invariants is assumed here. -/
@@ -63,7 +63,7 @@ structure CreationSitesRead (w : Witness R) (src : SourceProgram) (env : Env)
       ∃ ty, R.SuppliedShare src m s f (f.origin, (m.counts f.origin).creations) ty own
 
 /-- At the handback, the type carried by Some.value is the object's one
-recorded state type. #2301 owes this correspondence for the actual close. -/
+recorded state type. #2452 owes this correspondence for the actual close. -/
 def CloseHandleTyped (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
     (received : start.Formed) : Prop :=
   CloseReturns R src env start received fun args first last result ty state =>
@@ -338,7 +338,7 @@ of the program's paths and of the machines passed (`CallPathsRead`,
 `runs` says that a point is one node in the views of chapters 7 and 9, which read one
 value for a symbol there (`RunsAgree`; #762 for the nodes and #2088 for the values).
 `placed` says which points the source's functions have and which the library
-definitions (`PointsPlaced`; #762, and #2301 for the definitions it links).
+definitions (`PointsPlaced`; #762, and #2452 for the definitions it links).
 
 `paths` and `summaries` say of chapter 9's view what the reading of a program
 gives (#2170, #762): place resolution takes a path step by step
@@ -356,10 +356,11 @@ It has the limit the calls have (#2018).
 The last eight are of the functions with no source body
 (`SuppliedConditions.lean` and `SuppliedTables.lean`): `declarations` and `hostArguments`, that a caller's
 state and the trusted base agree on the declaration, and on the postconditions and the places written with
-the arguments passed (#2173); `tableRows`, `keeps` and `guards`, what
-a library function does beyond its declaration, and `closes` and `closeTypes`, the state a close hands back and its type (#2301).
-`suppliedTables` says what the store after a library call takes of the declarations, the linked rows and
-the operation table (#2173 and #2301).
+the arguments passed (#2173). The fields `tableRows`, `keeps` and `guards` describe
+what a library function does beyond its declaration, and `closes` and `closeTypes`
+the state a close hands back and its type (#2452). `suppliedTables` says what the
+store after a library call takes of the declarations, the linked rows and the
+operation table (#2173 and #2452).
 
 `types` and `bindings` say that chapter 7's view of the program gives its
 types and bindings the types this part's view does (`Reader.ownType`). The

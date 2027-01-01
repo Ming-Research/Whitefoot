@@ -124,9 +124,11 @@ def besideCancellations (prm : Kernel.RowParams) : Kernel.RowParams :=
 abbrev Pick := String × List Ty × List CArg
 
 /-- Each call of a function with no source body, in the order of the text:
-a host function's, or the next of the instances. -/
+a host function's, or the instance selected for this occurrence. By default
+each occurrence takes the next instance. -/
 def namedCalls (src : Source) (noEnd : Bool) (picks : List Pick)
-    (prm : Kernel.RowParams := params []) : Option (List ((String × Nat) × CallName)) := do
+    (prm : Kernel.RowParams := params []) (order : List Nat := List.range picks.length) :
+    Option (List ((String × Nat) × CallName)) := do
   let sites := src.fns.flatMap fun f => f.positions.flatMap fun p =>
     match stmtAt f.body p with
     | some s => (s.stmt.own.filter (·.prod == "call")).filterMap fun c =>
@@ -137,8 +139,11 @@ def namedCalls (src : Source) (noEnd : Bool) (picks : List Pick)
   let (named, used) ← sites.foldlM (init := (([] : List ((String × Nat) × CallName)), 0)) fun (done, i) (at_, name) =>
     match hostFns.find? (·.name == name) with
     | some fn => some (done ++ [(at_, .host fn (name == "std::process::exit_now" && !noEnd))], i)
-    | none => if (picks[i]?).any (·.1 == name) then some (done ++ [(at_, .supplied i)], i + 1) else none
-  guard (used == picks.length)
+    | none => do
+      let idx ← order[i]?
+      guard ((picks[idx]?).any (·.1 == name))
+      return (done ++ [(at_, .supplied idx)], i + 1)
+  guard (used == order.length && (List.range picks.length).all fun i => order.contains i)
   return named
 
 /-- A program linked with the instances its calls name, and the parameters
@@ -154,16 +159,16 @@ cancellation functions release. `own` supplies the program's type declarations
 for specialization. `typed` adds typing information to `params`. -/
 def link (text : String) (picks : List Pick := []) (handles : List (String × String) := []) (env : Env := {})
     (noEnd : Bool := false) (owners : List (String × String × Ty) := cancellationOwners)
-    (typed : Kernel.RowParams → Kernel.RowParams := id) (own : List (String × Decl) := []) : Option Linked := do
+    (typed : Kernel.RowParams → Kernel.RowParams := id) (own : List (String × Decl) := [])
+    (order : Option (List Nat) := none) : Option Linked := do
   let inv := Inventory.of own
   let src := readSource (← withCancellation (← treeOf text))
   let picks := if holdsCancellation src then picks ++ cancellationInstances else picks
-  let prm := typed (params handles)
-  let calls ← namedCalls src noEnd picks prm
   let apps : List Application := picks.zipIdx.map fun ((name, types, consts), i) =>
     { id := s!"{name}#{i}", name, types, consts }
-  let tc := L3.actualCells inv L3.segmentsLengths
-  let prm := withCancellationReleases tc prm owners
+  let tc := executionCells inv env.inputs
+  let prm := withCancellationReleases tc (typed (params handles)) owners
+  let calls ← namedCalls src noEnd picks prm (order.getD (List.range picks.length))
   let code ← LinkedCode.ofSource inv env.inputs prm src posInfo apps calls
   return { src := code.withDeclarations src calls, code,
            prm := linkedParams prm tc apps (code.definitions.map (·.fn)) calls }
