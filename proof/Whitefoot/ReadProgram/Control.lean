@@ -50,8 +50,7 @@ def RecordBody.controlPoint (r : RecordBody) (pt : ReadBodies.BodyPt) : Option (
     if phase == 3 then return (.update i, none)
     return (.stmt i, none)
   | .atomicS _ k =>
-    -- The atomic end and its continuation follow the contents of the
-    -- block. Grouping them with the begin would end the binding too soon.
+    -- The end and the transfer after it follow the body [SHARE-2].
     if phase == 7 || phase == 8 then return (.exit (s.scope ++ [k]), none)
     return (.stmt i, none)
   | .ifS .. | .matchS .. => return (.stmt i, branch)

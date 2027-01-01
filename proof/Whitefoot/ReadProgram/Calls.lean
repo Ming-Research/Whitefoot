@@ -677,14 +677,6 @@ def RecordBody.contributions (r : RecordBody) (sc : PlaceScope) (i : Nat)
       sc.access p (← if moved then sc.consumes tc concrete p else some false)
     | _ => some []
   if !operands then return out
-  -- Form each borrow and read the selected handle in written order.
-  -- StmtW.exprs lists these same borrows [SHARE-2].
-  if let .atomicS handles _ := s.kind then
-    for handle in handles do
-      let formationReads ← sc.borrowReads handle.source
-      let selected ← sc.read handle.source
-      out := out ++ formationReads ++ readsOf selected.paths
-    return out
   for e in s.exprs do
     let kind ← match e with
       | .call c => r.callKind i c
@@ -758,7 +750,7 @@ def recordTargets (ss : List StmtW) (i : Nat) : Option (List RecordTarget) := do
   match s.kind with
   | .ret _ => return [.sink]
   | .letProp .. => return [next, .sink]
-  | .letValue _ k => return [child k]
+  | .letValue _ k | .atomicS _ k => return [child k]
   | .give _ =>
     let (j, t) ← (indexed ss).reverse.find? fun (_, t) =>
       match t.kind with
@@ -782,14 +774,8 @@ def recordTargets (ss : List StmtW) (i : Nat) : Option (List RecordTarget) := do
   | .cont l =>
     let (j, t) ← loopOf ss s l
     return [← nextIteration j t]
-  | .atomicS _ k =>
-    -- The guard is a separate record in the inner scope. Its calls and
-    -- accesses need their own reading before this edge can be used.
-    if ss.any (fun t => t.scope == s.scope ++ [k] && match t.kind with
-      | .guardS _ => true
-      | _ => false) then none
-    else return [child k]
-  | .guardS _ => none
+  -- The guard heads the block. Only a successful test proceeds [SHARE-2].
+  | .guardS _ => return [next]
   | _ => return [next]
 
 /-- Empty blocks keep their exit, including the self-edge of an empty

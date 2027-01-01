@@ -4,6 +4,7 @@ import Whitefoot.TypeProof.Storage
 import Fixtures.ProgramCallables
 import Fixtures.ProgramRows
 import Whitefoot.ReadProgram.Calls
+import Whitefoot.ReadProgram.Control
 import Whitefoot.ReadProgram.Functions
 import Fixtures.ProgramStates
 import Fixtures.FirstCaseCalls
@@ -528,18 +529,49 @@ def loopEdges (transfer : String) : Option (List (List RecordTarget)) := do
 #guard loopEdges "continue" == some [
   [.block [0]], [.block [0, 1], .stmt 3], [.block [0]], [.sink], [.sink]]
 
-/-- A guarded atomic statement gives no control, so its body is left unread. The
-record holds the statement, its guard and its block [SHARE-2]. -/
-def atomicEdges : Option (Nat × List Bool) := do
+/-- The guard is the first record inside the atomic block. On completion
+the block rejoins the outer statement list [SHARE-2]. -/
+def atomicEdges (body : String) : Option (List (List RecordTarget)) := do
   let src := bundle ("fn main(c: Shared<u64>) -> result: unit pure waits {\n" ++
-    "  atomic v = &c when v^ == 0_u64 {\n    set v^ = 1_u64;\n  }\n  return unit;\n}\n")
+    "  atomic v = &c " ++ body ++ "\n  return unit;\n}\n")
   let b := builtOf given src
   let r ← recordBody b (← b.source.fn? "main")
   let ss := r.scope.d.stmts
-  return (ss.length, (List.range ss.length).map fun i => (recordTargets ss i).isSome)
+  let targets := controlTargets ss
+  guard (targets.contains (.block [0]) && targets.contains (.exit [0]))
+  let rows ← (List.range ss.length).mapM (recordTargets ss)
+  return rows ++ [← recordEdges ss (.block [0]), ← recordEdges ss (.exit [0])]
+
+#guard atomicEdges "when v^ == 0_u64 { set v^ = 1_u64; }" == some [
+  [.block [0]], [.stmt 2], [.exit [0]], [.sink], [.stmt 1], [.stmt 3]]
+#guard atomicEdges "{}" == some [[.block [0]], [.sink], [.exit [0]], [.stmt 1]]
+
+/-- The begin reads the handle and the guard's outer operand. The body
+and both exit phases have their own points. -/
+def atomicControl : Option Bool := do
+  let src := bundle ("fn main(c: Shared<u64>, n: u64) -> result: unit pure waits {\n" ++
+    "  atomic v = &c when v^ == n { set v^ = 1_u64; }\n  return unit;\n}\n")
+  let b := builtOf given src
+  let data ← readCalls b (outerOf b) []
+  let ps := data.points
+  let prm := ps.code.base.params
+  let pt : SourcePt := { fn := "main", pos := [0] }
+  guard (prm.settles b.source pt 0 == some false && prm.readOnlyTarget b.source pt 0 == some false)
+  guard (prm.settles b.source pt 1 == none && prm.readOnlyTarget b.source pt 1 == none)
+  let view := (← data.readings.lookup "main").view
+  let (_, start) ← ps.bodies.nodeAt "main" ([0], 0)
+  let (_, body) ← ps.bodies.nodeAt "main" ([0, 0, 0], 0)
+  let (_, finish) ← ps.bodies.nodeAt "main" ([0], 7)
+  let (_, resume) ← ps.bodies.nodeAt "main" ([0], 8)
+  guard (start < body && body < finish && finish < resume && (view.succ finish).contains resume)
+  let reads := (view.contributes start).filterMap fun a =>
+    if a.write then none else some a.path.root
+  return (fn11Check view).isNone && reads.contains (.binding "c") && reads.contains (.binding "n")
+
+#guard atomicControl == some true
 
 /-- The unguarded form enters the block and completes it before the
-following return. The guard case below must still remain unread. -/
+following return. -/
 def plainAtomicEdges : Option (List (List RecordTarget)) := do
   let src := bundle ("fn main(c: Shared<u64>) -> result: unit pure waits {\n" ++
     "  atomic v = &c {\n    set v^ = 1_u64;\n  }\n  return unit;\n}\n")
@@ -549,8 +581,6 @@ def plainAtomicEdges : Option (List (List RecordTarget)) := do
   [.stmt 0, .block [0], .stmt 1, .exit [0], .stmt 2].mapM (recordEdges ss)
 
 #guard plainAtomicEdges == some [[.block [0]], [.stmt 1], [.exit [0]], [.stmt 2], [.sink]]
-
-#guard atomicEdges == some (4, [false, false, true, true])
 
 end Kernel.ReadProgram.Fixtures
 
