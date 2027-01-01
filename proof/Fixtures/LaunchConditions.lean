@@ -359,9 +359,10 @@ def object : Place := ⟨.frozen ([], 0), []⟩
 def word : Place := object.below [Layout.head]
 
 def machine (child : ObjId) : Machine Unit :=
-  { store := { roots := [(.binding paramFrame.act "h", .owned (.handle ([], 0))),
-        (.frozen ([], 0), .owned (OwnFixture.storage 1 1 0 [some (.handle child)]))],
-      acts := [paramFrame.act] } }
+  { store :=
+      { roots := [(.binding paramFrame.act "h", .owned (.handle ([], 0))),
+          (.frozen ([], 0), .owned (OwnFixture.storage 1 1 0 [some (.handle child)]))],
+        acts := [paramFrame.act] } }
 
 def loopStore := machine ([], 0)
 
@@ -389,8 +390,8 @@ theorem noWriter {k : Nat} {p : Q} (listed : (twoMembers [] path).Lists k p)
 theorem found : (launchDenotes reading loopStore paramFrame).found 1 path object word := by
   refine ⟨⟨{ use := .read, place := some path }, List.mem_singleton.mpr rfl, rfl⟩,
     .path path, paramVal 0, rfl, rfl, ⟨?_, rfl⟩,
-    ⟨.one object, ?_, object, List.mem_singleton.mpr rfl, rfl⟩,
-    ⟨.one object, ?_⟩, .path headPath, ?_, .one word, ?_, word, List.mem_singleton.mpr rfl, rfl⟩ <;>
+    ⟨.one object, rfl, object, List.mem_singleton.mpr rfl, rfl⟩,
+    ⟨.one object, rfl⟩, .path headPath, ?_, .one word, rfl, word, List.mem_singleton.mpr rfl, rfl⟩ <;>
     decide +kernel
 
 theorem strict_fails : ¬PositionReadsApart paramJudges (fun _ _ => twoMembers [] path)
