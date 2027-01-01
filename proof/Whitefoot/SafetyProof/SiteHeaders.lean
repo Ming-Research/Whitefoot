@@ -65,7 +65,11 @@ theorem bases_differ (h : Differ N s t) (info : HeaderInfo) : Differ N (headerBa
   unfold Kernel.headerBases
   dsimp only
   rw [h.facts.projectionOf]
-  refine Differ.foldl (fun _ _ _ h => h.addNode _ _ _) _ (Differ.foldl (fun a b r h => ?_) _ h)
+  refine Differ.foldl ?_ _ (Differ.foldl ?_ _ h)
+  · intro _ _ _ h
+    exact h.addNode _ _ _
+  intro a b r h
+  dsimp only
   rw [h.facts.rootVer]
   cases a.rootVer r with
   | none => exact h
@@ -86,14 +90,17 @@ theorem summaries_differ (h : Differ N s t) (info : HeaderInfo) :
     rfl
   unfold headerSummaries
   simp only [same]
-  refine Differ.foldl (fun a b x h => ?_) _ bases
+  refine Differ.foldl ?_ _ bases
+  intro a b x h
   obtain ⟨r, ls⟩ := x
   dsimp only
   rw [h.facts.rootVer, h.facts.tyOf]
   cases (a.rootVer r).bind a.tyOf with
   | none => exact h
   | some ty =>
-    exact (((Differ.foldl (fun _ _ _ h => h.addNode _ _ _) _ h).addValue _ _ _).addNode _ _ _).setRoot _ _
+    have keys := Differ.foldl (f := fun (st : State σ) key => st.addNode key (.val .own) ty)
+      (fun _ _ _ h => h.addNode _ _ _) (info.choiceNames r ls) h
+    exact ((keys.addValue _ _ _).addNode _ _ _).setRoot _ _
 
 /-- The states a header makes of two such states are so, whatever each derives
 of the counter's upper endpoint. -/
@@ -252,9 +259,9 @@ theorem nexts_beside {lookup : SPt → Option (SiteState src)} :
     dsimp only at one
     rw [List.filterMap_cons, List.filterMap_cons]
     dsimp only
-    cases lookup p with
+    cases found : lookup p with
     | none => exact rest
-    | some t => exact .cons (one t rfl) rest
+    | some t => exact .cons (one t found) rest
 
 /-- **A header of an accepted member's own table is formed**, and its
 next-header inputs keep what it takes from the state on entering the loop. What
@@ -266,7 +273,7 @@ theorem judged_header {m : SoloMember} {ms : List SoloMember} {q e : SPt} {info 
     (inside : q ∈ (soloCode prm src f ms).order) (from_ : m.holds f.name e = true)
     (froms : ∀ x ∈ SymCode.nextInputs (soloCode prm src f ms) q, m.holds f.name x.1 = true)
     (into : SymCode.into (soloCode prm src f ms) q = Into.header e acts info)
-    (at_ : siteAt (soloCode prm src f ms) (siteDerivationFor src (soloCode prm src f ms)) e = some st)
+    (at_ : SiteSteps.siteAt (soloCode prm src f ms) (siteDerivationFor src (soloCode prm src f ms)) e = some st)
     (derive : SiteState src → Obligation → Bool) :
     let nexts := nextStates (soloCode prm src f ms) (siteDerivationFor src (soloCode prm src f ms)) q
     info.formedIn (siteActs st acts) nexts = true ∧ info.keptByNexts (siteActs st acts) nexts = true ∧

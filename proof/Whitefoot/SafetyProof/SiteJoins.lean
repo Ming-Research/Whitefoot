@@ -276,7 +276,7 @@ theorem judged_beside {m : SoloMember} {ms : List SoloMember} {p q : SPt} {t : S
     (from_ : m.holds f.name p = true) (to : m.holds f.name q = true) (inside : q ∈ (soloCode prm src f ms).order)
     (edge : (p, acts) ∈ (SymCode.into (soloCode prm src f ms) q : Into (siteStateSetting src) SPt).edges ++
       SymCode.nextInputs (soloCode prm src f ms) q)
-    (at_ : siteAt (soloCode prm src f ms) (siteDerivationFor src (soloCode prm src f ms)) p = some t) :
+    (at_ : SiteSteps.siteAt (soloCode prm src f ms) (siteDerivationFor src (soloCode prm src f ms)) p = some t) :
     RowsBeside (t.applyAll acts) (siteActs t acts) := by
   have steps := judged_steps ok from_ to inside edge at_
   have shaped : Batch acts := by
@@ -294,7 +294,7 @@ theorem judged_join {m : SoloMember} {ms : List SoloMember} {q fork : SPt} {j : 
     (ok : m.owesNothing prm src f (soloCode prm src f ms) = true) (to : m.holds f.name q = true)
     (inside : q ∈ (soloCode prm src f ms).order) (froms : ∀ x ∈ ins, m.holds f.name x.1 = true)
     (into : SymCode.into (soloCode prm src f ms) q = Into.join j fork ins)
-    (atFork : siteAt (soloCode prm src f ms) (siteDerivationFor src (soloCode prm src f ms)) fork = some fs)
+    (atFork : SiteSteps.siteAt (soloCode prm src f ms) (siteDerivationFor src (soloCode prm src f ms)) fork = some fs)
     (states : edgeStates (soloCode prm src f ms) (siteDerivationFor src (soloCode prm src f ms)) ins = some ts) :
     joinFormed j fs ts = true ∧ (∀ t ∈ ts, t.knownRooted = true) ∧ ∀ t ∈ ts, t.namesJoin j = false := by
   have here := formed_of_owes ok to inside
