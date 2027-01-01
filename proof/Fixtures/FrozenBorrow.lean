@@ -772,6 +772,57 @@ theorem ordinary :
       .read (handlePlace.below [3]).place (fun _ => .finish (.ret [])) := by
   kernel_rfl
 
+/-- The two occurrences in h.inner.inner have different base types. -/
+def second : Tree := .node "psuffix" [.leaf ⟨.oper, ".", 7, 8⟩, .leaf ⟨.lower, "inner", 8, 13⟩]
+
+def box : Ty := .prelude "Box" [.u64]
+
+def nestedParams : RowParams :=
+  { code.base.params with
+    step := fun _ s => if startOf s == some 7 then some 0 else none
+    measure := fun _ _ => none
+    frozenInner := fun _ s =>
+      frozenProjection actual (if startOf s == some 1 then .prelude "Frozen" [box] else box) "inner" }
+
+def finishValue (q : KeyedPlace) : Row Nat :=
+  .read q.place fun
+    | .owned v => .finish (.ret [v])
+    | _ => .finish (.ret [])
+
+def actorFrame : Frame Nat := { point := 0, act := ([], 0), origin := [] }
+def actor : Strand Nat := { id := [], frames := [actorFrame] }
+
+def nested := withSteps nestedParams code.base.source actorFrame.act [] 3 handlePlace [inner, second] finishValue
+def payload : Place := ⟨.frozen ([], 1), [0]⟩
+def first : Access := FrozenField.access actor.reach handlePlace
+
+def boxed := store.setRoot (.frozen ([], 1))
+  (some (.owned (.agg false 0 (Parts.ofList [some (.int 64 false 7)]))))
+
+theorem nestedResult :
+    execRow actor.reach nested boxed [] = .ok boxed
+      [.access first none, .access { kind := .read, place := payload } none] (.ret [.int 64 false 7]) := by
+  kernel_rfl
+
+/-- A malformed payload has no field zero. Its failed access must not
+erase the earlier read of h or supply evidence for that read. -/
+theorem stoppedSuffix :
+    RowPrefix actor.reach nested store (finishValue ⟨payload, []⟩) store [.access first none] ∧
+    SelectsHandle store actor actorFrame (ReadIn [first]) ([], 1) ∧
+    execRow actor.reach nested store [] =
+      .stuck "a read of a place that does not exist, holds no value or does not admit it" := by
+  have cut := FrozenField.afterRead (st := actor) (f := actorFrame)
+    (prm := nestedParams) (src := code.base.source) (a := actorFrame.act) (scope := [])
+    (step := inner) (rest := [second]) (fuel := 2) (p := handlePlace) (k := finishValue)
+    (dot := ⟨.oper, ".", 1, 2⟩) (name := ⟨.lower, "inner", 2, 7⟩)
+    (initial := store) (o := ([], 1)) (prior := []) (start := nested) (s := store)
+    rfl (by kernel_rfl) .entry (by simp [RowEvent.accesses])
+    (.inl ⟨localTo_of_localB (by decide +kernel), .inl ⟨actorFrame.act, "h", rfl⟩⟩)
+    (by kernel_rfl) (by kernel_rfl)
+  exact ⟨cut.1, cut.2 [], by kernel_rfl⟩
+
+#print axioms nestedResult
+#print axioms stoppedSuffix
 #print axioms frozen
 #print axioms ordinary
 
