@@ -110,10 +110,11 @@ def TypeDecls.partSteps (d : TypeDecls) : Whitefoot.Ty → List (SStep × Whitef
   | _ => []
 
 /-- Whether a type is an equality type [OP-16]: an integer type, `Bool`, `unit`,
-or a declared struct or enum whose parts all are. An array is left out. `fuel`
-bounds the nesting. -/
+an array of integers or of such a declared type, or a declared struct or enum
+whose parts all are. `fuel` bounds the nesting. -/
 def TypeDecls.equality (d : TypeDecls) : Nat → Whitefoot.Ty → Bool
-  | _, .int _ | _, .bool | _, .unit => true
+  | _, .int _ | _, .bool | _, .unit | _, .array .. => true
+  | fuel + 1, .named ["Array", e, _] => d.equality fuel (.named [e])
   | fuel + 1, .named [n] =>
     ((d.structs.lookup n).isSome || (d.enums.lookup n).isSome) &&
       (d.partSteps (.named [n])).all fun (_, ty) => d.equality fuel ty

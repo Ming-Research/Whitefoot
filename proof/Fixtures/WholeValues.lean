@@ -101,13 +101,30 @@ def both : List String := ["requires forall both(k in 0_u64..a.len): a[k] == b[k
 
 /-! A branch on a comparison of two values. -/
 
-def arms (yes no after : List String) : String :=
-  two single "Marked" [] (["if p == r {"] ++ yes.map ("  " ++ ·) ++ ["} else {"] ++ no.map ("  " ++ ·) ++ ["}"] ++ after)
+def arms (yes no after : List String) (decls : String := single) (ty : String := "Marked") : String :=
+  two decls ty [] (["if p == r {"] ++ yes.map ("  " ++ ·) ++ ["} else {"] ++ no.map ("  " ++ ·) ++ ["}"] ++ after)
 
 #eval check "arms of a comparison" (arms whole differs [])
 #eval check "arms exchanged" (arms differs whole []) { invariant := 2 }
 #eval check "equal after the arms" (arms whole differs whole) { invariant := 1 }
 #eval check "different after the arms" (arms whole differs differs) { invariant := 1 }
+
+/-! The two values differ in the second arm, and the tag has one variant, so it
+is `x` that differs. That arm's goal reads no tag. Of two integers it may be
+either. -/
+
+#eval check "the other field differs" (arms whole ["invariant other: p.x != r.x;"] [])
+#eval check "either field may differ" (arms whole ["invariant other: p.left != r.left;"] [] pairOnly "Pair") { invariant := 1 }
+
+/-! A struct with an array in it. The first is a limit (`LEAN-L9/1205.md`): all
+parts are known equal, and no comparison of all parts covers an array. The
+second does not follow. -/
+
+def row : String := "struct Row {\n  items: Array<u64, 2>;\n  n: u64;\n}\n\n"
+def items : List String := ["p.n == r.n", "p.items[0_u64] == r.items[0_u64]", "p.items[1_u64] == r.items[1_u64]"]
+
+#eval check "an array in a struct" (two row "Row" items whole) { invariant := 1 }
+#eval check "an array in a struct, one element unknown" (two row "Row" (items.take 2) whole) { invariant := 1 }
 
 /-! `unchanged` of an element is no equality of two values: a field written and
 given back leaves every field equal, and the clause is refused. -/
