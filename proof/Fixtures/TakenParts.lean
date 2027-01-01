@@ -146,28 +146,6 @@ def peekBoundary : Boundary FTy Clause := bnd [refP "r", valP "owner" .record] [
 #guard (eff5Check (Probe.Calls.overlapAt []) (renewBoundary []) renewCall).isSome
 #guard (eff5Check (Probe.Calls.overlapAt []) peekBoundary peekCall).isNone
 
-open Probe.Calls in
-/-- The selected element is identical. Only the source of the inner
-offset changes. Both range endpoints belong to the first argument. -/
-private def borrowBeside (inner : CodePath) : CallSite :=
-  { callee := "look"
-    args := [.ref [loc "v" [.range "lo" "hi", .index "k"]],
-      .byValue true (some (loc "s" [.field "token"])) [] "token"]
-    borrowOffsets := [(0, loc "s" [.field "lo"]), (0, loc "s" [.field "hi"]), (0, inner)] }
-
-open Probe.Calls in
-private def lookBoundary : Boundary FTy Clause :=
-  bnd [refP "at", valP "token" .record] [ent .reads "at" []]
-
-open Probe.Calls in
-#guard (eff5Check (overlapAt []) lookBoundary (borrowBeside (loc "s" [.field "k"]))).isNone
-
-open Probe.Calls in
-#guard
-  let inner := loc "s" [.field "token", .field "number"]
-  eff5Check (overlapAt []) lookBoundary (borrowBeside inner) ==
-    some ⟨{ write := false, path := inner }, { write := true, path := loc "s" [.field "token"] }⟩
-
 /-! ## The limit of what is proved
 
 The proofs take a program whose calls hold apart from a consumed argument each

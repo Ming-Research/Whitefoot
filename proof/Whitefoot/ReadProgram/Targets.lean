@@ -159,6 +159,7 @@ private theorem host_origin {o : Outer} {b : Built} {fn : String} {off : Nat}
     ∃ c ∈ o.calls, ∃ h f, c.caller = fn ∧ c.offset = off ∧ c.called = .inr h ∧
       b.hostFn h = some f ∧ key = .host f (endsExecution b.parts.raw h.inst.fn) := by
   obtain ⟨c, mem, entry⟩ := List.mem_filterMap.mp (name_mem found)
+  unfold Outer.link at entry
   cases eq : c.called with
   | inl app =>
     rw [eq] at entry

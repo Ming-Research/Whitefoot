@@ -168,6 +168,25 @@ theorem factProblems_nil {σ : StateSetting} {st : State σ} {v : SValuation}
     have hx' := List.any_eq_false.1 hall x hx
     cases hcm : contentIn memo x <;> simp_all
 
+/-- A fact the check finds no problem with holds there. A fact without an exit
+read is defined there whether or not it is selected, and one with such a read
+is always selected. -/
+theorem factProblems_holds {σ : StateSetting} {st : State σ} {v : SValuation}
+    {memo : List (String × Option Held)} {fr : RelFrame σ.toRelSetting} {fact : Fact}
+    (h : factProblems σ st v memo fr fact = []) (hc : v.holds fact.cond = true) :
+    (fact.Selected fr → Holds σ.toRelSetting fr fact.stated) ∧
+      (fact.source = .type → ∀ x ∈ fact.stated.names, st.isVal x = true →
+        (contentIn memo x).isSome = true) ∧ fact.exitDefined σ st memo = true := by
+  obtain ⟨selected, typed⟩ := factProblems_nil h hc
+  refine ⟨fun hs => (selected hs).2, typed, ?_⟩
+  cases h : fact.backExit with
+  | none => exact Fact.exitDefined_of_none h
+  | some d =>
+    refine (selected ?_).1
+    unfold Fact.Selected
+    rw [(fact.exitClause d h).2.1]
+    trivial
+
 /-- The cover check is sound: where it reports no problem, under a valuation
 whose join choices and places are the arrival's, the state covers the
 arrival under that valuation. -/
@@ -188,15 +207,7 @@ theorem checkCovers_sound {σ : StateSetting} {st : State σ} {a : ArrivalAt σ}
   · intro r hr
     exact rootProblems_nil (hcontents r hr)
   · intro fact hf hc
-    obtain ⟨selected, typed⟩ := factProblems_nil (hfacts fact hf) hc
-    refine ⟨fun hs => (selected hs).2, typed, ?_⟩
-    cases h : fact.backExit with
-    | none => exact Fact.exitDefined_of_none h
-    | some d =>
-      refine (selected ?_).1
-      unfold Fact.Selected
-      rw [(fact.exitClause d h).2.1]
-      trivial
+    exact factProblems_holds (hfacts fact hf) hc
 
 /-- Where the cover check reports no problem, under a valuation whose join
 choices and places are the arrival's, the state covers the arrival. -/

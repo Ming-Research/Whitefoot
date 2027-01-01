@@ -323,8 +323,11 @@ def ParentProducer {σ : StateSetting} (S : State σ) (init : List (Act σ))
     ActsTaken σ S pre a b inputs mid ∧ FromAct (S.applyAll pre) producer b c mid v ∧
     CoversUnder σ ((S.applyAll pre).perform producer) c v
 
-/-- Only an unsupported producer, a missing source name, or a pending
-source of an earlier division needs an external path argument. -/
+/-- Only an unsupported producer, a missing source name, a pending source of
+an earlier division, or a binding moved since the producer needs an external
+path argument. For the last, `State.nextFormed` keeps the target's root and
+compares no key set. The path may start at another reference variable, and
+that variable stays valid only if the moved binding holds none of its key sets. -/
 inductive PendingParent {σ : StateSetting} (S : State σ) :
     List (Act σ) → ArrivalAt σ → ArrivalAt σ → (SValuation → Prop) → String → Prop where
   | unsupported {init a c inputs ref pre act name b v}
@@ -339,6 +342,10 @@ inductive PendingParent {σ : StateSetting} (S : State σ) :
       (atCut : ParentProducer S init a c inputs ref pre act name b v)
       (parent : source ∈ act.divides) (empty : (S.applyAll pre).holdersOf source = [])
       (pending : PendingParent S pre a b inputs source) : PendingParent S init a c inputs ref
+  | moved {init a c inputs ref pre act since name root ver}
+      (split : init = pre ++ act :: since) (main : mainName act = some name)
+      (same : ((S.applyAll pre).perform act).canon name = (S.applyAll init).canon ref)
+      (consumed : Act.write root [] .consumed ver ∈ since) : PendingParent S init a c inputs ref
 
 /-- A parent without a holder is handled locally whenever the prefix
 walk can only reach producers with established origins. -/

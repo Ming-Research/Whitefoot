@@ -141,7 +141,7 @@ theorem checkFrame_sound {start : EntryStart} (args : start.args = []) {l : Link
     simp only [local_get args (p := p) fresh]
     exact agree
   · intro fact hf
-    exact factProblems_nil (List.isEmpty_iff.mp (List.all_eq_true.mp holds fact hf))
+    exact factProblems_holds (List.isEmpty_iff.mp (List.all_eq_true.mp holds fact hf))
 
 def checkPoints (start : EntryStart) (l : Linked) (ms : List M) (ws : List (List (ActId × Wit))) :=
   let xs := ms.map (machineOf ∘ extend start)
