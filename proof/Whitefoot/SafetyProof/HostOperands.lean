@@ -66,6 +66,59 @@ private theorem zipSame {α β γ : Type} {f : α → γ} {g : β → γ}
       · exact first
       · exact ih rest z tail
 
+private theorem distinctParams {sig : EntrySig σ} (formed : sig.formed = true) :
+    (sig.params.map Prod.fst).Nodup := by
+  unfold EntrySig.formed at formed
+  simp only [Bool.and_eq_true] at formed
+  exact (List.nodup_append.1 (of_decide_eq_true formed.1.1.1.1.2)).1
+
+private theorem keptKeys {A B C D : Type} (key : A → String) (name : D → String)
+    (read : (A × B) × C → Option D)
+    (keeps : ∀ p e, read p = some e → name e = key p.1.1)
+    (ps : List A) (ts : List B) (args : List C) :
+    ((((ps.zip ts).zip args).filterMap read).map name).Sublist (ps.map key) := by
+  induction ps generalizing ts args with
+  | nil => simp
+  | cons p ps ih =>
+    cases ts with
+    | nil => simp
+    | cons t ts =>
+      cases args with
+      | nil => simp
+      | cons a args =>
+        rw [List.zip_cons_cons, List.zip_cons_cons, List.filterMap_cons, List.map_cons]
+        cases got : read ((p,t),a) with
+        | none => exact .cons _ (ih ts args)
+        | some e =>
+          rw [List.map_cons, keeps _ _ got]
+          exact .cons_cons _ (ih ts args)
+
+/-- Use the same ordinal in the signature, machine parameters and source
+arguments. Dropping an earlier operand does not shift this lookup. -/
+theorem readHostAt {sig : EntrySig σ} {t : CallTarget} {prm src pt act scope fuel store}
+    {args : List (Option String × Tree)} {k x ty flag p label atom v}
+    (formed : sig.formed = true)
+    (decl : sig.params[k]? = some (x, ty, flag))
+    (param : t.params[k]? = some p)
+    (arg : args[k]? = some (label, atom))
+    (ok : readHostAtom prm src pt act scope fuel store p atom = some v) :
+    (readHostEntries sig t prm src pt act scope fuel store args).find? (·.name == x) =
+      some ⟨x, .binding act x, v, ty⟩ := by
+  let e : RootEntry σ.toRelSetting := ⟨x, .binding act x, v, ty⟩
+  have mem : e ∈ readHostEntries sig t prm src pt act scope fuel store args := by
+    refine List.mem_filterMap.mpr ⟨(((x,ty,flag),p),label,atom), ?_, ?_⟩
+    · exact List.mem_of_getElem? (List.getElem?_zip_eq_some.mpr
+        ⟨List.getElem?_zip_eq_some.mpr ⟨decl,param⟩,arg⟩)
+    · simp only [ok, Option.map_some, e]
+  refine FormsProof.lookup_named (e := e) ((distinctParams formed).sublist ?_) mem
+  unfold readHostEntries
+  refine keptKeys _ _ _ ?_ _ _ _
+  intro z entry got
+  obtain ⟨⟨⟨y, u, b⟩, q⟩, l, a⟩ := z
+  dsimp only at got
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp got
+  rfl
+
 /-- The reader can skip any failed operand. A surviving entry still has
 the original name, type, reference flag and range flag. -/
 theorem readHostLookups {sig : EntrySig σ} {t : CallTarget}
@@ -75,10 +128,7 @@ theorem readHostLookups {sig : EntrySig σ} {t : CallTarget}
     (ranges : ∀ p ∈ t.params, (sig.ranges.lookup p.1).isSome = (p.2 == .rangeRef))
     (prm src pt act scope fuel store args writes) :
     WriteLookups sig (readHostEntries sig t prm src pt act scope fuel store args) writes := by
-  have unique : (sig.params.map Prod.fst).Nodup := by
-    unfold EntrySig.formed at formed
-    simp only [Bool.and_eq_true] at formed
-    exact (List.nodup_append.1 (of_decide_eq_true formed.1.1.1.1.2)).1
+  have unique := distinctParams formed
   intro x _ e found
   have name : e.name = x := by simpa using List.find?_some found
   subst x
@@ -100,3 +150,4 @@ theorem readHostLookups {sig : EntrySig σ} {t : CallTarget}
 end Kernel.MemberEntry
 
 #print axioms Kernel.MemberEntry.readHostLookups
+#print axioms Kernel.MemberEntry.readHostAt
