@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.ReferentVersions.CaptureBase
+public import Whitefoot.DescribeProof.ReferentVersions.RowBase
 public import Whitefoot.DescribeProof.ReferentVersions.Cuts
 
 /-!
@@ -83,20 +83,6 @@ theorem CutPath.under (path : CutPath e h r p) {saved : Store} {act : ActId}
     obtain ⟨none, _, _, slot⟩ := path
     rw [heldRowPlaces_range, none]
     exact List.mem_of_getElem? slot
-
-theorem agrees_entry (s : Store) (e : RowEntry) (h : Held) :
-    AgreesAt s e h (captureContents s h) := by
-  intro r z path
-  cases h with
-  | owned => exact False.elim path
-  | ref base =>
-    obtain ⟨_, rfl⟩ := path
-    exact (ownedAt_suffix s base r).symm
-  | range base es ks =>
-    obtain ⟨_, i, rfl, slot⟩ := path
-    change (projectRange s es).at? [i] = _
-    rw [projectRange_get, slot]
-    rfl
 
 theorem AgreesAt.beside (before : AgreesAt s e h x) (put : s.put p c = some t)
     (apart : ∀ r z, CutPath e h r z → p.overlaps z = false) : AgreesAt t e h x := by
