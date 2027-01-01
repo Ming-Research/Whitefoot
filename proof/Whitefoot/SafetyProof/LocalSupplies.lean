@@ -19,10 +19,11 @@ realizes the program, which gives the handles counted, the kinds of the objects
 and the records of the references (`Kept`, `kept_of_realizes`). The routes of
 frozen objects come from the entry's routes and the body's loans.
 
-Three facts stay hypotheses, each about what a program does and not about what
+Four facts stay hypotheses, each about what a program does and not about what
 a conclusion needs: which parameters an entry reads frozen objects through
 (`EntryNamed`), where a member that runs in order binds a reference
-(`MembersBind`), and what a reference read in another activation's variable is
+(`MembersBind`), where the handle was from which a field step reads in a frozen
+object (`FrozenFields`), and what a reference read in another activation's variable is
 (`LocalRows.OuterReads`).
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
@@ -369,6 +370,15 @@ def MembersBind (c : Started SiteCode) (env : Env) (z : Machine SourcePt) : Prop
   ∀ u st f evs ctl, RowTaken c env z u st f evs ctl → f.readAct ≠ f.act → ∀ r ts b, RowEvent.refBind r ts b ∈ evs →
     ∃ a n, r = .binding a n ∧ (a = f.act ∨ ∀ q ∈ ts ++ b.places, localB [u.store] a [] q = true)
 
+/-- **The premise on the handles field steps go on from.** A row or a guard's
+test that reads in a frozen object from its handle read the handle before, from a
+place that had it when the row started, or a route keeps the object. -/
+structure FrozenFields (c : Started SiteCode) (env : Env) (z : Machine SourcePt) : Prop where
+  row : ∀ u st f evs ctl, RowTaken c env z u st f evs ctl →
+    FrozenSourced u st f (RowReaches.Took evs) (RowEvent.accesses evs)
+  test : ∀ u st f reads, TestTaken c env z u st f reads → ∀ o h seen next, st.mode = .atomic o h seen next →
+    FrozenSourced u { st with holding := h.held o } f (ReadIn reads) reads
+
 /-- **What the strict predecessors of an endpoint supply to the locality of each
 step to it.** -/
 theorem supplies (agree : HandleTypeAgreement R.tc table number valid decision)
@@ -377,6 +387,7 @@ theorem supplies (agree : HandleTypeAgreement R.tc table number valid decision)
     (kept : Before R.code R.env (Kept R) z) (body : R.prog[0]? = some b)
     (paths : EntryRoutes b (Code.entryStart (P := SourcePt) R.code)) (named : EntryNamed R.code R.env z b)
     (loans : BodyLoans R.code R.env z) (members : MembersBind R.code R.env z)
+    (fields : FrozenFields R.code R.env z)
     (outer : LocalRows.OuterReads R.code R.env z) : LocalRows.Supplies R.code R.env z := by
   have entry : ∀ {u v : Machine SourcePt} {st : Strand SourcePt} {f : Frame SourcePt} {r : Root},
       Reaches R.code R.env (Machine.start R.code) u → stepAt R.code R.env u (.strand st.id) = some v → Kept R u →
@@ -392,7 +403,7 @@ theorem supplies (agree : HandleTypeAgreement R.tc table number valid decision)
     obtain ⟨sizes, run⟩ := k.run
     exact paths.entryKeeps reach run body k.resources.stored (same_of_near state mem top near is) names x h arg is p
       at_ o root
-  refine ⟨serialDeliveries agree past, ?_, ?_, ?_, ?_, ?_, outer⟩
+  refine ⟨serialDeliveries agree past, ?_, ?_, ?_, ?_, ?_, fields.row, fields.test, outer⟩
   · intro u st f evs ctl row r ts b' bind
     by_cases own : f.readAct = f.act
     · obtain ⟨reach, v, step, rest⟩ := id row.taken
@@ -474,9 +485,10 @@ theorem rows_before (program : LocalRows.Program R.code ty sp bound)
     (kept : Before R.code R.env (Kept R) z) (body : R.prog[0]? = some b)
     (paths : EntryRoutes b (Code.entryStart (P := SourcePt) R.code)) (named : EntryNamed R.code R.env z b)
     (loans : BodyLoans R.code R.env z) (members : MembersBind R.code R.env z)
+    (fields : FrozenFields R.code R.env z)
     (outer : LocalRows.OuterReads R.code R.env z) (reach : Reaches R.code R.env (Machine.start R.code) z) :
     RowsStayLocalIn R.code R.env z :=
-  LocalRows.local_before program (supplies agree past kept body paths named loans members outer)
+  LocalRows.local_before program (supplies agree past kept body paths named loans members fields outer)
     (fun u v src a b d => (past u v src a b d).1) reach
 
 /-- **The race inputs at the first edge that may take a permission**, with the
@@ -496,12 +508,13 @@ theorem raceInputs {Q T : Type} [DecidableEq T] {J : Judges Q} {r : LaunchReadin
     (kept : Before R.code R.env (Kept R) z) (body : R.prog[0]? = some b)
     (paths : EntryRoutes b (Code.entryStart (P := SourcePt) R.code)) (named : EntryNamed R.code R.env z b)
     (loans : BodyLoans R.code R.env z) (members : MembersBind R.code R.env z)
+    (fields : FrozenFields R.code R.env z)
     (outer : LocalRows.OuterReads R.code R.env z) :
     JointInduction.RaceInputs R.code R.env J (viewsAt R.code r.views z)
       (denotesAt R.code R.env (launchDenotes r) z) z :=
   raceInputsAtEdge choice program.inputs.formed views names plain reach edge prior cells waits
     (rows_before program agree (fun u v s a b d => ⟨(prior u v s a b d).none, real u v s a b d⟩) kept body paths named
-      loans members outer (reach.tail edge))
+      loans members fields outer (reach.tail edge))
 
 #print axioms kept_before
 #print axioms rows_before

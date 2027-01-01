@@ -3,6 +3,8 @@ import Fixtures.ProgramBodiesDefs
 namespace ProgramReader
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 
+#eval (constantCall :: constants :: []).map checks
+#eval callVerdicts constantCall
 #guard [leafCall true, leafCall false, fieldCall "a", fieldCall "b",recurse, repeatCall,constantCall,
   contracts,constants,twice,relying false,requiring "3_u64",savedOffset, ParallelVariants.boxed false,
   ParallelVariants.boxed true].map checks ==

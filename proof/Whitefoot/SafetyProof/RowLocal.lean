@@ -8,8 +8,7 @@ public import Whitefoot.ConcurrencyProof.SettledRows
 # From the places of a row to what the locality premise asks of it
 
 `RowReach` gives the places a row names for a set of places. Here the set is
-what the frame may name (`Fit`): a place local to the frame that is no word, and
-in a frozen value only under a place that a reference the row took rests on.
+what the frame may name (`Fit`): a place local to the frame that is no word.
 `Grounds` lists what the machine before the row has to supply: what the
 references in the frame's own bindings name, and, for a reference the row takes
 from a binding of another activation, that the frame's own binding of that name
@@ -17,7 +16,9 @@ holds the same one. From these, `row_sources` derives `RowSources` of a row and
 `test_sources` the two facts of a guard's test.
 
 A handle that a control uses is read by the row itself. A frozen value is
-reached through a reference, and `keeps` says that a route keeps it.
+reached through a reference the row took, and `keeps` says that a route keeps
+it, or by a field step from a handle the row read, and `sourced` names where
+that handle was.
 -/
 
 @[expose] public section
@@ -31,26 +32,20 @@ variable {P : Type} {u : Machine P} {st : Strand P} {f : Frame P} {home : String
   {p q : Place}
 
 /-- A place that a row of frame `f` names: one local to the frame, under a name
-whose binding of the frame's activation it stands for (`home`), in no word, and
-in a frozen value only under a place that a reference in a binding the row took
-rests on. -/
-structure Fit (u : Machine P) (f : Frame P) (home : String → Prop) (took : Place → Prop) (p : Place) : Prop where
+whose binding of the frame's activation it stands for (`home`), and in no
+word. -/
+structure Fit (u : Machine P) (f : Frame P) (home : String → Prop) (p : Place) : Prop where
   near : LocalTo [u.store] f.act [] p
   own : ∀ n, p.root = .binding f.act n → home n
   noWord : ∀ o, p.root ≠ .word o
-  frozen : ∀ o, p.root = .frozen o → ∃ r h q, took ⟨r, []⟩ ∧ u.store.root? r = some h ∧ q ∈ h.places ∧
-    q.covers p = true
 
-theorem Fit.less (h : Fit u f home took p) (over : p.covers q = true) : Fit u f home took q := by
+theorem Fit.less (h : Fit u f home p) (over : p.covers q = true) : Fit u f home q := by
   have root := (ov_covers_iff.mp over).1
-  refine ⟨?_, fun n eq => h.own n (root.symm.trans eq), fun o eq => h.noWord o (root.symm.trans eq), fun o eq => ?_⟩
-  · intro a n eq
-    rcases h.near a n (root.symm.trans eq) with own | ⟨_, no, _⟩ | ⟨s, hs, name, v, found, t, ht, cov⟩
-    · exact .inl own
-    · cases no
-    · exact .inr (.inr ⟨s, hs, name, v, found, t, ht, ov_covers_trans cov over⟩)
-  · obtain ⟨r, v, t, taken, found, ht, cov⟩ := h.frozen o (root.symm.trans eq)
-    exact ⟨r, v, t, taken, found, ht, ov_covers_trans cov over⟩
+  refine ⟨fun a n eq => ?_, fun n eq => h.own n (root.symm.trans eq), fun o eq => h.noWord o (root.symm.trans eq)⟩
+  rcases h.near a n (root.symm.trans eq) with own | ⟨_, no, _⟩ | ⟨s, hs, name, v, found, t, ht, cov⟩
+  · exact .inl own
+  · cases no
+  · exact .inr (.inr ⟨s, hs, name, v, found, t, ht, ov_covers_trans cov over⟩)
 
 /-- What the machine before a row of frame `f` supplies. `took` are the places
 the row reads or consumes. -/
@@ -65,7 +60,7 @@ structure Grounds (u : Machine P) (f : Frame P) (home : String → Prop) (took :
 
 /-- What a whole binding holds that the row takes names places that fit. -/
 theorem Grounds.values (g : Grounds u f home took) {h : Held} (path : p.path = [])
-    (taken : took p) (found : u.store.root? p.root = some h) : Within (Fit u f home took) h := by
+    (taken : took p) (found : u.store.root? p.root = some h) : Within (Fit u f home) h := by
   intro q hq
   have ne : h.places ≠ [] := fun none_ => by rw [none_] at hq; cases hq
   obtain ⟨a, n, root⟩ := g.plain _ _ found ne
@@ -78,9 +73,8 @@ theorem Grounds.values (g : Grounds u f home took) {h : Held} (path : p.path = [
     · rw [← eq, ← root]
       exact found
     · exact g.outer a n h whole eq (by rw [← root]; exact found) ne
-  refine ⟨fun b k _ => .inr (.inr ⟨u.store, List.mem_singleton.mpr rfl, n, h, mine, q, hq, ov_covers_refl q⟩),
-    fun k eq => g.home n h mine q hq k eq, g.noWord _ h mine q hq, fun o _ => ?_⟩
-  exact ⟨p.root, h, q, by rw [root]; exact whole, found, hq, ov_covers_refl q⟩
+  exact ⟨fun b k _ => .inr (.inr ⟨u.store, List.mem_singleton.mpr rfl, n, h, mine, q, hq, ov_covers_refl q⟩),
+    fun k eq => g.home n h mine q hq k eq, g.noWord _ h mine q hq⟩
 
 /-- The handle a place the row read held before the row. -/
 def ReadHandle (u : Machine P) (T : Place → Prop) (reads : List Access) (o : ObjId) : Prop :=
@@ -179,19 +173,37 @@ def RoutesKept (u : Machine P) (y : StrandId) (took : Place → Prop) (accesses 
   ∀ r h q a o, took ⟨r, []⟩ → u.store.root? r = some h → q ∈ h.places → a ∈ accesses → q.covers a.place = true →
     a.place.root = .frozen o → FrozenBorrow.Order.Keeps u y o ∧ u.liveRoot o (.frozen o) = true
 
-theorem fit_source {as prior rest : List Access} {a : Access} (fits : ∀ a ∈ as, Fit u f home took a.place)
-    (keeps : RoutesKept u st.id took as) (split : as = prior ++ a :: rest) :
+/-- What a row supplies for the frozen values it reads under no place that a
+reference it took rests on, as a field step from a handle does: the handle was
+read before, from a place that had it when the row started, or a route keeps the
+object. -/
+def FrozenSourced (u : Machine P) (st : Strand P) (f : Frame P) (took : Place → Prop) (accesses : List Access) : Prop :=
+  ∀ prior a rest, accesses = prior ++ a :: rest → ∀ o, a.place.root = .frozen o →
+    (∀ r h q, took ⟨r, []⟩ → u.store.root? r = some h → q ∈ h.places → q.covers a.place = false) →
+    HandleSource (FrozenBorrow.Order.Keeps u st.id) u st f prior a.place
+
+theorem fit_source {as prior rest : List Access} {a : Access} (fits : ∀ a ∈ as, Fit u f home a.place)
+    (keeps : RoutesKept u st.id took as) (sourced : FrozenSourced u st f took as) (split : as = prior ++ a :: rest) :
     HandleSource (FrozenBorrow.Order.Keeps u st.id) u st f prior a.place := by
   have mem : a ∈ as := by rw [split]; simp
   have fit := fits a mem
-  unfold HandleSource
   cases root : a.place.root with
   | frozen o =>
-    obtain ⟨r, h, q, taken, found, hq, cov⟩ := fit.frozen o root
-    obtain ⟨kept, live⟩ := keeps r h q a o taken found hq mem cov root
-    exact ⟨.inr kept, live⟩
+    by_cases through : ∃ r h q, took ⟨r, []⟩ ∧ u.store.root? r = some h ∧ q ∈ h.places ∧ q.covers a.place = true
+    · obtain ⟨r, h, q, taken, found, hq, cov⟩ := through
+      obtain ⟨kept, live⟩ := keeps r h q a o taken found hq mem cov root
+      unfold HandleSource
+      rw [root]
+      exact ⟨.inr kept, live⟩
+    · refine sourced prior a rest split o root fun r h q taken found hq => ?_
+      cases cov : q.covers a.place with
+      | false => rfl
+      | true => exact absurd ⟨r, h, q, taken, found, hq, cov⟩ through
   | word o => exact absurd root (fit.noWord o)
-  | _ => trivial
+  | _ =>
+    unfold HandleSource
+    rw [root]
+    trivial
 
 private theorem args_sources {s : Store} {reads : List Access} {v : Held} {T : Place → Prop} (within : Within T v)
     (reads_ : ∀ a ∈ reads, T a.place) : ∀ p ∈ v.sources s reads, T p := by
@@ -215,11 +227,12 @@ places of that activation, a constant holds no handle, and the objects an atomic
 statement begins on are live and shared. -/
 theorem row_sources {from_ : Place → Prop} (sub : ∀ p, RowReaches.Took evs p → from_ p)
     (straight : st.reach.redirect = [])
-    (reach : RowReach (Fit u f home from_)
-      (ReadHandle (st := st) u (Fit u f home from_) (RowEvent.accesses evs)) true row)
+    (reach : RowReach (Fit u f home)
+      (ReadHandle (st := st) u (Fit u f home) (RowEvent.accesses evs)) true row)
     (g : Grounds u f home from_) (ran : execRow st.reach row u.store [] = .ok t evs ctl)
     (keeps : (∀ a ∈ RowEvent.accesses evs, LocalTo [u.store] f.act [] a.place) →
       RoutesKept u st.id from_ (RowEvent.accesses evs))
+    (sourced : FrozenSourced u st f from_ (RowEvent.accesses evs))
     (supplied : ctl.receivesValue env u f.origin = true)
     (handed : ∀ r ts b, RowEvent.refBind r ts b ∈ evs → ∃ a n, r = .binding a n ∧
       (a = f.act ∨ ∀ q ∈ ts ++ b.places, localB [u.store] a [] q = true))
@@ -235,16 +248,16 @@ theorem row_sources {from_ : Place → Prop} (sub : ∀ p, RowReaches.Took evs p
       · exact absurd no (by simp [RowEvent.accesses])
       · exact state_held root (ok rfl)⟩)
     .refl (fun _ _ _ get => get) ran
-  have events : ∀ e ∈ evs, EventReach (Fit u f home from_) e := fun e he =>
+  have events : ∀ e ∈ evs, EventReach (Fit u f home) e := fun e he =>
     (events e he).resolve_left List.not_mem_nil
-  have fits : ∀ a ∈ RowEvent.accesses evs, Fit u f home from_ a.place := by
+  have fits : ∀ a ∈ RowEvent.accesses evs, Fit u f home a.place := by
     intro a ha
     obtain ⟨e, he, is⟩ := List.mem_filterMap.mp ha
     cases e with
     | access b v => cases is; exact (events _ he).1
     | refBind => cases is
   have keeps := keeps fun a ha => (fits a ha).near
-  have picked : ∀ o, ReadHandle (st := st) u (Fit u f home from_) (RowEvent.accesses evs) o →
+  have picked : ∀ o, ReadHandle (st := st) u (Fit u f home) (RowEvent.accesses evs) o →
       SelectsHandle (FrozenBorrow.Order.Keeps u st.id) u.store st f (ReadIn (RowEvent.accesses evs)) o := by
     rintro o ⟨p, fit, read, get, held⟩
     have has : o ∈ (Held.owned (.handle o)).handleList := List.mem_cons_self
@@ -253,11 +266,18 @@ theorem row_sources {from_ : Place → Prop} (sub : ∀ p, RowReaches.Took evs p
     | binding a n => exact .selected read near get has (.inl ⟨a, n, root⟩)
     | state i => exact .selected read near get has (.inr ⟨i, root, held i root⟩)
     | frozen i =>
-      obtain ⟨r, h, q, taken, found, hq, cov⟩ := fit.frozen i root
-      exact .field (keeps r h q _ i taken found hq read cov root).1 read root get has
+      obtain ⟨prior, rest, split⟩ := List.append_of_mem read
+      have source := fit_source fits keeps sourced split
+      unfold HandleSource at source
+      simp only [root] at source
+      rcases source.1 with selected | kept
+      · refine .frozen (selected.mono (fun _ => id) fun q before => ?_) read root get has
+        rw [split]
+        exact List.mem_append_left _ before
+      · exact .field kept read root get has
     | word i => exact absurd root (fit.noWord i)
     | constant n => exact (consts n p o root get).elim
-  refine ⟨supplied, List.all_eq_true.mpr fun e he => ?_, ⟨fun prior a rest split => fit_source fits keeps split, ?_⟩,
+  refine ⟨supplied, List.all_eq_true.mpr fun e he => ?_, ⟨fun prior a rest split => fit_source fits keeps sourced split, ?_⟩,
     ?_, ?_⟩
   · cases e with
     | access a v =>
@@ -292,7 +312,7 @@ theorem row_sources {from_ : Place → Prop} (sub : ∀ p, RowReaches.Took evs p
           exact ((events _ he).2 p (List.mem_append.mp mem)).near
       · exact (control.places p hp).near
     · obtain ⟨v, hv, mem⟩ := List.mem_flatMap.mp hp
-      refine (args_sources (T := Fit u f home from_) (control.passes v hv) ?_ p mem).near
+      refine (args_sources (T := Fit u f home) (control.passes v hv) ?_ p mem).near
       intro a ha
       cases ctl with
       | call entry args dests resume =>
@@ -309,16 +329,17 @@ end Row
 
 /-- **A guard's test whose reads fit meets the locality premise.** -/
 theorem test_sources {test : Test} {holding : List ObjId} {reads : List Access} {yes : Bool}
-    (reach : TestReach (Fit u f home (ReadIn reads)) test) (g : Grounds u f home (ReadIn reads))
+    (reach : TestReach (Fit u f home) test) (g : Grounds u f home (ReadIn reads))
     (ran : evalTest holding test u.store [] = .ok (yes, reads)) :
     (∀ r ∈ reads, LocalTo [u.store] f.act [] r.place) ∧
       (RoutesKept u st.id (ReadIn reads) reads →
+        FrozenSourced u { st with holding := holding } f (ReadIn reads) reads →
         HandleSources (FrozenBorrow.Order.Keeps u st.id) u { st with holding := holding } f reads) := by
-  have fits : ∀ a ∈ reads, Fit u f home (ReadIn reads) a.place := fun a ha =>
+  have fits : ∀ a ∈ reads, Fit u f home a.place := fun a ha =>
     ((reach.run (fun p h _ path taken found => g.values path taken found) ran).2 a ha).resolve_left
       List.not_mem_nil
-  exact ⟨fun r hr => (fits r hr).near, fun keeps =>
-    ⟨fun prior a rest split => fit_source (st := { st with holding := holding }) fits keeps split,
+  exact ⟨fun r hr => (fits r hr).near, fun keeps sourced =>
+    ⟨fun prior a rest split => fit_source (st := { st with holding := holding }) fits keeps sourced split,
       fun _ no => by cases no⟩⟩
 
 #print axioms row_sources

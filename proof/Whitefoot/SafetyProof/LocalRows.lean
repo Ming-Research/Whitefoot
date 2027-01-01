@@ -78,7 +78,8 @@ activation's, only to places of that activation, that a constant holds no
 handle, that the objects an atomic statement begins on are live and shared, and
 the routes of the frozen objects it reads in through a reference. The routes may
 be shown from the steps before and from the places the step itself names being
-local. -/
+local. A frozen value read from a handle itself, by a field step, is supplied
+with where the handle was. -/
 structure Supplies (c : Started SiteCode) (env : Env) (z : Machine SourcePt) : Prop where
   delivered : CopiesUnnamed.Deliveries c env z
   handed : ∀ u st f evs ctl, RowTaken c env z u st f evs ctl → ∀ r ts b, RowEvent.refBind r ts b ∈ evs →
@@ -92,6 +93,10 @@ structure Supplies (c : Started SiteCode) (env : Env) (z : Machine SourcePt) : P
     RoutesKept u st.id (RowReaches.Took evs) (RowEvent.accesses evs)
   testRoutes : ∀ u st f reads, TestTaken c env z u st f reads → RowsStayLocalIn c env u →
     (∀ a ∈ reads, LocalTo [u.store] f.act [] a.place) → RoutesKept u st.id (ReadIn reads) reads
+  rowFrozen : ∀ u st f evs ctl, RowTaken c env z u st f evs ctl →
+    FrozenSourced u st f (RowReaches.Took evs) (RowEvent.accesses evs)
+  testFrozen : ∀ u st f reads, TestTaken c env z u st f reads → ∀ o h seen next, st.mode = .atomic o h seen next →
+    FrozenSourced u { st with holding := h.held o } f (ReadIn reads) reads
   outer : OuterReads c env z
 
 /-! ## Endpoints on the way -/
@@ -113,6 +118,10 @@ theorem Supplies.earlier (s : Supplies c env z) (way : Reaches c env v z) : Supp
   testRoutes u st f reads test :=
     let ⟨reach, n, step, rest⟩ := test.taken
     s.testRoutes u st f reads { test with taken := ⟨reach, n, step, rest.trans way⟩ }
+  rowFrozen u st f evs ctl row := s.rowFrozen u st f evs ctl (taken_later row way)
+  testFrozen u st f reads test :=
+    let ⟨reach, n, step, rest⟩ := test.taken
+    s.testFrozen u st f reads { test with taken := ⟨reach, n, step, rest.trans way⟩ }
   outer :=
     ⟨fun u st f evs ctl row => s.outer.member u st f evs ctl (taken_later row way),
       fun u st f evs ctl row => s.outer.plain u st f evs ctl (taken_later row way),
@@ -233,6 +242,8 @@ theorem row_local (P : Program c ty sp bound) (run : RunTo c env ms t) (none_ : 
   have straight := (located P.inputs.accepts P.inputs.formed P.inputs.texts P.inputs.once reach none_).straight st row.mem
   refine row_sources (from_ := TakenAt f evs) (fun p took => .inl took) straight
     (RowReaches.rowAt_reach P.reads (RowReaches.run_stands P.inputs.formed) P.releases P.names names) grounds ran ?_
+    (fun prior a rest split o root no => s.rowFrozen _ _ _ _ _ row prior a rest split o root
+      fun r h q took => no r h q (.inl took))
     (s.delivered.immediate _ _ _ callers store _ _ row.taken row.mem row.running row.idle frames ran)
     (s.handed _ _ _ _ _ row) (s.constants _ _ _ _ _ row)
     (fun o h next is => s.shared _ _ _ evs o h next (is ▸ row))
@@ -333,9 +344,10 @@ theorem local_next (P : Program c ty sp bound) (s : Supplies c env z) (past : Pa
       (by rw [WaitingOutside.waiting_header reach mem mode frames]; exact header_fits P.names plain _) grounds ran
     exact ⟨fun taken => by
         obtain ⟨_, n, step, rest⟩ := id taken
-        exact sources.2 (s.testRoutes _ st f reads
+        have test : TestTaken c env z (ms t) st f reads :=
           ⟨taken, mem, ⟨callers, frames⟩, o, h, seen, next, b, mode, len, ran⟩
-          (past _ n (.strand st.id) reach step rest).2 sources.1),
+        exact sources.2 (s.testRoutes _ st f reads test (past _ n (.strand st.id) reach step rest).2 sources.1)
+          (s.testFrozen _ st f reads test o h seen next mode),
       fun r hr => wider (sources.1 r hr)⟩
 
 /-- **Each step to an endpoint whose strict predecessors have taken no

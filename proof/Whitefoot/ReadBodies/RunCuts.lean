@@ -51,7 +51,7 @@ theorem Along.stands (h : Along tc val entry s act st p (.one q)) : Stands tc va
 
 private theorem covers_self (z : Place) : z.covers z = true := ov_covers_iff.mpr ⟨rfl, List.prefix_refl _⟩
 
-private theorem held {o : Option Sel} {a q : Place} (h : o.any (·.holds a) = true) (under : a.covers q = true) :
+private theorem any_holds {o : Option Sel} {a q : Place} (h : o.any (·.holds a) = true) (under : a.covers q = true) :
     o.any (·.holds q) = true := by
   cases o with
   | none => cases h
@@ -74,7 +74,7 @@ theorem Along.step (h : Along tc val entry s act st p x) (plain : e ≠ .deref)
     | cover a t suf measured =>
       refine ⟨bounded, fun z mem' => ?_⟩
       obtain ⟨w, inside, cov⟩ := under z mem'
-      exact held (sel w inside) cov
+      exact any_holds (sel w inside) cov
     | path a =>
       have at_ := goes a.root
       unfold formationStep at at_
@@ -92,11 +92,11 @@ theorem Along.step (h : Along tc val entry s act st p x) (plain : e ≠ .deref)
 /-- A subscript of a run takes the element the row finds at its offset. -/
 theorem Along.element (h : Along tc val entry s act st p (.elems b es)) (hit : es[val i]? = some q) :
     Stands tc val entry s act st (p.extend [.index t i]) q := by
-  have lt := (List.getElem?_eq_some_iff.mp hit).1
+  obtain ⟨lt, at_⟩ := List.getElem?_eq_some_iff.mp hit
   refine (h.step (y := .one q) (by intro eq; cases eq) (fun z mem => ?_) fun root => ?_).stands
   · obtain rfl := List.mem_singleton.mp mem
     exact ⟨z, List.mem_of_getElem? hit, covers_self z⟩
-  · simp [formationStep, Sel.stepBound, Sel.stepShaped, Sel.lenShaped, selStep, Sel.len?, lt, hit]
+  · simp [formationStep, Sel.stepBound, Sel.stepShaped, Sel.lenShaped, selStep, Sel.len?, lt, at_]
 
 /-- A range step over a run keeps its base and takes its elements in order. -/
 theorem Along.slice (h : Along tc val entry s act st p (.elems b es)) (keyed : b.keyed = false)
@@ -173,11 +173,10 @@ theorem Follows.run {sub : Subscript} {keys : List Place} {lo hi : Int} {k : Hel
       K (k (.range (q.run.advance lo.toNat) (slotPlaces sub q 0 0 (offsets lo.toNat hi.toNat)) keys)) s) :
     Follows ok r K (withRun (some sub) (.ref q keys) (.owned (.int 64 false lo)) (.owned (.int 64 false hi)) k) s
       (if sub.reads then [hd, cp] else []) := by
-  unfold withRun
-  dsimp only
-  split
-  · exact .stop
-  · next order =>
+  by_cases order : hi.toNat < lo.toNat
+  · simp only [withRun, if_pos order]
+    exact .stop
+  · simp only [withRun, if_neg order]
     have order := Nat.le_of_not_lt order
     cases reads : sub.reads with
     | false =>

@@ -14,7 +14,7 @@ namespace Kernel.FrozenField
 
 variable {P : Type} {p : KeyedPlace} {field : Option Nat}
   {k : KeyedPlace → Row P} {r : StrandReach} {s out : Store}
-  {prior es : List RowEvent} {ctl : Control P}
+  {prior es : List RowEvent} {ctl : Control P} {kept : ObjId → Prop}
 
 def access (r : StrandReach) (p : KeyedPlace) : Access :=
   { kind := .read, place := p.place.redirectBy r.redirect }
@@ -39,42 +39,43 @@ theorem executed (run : execRow r (withField true field p k) s prior = .ok out e
   | ref => cases run
   | range => cases run
 
-/-- A handle read from a binding or held state, or through an already
-selected frozen object. Locality is needed only in the first case. -/
-def Origin (s : Store) (st : Strand P) (f : Frame P) (reads : List Access) (q : Place) : Prop :=
+/-- A handle read from a binding or held state, or in a frozen object that is
+selected already or kept. Locality is needed only in the first case. -/
+def Origin (kept : ObjId → Prop) (s : Store) (st : Strand P) (f : Frame P) (reads : List Access) (q : Place) : Prop :=
   (LocalTo [s] f.act st.reach.redirect q ∧
     ((∃ a n, q.root = .binding a n) ∨ ∃ t, q.root = .state t ∧ t ∈ st.reach.holding)) ∨
-  ∃ t, q.root = .frozen t ∧ SelectsHandle s st f (ReadIn reads) t
+  ∃ t, q.root = .frozen t ∧ (SelectsHandle kept s st f (ReadIn reads) t ∨ kept t)
 
 theorem selected {st : Strand P} {f : Frame P} {o : ObjId} {later : List Access}
     (got : s.get? (access st.reach p).place = some (.owned (.handle o)))
-    (from_ : Origin s st f (RowEvent.accesses prior)
+    (from_ : Origin kept s st f (RowEvent.accesses prior)
       (access st.reach p).place) :
-    SelectsHandle s st f (ReadIn
+    SelectsHandle kept s st f (ReadIn
       (RowEvent.accesses (prior ++ [.access (access st.reach p) none]) ++ later)) o := by
   have read : ReadIn (RowEvent.accesses (prior ++ [.access (access st.reach p) none]) ++ later)
       (access st.reach p).place := by
     apply List.mem_append_left
     simp [RowEvent.accesses, access]
-  rcases from_ with ⟨loc, root⟩ | ⟨t, root, earlier⟩
+  rcases from_ with ⟨loc, root⟩ | ⟨t, root, earlier | here⟩
   · exact .selected read loc got List.mem_cons_self root
-  · refine .frozen (SelectsHandle.mono ?_ earlier) read root got List.mem_cons_self
+  · refine .frozen (earlier.mono (fun _ => id) ?_) read root got List.mem_cons_self
     intro q hq
     apply List.mem_append_left
     unfold RowEvent.accesses
     rw [List.filterMap_append]
     exact List.mem_append_left _ hq
+  · exact .field here read root got List.mem_cons_self
 
 /-- At a row cut, only the handle cell has to agree with the initial
 store. The suffix may read other cells written earlier in this row. -/
 theorem atCut {m : Machine P} {st : Strand P} {f : Frame P}
     (run : execRow st.reach (withField true field p k) s prior = .ok out es ctl)
     (same : m.store.get? (access st.reach p).place = s.get? (access st.reach p).place)
-    (source : Origin m.store st f (RowEvent.accesses prior) (access st.reach p).place) :
+    (source : Origin kept m.store st f (RowEvent.accesses prior) (access st.reach p).place) :
     ∃ o, s.get? (access st.reach p).place = some (.owned (.handle o)) ∧
       execRow st.reach (k ⟨⟨.frozen o, []⟩, p.keys⟩) s
         (prior ++ [.access (access st.reach p) none]) = .ok out es ctl ∧
-      ∀ later, SelectsHandle m.store st f (ReadIn
+      ∀ later, SelectsHandle kept m.store st f (ReadIn
         (RowEvent.accesses (prior ++ [.access (access st.reach p) none]) ++ later)) o := by
   obtain ⟨o, _, got, suffix⟩ := executed run
   exact ⟨o, got, suffix, fun _ => selected (p := p) (same.trans got) source⟩
@@ -88,11 +89,11 @@ theorem stepsAtCut {m : Machine P} {st : Strand P} {f : Frame P}
     (run : execRow st.reach (withSteps prm src a scope (fuel + 1) p (step :: rest) k) s prior =
       .ok out es ctl)
     (same : m.store.get? (access st.reach p).place = s.get? (access st.reach p).place)
-    (source : Origin m.store st f (RowEvent.accesses prior) (access st.reach p).place) :
+    (source : Origin kept m.store st f (RowEvent.accesses prior) (access st.reach p).place) :
     ∃ o, s.get? (access st.reach p).place = some (.owned (.handle o)) ∧
       execRow st.reach (withSteps prm src a scope fuel ⟨⟨.frozen o, []⟩, p.keys⟩ rest k) s
         (prior ++ [.access (access st.reach p) none]) = .ok out es ctl ∧
-      ∀ later, SelectsHandle m.store st f (ReadIn
+      ∀ later, SelectsHandle kept m.store st f (ReadIn
         (RowEvent.accesses (prior ++ [.access (access st.reach p) none]) ++ later)) o := by
   simp only [withSteps, shape, cell] at run
   exact atCut run same source
@@ -123,13 +124,13 @@ theorem afterRead {start : Row P} {initial : Store} {st : Strand P} {f : Frame P
       (withSteps prm src a scope (fuel + 1) p (step :: rest) k) s prior)
     (apart : ∀ b ∈ RowEvent.accesses prior, b.writes = true →
       b.place.overlaps (access st.reach p).place = false)
-    (source : Origin initial st f (RowEvent.accesses prior) (access st.reach p).place)
+    (source : Origin kept initial st f (RowEvent.accesses prior) (access st.reach p).place)
     (defined : (access st.reach p).defined s st.reach.holding = true)
     (got : s.get? (access st.reach p).place = some (.owned (.handle o))) :
     RowPrefix st.reach start initial
       (withSteps prm src a scope fuel ⟨⟨.frozen o, []⟩, p.keys⟩ rest k) s
       (prior ++ [.access (access st.reach p) none]) ∧
-    ∀ later, SelectsHandle initial st f (ReadIn
+    ∀ later, SelectsHandle kept initial st f (ReadIn
       (RowEvent.accesses (prior ++ [.access (access st.reach p) none]) ++ later)) o := by
   have atEntry := (beforeRead path apart).symm.trans got
   refine ⟨?_, fun _ => selected (p := p) atEntry source⟩

@@ -102,7 +102,7 @@ variable {u : Machine SourcePt} {f : Frame SourcePt} {from_ : Place → Prop}
 theorem fit_binding {home : String → Prop} {a : ActId} {n : String}
     (near : a = f.act ∨ ∃ k h, u.store.root? (.binding f.act k) = some h ∧ ∃ t ∈ h.places,
       t.covers (Place.binding a n) = true) (own : a = f.act → home n) :
-    Fit u f home from_ (Place.binding a n) where
+    Fit u f home (Place.binding a n) where
   near := by
     intro b k eq
     obtain ⟨act, _⟩ := Root.binding.inj eq
@@ -116,10 +116,9 @@ theorem fit_binding {home : String → Prop} {a : ActId} {n : String}
     rw [← name]
     exact own act
   noWord := fun o eq => by simp [Place.binding] at eq
-  frozen := fun o eq => by simp [Place.binding] at eq
 
 /-- A place that fits is where a member's row already has it. -/
-theorem place_same {w : MemberAt} (inside : f.point.inside = some w) {p : Place} (fit : Fit u f (Home f) from_ p) :
+theorem place_same {w : MemberAt} (inside : f.point.inside = some w) {p : Place} (fit : Fit u f (Home f) p) :
     w.place f.act p = p := by
   obtain ⟨root, path⟩ := p
   cases root with
@@ -180,7 +179,7 @@ variable {c : SiteCode} {σ : StateSetting} {sp : SourceStateParams σ} {bound :
 its point holds lead to places that fit its frame.** -/
 theorem supplied (reads : StateReading c.base.source c.base.params sp bound) (formed : SitesFormed c)
     (good : c.Good f.point) (at_ : ∀ w, f.point.inside = some w → Placed c f.act w) (holds : Holds c u f from_) :
-    Supplied c (Fit u f (Home f) from_) (Reachable f) f.point f.act := by
+    Supplied c (Fit u f (Home f)) (Reachable f) f.point f.act := by
   have plain : f.point.inside = none → ∀ n, Reachable f n := fun none_ n w is => by
     rw [none_] at is
     cases is
@@ -219,8 +218,9 @@ theorem supplied (reads : StateReading c.base.source c.base.params sp bound) (fo
         exact under
   exact {
     under := fun {p} s fit => fit.less (q := ⟨p.root, p.path ++ s⟩) (ov_covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩)
-    state := fun o => ⟨fun _ _ eq => (by cases eq), fun _ eq => (by cases eq), fun _ eq => (by cases eq),
-      fun _ eq => (by cases eq)⟩
+    state := fun _ => ⟨fun _ _ eq => (by cases eq), fun _ eq => (by cases eq), fun _ eq => (by cases eq)⟩
+    constant := fun _ => ⟨fun _ _ eq => (by cases eq), fun _ eq => (by cases eq), fun _ eq => (by cases eq)⟩
+    frozen := fun _ => ⟨fun _ _ eq => (by cases eq), fun _ eq => (by cases eq), fun _ eq => (by cases eq)⟩
     homed := by
       intro n reached
       refine fit_binding ?_ fun own => own
@@ -306,7 +306,7 @@ theorem supplied (reads : StateReading c.base.source c.base.params sp bound) (fo
       intro w role h within_ p hp
       have inside : f.point.inside = some w := by simp only [SourcePt.inside, role]
       have fit := within_ p hp
-      show Fit u f (Home f) from_ (w.place f.act p)
+      show Fit u f (Home f) (w.place f.act p)
       rw [place_same inside fit]
       exact fit
     back := by
@@ -335,7 +335,7 @@ theorem supplied (reads : StateReading c.base.source c.base.params sp bound) (fo
 /-- **The guard of an atomic statement outside any member reads at places that
 fit its frame.** -/
 theorem header_fits (fns : SourceNames.Fns c.base.source) (plain : f.point.caller = none) (vs : List Held) :
-    TestReach (Fit u f (Home f) from_) ((c.headerAt f.point f.act).test vs) := by
+    TestReach (Fit u f (Home f)) ((c.headerAt f.point f.act).test vs) := by
   have home : ∀ n, Home f n := fun n => by
     unfold Home
     rw [show f.point.inside = none by simp only [SourcePt.inside, plain]]
@@ -343,8 +343,9 @@ theorem header_fits (fns : SourceNames.Fns c.base.source) (plain : f.point.calle
   refine headerAt_reach (N := fun _ => True) fns
     { under := fun {p} s fit => fit.less (q := ⟨p.root, p.path ++ s⟩) (ov_covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩)
       own := ?_
-      state := fun o => ⟨fun _ _ eq => (by cases eq), fun _ eq => (by cases eq), fun _ eq => (by cases eq),
-        fun _ eq => (by cases eq)⟩
+      state := fun _ => ⟨fun _ _ eq => (by cases eq), fun _ eq => (by cases eq), fun _ eq => (by cases eq)⟩
+      constant := fun _ => ⟨fun _ _ eq => (by cases eq), fun _ eq => (by cases eq), fun _ eq => (by cases eq)⟩
+      frozen := fun _ => ⟨fun _ _ eq => (by cases eq), fun _ eq => (by cases eq), fun _ eq => (by cases eq)⟩
       hidden := fun _ _ => trivial
       slot := fun _ => trivial
       displaced := trivial }

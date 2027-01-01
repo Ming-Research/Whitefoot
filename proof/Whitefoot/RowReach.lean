@@ -74,10 +74,14 @@ inductive RowReach (T : Place → Prop) (Got : ObjId → Prop) : Bool → Row P 
   | finish {fresh : Bool} {c : Control P} : ControlReach T Got c → RowReach T Got fresh (.finish c)
 
 /-- The places the operands of a row of activation `act` may start from: a
-binding under each name of `N`. The set goes on below each place. -/
+binding under each name of `N`, a named constant, and the value of a frozen
+object, where a field step goes on from the handle it reads. The set goes on
+below each place. -/
 structure Bindings (T : Place → Prop) (act : ActId) (N : String → Prop) : Prop where
   under : ∀ {p : Place} (s : Path), T p → T ⟨p.root, p.path ++ s⟩
   own : ∀ {x : String}, N x → T (Place.binding act x)
+  constant : ∀ x, T ⟨.constant x, []⟩
+  frozen : ∀ o, T ⟨.frozen o, []⟩
 
 /-- The places a row of activation `act` may start from: those of its operands,
 the state of an object, and the bindings the construct table makes for itself. -/
@@ -652,7 +656,10 @@ private theorem reach_operands (cl : WalkReach T G) (S : Bindings T act N) (prm 
           refine steps _ _ _ (fun s hs => hn.kid (by rw [kids]; exact List.mem_cons_of_mem _ hs))
             (ref_within (S.own ?_) fun _ no => (by cases no)) hk
           exact hn _ (by rw [kids]; exact List.mem_cons_self) _ (.refl _) _ found
-        · exact cl.outside _
+        · split
+          · exact steps _ _ _ (fun s hs => hn.kid (by rw [kids]; exact List.mem_cons_of_mem _ hs))
+              (ref_within (S.constant _) fun _ no => (by cases no)) hk
+          · exact cl.outside _
       · exact cl.outside _
     · intro p ss k hs hp hk
       cases ss with
@@ -663,13 +670,14 @@ private theorem reach_operands (cl : WalkReach T G) (S : Bindings T act N) (prm 
         have one := hs s List.mem_cons_self
         have more : AllStart N scope rest := fun j hj => hs j (List.mem_cons_of_mem _ hj)
         clear hs
-        simp only [withSteps, withSlot]
+        simp only [withSteps, withSlot, withField]
         generalize kids : s.kids = ks
         repeat' first
           | exact cl.outside _
           | exact steps _ _ _ (by part) (ref_within (S.under (p := p.place) _ (ref_target hp)) (keys_within hp)) hk
           | exact steps _ _ _ (by part)
               (ref_within (deref_within (by assumption) (by assumption)) (keys_within (by assumption))) hk
+          | exact steps _ _ _ (by part) (ref_within (S.frozen _) (keys_within hp)) hk
           | exact range _ _ _ _ (by part) (by part) (by assumption) hk
           | exact element _ _ _ (by part) (by assumption) hk
           | (refine cl.read (S.under (p := p.place) _ (ref_target hp)) ?_; intro h hh)

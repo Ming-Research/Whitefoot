@@ -133,6 +133,8 @@ theorem supplied (inputs : CalleeRows.Inputs c ty) (fns : SourceNames.Fns c.code
     Supplied c.code Tame Unplaced g.point g.act where
   under := fun {p} _ h => tame_below (p := p) rfl h
   state _ := ⟨fun _ _ eq => (by cases eq), fun _ eq => (by cases eq)⟩
+  constant _ := ⟨fun _ _ eq => (by cases eq), fun _ eq => (by cases eq)⟩
+  frozen _ := ⟨fun _ _ eq => (by cases eq), fun _ eq => (by cases eq)⟩
   homed _ h := tame_binding h
   hidden := unplaced_hidden
   slot := unplaced_slot

@@ -809,10 +809,10 @@ theorem nestedResult :
 erase the earlier read of h or supply evidence for that read. -/
 theorem stoppedSuffix :
     RowPrefix actor.reach nested store (finishValue ⟨payload, []⟩) store [.access first none] ∧
-    SelectsHandle store actor actorFrame (ReadIn [first]) ([], 1) ∧
+    SelectsHandle (fun _ => False) store actor actorFrame (ReadIn [first]) ([], 1) ∧
     execRow actor.reach nested store [] =
       .stuck "a read of a place that does not exist, holds no value or does not admit it" := by
-  have cut := FrozenField.afterRead (st := actor) (f := actorFrame)
+  have cut := FrozenField.afterRead (kept := fun _ => False) (st := actor) (f := actorFrame)
     (prm := nestedParams) (src := code.base.source) (a := actorFrame.act) (scope := [])
     (step := inner) (rest := [second]) (fuel := 2) (p := handlePlace) (k := finishValue)
     (dot := ⟨.oper, ".", 1, 2⟩) (name := ⟨.lower, "inner", 2, 7⟩)
