@@ -264,13 +264,22 @@ private theorem firstSignature {b : Built} {o : Outer} {prm I} {inp : ReadBodies
 local instance : DecidableEq Ty := Ty.decEq
 
 private theorem firstPart {inp : ReadBodies.Inputs Ty} {place bodies sig tail}
-    (head : inp.sigs = ("main", sig) :: tail)
-    (read : ReadBodies.readBodies inp place = .ok bodies) :
+    (read : ReadBodies.readBodies inp place = .ok bodies)
+    (head : inp.sigs = ("main", sig) :: tail) :
     (bodies.parts[0]?.map Prod.fst).getD "" = "main" := by
   unfold ReadBodies.readBodies at read
   dsimp only at read
   split at read <;> cases read
   simp [head]
+
+private theorem launchedFirst {inp : ReadBodies.Inputs Ty} {sites bodies sig tail}
+    (read : ReadBodies.readLaunched inp sites = .ok bodies)
+    (head : inp.sigs = ("main", sig) :: tail) :
+    (bodies.parts[0]?.map Prod.fst).getD "" = "main" := by
+  unfold ReadBodies.readLaunched at read
+  dsimp only at read
+  apply firstPart (sig := sig) (tail := tail) read
+  exact head
 
 private theorem pointsFirst {b : Built} {o : Outer} {sites : List SourceSite} {ps : Points}
     {c rest bd} (head : b.callables = c :: rest) (name : c.name = "main")
@@ -288,9 +297,8 @@ private theorem pointsFirst {b : Built} {o : Outer} {sites : List SourceSite} {p
       rw [result] at read
       cases read
       split at result
-      · exact firstPart first result
-      · unfold ReadBodies.readLaunched at result
-        exact firstPart (sig := sig) (tail := tail) (read := result) first
+      · exact firstPart result first
+      · exact launchedFirst result first
   · cases read
 
 /-- The name at body index zero is selected before any call view
