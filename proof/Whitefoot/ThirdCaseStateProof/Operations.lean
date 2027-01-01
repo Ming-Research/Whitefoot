@@ -16,7 +16,13 @@ namespace Kernel.HeapCase.StateProof
 
 set_option Elab.async false
 
-theorem row_ok : rowRejections (stateParams heap) code derives = [] :=
-  List.isEmpty_iff.mp (by decide +kernel)
+open ObligationProblem in
+/-- The counted back edge adds one with ordinary addition. Evaluate the
+row's entailments using the proved equality for the same derivation. -/
+theorem row_ok : rowRejections (stateParams heap) code derives = [] := by
+  apply List.isEmpty_iff.mp
+  simp only [rowRejections, judgeRowAct, HeapCase.derives, ObligationProblem.derives,
+    derivesHeld, derivesFrom, derivesStated, derivesValues, proves, Der.provedBy_eq_fast]
+  decide +kernel
 
 end Kernel.HeapCase.StateProof
