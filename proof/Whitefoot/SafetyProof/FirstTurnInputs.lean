@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.Expressions.DescriptorCases
 public import Whitefoot.SitePoints
 import Whitefoot.StateProof.AlikeViews
 public import Whitefoot.SafetyProof.EntryPaths
@@ -275,5 +276,76 @@ theorem FirstCut.readingsAfter (c : FirstCut w src start received env m b y k ro
       exact elems
 
 #print axioms FirstCut.readingsAfter
+
+open DescribeProof
+
+private theorem rangeLocal (d : RangeInput ctx)
+    (laws : StateLaws (siteStateSetting ctx.src)) (pub : Published d.here.facts)
+    (well : d.here.WellFormed = true) (cover : CoversUnder _ d.here a v)
+    (fold : StoresFold a) : d.toAct.LocalModel v :=
+  ⟨laws, fun _ ask => SoloMember.Instances.ofPublished (pub.rows (askedRows ask)),
+    well, a, cover, fold⟩
+
+/-- The evaluated bounds can be reversed or exceed the length of the
+captured run. The site's added facts change neither reading. -/
+theorem RangeInput.intervalAtCut (d : RangeInput ctx) {ordinary : SiteState ctx.src} {held : SValuation → Prop}
+    (beside : SiteBeside held prior ordinary d.here a)
+    (laws : StateLaws (siteStateSetting ctx.src)) (pub : Published d.here.facts)
+    (input : prior v) (cover : CoversUnder _ d.here a v)
+    {lo hi : String} {parent : Option String} {l h : Int}
+    (interval : d.act.interval? = some (lo, hi, parent))
+    (lower : OperandHolds _ ordinary v lo (.owned (.int 64 false l)))
+    (upper : OperandHolds _ ordinary v hi (.owned (.int 64 false h)))
+    (bad : h < l ∨ ∃ ref es, parent = some ref ∧ ordinary.startsInRun (.through ref) = true ∧
+      runElements ordinary (evalAll _ v ordinary) (.through ref) = some es ∧ (es.length : Int) < h) :
+    d.toAct.LocalModel v ∧ SiteUndefined _ d.here v d.act := by
+  have diff := beside.beside.differ.facts
+  refine ⟨rangeLocal d laws pub beside.siteFormed cover (beside.folds ⟨v, input, cover⟩),
+    Or.inr (Or.inr ⟨lo, hi, parent, l, h, interval, ?_, ?_, ?_⟩)⟩
+  · unfold OperandHolds at lower ⊢
+    rw [diff.evalAll_eq v, diff.canon, diff.tyOf]
+    exact lower
+  · unfold OperandHolds at upper ⊢
+    rw [diff.evalAll_eq v, diff.canon, diff.tyOf]
+    exact upper
+  · rcases bad with reversed | ⟨ref, es, eq, run, elements, past⟩
+    · exact .inl reversed
+    refine .inr ⟨ref, es, eq, ?_, ?_, past⟩
+    · rw [diff.startsInRun]
+      exact run
+    · rw [sameRunElements diff]
+      exact elements
+
+/-- At a missing page or segment the extent is named before the
+selector fails. Take that act on the site's own incoming state. -/
+theorem RangeInput.descriptorAtCut (d : RangeInput ctx) {s : SiteState ctx.src} {desc : DescriptorBorrow}
+    {q : KeyedPlace} {name root i : String} {path : SPath} {ty : (siteStateSetting ctx.src).Ty}
+    (laws : StateLaws (siteStateSetting ctx.src)) (pub : Published s.facts)
+    (cut : Measured s a prior v)
+    (formed : (extentAct (siteStateSetting ctx.src) name).formedIn s = true)
+    (here : d.here = s.perform (extentAct _ name))
+    (act : d.act = captureAct name root path ty desc.selector i)
+    (checks : DescriptorChecks desc (q, none) name root path ty i s a prior) :
+    ∃ z, KeepsInputs s v z ∧ CoversUnder _ d.here a z ∧
+      contentIn (evalAll _ z d.here) (name ++ " extent") = some (.owned (.int 64 false 0)) ∧
+      d.toAct.LocalModel z ∧ SiteUndefined _ d.here z d.act := by
+  have taken := FormsProof.taken_own (st := s) (name := name ++ " extent")
+    (ty := (siteStateSetting ctx.src).int 64 false) formed checks.1 a prior
+  have wf := cut.wf.wellFormed
+  obtain ⟨z, known, covered, keep⟩ := acts_on laws taken wf
+    (Bool.and_eq_true_iff.mpr ⟨formed, rfl⟩) v cut.input cut.covered
+  have cov : CoversUnder _ d.here a z := by rw [here]; exact covered
+  refine ⟨z, keep, cov, ?_, rangeLocal d laws ?_ ?_ cov cut.stores, ?_⟩
+  · rw [here]
+    exact known.2
+  · rw [here]
+    exact pub.rows (RowsFrom.perform s (extentAct _ name) fun _ _ _ _ eq => by cases eq)
+  · rw [here]
+    exact (Identities.perform_ok laws wf formed).2
+  · rw [here, act]
+    exact Or.inr (Or.inl (checks.2 z known covered))
+
+#print axioms RangeInput.intervalAtCut
+#print axioms RangeInput.descriptorAtCut
 
 end Kernel.MemberEntry
