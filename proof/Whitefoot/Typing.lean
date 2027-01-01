@@ -507,6 +507,7 @@ def endsInPages (steps : List PStep) (t : Ty) : Bool :=
 -- spec TYPE-10 e707696b7b1dde42
 -- spec TYPE-10 15670a9b1fb204d2
 -- spec REF-4 5d122c11425c4d49
+-- spec OP-4 5b21c106f7e6d3ce
 /-- A place's mode and type, its steps applied from its base outward: a field
 suffix selects a field its base's type declares or a measure its Measures
 cell names, its place of the field's declared type after substitution; the
@@ -525,7 +526,9 @@ selects a place with no type either, and so does an offset atom with no
 type. `offsets` holds each step's offset atoms' modes and types
 (`placeOffsets`).
 A range step over a base with no range kind selects no place of a type
-either, and is refused where the reference forms [REF-4]. -/
+either, and is refused where the reference forms [REF-4]. A successful range
+step leaves the run type in the walk, so another range step uses that type
+and its reference origin. -/
 def walkTy (cx : TCtx) (pt : Point) (p : PlaceW) (how : PlaceUse) (offsets : List (List (Option MT))) :
     TM (Option PlaceTy) := do
   let use := placeBaseUse p pt

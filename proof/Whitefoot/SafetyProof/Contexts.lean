@@ -66,7 +66,7 @@ theorem ContextFacts.faithful (h : ContextFacts w src env start received) (plain
       h.places h.layered h.counted tails (siteCode_startArgsAreValues (R.code src)) h.facts h.own7
       (fun m f launch => (h.facts m f launch).grounds (h.apart m f launch)
         (own7_at_launch (c := R.started src start received) (r := w.launchReading src) h.own7 m f launch))
-      h.spared h.members
+      h.spared h.locals
     let den := CallProof.physical (R.started src start received) (R.views src) (launchDenotes (w.launchReading src))
     have words : LaunchWordsApart (R.started src start received) env (R.judges src) (R.views src) den :=
       fun m n s past free step => Physical.words (positions m n s past free step)
@@ -101,7 +101,7 @@ theorem ContextFacts.copyLayer (h : ContextFacts w src env start received) (plai
   refine turn.layer (prog := R.functions src) (r := w.realization src) free ?_ mem kind root
   intro ms t run _ end_
   rw [← end_] at endpoint cut facts layered
-  have L := h.members ms (t+1) run endpoint _ _ cut
+  have L := h.locals ms (t+1) run endpoint _ _ cut
   have I : CallProof.MemberInputs (R.started src start received) env (w.realization src)
       (R.judges src) (w.launchReading src) ms (t+1) :=
     ⟨siteCode_startArgsAreValues (R.code src), facts.stayLocal, L.states, facts.counted, D.rows,

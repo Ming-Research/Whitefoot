@@ -454,7 +454,11 @@ impl Records {
                 self.expression(end);
                 match source {
                     CheckedRangeSource::Storage(root) => self.container_root(root),
-                    CheckedRangeSource::Range(_) => {}
+                    CheckedRangeSource::Range(root) => {
+                        if let Some(formation) = root.formation.as_deref() {
+                            self.expression(formation);
+                        }
+                    }
                     CheckedRangeSource::Element(place) => self.range_element_place(place),
                 }
                 self.source(
