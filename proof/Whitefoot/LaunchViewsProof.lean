@@ -207,31 +207,6 @@ theorem sitePoint_atSite (any : SitesAnyStore (P := P) c) {m n : Machine P} (pat
 
 /-! ## The frame a recorded point is of -/
 
-/-- Each recorded launch was taken by a frame that stood at the site, on the
-way to the machine. -/
-theorem launch_origin {m : Machine P} (reach : Reaches c env (Machine.start c) m) :
-    ∀ x ∈ m.launches, ∃ m₀ st f members cells next m₁, Reaches c env (Machine.start c) m₀ ∧
-      AtSite c m₀ st f members cells next ∧ stepAt c env m₀ (.strand st.id) = some m₁ ∧ Reaches c env m₁ m ∧
-      x = ((f.origin, (m₀.counts f.origin).sites), f.point) := by
-  refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c)
-    (fun m : Machine P => ∀ x ∈ m.launches, ∃ m₀ st f members cells next m₁, Reaches c env (Machine.start c) m₀ ∧
-      AtSite c m₀ st f members cells next ∧ stepAt c env m₀ (.strand st.id) = some m₁ ∧ Reaches c env m₁ m ∧
-      x = ((f.origin, (m₀.counts f.origin).sites), f.point))
-    (fun x hx => absurd hx List.not_mem_nil) ?_ reach
-  intro m m' src here old step x hx
-  have before : x ∈ m.launches → ∃ m₀ st f members cells next m₁, Reaches c env (Machine.start c) m₀ ∧
-      AtSite c m₀ st f members cells next ∧ stepAt c env m₀ (.strand st.id) = some m₁ ∧ Reaches c env m₁ m' ∧
-      x = ((f.origin, (m₀.counts f.origin).sites), f.point) := fun hx => by
-    obtain ⟨m₀, st, f, members, cells, next, m₁, start, site, first, rest, eq⟩ := old x hx
-    exact ⟨m₀, st, f, members, cells, next, m₁, start, site, first, rest.tail step, eq⟩
-  rcases stepAt_launches step with ⟨same, _⟩ | ⟨st, f, members, cells, next, rfl, site, new⟩
-  · rw [same] at hx
-    exact before hx
-  · rw [new.launches] at hx
-    rcases List.mem_cons.mp hx with eq | hx
-    · exact ⟨m, st, f, members, cells, next, m', here, site, step, .refl _, eq⟩
-    · exact before hx
-
 /-- The point a machine shows for a site is of a frame that stood at it, at
 that machine or on the way to it. -/
 theorem sitePoint_site {m : Machine P} (reach : Reaches c env (Machine.start c) m) {o : StrandId} {n : Nat}
@@ -247,7 +222,7 @@ theorem sitePoint_site {m : Machine P} (reach : Reaches c env (Machine.start c) 
       launch_origin reach x (List.mem_of_find?_eq_some hx)
     rw [eq] at key ⊢
     cases key
-    exact ⟨m₀, st, f, members, cells, next, start, .step _ _ _ _ first rest, site, rfl, rfl, rfl⟩
+    exact ⟨m₀, st, f, members, cells, next, start, .step _ _ _ _ first rest.reaches, site, rfl, rfl, rfl⟩
   · split at h
     · rename_i count
       obtain ⟨st, hst, here⟩ := List.exists_of_findSome?_eq_some h
@@ -255,35 +230,6 @@ theorem sitePoint_site {m : Machine P} (reach : Reaches c env (Machine.start c) 
         atSite_of_strandPoint (strand?_of_nodup (strandIds_nodup reach) hst) here
       exact ⟨m, st, f, members, cells, next, reach, .refl _, site, origin, by rw [origin]; exact count, point⟩
     · cases h
-
-/-- A launching machine shows the point its site has. -/
-theorem launched_point {m : Machine P} {o : StrandId} {n : Nat} {m₀ : Machine P} {f : Frame P}
-    (h : Launched c env m o n m₀ f) : m.sitePoint? c o n = some f.point := by
-  obtain ⟨start, _, rfl, rfl, st, members, cells, next, m₁, site, first, rest⟩ := h
-  refine sitePoint_recorded (Lineage.append (start.tail first) rest) (launches_kept rest _ ?_)
-  rw [(launch_recorded site first).launches]
-  exact List.mem_cons_self
-
-/-- Every launch recorded one step from a machine with no race has a launching
-machine with no race. -/
-theorem launched_exists {m m' : Machine P} {src : StepSource} (reach : Reaches c env (Machine.start c) m)
-    (free : ¬ Race m.trace) (step : stepAt c env m src = some m') {o : StrandId} {n : Nat} {pt : P}
-    (mem : ((o, n), pt) ∈ m'.launches) : ∃ y : Machine P × Frame P, Launched c env m' o n y.1 y.2 := by
-  have before : ((o, n), pt) ∈ m.launches → ∃ y : Machine P × Frame P, Launched c env m' o n y.1 y.2 := by
-    intro mem
-    obtain ⟨m₀, st, f, members, cells, next, m₁, start, site, first, rest, eq⟩ := launch_origin reach _ mem
-    cases eq
-    exact ⟨(m₀, f), start,
-      fun race => free (race_of_prefix race (prefix_of_reaches start (.step _ _ _ _ first rest))), rfl, rfl,
-      st, members, cells, next, m₁, site, first, rest.tail step⟩
-  rcases stepAt_launches step with ⟨same, _⟩ | ⟨st, f, members, cells, next, rfl, site, new⟩
-  · rw [same] at mem
-    exact before mem
-  · rw [new.launches] at mem
-    rcases List.mem_cons.mp mem with eq | mem
-    · cases eq
-      exact ⟨(m, f), reach, free, rfl, rfl, st, members, cells, next, m', site, step, .refl _⟩
-    · exact before mem
 
 /-! ## The views at a machine -/
 

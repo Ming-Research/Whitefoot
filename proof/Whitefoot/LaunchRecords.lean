@@ -3,6 +3,8 @@ module
 public import Whitefoot.LaunchViews
 public import Whitefoot.SafetyMachine
 public import Whitefoot.OwnProofs.Common
+public import Whitefoot.RaceByEvents
+public import Whitefoot.ConcurrencyProof.MemberRestrict
 
 /-! # Launch records across guard retries -/
 
@@ -234,7 +236,7 @@ theorem launches_fresh {m : Machine P} (reach : Reaches c env (Machine.start c) 
 
 /-- A historical launch either survives or has a first step which
 removes it. Looking only at the final table would miss reuse. -/
-theorem launch_interval {m n : Machine P} (path : Reaches c env m n)
+theorem launch_interval {m n : Machine P}
     {x : (StrandId × Nat) × P} (mem : x ∈ m.launches) :
     (∀ u, Reaches c env m u → Reaches c env u n → x ∈ u.launches) ∨
     ∃ a b src, Reaches c env m a ∧ stepAt c env a src = some b ∧ Reaches c env b n ∧
@@ -243,9 +245,8 @@ theorem launch_interval {m n : Machine P} (path : Reaches c env m n)
   by_cases all : ∀ u, Reaches c env m u → Reaches c env u n → x ∈ u.launches
   · exact .inl all
   right
-  simp only [Classical.not_forall, Classical.not_imp] at all
+  simp only [Classical.not_forall] at all
   obtain ⟨u, pre, post, lost⟩ := all
-  clear path
   revert mem post lost
   induction pre with
   | refl => exact fun mem _ lost => absurd mem lost
@@ -289,9 +290,127 @@ theorem launches_kept {m n : Machine P} (path : Reaches c env m n)
     (stable : ∀ a b src, Reaches c env m a → stepAt c env a src = some b →
       Reaches c env b n → ¬ Retirement src a b) : ∀ x ∈ m.launches, x ∈ n.launches := by
   intro x mem
-  rcases launch_interval path mem with all | ⟨a, b, src, pre, step, post, gone, _⟩
+  rcases launch_interval (c := c) (env := env) (n := n) mem with all | ⟨a, b, src, pre, step, post, gone, _⟩
   · exact all n path (.refl _)
   · exact absurd gone (stable a b src pre step post)
+
+theorem Retirement.previous {src : StepSource} {m n : Machine P} (gone : Retirement src m n)
+    {x : (StrandId × Nat) × P} (mem : x ∈ n.launches) : x ∈ m.launches := by
+  obtain ⟨_, _, _, _, _, _, cut, _, retired⟩ := gone
+  rw [Machine.launches_of_kept retired] at mem
+  rw [← Machine.launches_of_kept cut]
+  exact (List.mem_filter.mp mem).1
+
+theorem Retirement.member {src : StepSource} {m n : Machine P} (gone : Retirement src m n)
+    {x : StrandId × MemberKey} (mem : x ∈ n.members) : x ∈ m.members := by
+  obtain ⟨_, _, _, _, _, _, cut, _, retired⟩ := gone
+  rw [Machine.members_of_kept retired] at mem
+  rw [← Machine.members_of_kept cut]
+  exact (List.mem_filter.mp mem).1
+
+/-- An ordinal below the new count cannot have been freed at this
+step. This includes retries by other origins. -/
+theorem launch_below {m n : Machine P} {src : StepSource} {o : StrandId} {i : Nat} {pt : P}
+    (step : stepAt c env m src = some n) (mem : ((o, i), pt) ∈ m.launches)
+    (low : i < (n.counts o).sites) : ((o, i), pt) ∈ n.launches := by
+  rcases stepAt_launches step with ⟨same, _⟩ | ⟨_, _, _, _, _, _, _, new⟩ | gone
+  · rw [same]
+    exact mem
+  · rw [new.launches]
+    exact List.mem_cons_of_mem _ mem
+  obtain ⟨_, _, _, g, u, _, cut, _, retired⟩ := gone
+  rw [Machine.sites_of_kept retired, StepWalk.counts_retire] at low
+  rw [Machine.launches_of_kept retired]
+  change ((o, i), pt) ∈ u.launches.filter (fun x =>
+    !(g.child x.1.1 || (x.1.1 == g.origin && decide (g.base.sites ≤ x.1.2))))
+  refine List.mem_filter.mpr ⟨by rw [Machine.launches_of_kept cut]; exact mem, ?_⟩
+  cases child : g.child o with
+  | true =>
+    rw [child, ite_eq_left rfl] at low
+    exact False.elim (Nat.not_lt_zero _ low)
+  | false =>
+    by_cases same : o = g.origin
+    · subst o
+      have bound : i < g.base.sites := by simpa [child] using low
+      simp [child, bound]
+    · simp [child, same]
+
+/-- Each recorded launch was taken by a frame that stood at the site, on the
+way to the machine. -/
+theorem launch_origin {m : Machine P} (reach : Reaches c env (Machine.start c) m) :
+    ∀ x ∈ m.launches, ∃ m₀ st f members cells next m₁, Reaches c env (Machine.start c) m₀ ∧
+      AtSite c m₀ st f members cells next ∧ stepAt c env m₀ (.strand st.id) = some m₁ ∧ LaunchSpan c env x m₁ m ∧
+      x = ((f.origin, (m₀.counts f.origin).sites), f.point) := by
+  refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c)
+    (fun m : Machine P => ∀ x ∈ m.launches, ∃ m₀ st f members cells next m₁, Reaches c env (Machine.start c) m₀ ∧
+      AtSite c m₀ st f members cells next ∧ stepAt c env m₀ (.strand st.id) = some m₁ ∧ LaunchSpan c env x m₁ m ∧
+      x = ((f.origin, (m₀.counts f.origin).sites), f.point))
+    (fun x hx => absurd hx List.not_mem_nil) ?_ reach
+  intro m m' src here old step x hx
+  have before : x ∈ m.launches → ∃ m₀ st f members cells next m₁, Reaches c env (Machine.start c) m₀ ∧
+      AtSite c m₀ st f members cells next ∧ stepAt c env m₀ (.strand st.id) = some m₁ ∧ LaunchSpan c env x m₁ m' ∧
+      x = ((f.origin, (m₀.counts f.origin).sites), f.point) := fun prior => by
+    obtain ⟨m₀, st, f, members, cells, next, m₁, start, site, first, rest, eq⟩ := old x prior
+    exact ⟨m₀, st, f, members, cells, next, m₁, start, site, first, rest.next step hx, eq⟩
+  rcases stepAt_launches step with ⟨same, _⟩ | ⟨st, f, members, cells, next, rfl, site, new⟩ | gone
+  · rw [same] at hx
+    exact before hx
+  · rw [new.launches] at hx
+    rcases List.mem_cons.mp hx with eq | hx
+    · exact ⟨m, st, f, members, cells, next, m', here, site, step, .here (by rw [new.launches, eq]; exact List.mem_cons_self), eq⟩
+    · exact before hx
+  · exact before (gone.previous hx)
+
+/-- A launching machine shows the point its site has. -/
+theorem launched_point {m : Machine P} {o : StrandId} {n : Nat} {m₀ : Machine P} {f : Frame P}
+    (h : Launched c env m o n m₀ f) : m.sitePoint? c o n = some f.point := by
+  obtain ⟨_, _, _, _, _, _, step, span⟩ := h.installed
+  exact sitePoint_recorded ((h.reached.tail step).trans span.reaches) span.recorded
+
+/-- Every launch recorded one step from a machine with no race has a launching
+machine with no race. -/
+theorem launched_exists {m m' : Machine P} {src : StepSource} (reach : Reaches c env (Machine.start c) m)
+    (free : ¬ Race m.trace) (step : stepAt c env m src = some m') {o : StrandId} {n : Nat} {pt : P}
+    (mem : ((o, n), pt) ∈ m'.launches) : ∃ y : Machine P × Frame P, Launched c env m' o n y.1 y.2 := by
+  have before : ((o, n), pt) ∈ m.launches → ∃ y : Machine P × Frame P, Launched c env m' o n y.1 y.2 := by
+    intro prior
+    obtain ⟨m₀, st, f, members, cells, next, m₁, start, site, first, rest, eq⟩ := launch_origin reach _ prior
+    cases eq
+    exact ⟨(m₀, f), start,
+      fun race => free (race_of_prefix race (prefix_of_reaches start (.step _ _ _ _ first rest.reaches))), rfl, rfl,
+      st, members, cells, next, m₁, site, first, rest.next step mem⟩
+  rcases stepAt_launches step with ⟨same, _⟩ | ⟨st, f, members, cells, next, rfl, site, new⟩ | gone
+  · rw [same] at mem
+    exact before mem
+  · rw [new.launches] at mem
+    rcases List.mem_cons.mp mem with eq | mem
+    · cases eq
+      exact ⟨(m, f), reach, free, rfl, rfl, st, members, cells, next, m', site, step, .here (by rw [new.launches]; exact List.mem_cons_self)⟩
+    · exact before mem
+  · exact before (gone.previous mem)
+
+/-- Within an installation a later launch cannot introduce another
+member at the same ordinal. Retirement can only delete members. -/
+theorem member_at_installation {a b : Machine P} {k : MemberKey} {y : StrandId} {pt : P}
+    (reach : Reaches c env (Machine.start c) a)
+    (span : LaunchSpan c env ((k.origin, k.site), pt) a b)
+    (mem : (y, k) ∈ b.members) : (y, k) ∈ a.members := by
+  induction span with
+  | here => exact mem
+  | @next u v src path step _ ih =>
+    apply ih
+    rcases stepAt_launches step with ⟨_, _, same⟩ | ⟨_, f, _, _, _, _, _, new⟩ | gone
+    · rw [← same]
+      exact mem
+    · rcases new.members _ mem with prev | ⟨origin, site⟩
+      · exact prev
+      have low : k.site < (u.counts k.origin).sites :=
+        (launches_fresh (reach.trans path.reaches)).1 _ path.recorded
+      change k.origin = f.origin at origin
+      change k.site = (u.counts f.origin).sites at site
+      rw [site, origin] at low
+      exact absurd low (Nat.lt_irrefl _)
+    · exact gone.member mem
 
 end LaunchViews
 end Kernel

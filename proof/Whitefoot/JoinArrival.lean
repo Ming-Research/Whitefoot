@@ -39,30 +39,9 @@ variable {c : Started SiteCode} {ty : SourceTyping} {env : Env} {m m₀ m₁ : M
 theorem member_born (L : Launched c env m k.origin k.site m₀ g) (member : (y, k) ∈ m.members) :
     ∃ st es cells next m₁, AtSite c m₀ st g es cells next ∧ stepAt c env m₀ (.strand st.id) = some m₁ ∧
       Reaches c env m₁ m ∧ (y, k) ∈ m₁.members ∧ (y, k) ∉ m₀.members := by
-  obtain ⟨st, es, cells, next, m₁, site, step, rest⟩ := L.passed
-  have new := LaunchViews.launch_recorded site step
-  refine ⟨st, es, cells, next, m₁, site, step, rest, ?_, fun old => ?_⟩
-  · refine (reaches_invariant (c := c) (env := env) (m₀ := m₁)
-      (fun u : Machine SourcePt => k.site < (u.counts k.origin).sites ∧ ((y, k) ∈ u.members → (y, k) ∈ m₁.members))
-      ⟨?_, id⟩ ?_ rest).2 member
-    · rw [new.sites, ite_eq_left L.origin.symm, L.origin, L.count]
-      exact Nat.lt_succ_self _
-    · intro u v src _ ⟨low, back⟩ step
-      rcases LaunchViews.stepAt_launches step with ⟨_, sites, members⟩ | ⟨_, f, _, _, _, _, _, more⟩
-      · exact ⟨by rw [sites]; exact low, fun mem => back (members ▸ mem)⟩
-      · refine ⟨?_, fun mem => ?_⟩
-        · rw [more.sites]
-          split
-          · rename_i same
-            rw [← same]
-            exact Nat.lt_succ_of_lt low
-          · exact low
-        · rcases more.members _ mem with old | ⟨origin, site⟩
-          · exact back old
-          · have site : k.site = (u.counts f.origin).sites := site
-            have origin : k.origin = f.origin := origin
-            rw [site, origin] at low
-            exact (Nat.lt_irrefl _ low).elim
+  obtain ⟨st, es, cells, next, m₁, site, step, span⟩ := L.installed
+  refine ⟨st, es, cells, next, m₁, site, step, span.reaches,
+    LaunchViews.member_at_installation (L.reached.tail step) span member, fun old => ?_⟩
   · obtain ⟨pt, launched⟩ := LaunchViews.members_recorded L.reached _ old
     have low : k.site < (m₀.counts k.origin).sites := (LaunchViews.launches_fresh L.reached).1 _ launched
     rw [L.count] at low

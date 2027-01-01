@@ -74,6 +74,25 @@ def viewsAt (c : C) (views : P → SiteView Q) (m : Machine P) : Views Q := fun 
   | some pt => views pt
   | none => .run []
 
+/-- Follow a particular launch through the steps that retain its record.
+Reusing the same key and point after a gap cannot extend this path. -/
+inductive LaunchSpan (c : C) (env : Env) (x : (StrandId × Nat) × P) (first : Machine P) :
+    Machine P → Prop where
+  | here : x ∈ first.launches → LaunchSpan c env x first first
+  | next {m n : Machine P} {src : StepSource} : LaunchSpan c env x first m →
+      stepAt c env m src = some n → x ∈ n.launches → LaunchSpan c env x first n
+
+theorem LaunchSpan.reaches {c : C} {env : Env} {x : (StrandId × Nat) × P} {a b : Machine P}
+    (h : LaunchSpan c env x a b) : Reaches c env a b := by
+  induction h with
+  | here => exact .refl _
+  | next _ step _ ih => exact ih.tail step
+
+theorem LaunchSpan.recorded {c : C} {env : Env} {x : (StrandId × Nat) × P} {a b : Machine P}
+    (h : LaunchSpan c env x a b) : x ∈ b.launches := by
+  cases h with
+  | here mem | next _ _ mem => exact mem
+
 /-- Machine `m₀` launched the site that origin `o` reached after `n` sites on
 the way to `m`, by its frame `f`, and its trace has no race. -/
 structure Launched (c : C) (env : Env) (m : Machine P) (o : StrandId) (n : Nat) (m₀ : Machine P)
@@ -82,8 +101,15 @@ structure Launched (c : C) (env : Env) (m : Machine P) (o : StrandId) (n : Nat) 
   raceFree : ¬ Race m₀.trace
   origin : f.origin = o
   count : (m₀.counts o).sites = n
-  passed : ∃ st members cells next m₁, AtSite c m₀ st f members cells next ∧
-    stepAt c env m₀ (.strand st.id) = some m₁ ∧ Reaches c env m₁ m
+  installed : ∃ st members cells next m₁, AtSite c m₀ st f members cells next ∧
+    stepAt c env m₀ (.strand st.id) = some m₁ ∧ LaunchSpan c env ((o, n), f.point) m₁ m
+
+theorem Launched.passed {c : C} {env : Env} {m m₀ : Machine P} {o : StrandId} {n : Nat} {f : Frame P}
+    (h : Launched c env m o n m₀ f) :
+    ∃ st members cells next m₁, AtSite c m₀ st f members cells next ∧
+      stepAt c env m₀ (.strand st.id) = some m₁ ∧ Reaches c env m₁ m := by
+  obtain ⟨st, es, cells, next, m₁, site, step, span⟩ := h.installed
+  exact ⟨st, es, cells, next, m₁, site, step, span.reaches⟩
 
 /-- What a view's places stand for at a machine, and the words that say which
 places those are, where `den` reads it at a
