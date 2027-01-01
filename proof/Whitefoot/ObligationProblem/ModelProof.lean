@@ -2410,7 +2410,7 @@ theorem Base.row_lead (B : Base E v entry now hist) {ty : σ.Ty} {path : SPath} 
             exact h
         obtain ⟨k, el', r', he, rfl⟩ := rowPart_slots h4 hsel fun m' h => hm ⟨m', h⟩
         exact spares_lies path _ T _ hpast (lead_lies _ [.index ""] _ _ _ _ _ hl2
-          (.inl ⟨σ.slotsPath cty ++ [k], el', r', ⟨he, k, rfl⟩, rfl, trivial⟩))
+          (.inl ⟨σ.slotsPath cty ++ [k], el', r', ⟨StateSetting.wild_of_element he, k, rfl⟩, rfl, trivial⟩))
     · next old call k t =>
       simp only [Bool.and_eq_true] at h
       obtain ⟨⟨⟨⟨⟨hold, hbef⟩, hbes⟩, hel⟩, hls⟩, hmv⟩ := h

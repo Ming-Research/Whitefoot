@@ -103,6 +103,29 @@ theorem NamedMap.placed (laws : StateLaws σ) {t : RefTarget} {base : Option Pla
     some (q ++ [Layout.slots, Sparse.index key]) from versionPath_append apart path _]
   exact n.namesEntry laws _
 
+/-- A row below the i-th captured entry uses the i-th key in insertion
+order. Only the map itself needs to be present before the write. -/
+theorem NamedMap.captured_write (laws : StateLaws σ) {src : RangeSource}
+    {base : Option Place} {parent : Option Held} {p e : Place} {view : σ.Ty}
+    {keys : Prelude.KeySet} {selectors : List Place} {i : Nat}
+    {row : RowRegion} {cs : List ChangedPlace} {r : Tagged}
+    (n : NamedMap σ l src.projection.isSome w ty T el q)
+    (apart : ApartIn parent) (path : src.versionPath base parent p = some q)
+    (captured : (heldPlaces ((Sel.entries p keys).capture selectors))[i]? = some e)
+    (viewed : σ.entryElement view = some el) (elem : σ.element view = some el)
+    (proj : src.projection.isSome = true → (σ.element ty).isSome = true)
+    (loc : l ∈ src.locs) (changes : src.changes row = some cs) (own : OwnNames σ l row el r) :
+    ∃ key c, keys.keys[i]? = some key ∧ e = p.entry key ∧
+      src.versionPath base parent e = some (q ++ [Layout.slots, Sparse.index key]) ∧
+      c ∈ cs ∧ Under (FromEach σ (TagNames σ c) c src.projection.isSome ty)
+        (tagsTo (some w) (q ++ [Layout.slots, Sparse.index key]) ++ r) := by
+  change (keys.keys.map p.entry)[i]? = some e at captured
+  rw [List.getElem?_map] at captured
+  obtain ⟨key, atKey, rfl⟩ := Option.map_eq_some_iff.mp captured
+  obtain ⟨_, c, hc, changed⟩ := location_changed changes loc
+  exact ⟨key, c, atKey, rfl, versionPath_append apart path [Layout.slots, Sparse.index key], hc,
+    selected_loc_named laws (n.namesEntry laws _) viewed elem proj changed own⟩
+
 end Kernel.StateProof.NamedPlaces
 
 namespace Kernel.StateProof.SavedInput

@@ -867,6 +867,25 @@ theorem address_steps {src : RangeSource} {idx : String → Option Int} {base : 
 
 /-! ## The locations of a reference -/
 
+/-- The change for a particular location is in the list for the source,
+independently of which places its capture holds. -/
+theorem location_changed {src : RangeSource} {row : RowRegion} {cs : List ChangedPlace} {l : HeaderLoc}
+    (changes : src.changes row = some cs) (hl : l ∈ src.locs) :
+    ∃ root c, c ∈ cs ∧ l.changed row = some (root, c) := by
+  have some_ : src.locs.isEmpty = false := by
+    apply Bool.eq_false_iff.mpr
+    intro empty
+    rw [List.isEmpty_iff.mp empty] at hl
+    cases hl
+  unfold RangeSource.changes at changes
+  rw [some_, ite_eq_right Bool.false_ne_true] at changes
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hl
+  obtain ⟨c, hc, eq⟩ := mapM_to changes hi
+  split at eq
+  · obtain ⟨⟨root, c'⟩, h1, rfl⟩ := Option.map_eq_some_iff.1 eq
+    exact ⟨root, c', List.mem_of_getElem? hc, h1⟩
+  · cases eq
+
 /-- A place a reference holds is one a location of the reference names, whose
 changed place is among the reference's. -/
 theorem within_loc {src : RangeSource} {base : Option Place} {parent : Option Held} {h : Held} {refTy : Option σ.Ty}
@@ -895,14 +914,8 @@ theorem within_loc {src : RangeSource} {base : Option Place} {parent : Option He
   obtain ⟨mode, placed⟩ := Bool.and_eq_true_iff.1 one
   unfold RangeSource.placed at placed
   rw [path] at placed
-  unfold RangeSource.changes at changes
-  rw [some_, ite_eq_right Bool.false_ne_true] at changes
-  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hl
-  obtain ⟨c, hc, eq⟩ := mapM_to changes hi
-  split at eq
-  · obtain ⟨⟨root, c'⟩, h1, rfl⟩ := Option.map_eq_some_iff.1 eq
-    exact ⟨l, root, c', List.mem_of_getElem? hc, beq_iff_eq.1 mode, h1, placed⟩
-  · cases eq
+  obtain ⟨root, c, hc, changed⟩ := location_changed changes hl
+  exact ⟨l, root, c, hc, beq_iff_eq.1 mode, changed, placed⟩
 
 theorem changed_path (p : SPath) : ({ path := p } : RowRegion).changed [] = some { path := p } := by
   simp [RowRegion.changed]
