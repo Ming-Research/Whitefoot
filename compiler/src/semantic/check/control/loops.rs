@@ -574,9 +574,10 @@ impl<'unit> Checker<'_, 'unit> {
             .declaration_at(binding_node, DeclarationRole::CountedBinder)?;
         let binder_declaration_id = binder_declaration.id();
         let id = Checker::allocate_loop(counters.next_loop)?;
-        let binder = self
-            .body
-            .declare_binding(binder_declaration.spelling().to_owned())?;
+        let binder = Checker::allocate_binding(counters.next_binding)?;
+        counters
+            .binding_names
+            .push(binder_declaration.spelling().to_owned());
 
         let base_bindings = bindings.clone();
         let base_keys = base_bindings.keys().copied().collect::<Vec<_>>();

@@ -754,9 +754,6 @@ struct BodyChecker {
     /// name the row's index parameter whatever later writes and joins do.
     /// Every retry starts empty.
     call_value_captures: HashSet<super::places::CaptureId>,
-    /// The name of every binding this attempt allocated, indexed by
-    /// [`BindingId`], for ordinary proof and effect diagnostics.
-    binding_names: Vec<String>,
     /// Resolved origins established by this structural function attempt.
     /// Every retry starts fresh; only its complete final walk is published.
     reference_origins: Vec<Places>,
@@ -799,14 +796,6 @@ struct BodyChecker {
 }
 
 impl BodyChecker {
-    /// Allocates the next binding of the function under its name.
-    fn declare_binding(&mut self, name: String) -> Result<BindingId, CheckStop> {
-        let binding = u32::try_from(self.binding_names.len())
-            .map_err(|_| SemanticCompilerFailure::CounterOverflow)?;
-        self.binding_names.push(name);
-        Ok(BindingId(binding))
-    }
-
     /// Keeps what a statement of an atomic block writes at `node`, before
     /// the block's effects are framed out of the function's [SHARE-2].
     fn note_atomic_write(&mut self, node: NodeId, places: &Places) {
@@ -1892,9 +1881,18 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         })?;
         let mut bindings = HashMap::new();
         let mut parameters = Vec::with_capacity(signature.parameters.len());
+        let mut next_binding = 0_u32;
         let mut next_loop = 0_u32;
+        let mut binding_names = signature
+            .parameters
+            .iter()
+            .map(|parameter| parameter.name.clone())
+            .collect::<Vec<_>>();
         for parameter in &signature.parameters {
-            let binding = self.body.declare_binding(parameter.name.clone())?;
+            let binding = BindingId(next_binding);
+            next_binding = next_binding
+                .checked_add(1)
+                .ok_or(SemanticCompilerFailure::CounterOverflow)?;
             let local = self.types.parameter_local(parameter, binding)?;
             if let Some(reference) = &local.reference {
                 self.body.record_reference(binding, reference);
@@ -1923,7 +1921,9 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             }
         }
         let mut counters = ControlCounters {
+            next_binding: &mut next_binding,
             next_loop: &mut next_loop,
+            binding_names: &mut binding_names,
         };
         let parameter_bindings = bindings.clone();
         // [OP-10] a compiler-owned window type parameter is supplied by the
@@ -2243,7 +2243,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         };
         Ok(CheckedFunctionInventory {
             function,
-            binding_names: std::mem::take(&mut self.body.binding_names),
+            binding_names,
         })
     }
 

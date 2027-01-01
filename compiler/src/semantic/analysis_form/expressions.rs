@@ -254,14 +254,14 @@ impl Builder<'_> {
                 let parts = self
                     .range_root_parts(root, node)?
                     .with(IrStep::Measure(*measure));
-                self.read(parts, ty, node, root.selects_in_storage())
+                self.read(parts, ty, node, root.formation.is_some())
             }
             CheckedExpression::RangeElementMeasure { measure, place, .. } => {
                 let parts = self
                     .range_element_parts(place, node)?
                     .with(IrStep::Measure(*measure));
                 self.owe_at_carrier(expression)?;
-                self.read(parts, ty, node, place.root.selects_in_storage())
+                self.read(parts, ty, node, place.root.formation.is_some())
             }
             CheckedExpression::BorrowRangeIndex {
                 place,
@@ -271,7 +271,7 @@ impl Builder<'_> {
             } => {
                 let parts = self.referent_parts(expression, node)?.ok_or(self.failure)?;
                 self.owe_at_carrier(expression)?;
-                let in_place = place.root.selects_in_storage();
+                let in_place = place.root.formation.is_some();
                 self.borrow(
                     parts,
                     ty,
@@ -306,7 +306,7 @@ impl Builder<'_> {
                 self.owe_at_carrier(expression)?;
                 let in_place = match root {
                     CheckedSegmentSource::Storage(_) => true,
-                    CheckedSegmentSource::Element(place) => place.root.selects_in_storage(),
+                    CheckedSegmentSource::Element(place) => place.root.formation.is_some(),
                 };
                 let reads_place = expression.formation_reads_place();
                 self.borrow(
@@ -809,18 +809,23 @@ impl Builder<'_> {
                 segment,
                 ..
             }) => self.segment_parts(source, segment, at),
-            // [REF-4, OP-4] a range step forms its reference first, and the
-            // run is reached through the variable that holds it.
-            Some(formation) => {
-                let binding = root
-                    .binding()
-                    .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                self.name_binding_type(binding, root.element_type);
-                let value = self.expression(formation, at)?;
-                self.rebind(binding, value, at, true)?;
-                self.binding_parts(binding, None)
+            Some(
+                formation @ CheckedExpression::RangeOf {
+                    source,
+                    start,
+                    end,
+                    obligation,
+                    ..
+                },
+            ) => {
+                let parts = self.range_source_parts(source, at)?;
+                let start = self.expression(start, at)?;
+                let end = self.expression(end, at)?;
+                self.offer(obligation)?;
+                self.owe_at_carrier(formation)?;
+                Ok(parts.with(IrStep::Range { start, end }))
             }
-            None => self.place_root_parts(root.root, root.proof_base.as_ref()),
+            _ => self.place_root_parts(root.root, root.proof_base.as_ref()),
         }
     }
 
@@ -1098,7 +1103,7 @@ impl Builder<'_> {
 fn names_storage(expression: &CheckedExpression) -> bool {
     match expression {
         CheckedExpression::ReadStorage { .. } | CheckedExpression::BufferIndex { .. } => true,
-        CheckedExpression::RangeIndex { place, .. } => place.root.selects_in_storage(),
+        CheckedExpression::RangeIndex { place, .. } => place.root.formation.is_some(),
         CheckedExpression::BoxDeref { value, .. }
         | CheckedExpression::ProjectValue { value, .. } => names_storage(value),
         _ => false,
@@ -1112,7 +1117,7 @@ fn names_storage(expression: &CheckedExpression) -> bool {
 fn range_source_in_place(source: &CheckedRangeSource) -> bool {
     match source {
         CheckedRangeSource::Storage(_) => true,
-        CheckedRangeSource::Range(root) => root.selects_in_storage(),
-        CheckedRangeSource::Element(place) => place.root.selects_in_storage(),
+        CheckedRangeSource::Range(root) => root.formation.is_some(),
+        CheckedRangeSource::Element(place) => place.root.formation.is_some(),
     }
 }

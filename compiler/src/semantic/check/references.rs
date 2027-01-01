@@ -1379,11 +1379,8 @@ impl<'unit> Checker<'_, 'unit> {
         {
             return self.derived_measure_borrow(place_node);
         }
-        // [REF-4] `&x[lo..hi]` forms a range reference. The last range step is
-        // the whole of the formation and selects no element place, so it is
-        // resolved here rather than by the ordinary storage walk. A range step
-        // before it is a run selector, whose element the walks below select
-        // [OP-4].
+        // A final range suffix forms a range reference. An earlier range
+        // suffix supplies a run to the ordinary element projection below.
         if let Some(&last) = suffixes.last()
             && matches!(
                 self.types.declarations.tree.place_suffix(last)?,
@@ -1469,9 +1466,10 @@ impl<'unit> Checker<'_, 'unit> {
         };
         if let Some((range, bases, formation_operands, suffixes)) = range_base
             && let Some(first) = suffixes.first()
-            && let Some(offset_node) = self.element_offset(*first)?
+            && let crate::syntax::views::PlaceSuffix::Index {
+                offset: offset_node,
+            } = self.types.declarations.tree.place_suffix(*first)?
         {
-            let local = root_binding.as_ref();
             let mut probe = bindings.clone();
             let offset = self.check_atom(context, offset_node, &mut probe, loop_depth)?;
             self.check_place_offset(offset_node, &offset)?;
@@ -1514,7 +1512,7 @@ impl<'unit> Checker<'_, 'unit> {
                     element,
                     carried,
                     forms_reference,
-                    local,
+                    root_binding.as_ref(),
                     bindings,
                     loop_depth,
                 );
@@ -1523,7 +1521,9 @@ impl<'unit> Checker<'_, 'unit> {
             let mut reference = ReferenceInfo::formed(
                 ReferenceKind::Single,
                 places.clone(),
-                local.and_then(|local| local.reference.as_ref()),
+                root_binding
+                    .as_ref()
+                    .and_then(|local| local.reference.as_ref()),
             );
             self.follow_key_set(&mut reference, &place.path, bindings)?;
             let expression = CheckedExpression::BorrowRangeIndex {
@@ -1554,11 +1554,19 @@ impl<'unit> Checker<'_, 'unit> {
                 accesses,
             });
         }
-        if self.types.declarations.tree.has_range_step(suffixes)? {
+        if let Some(position) = self
+            .types
+            .declarations
+            .tree
+            .range_suffix_position(suffixes)?
+        {
             return self.types.declarations.issue_node(
                 SemanticRule::Op4,
-                place_node,
-                SemanticIssueKind::type_mismatch(RUN_SELECTOR_USES, "a run of elements"),
+                suffixes[position],
+                SemanticIssueKind::type_mismatch(
+                    RUN_SELECTOR_USES,
+                    "another use of the run selector",
+                ),
             );
         }
         // [STATE-1] retain the exact reference root for proof identity.
@@ -2021,11 +2029,18 @@ impl<'unit> Checker<'_, 'unit> {
             // [REF-4, OP-4] an indexable place below one element of the run
             // selected directly or named by a reference: select the element
             // as its borrow does, then continue the storage walk below it.
-            let Some(offset_node) = self.element_offset(suffixes[0])? else {
-                return self
-                    .types
-                    .declarations
-                    .unsupported(UnsupportedSemanticFeature::ReferenceFormation, place_node);
+            let crate::syntax::views::PlaceSuffix::Index {
+                offset: offset_node,
+            } = self.types.declarations.tree.place_suffix(suffixes[0])?
+            else {
+                return self.types.declarations.issue_node(
+                    SemanticRule::Op4,
+                    suffixes[0],
+                    SemanticIssueKind::type_mismatch(
+                        RUN_SELECTOR_USES,
+                        "another use of the run selector",
+                    ),
+                );
             };
             let mut probe = bindings.clone();
             let offset = self.check_atom(context, offset_node, &mut probe, loop_depth)?;

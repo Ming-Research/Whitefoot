@@ -27,7 +27,7 @@ use super::super::references::RequiredReferent;
 const WIN3_NO_SLOT_MOVE: &str = "use take_back, remove_at, or swap [OP-10, OP-11]";
 /// [OP-4] what may follow or use a selected run, named where another use is
 /// refused.
-pub(in crate::semantic::check) const RUN_SELECTOR_USES: &str = "an element subscript `[i]` (a field may follow it), `len`, or a borrow of the whole run, which is never assigned or read by value";
+pub(in crate::semantic::check) const RUN_SELECTOR_USES: &str = "an element subscript `[i]` (a field may follow it), `len`, another range `[lo..hi]` after a range, or a borrow of the whole run, which is never assigned or read by value";
 use super::super::write_admission::WriteAdmission;
 use super::super::{
     AccessRole, CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression,
@@ -68,9 +68,7 @@ impl CheckedArrayPlace {
 #[derive(Clone)]
 pub(in crate::semantic::check) struct CheckedRangePlace {
     pub(in crate::semantic::check) root: CheckedRangeRoot,
-    /// The source declaration the run is rooted in; one rooted in a named
-    /// const [CONST-2] has none.
-    pub(in crate::semantic::check) declaration: Option<DeclarationId>,
+    pub(in crate::semantic::check) declaration: DeclarationId,
     pub(in crate::semantic::check) mode: CheckedMode,
     pub(in crate::semantic::check) element_type: CheckedType,
     /// The place the reference names [REF-1], for effects and [OWN-7].
@@ -408,7 +406,10 @@ impl<'unit> Checker<'_, 'unit> {
         loop_depth: usize,
     ) -> Result<(CheckedRangeElementPlace, CarriedOperands), CheckStop> {
         let offset_node = self
-            .element_offset(anchor)?
+            .types
+            .declarations
+            .tree
+            .subscript_offset(anchor)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         let mut probe = bindings.clone();
         let offset = self.check_atom(context, offset_node, &mut probe, loop_depth)?;
@@ -977,7 +978,6 @@ impl<'unit> Checker<'_, 'unit> {
             self.run_element_subscript(context, place, suffixes, bindings, subscript)?;
         let FunctionContext { check_context, .. } = context;
         let suffix = suffixes[subscript];
-        self.element_offset(suffix)?;
         let indexed = self
             .check_indexed_place(
                 context,
@@ -1099,7 +1099,10 @@ impl<'unit> Checker<'_, 'unit> {
             return Err(SemanticCompilerFailure::InvalidResolution.into());
         }
         let offset_node = self
-            .element_offset(suffix)?
+            .types
+            .declarations
+            .tree
+            .subscript_offset(suffix)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         let offset = self.check_atom(context, offset_node, bindings, options.loop_depth)?;
         self.check_place_offset(offset_node, &offset)?;
@@ -1236,7 +1239,12 @@ impl<'unit> Checker<'_, 'unit> {
         let subscript = self.run_element_subscript(context, node, suffixes, bindings, subscript)?;
         let FunctionContext { check_context, .. } = context;
         let suffix = suffixes[subscript];
-        self.element_offset(suffix)?;
+        let crate::syntax::views::PlaceSuffix::Index {
+            offset: offset_node,
+        } = self.types.declarations.tree.place_suffix(suffix)?
+        else {
+            return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
+        };
         let indexed = self
             .check_indexed_place(
                 context,
@@ -1335,9 +1343,6 @@ impl<'unit> Checker<'_, 'unit> {
         if matches!(indexed, CheckedIndexedPlace::Container(_)) {
             return Err(SemanticCompilerFailure::InvalidResolution.into());
         }
-        let offset_node = self
-            .element_offset(suffix)?
-            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         let offset = self.check_atom(context, offset_node, bindings, loop_depth)?;
         self.check_place_offset(offset_node, &offset)?;
         // As in the read path, retain only the psuffix identity for [DER-1];
@@ -1367,9 +1372,7 @@ impl<'unit> Checker<'_, 'unit> {
             CheckedIndexedPlace::Range(range) => {
                 effects = effects.union(range.offsets.effects);
                 (
-                    range
-                        .declaration
-                        .ok_or(SemanticCompilerFailure::InvalidResolution)?,
+                    range.declaration,
                     range.resolved.clone(),
                     CheckedSetTarget::RangeIndex(Box::new(CheckedRangeElementPlace {
                         root: range.root,
@@ -1510,7 +1513,7 @@ impl<'unit> Checker<'_, 'unit> {
         let mut path = Vec::new();
         let mut carried = CarriedOperands::default();
         for &suffix in suffixes {
-            let Some(offset_node) = self.element_offset(suffix)? else {
+            let Some(offset_node) = self.types.declarations.tree.subscript_offset(suffix)? else {
                 let member = self
                     .types
                     .elaborate_place_member(check_context, suffix, ty)?;
@@ -1868,7 +1871,7 @@ impl<'unit> Checker<'_, 'unit> {
                     element_type: place.ty,
                     proof_base,
                 },
-                declaration: Some(place.declaration),
+                declaration: place.declaration,
                 mode: bindings[&place.declaration].mode,
                 element_type: place.ty,
                 resolved: place.resolved,
@@ -1965,8 +1968,8 @@ impl<'unit> Checker<'_, 'unit> {
 
     /// The declared type the place `pbase` plus `suffixes` selects, and
     /// whether that place is a run of elements of that type rather than one
-    /// element: a range reference's referent `r^` [REF-4], or a run that a
-    /// range step or a subscript below segments or pages selects [TYPE-9, OP-4]. A subscript
+    /// element: a range reference's referent `r^` [REF-4], or a run a
+    /// subscript selects below segments or pages [TYPE-9, OP-4]. A subscript
     /// written after the place applies to the place this shape describes, so
     /// on a run it selects one of its elements and on one place it is that
     /// place's own subscript [OP-4].
@@ -1998,26 +2001,19 @@ impl<'unit> Checker<'_, 'unit> {
         let ResolvedTarget::Source { declaration, .. } = usage.target() else {
             return Ok(None);
         };
-        let (mut ty, mode) = match (
-            bindings.get(&declaration),
-            self.types.constants.get(&declaration),
-        ) {
-            (Some(local), _) => (local.ty, local.mode),
-            (None, Some(constant)) => (self.types.constant(*constant)?.ty, CheckedMode::Own),
-            (None, None) => return Ok(None),
+        let Some(local) = bindings.get(&declaration) else {
+            return Ok(None);
         };
-        // The ordinary walk judges a constant's place, except below a range
-        // step, whose run no storage path names.
-        let mut judged = bindings.contains_key(&declaration);
+        let mut ty = local.ty;
         let mut range = false;
         let mut pages = false;
         for (position, suffix) in suffixes.iter().enumerate() {
             match self.types.declarations.tree.place_suffix(*suffix)? {
                 crate::syntax::views::PlaceSuffix::Dereference => {
-                    if position != 0 || !mode.is_reference() {
+                    if position != 0 || !local.mode.is_reference() {
                         return Ok(None);
                     }
-                    range = mode.is_range();
+                    range = local.mode.is_range();
                 }
                 crate::syntax::views::PlaceSuffix::Index { .. } => {
                     if range {
@@ -2059,29 +2055,15 @@ impl<'unit> Checker<'_, 'unit> {
                     }
                 }
                 crate::syntax::views::PlaceSuffix::Range { .. } => {
-                    // [REF-4] a range over the run a reference names is a run
-                    // of the same elements. [OP-4] admits none over a run
-                    // selector, and segments and pages have one selector each.
-                    if range {
-                        if position != 1 {
-                            return Ok(None);
-                        }
-                    } else {
-                        if pages || matches!(ty, CheckedType::Segments { .. }) {
-                            return Ok(None);
-                        }
+                    if !range {
                         let Some(element) = ty.storage_element() else {
                             return Ok(None);
                         };
                         ty = self.types.element_type(element)?;
                     }
                     range = true;
-                    judged = true;
                 }
             }
-        }
-        if !judged {
-            return Ok(None);
         }
         // A window's pages name no place of their own until a subscript
         // selects one [TYPE-10].
@@ -2091,7 +2073,7 @@ impl<'unit> Checker<'_, 'unit> {
         Ok(Some(SelectedPlaceShape { ty, run: range }))
     }
 
-    /// [OP-4] A range may be followed by an element selector.
+    /// [OP-4] A range may be followed by an element or range selector.
     /// An enclosing borrow or length read admits the complete range.
     pub(in crate::semantic::check) fn check_range_suffix_uses(
         &self,
@@ -2112,40 +2094,24 @@ impl<'unit> Checker<'_, 'unit> {
                 .get(index + 1)
                 .map(|&node| tree.place_suffix(node))
                 .transpose()?;
-            if matches!(next, Some(PlaceSuffix::Index { .. })) || next.is_none() && allow_terminal {
+            if matches!(
+                next,
+                Some(PlaceSuffix::Index { .. } | PlaceSuffix::Range { .. })
+            ) || next.is_none() && allow_terminal
+            {
                 continue;
             }
 
             return self.types.declarations.issue_node(
                 SemanticRule::Op4,
                 suffix,
-                SemanticIssueKind::type_mismatch(RUN_SELECTOR_USES, "a run of elements"),
+                SemanticIssueKind::type_mismatch(
+                    RUN_SELECTOR_USES,
+                    "another use of the run selector",
+                ),
             );
         }
         Ok(())
-    }
-
-    /// [OP-4] the offset of an element subscript, `None` for a suffix that is
-    /// no subscript. A range step selects a run, which is admitted only as a
-    /// borrow's complete place and as the base of `len` or of a subscript, so
-    /// one written where an element is selected is refused here.
-    pub(in crate::semantic::check) fn element_offset(
-        &self,
-        suffix: NodeId,
-    ) -> Result<Option<NodeId>, CheckStop> {
-        use crate::syntax::views::PlaceSuffix;
-        match self.types.declarations.tree.place_suffix(suffix)? {
-            PlaceSuffix::Index { offset } => Ok(Some(offset)),
-            PlaceSuffix::Member(_) | PlaceSuffix::Dereference => Ok(None),
-            PlaceSuffix::Range { .. } => self.types.declarations.issue_node(
-                SemanticRule::Op4,
-                suffix,
-                SemanticIssueKind::type_mismatch(
-                    "one element, a borrow that ends at the range, or the range's `len`",
-                    "a run of elements",
-                ),
-            ),
-        }
     }
 
     pub(in crate::semantic::check) fn run_element_subscript(
@@ -2210,84 +2176,51 @@ impl<'unit> Checker<'_, 'unit> {
             Some(suffixes),
             root_role,
         )?;
-        // The steps the selection adds below the place its source names, and
-        // whether it forms a reference to the run: a range step does, where a
-        // segment or a page is selected in the storage that holds it.
-        let (source, element, element_type, step, holder) = match &formed.expression {
+        let (root, mut path, step, element, element_type) = match &formed.expression {
             CheckedExpression::BorrowSegment {
                 root,
                 segment,
                 element,
                 element_type,
                 ..
-            } => (
-                root.place(),
-                *element,
-                *element_type,
-                segment.place_step(),
-                false,
-            ),
+            } => {
+                let (base, path) = root.place();
+                (base, path, segment.place_step(), *element, *element_type)
+            }
             CheckedExpression::RangeOf {
                 source,
+                captured,
                 element,
                 element_type,
-                captured,
                 ..
-            } => (
-                source.place(),
-                *element,
-                *element_type,
-                PlaceStep::Range(*captured),
-                true,
-            ),
+            } => {
+                let (base, path) = source.place();
+                (
+                    base,
+                    path,
+                    PlaceStep::Range(*captured),
+                    *element,
+                    *element_type,
+                )
+            }
             _ => return Ok(None),
         };
-        let (root, mut path) = source;
-        // [CONST-2] the variable the place is written at, where it is one: the
-        // selected run may itself lie below a run this function formed.
         let pbase = self
             .types
             .declarations
             .tree
             .first_child_with(node, Production::Pbase)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-        let declaration = match self
+        let usage = self
             .types
             .declarations
-            .use_at(context.check_context, pbase, root_role)?
-            .target()
-        {
-            ResolvedTarget::Source {
-                declaration,
-                class: DeclarationClass::Value,
-            } => Some(declaration),
-            _ => None,
+            .use_at(context.check_context, pbase, root_role)?;
+        let ResolvedTarget::Source { declaration, .. } = usage.target() else {
+            return Err(SemanticCompilerFailure::InvalidResolution.into());
         };
         let reference = formed
             .reference
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        // [REF-1] what forming the run reads of the place it names.
-        let mut effects = formed.effects;
-        if formed.expression.formation_reads_place() {
-            for path in self.effect_paths_for_place(&reference.paths, bindings) {
-                effects.add_read(path);
-            }
-        }
-        let binding = match (holder, root) {
-            (true, _) => {
-                let mut name = self.types.declarations.tree.source_spelling(pbase)?;
-                for suffix in suffixes {
-                    name.push_str(&self.types.declarations.tree.source_spelling(*suffix)?);
-                }
-                let binding = self.body.declare_binding(name)?;
-                self.body.record_reference(binding, &reference);
-                binding
-            }
-            (false, PlaceRoot::Binding(binding)) => binding,
-            (false, PlaceRoot::Constant(_)) => {
-                return Err(SemanticCompilerFailure::InvalidResolution.into());
-            }
-        };
         path.push(step);
         let identity = reference
             .paths
@@ -2299,7 +2232,7 @@ impl<'unit> Checker<'_, 'unit> {
         };
         Ok(Some(CheckedRangePlace {
             root: CheckedRangeRoot {
-                root: PlaceRoot::Binding(binding),
+                root,
                 formation: Some(Box::new(formed.expression)),
                 element,
                 element_type,
@@ -2310,7 +2243,7 @@ impl<'unit> Checker<'_, 'unit> {
             element_type,
             resolved,
             offsets: CarriedOperands {
-                effects,
+                effects: formed.effects,
                 accesses: formed
                     .accesses
                     .into_iter()

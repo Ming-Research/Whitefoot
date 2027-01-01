@@ -611,30 +611,24 @@ impl<'unit> TypeContext<'unit> {
                 continue;
             }
             if self.declarations.tree.subscript_offset(suffix)?.is_some() {
-                // [REF-4] a range step selects a `&[T]`, which is a reference
-                // kind and not a type [TYPE-8]; no row here admits one, and
-                // a subscript written after it selects an element [OP-4].
+                // [REF-4] a range step selects a run of the base's elements,
+                // which a further subscript or range step selects from.
                 if self
                     .declarations
                     .tree
                     .first_child_with(suffix, Production::RangeTail)?
                     .is_some()
                 {
-                    let element = match ty {
-                        SelectedPlaceType::Range(element) => Some(element),
-                        SelectedPlaceType::Value(base) => base
-                            .storage_element()
-                            .map(|element| self.element_type(element))
-                            .transpose()?,
-                        SelectedPlaceType::UnresolvedWindowElement => None,
-                    };
-                    match element {
-                        Some(element) if position + 1 < suffixes.len() => {
-                            ty = SelectedPlaceType::Range(element);
-                            continue;
-                        }
+                    ty = match ty {
+                        SelectedPlaceType::Range(_) => ty,
+                        SelectedPlaceType::Value(
+                            CheckedType::Array { element, .. }
+                            | CheckedType::Window { element, .. }
+                            | CheckedType::Buffer { element },
+                        ) => SelectedPlaceType::Range(self.element_type(element)?),
                         _ => return Ok(None),
-                    }
+                    };
+                    continue;
                 }
                 // [SHARE-2] a key selects the map's `Option<V>` entry and a
                 // key set the entries under its keys.

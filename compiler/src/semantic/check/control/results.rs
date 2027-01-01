@@ -43,6 +43,7 @@ impl<'unit> Checker<'_, 'unit> {
         node: NodeId,
         call: NodeId,
         bindings: &mut HashMap<DeclarationId, LocalBinding>,
+        counters: &mut super::ControlCounters<'_>,
         scope: ControlScope<'_>,
     ) -> Result<StatementResult, CheckStop> {
         let declarations = self
@@ -66,7 +67,8 @@ impl<'unit> Checker<'_, 'unit> {
         }
         let mut binder_ids = Vec::with_capacity(ordinals.len());
         for ((declaration_id, spelling), ty) in declarations.into_iter().zip(ordinals) {
-            let binding = self.body.declare_binding(spelling)?;
+            let binding = Checker::allocate_binding(counters.next_binding)?;
+            counters.binding_names.push(spelling);
             if bindings
                 .insert(
                     declaration_id,
@@ -118,6 +120,7 @@ impl<'unit> Checker<'_, 'unit> {
         node: NodeId,
         place: NodeId,
         bindings: &mut HashMap<DeclarationId, LocalBinding>,
+        counters: &mut super::ControlCounters<'_>,
         scope: ControlScope<'_>,
     ) -> Result<StatementResult, CheckStop> {
         let FunctionContext { check_context, .. } = context;
@@ -327,9 +330,10 @@ impl<'unit> Checker<'_, 'unit> {
                 .types
                 .declarations
                 .declaration_at(written_binder, crate::DeclarationRole::Let)?;
-            let binding = self
-                .body
-                .declare_binding(declaration.spelling().to_owned())?;
+            let binding = Checker::allocate_binding(counters.next_binding)?;
+            counters
+                .binding_names
+                .push(declaration.spelling().to_owned());
             if bindings
                 .insert(
                     declaration.id(),

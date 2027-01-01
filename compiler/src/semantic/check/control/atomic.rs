@@ -202,6 +202,7 @@ impl Checker<'_, '_> {
                 effects.add_read(path);
             }
             let binding = self.bind_atomic_reference(
+                counters,
                 &mut block_bindings,
                 declaration,
                 state,
@@ -313,7 +314,7 @@ impl Checker<'_, '_> {
                     SemanticRule::Share2,
                     *place,
                     SemanticIssueKind::AtomicBindingUnused {
-                        binding: self.body.binding_names[target.binding.0 as usize].clone(),
+                        binding: counters.binding_names[target.binding.0 as usize].clone(),
                         mechanical_fix: SHARE2_USE_THE_BINDING,
                     },
                 );
@@ -431,14 +432,16 @@ impl Checker<'_, '_> {
     }
     fn bind_atomic_reference(
         &mut self,
+        counters: &mut ControlCounters<'_>,
         bindings: &mut HashMap<DeclarationId, LocalBinding>,
         declaration: &crate::DeclarationRecord,
         referent: CheckedType,
         loop_depth: usize,
     ) -> Result<BindingId, CheckStop> {
-        let binding = self
-            .body
-            .declare_binding(declaration.spelling().to_owned())?;
+        let binding = Checker::allocate_binding(counters.next_binding)?;
+        counters
+            .binding_names
+            .push(declaration.spelling().to_owned());
         let reference = ReferenceInfo::formed(
             ReferenceKind::Single,
             self.types.places.one(&ResolvedPlace::binding(binding)),

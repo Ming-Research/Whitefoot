@@ -67,8 +67,8 @@ fn selects_by_head(path: &[CheckedPlaceStep]) -> bool {
 }
 
 impl CheckedRangeRoot {
-    /// A range reference found its run where it was formed, a range step's
-    /// own formation included; a segment or a page is found here.
+    /// A bound range reference found its run where it was formed; a directly
+    /// selected run is found here.
     fn selects_by_head(&self) -> bool {
         match self.formation.as_deref() {
             Some(CheckedExpression::BorrowSegment { root, .. }) => root.selects_by_head(),

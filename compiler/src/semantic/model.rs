@@ -1486,7 +1486,7 @@ fn proof_place_below(
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedRangeRoot {
     pub(crate) root: super::places::PlaceRoot,
-    /// A direct range step uses a checker binding for its reference. A segment or page keeps its storage root.
+    /// A directly selected run keeps its formation without introducing a source binding.
     pub(crate) formation: Option<Box<CheckedExpression>>,
     /// The complete stored element type, interned in this checked program.
     pub(crate) element: CheckedElement,
@@ -1505,15 +1505,6 @@ impl CheckedRangeRoot {
             super::places::PlaceRoot::Binding(binding) => Some(binding),
             super::places::PlaceRoot::Constant(_) => None,
         }
-    }
-
-    /// Whether the run is selected where it is stored, rather than through a
-    /// reference variable that holds it.
-    pub(crate) fn selects_in_storage(&self) -> bool {
-        matches!(
-            self.formation.as_deref(),
-            Some(CheckedExpression::BorrowSegment { .. })
-        )
     }
 
     /// The written storage path, shared by direct and borrowed run consumers.

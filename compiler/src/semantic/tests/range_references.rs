@@ -232,8 +232,8 @@ fn named_reslice_selection() {
     assert_accepts(source.as_bytes());
 }
 
-/// [OP-4] a run selector is no base of a further range step: a re-slice goes
-/// through a reference to the run, as `named_reslice_selection` does.
+/// [OP-4, REF-4] Each range starts at the preceding run's origin.
+/// Check the same cell directly and through a borrow of the inner run.
 #[test]
 fn adjacent_reslice_selection() {
     for body in [
@@ -241,7 +241,27 @@ fn adjacent_reslice_selection() {
         "let part = &v^[0_u64..3_u64][1_u64..3_u64];
   return part^[0_u64];",
     ] {
-        assert_run_selector_refused(&reslice_selection(body));
+        assert_accepts(reslice_selection(body).as_bytes());
+    }
+    // The outer bound is the array length, the inner bound is two,
+    // and the final element must lie in a one-element run.
+    for (body, rule) in [
+        (
+            "return v^[1_u64..4_u64][0_u64..1_u64][0_u64];",
+            SemanticRule::Ref4,
+        ),
+        (
+            "return v^[1_u64..3_u64][0_u64..3_u64][0_u64];",
+            SemanticRule::Ref4,
+        ),
+        (
+            "return v^[1_u64..3_u64][0_u64..1_u64][1_u64];",
+            SemanticRule::Op4,
+        ),
+    ] {
+        assert_rule_kind(reslice_selection(body).as_bytes(), rule, |kind| {
+            matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
+        });
     }
 }
 
@@ -271,7 +291,7 @@ fn assert_run_selector_refused(source: &str) {
     assert_rule_kind(
         source.as_bytes(),
         SemanticRule::Op4,
-        |kind| matches!(kind, SemanticIssueKind::TypeMismatch { found, .. } if found == "a run of elements"),
+        |kind| matches!(kind, SemanticIssueKind::TypeMismatch { found, .. } if found == "another use of the run selector"),
     );
 }
 

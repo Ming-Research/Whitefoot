@@ -152,15 +152,6 @@ pub(super) fn rebound_bindings(statements: &[CheckedStatement], rebound: &mut Ha
 }
 
 impl Builder<'_> {
-    /// Notes the type of a binding no statement declares.
-    pub(super) fn name_binding_type(&mut self, binding: BindingId, ty: CheckedType) {
-        let index = binding.0 as usize;
-        if self.binding_types.len() <= index {
-            self.binding_types.resize(index + 1, None);
-        }
-        self.binding_types[index] = Some(ty);
-    }
-
     /// Whether `binding` is a reference variable: the checker published the
     /// paths it names [`CheckedFunction::reference_origins`].
     pub(super) fn is_holder(&self, binding: BindingId) -> bool {

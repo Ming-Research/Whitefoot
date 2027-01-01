@@ -307,6 +307,7 @@ impl<'unit> Checker<'_, 'unit> {
                         (descriptor.enum_type, variant_ordinal),
                         arm_node,
                         &mut arm_bindings,
+                        counters,
                         scope.loops.len(),
                         &scrutinee,
                     )?
@@ -999,6 +1000,7 @@ impl<'unit> Checker<'_, 'unit> {
         (enum_type, variant_ordinal): (CheckedEnumType, Option<usize>),
         arm: NodeId,
         bindings: &mut HashMap<DeclarationId, LocalBinding>,
+        counters: &mut ControlCounters<'_>,
         loop_depth: usize,
         scrutinee: &super::super::TypedExpression,
     ) -> Result<(Vec<CheckedMatchBinder>, Vec<CheckedProjectedDrop>), CheckStop> {
@@ -1069,9 +1071,10 @@ impl<'unit> Checker<'_, 'unit> {
                 .types
                 .declarations
                 .declaration_at(written, DeclarationRole::MatchBinder)?;
-            let binding = self
-                .body
-                .declare_binding(declaration.spelling().to_owned())?;
+            let binding = Checker::allocate_binding(counters.next_binding)?;
+            counters
+                .binding_names
+                .push(declaration.spelling().to_owned());
             let field_ordinal =
                 u32::try_from(index).map_err(|_| SemanticCompilerFailure::CounterOverflow)?;
             // [OWN-13] matching through a reference leaves the scrutinee live
