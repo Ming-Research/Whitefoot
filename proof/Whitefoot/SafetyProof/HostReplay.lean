@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.SafetyProof.HostSourceRow
 public import Whitefoot.SafetyProof.HostOperands
 public import Whitefoot.DescribeProof.Forms.Holes
 public import Whitefoot.DescribeProof.Expressions.RowReads
@@ -410,36 +409,8 @@ theorem operands_kept (straight : r.redirect = []) {t : CallTarget} {as : List T
       exact apart q q' here takes
   · exact no.elim
 
-/-- An execution that ends in a host call evaluated the operands of the call
-the reader selects, or those after the target of an in-place update. -/
-theorem HostEnters.ran {caller : String} {evaluates : Tree → List (String × String) → Nat → Prop}
-    {updates : Tree → Prop} {row : Row SourcePt} (enters : HostEnters prm src act caller evaluates updates row) {s after : Store}
-    {acc evs : List RowEvent} {c : Control SourcePt} (out : CallsOut c)
-    (ran : execRow r (asRun pt act row) s acc = .ok after evs c) :
-    (∃ e scope fuel t as dest resume, evaluates e scope fuel ∧ instanceOf? prm src caller none e = some (t, as) ∧
-      execRow r (asRun pt act (withAtoms prm src act scope fuel as fun hs =>
-        enterTarget (fun q _ => q) t hs dest resume)) s acc = .ok after evs c) ∨
-    ∃ s' e scope fuel u a resume, evaluates e scope fuel ∧ updates s' ∧ targetUpdateOf? prm src caller s' = some u ∧
-      instanceOf? prm src caller none e = some (u.target, a :: u.rest) ∧
-      execRow r (asRun pt act (targetUpdateRow (fun q _ => q) prm src act scope fuel u resume)) s acc =
-        .ok after evs c := by
-  cases enters with
-  | apart none =>
-    exfalso
-    have moved : RowFinishes (fun c => ¬ CallsOut c) (asRun pt act row) := by
-      unfold asRun
-      split
-      · refine MemberAt.row_finishes _ act ?_ none
-        intro c quiet
-        cases c <;> first | exact quiet | exact id
-      · exact none
-    exact own_execRow_finishes _ moved ran out
-  | target at_ found => exact .inl ⟨_, _, _, _, _, _, _, at_, found, ran⟩
-  | update at_ of_ updated found => exact .inr ⟨_, _, _, _, _, _, _, at_, of_, updated, found, ran⟩
-
 end Call
 
 end Kernel.MemberEntry
 
 #print axioms Kernel.MemberEntry.operands_kept
-#print axioms Kernel.MemberEntry.HostEnters.ran

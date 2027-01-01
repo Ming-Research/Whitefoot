@@ -293,7 +293,8 @@ theorem sourceRow_hosts (fn : src.fn? pt.fn = some f) (plain : pt.caller = none)
         · have row := (stmtRow_hosts (prm := prm) (src := src) (info := posInfo) (act := act) (f := f)
             (pt := { pt with phase := if pt.phase = afterPartMove then 0 else pt.phase })
             (pi := { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope })).mono
-              (other := fun e scope fuel => expressionAt prm src f pt = some (e, scope, fuel)) (by
+              (other := fun e scope fuel => expressionAt prm src f pt = some (e, scope, fuel))
+              (updates' := RowStatement f pt) (by
                 rintro e scope fuel ⟨call, outside, rfl, rfl⟩
                 have first := CallShape.first_expression (moved pi m here moves) call outside
                 simp [expressionAt, here, stage, moves, start, first, guard])
