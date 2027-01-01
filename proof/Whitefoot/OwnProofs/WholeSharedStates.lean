@@ -30,13 +30,12 @@ def Whole (R : SeqRun C P Ty) (m : Machine P) (H : List (ObjId × ObjKind × Ty)
 
 theorem initial (start : R.EntryChecks) : Whole R (Machine.start R.code) (startCreations R) := by
   intro o t listed _ _
-  obtain ⟨i, x, rfl, get, made, ty⟩ := mem_startCreations.mp listed
-  have kind : x.kind = .shared := made.symm
+  obtain ⟨i, x, rfl, get, kind, ty⟩ := mem_startCreations.mp listed
   obtain ⟨u, atT, fit, _⟩ := start.arguments.objects i x get
   obtain rfl := Option.some.inj (ty.symm.trans atT)
   have root : (Machine.start R.code : Machine P).store.root? (x.kind.root ([], i)) = some (.owned x.value) :=
     Machine.start_root?_of_holds (.object get)
-  rw [kind] at root
+  rw [← kind] at root
   exact FitEdit.fit_of_get (m := x.value.size + 1) root fit
 
 /-- A receiver in the queue still has the state at the type listed for it.

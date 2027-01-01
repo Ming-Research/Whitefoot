@@ -1,0 +1,17 @@
+struct Bounds {
+  lo: u64;
+  data: Array<u64, 1>;
+}
+
+fn reset(run: &[u64], lo: &u64) -> result: unit writes(lo) {
+  set lo^ = 0_u64;
+  return unit;
+}
+
+fn example(s: &Bounds) -> result: unit writes(s.lo) contract {
+  requires s^.lo <= 1_u64;
+} {
+  let v = array_filled::<u64, 1>(value: 0_u64);
+  reset(run: &v[s^.lo..s^.data.len], lo: &s^.lo);
+  return unit;
+}

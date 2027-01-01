@@ -332,10 +332,8 @@ impl<'unit> Checker<'_, 'unit> {
         // value itself.
         if let Some(measure) = place.measure {
             let mut effects = EffectSet::NONE;
-            for path in self.effect_paths_for_descriptor(&place.resolved.members, bindings, measure)
-            {
-                effects.add_read(path);
-            }
+            let access =
+                self.descriptor_read(&place.resolved.members, bindings, measure, &mut effects);
             let (binding, path, proof_base) = self
                 .types
                 .declarations
@@ -353,7 +351,7 @@ impl<'unit> Checker<'_, 'unit> {
                         measure,
                         root: super::super::super::model::CheckedRangeRoot {
                             formation: None,
-                            binding,
+                            root: PlaceRoot::Binding(binding),
                             element,
                             element_type: place.ty,
                             proof_base,
@@ -363,10 +361,7 @@ impl<'unit> Checker<'_, 'unit> {
                     reference: None,
                     reference_value: false,
                     effects,
-                    accesses: vec![PlaceAccess {
-                        place: place.resolved.members,
-                        role: AccessRole::Selected,
-                    }],
+                    accesses: vec![access],
                 });
             }
             return Ok(TypedExpression {
@@ -383,10 +378,7 @@ impl<'unit> Checker<'_, 'unit> {
                 reference: None,
                 reference_value: false,
                 effects,
-                accesses: vec![PlaceAccess {
-                    place: place.resolved.members,
-                    role: AccessRole::Selected,
-                }],
+                accesses: vec![access],
             });
         }
         if copy {
@@ -880,7 +872,7 @@ impl<'unit> Checker<'_, 'unit> {
         }
         let written = if let CheckedExpression::RangeIndex { place, .. } = expression {
             ResolvedPlace {
-                root: PlaceRoot::Binding(place.root.binding),
+                root: place.root.root,
                 path: place.place_path(),
             }
         } else if let Some(named) = super::super::super::places::named_place(expression) {

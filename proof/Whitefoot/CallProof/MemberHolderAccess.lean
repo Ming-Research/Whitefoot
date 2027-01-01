@@ -3,6 +3,7 @@ module
 public import Whitefoot.CallProof.MemberHolderStates
 public import Whitefoot.CallProof.MemberHolderLayers
 public import Whitefoot.CallProof.MemberHandleSources
+public import Whitefoot.CallProof.MemberRoutes
 
 /-! # Accesses that can take or share a stored handle [EXEC-2] -/
 
@@ -129,6 +130,7 @@ def HolderReads (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Realiz
       LayerStepAt false prog c env r view ms p u m s x a
 
 theorem MemberInputs.sibling_holders (I : MemberInputs c env r J view ms p)
+    (routes : RoutesOnPath c env view.views (physical c view.views (launchDenotes view)) ms p)
     (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
     (end_ : MemberEndpoint c env J view (ms p))
     (reads : HolderReads prog c env r view ms p)
@@ -144,12 +146,23 @@ theorem MemberInputs.sibling_holders (I : MemberInputs c env r J view ms p)
   have past (m : Nat) : EarlierWrites prog c r env ms p u m (Layers c env view ms p) := by
     intro i h pre
     exact history i h (.inl (by unfold Precedes at pre; omega))
-  rcases gain.source ju I.counted run up step I.rows (past 0) V free holders live own with
+  obtain ⟨D, reading, borrowed⟩ := routes
+  rcases gain.source ju I.counted run up step I.rows borrowed (past 0) V free holders live own with
     inside | ⟨e, mem, w, kind, result | ⟨q, name, root, stored⟩⟩ |
-    ⟨e, mem, a, kind, use, plain, q, over, stored⟩
+    ⟨e, mem, a, kind, use, plain, q, over, stored⟩ | ⟨⟨i, route, below⟩, acts, x, here⟩
   · exact inside
   · exact L.join_below V run ju ut lt busy step mem kind result
   · exact stored.join_inside I end_ run ju ut lt (past 0) L V free busy step mem kind root
+  case inr.inr.inr =>
+    apply Classical.byContradiction
+    intro out
+    have beside := L.beside_call V run ju ut lt busy step out
+    obtain ⟨z, look, _⟩ := L.record_at run ju up
+    obtain ⟨_, later, _, back⟩ := (keeps_to_turn run (Nat.le_of_lt ut) lt).records _ _ look
+    obtain ⟨_, now, active⟩ := busy
+    cases Option.some.inj (later.symm.trans now)
+    exact I.route_apart run cut end_ ju up acts (past 0) L V free ⟨z, look, back active⟩ holders here out
+      beside reading route below
   obtain ⟨i, low, seen⟩ := HandleOrder.step_index mem
   have turn : AtTurn ms u i e := ⟨low, seen⟩
   obtain ⟨m, x, _, made, _⟩ := turn.made run up kind

@@ -592,7 +592,7 @@ theorem uses (shared : OfShared n o) (he : e ∈ stepEvents u n) {f : Bool}
     exact ⟨O.reach, n, step, .refl _⟩
   have rows := (O.law.rows n O.next).1 u x
   have selects {g : Frame P} {accs : List Access} (all : StepUses.ReadsIn prior accs)
-      (sel : SelectsHandle u.store x g (ReadIn accs) o) : False := by
+      (sel : SelectsHandle (FrozenBorrow.Order.Keeps u x.id) u.store x g (ReadIn accs) o) : False := by
     obtain ⟨p, q, from', cov, held⟩ := selectsPlace O.reach (O.law.handles u O.reach).frozen before sel
     obtain ⟨l, d, low', _, hd, dk⟩ := seen _ (all _ from')
     exact O.noSource before own held (mem_events low' hd) dk cov

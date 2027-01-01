@@ -7,10 +7,10 @@ public import Whitefoot.DescribeProof.Expressions.PlaceReads
 
 What the walk of a measure and its acts are, and what the last of them names:
 
-- `measureActs_stored`, `measureActs_run`, `measureActs_held`: the acts of a constant or a
+- `measureActs_stored`, `measureActs_run`, `measureActs_held`: the acts of a
   stored measure, of the length of a run the base forms, and of the length of what a binding
   refers to.
-- `withAtom_constant`, `withAtom_word`, `withAtom_count` and the like: the walks of the rows.
+- `withAtom_word`, `withAtom_count` and the like: the walks of the rows.
 - `measure_names`: a measure of the value at the place found names what the store has.
 - `length_names`: a length names the number of elements of the run its reference is of.
 -/
@@ -365,9 +365,9 @@ theorem atomActs_measured {ps : List Tree} {b : Tree} {how : MeasureRead} {fuel 
   cases is
   exact ⟨rfl, made⟩
 
-/-- A constant's or a stored measure's acts: the base's, then one that reads the measure. -/
+/-- A stored measure's acts: the base's, then one that reads the measure. -/
 theorem measureActs_stored {p b : Tree} {how : MeasureRead}
-    (stored : (∃ z, how = .constant z) ∨ ∃ path, how = .word path) {fuel : Nat} {acts : List (Act σ)}
+    (stored : ∃ path, how = .word path) {fuel : Nat} {acts : List (Act σ)}
     (gives : measureActs rd name fuel p b how = some acts) :
     ∃ fl t as at_ act, p.tokens.getLast? = some t ∧ placeActs rd name fl b = some (as, at_) ∧
       at_.measuring name t.text = some act ∧ acts = as ++ [act] := by
@@ -378,22 +378,21 @@ theorem measureActs_stored {p b : Tree} {how : MeasureRead}
   | succ fuel =>
     have form : measureActs rd name (fuel + 1) p b how = p.tokens.getLast?.bind fun t =>
         (placeActs rd name fuel b).bind fun x => (x.2.measuring name t.text).map fun act => x.1 ++ [act] := by
-      rcases stored with ⟨z, rfl⟩ | ⟨path, rfl⟩
-      all_goals
-        unfold measureActs
-        cases p.tokens.getLast? with
+      obtain ⟨path, rfl⟩ := stored
+      unfold measureActs
+      cases p.tokens.getLast? with
+      | none => rfl
+      | some t =>
+        cases placeActs rd name fuel b with
         | none => rfl
-        | some t =>
-          cases placeActs rd name fuel b with
-          | none => rfl
-          | some x =>
-            obtain ⟨as, root, path, through, referent⟩ := x
-            cases root with
-            | some r => rfl
-            | none =>
-              cases through with
-              | none => rfl
-              | some ref => rfl
+        | some x =>
+          obtain ⟨as, root, path, through, referent⟩ := x
+          cases root with
+          | some r => rfl
+          | none =>
+            cases through with
+            | none => rfl
+            | some ref => rfl
     rw [form] at gives
     obtain ⟨t, last, gives⟩ := Option.bind_eq_some_iff.1 gives
     obtain ⟨⟨as, at_⟩, found, gives⟩ := Option.bind_eq_some_iff.1 gives
@@ -498,21 +497,6 @@ section Walks
 
 variable {prm : RowParams} {source : Source} {act : ActId} {names : List (String × String)} {fuel : Nat} {Q : Type}
   {ps : List Tree} {b : Tree}
-
-theorem withAtom_constant {z : Nat} (measure : measured? prm source (.node "place" ps) = some (b, .constant z))
-    (k : Held → Row Q) : withAtom prm source act names (fuel + 1) (.node "atom" [.node "place" ps]) k =
-      withPlace prm source act names fuel b fun _ => k (.owned (.int 64 false z)) := by
-  have kids : (Tree.node "atom" [.node "place" ps]).kids = [.node "place" ps] := rfl
-  rw [withAtom, kids]
-  split
-  · grind
-  · grind
-  · grind
-  · rename_i p same
-    simp only [List.cons.injEq, and_true] at same
-    subst same
-    rw [measure]
-  · grind
 
 theorem withAtom_word {path : Path} (measure : measured? prm source (.node "place" ps) = some (b, .word path))
     (k : Held → Row Q) : withAtom prm source act names (fuel + 1) (.node "atom" [.node "place" ps]) k =

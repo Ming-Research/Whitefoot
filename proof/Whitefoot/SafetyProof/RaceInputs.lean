@@ -24,6 +24,7 @@ structure RaceInputs {Q : Type} (c : C) (env : Env) (J : Judges Q) (V : Views Q)
   positions : PositionReadsApart J V den
   sites : SitesFaithfulIn c J V den env m
   localRows : RowsStayLocalIn c env m
+  layered : RowsKeptBy (FrozenBorrow.Order.Supported c env V den m) c env m
   tails : FirstFrameTailsIn c V env m
   names : CopiesUnnamedIn c env m
 
@@ -33,6 +34,6 @@ theorem RaceInputs.step {Q : Type} {c : C} {env : Env} {J : Judges Q} {V : Views
     (order : HandlesInOrder u) (past : Before c env HandlesCountedIn m) (now : HandlesCountedIn m) :
     ¬ Race m.trace ∧ HandlesInOrder m :=
   orderStep reach step free order inputs.sound inputs.choice inputs.values inputs.covered inputs.positions
-    inputs.sites inputs.localRows inputs.tails inputs.names past now
+    inputs.sites inputs.localRows inputs.layered inputs.tails inputs.names past now
 
 end Kernel.JointInduction

@@ -17,7 +17,7 @@ a place, or seen at it, is or happens before a use of a step that accessed the
 place. The two lemmas here take the event on from the witness to a later
 access. Whoever reads a place comes after what is settled for it
 (`settled_then`), and whoever writes or consumes it comes after what is seen
-at it (`seen_then`). `HandleOrder.lean` proves the orders on handles from them.
+at it (`seen_then`). `HandlesOrdered.lean` proves the orders on handles from them.
 -/
 
 @[expose] public section
@@ -166,6 +166,21 @@ theorem StepOn.pre {s : StepSource} (on : StepOn c env m m₀ m₁ s) : m₁.tra
 
 /-! ## The step form of the order on bindings -/
 
+-- An access to a binding is no release of an object.
+theorem binding_program {act : ActId} {name : String} (x : Nat) (b : Event) (r : Access) (hx : m.trace[x]? = some b) (kx : b.kind = .access r)
+    (at' : r.place.root = .binding act name) : m.objectReleaseAt x = false := by
+  obtain ⟨s, kind, o, h⟩ := b
+  obtain rfl : kind = .access r := kx
+  obtain ⟨way, at_, _, _⟩ := r
+  have at_eq : at_.root = .binding act name := at'
+  unfold Machine.objectReleaseAt
+  rw [hx]
+  split
+  · next eq =>
+    cases eq
+    simp [Machine.cleanupObject?, at_eq]
+  · rfl
+
 /-- Where two accesses to a binding conflict, each use of the step that made
 the earlier happens before the later. `StepConflictsOrdered` states this for
 the leading uses; for a binding it holds of every use, since the uses of one
@@ -188,20 +203,6 @@ theorem binding_use (sound : SeparationSound J V den) (permitted : PermittedChoi
     other (si.trans (own_use on.step (by omega)
       ((getElem?_of_prefix (StepOn.pre on) less).symm.trans hj) (use_of_access kj)).1.symm)
   have less : k < j := Nat.lt_of_lt_of_le (inside hk) later
-  -- An access to a binding is no release of an object.
-  have program (x : Nat) (b : Event) (r : Access) (hx : m.trace[x]? = some b) (kx : b.kind = .access r)
-      (at' : r.place.root = .binding act name) : m.objectReleaseAt x = false := by
-    obtain ⟨s, kind, o, h⟩ := b
-    obtain rfl : kind = .access r := kx
-    obtain ⟨way, at_, _, _⟩ := r
-    have at_eq : at_.root = .binding act name := at'
-    unfold Machine.objectReleaseAt
-    rw [hx]
-    split
-    · next eq =>
-      cases eq
-      simp [Machine.cleanupObject?, at_eq]
-    · rfl
   rcases strandsOrdered C P c env m reach k j d e' less hk' hj use (use_of_access kj) with
     before | ⟨x, ne, context, apart⟩ | apart
   · exact before
@@ -213,41 +214,11 @@ theorem binding_use (sound : SeparationSound J V den) (permitted : PermittedChoi
     exact absurd (one.trans two.symm) apart
   · rw [ok, ← oi] at apart
     have none := permissionSeparates C P Q c env J V den m sound faithful.positions permitted reach
-      faithful.covered faithful.sites faithful.names i j e e' hi' hj apart (program i e a hi' ki root) (program j e' a' hj kj root')
+      faithful.covered faithful.sites faithful.names i j e e' hi' hj apart (binding_program i e a hi' ki root) (binding_program j e' a' hj kj root')
     rw [clash] at none
     cases none
 
 /-! ## The strands that exist along an execution -/
-
-/-- A step keeps each strand a member or a context. -/
-theorem member_step (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some n) :
-    ∀ t y, u.strand? t = some y → ∃ z, n.strand? t = some z ∧ z.member = y.member := by
-  have rel := FrameStep.stepAt_rel (FrameStep.inv_reaches reach (FrameStep.inv_start c)) step
-  intro t y look
-  rcases HeldLive.stepRecords step with ⟨x, X, here, _, next, follows, _⟩ | same
-  · by_cases eq : t = src.concerns
-    · subst eq
-      cases Option.some.inj (look.symm.trans here)
-      exact ⟨X, next, follows.same.member⟩
-    · refine ⟨y, Classical.byContradiction fun changed => ?_, rfl⟩
-      have none := (rel.strands t eq fun same => changed (same.trans look)).1
-      rw [look] at none
-      cases none
-  · refine ⟨y, ?_, rfl⟩
-    unfold Machine.strand? at look ⊢
-    rw [same]
-    exact look
-
-/-- Each strand stays a member or a context along an execution. -/
-theorem member_kept (reach : Reaches c env (Machine.start c) u) (path : Reaches c env u n) :
-    ∀ t y, u.strand? t = some y → ∃ z, n.strand? t = some z ∧ z.member = y.member := by
-  induction path with
-  | refl => exact fun _ y look => ⟨y, look, rfl⟩
-  | step a b d src first _ ih =>
-    intro t y look
-    obtain ⟨z, hz, one⟩ := member_step reach first t y look
-    obtain ⟨w, hw, two⟩ := ih (reach.tail first) t z hz
-    exact ⟨w, hw, two.trans one⟩
 
 /-- A member of a taken site is a strand that is a member. -/
 theorem taken_member (reach : Reaches c env (Machine.start c) m) :

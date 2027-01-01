@@ -506,7 +506,7 @@ theorem usesPlace (shared : OfShared n o) (outer : ¬ z <+: o.1) (he : e ∈ ste
     let ⟨q, held, out, near⟩ := K.kept o before live outer h held at_
     ⟨q, held, out, .inl near⟩
   have selects {g : Frame P} {accs : List Access} (all : StepUses.ReadsIn prior accs)
-      (sel : SelectsHandle u.store x g (ReadIn accs) o) :
+      (sel : SelectsHandle (FrozenBorrow.Order.Keeps u x.id) u.store x g (ReadIn accs) o) :
       ∃ q, u.heldAt o (.place q) = true ∧ ¬ OwnRoot z q.root ∧
         (Near u z (fun _ => True) q ∨
           ∃ d ∈ stepEvents u n, ∃ b, d.kind = .access b ∧ b.place.covers q = true) := by

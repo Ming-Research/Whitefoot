@@ -29,13 +29,13 @@ compiler/src/backend/sched/entry.h HostNativeTesting HostTextTesting HostDeadlin
 compiler/src/backend/sched/prim.h HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting HostIdentityTesting HostFileTesting HostCalendarTesting HostReplaceTesting HostDescriptionTesting
 compiler/src/backend/sched/prim_host.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting HostIdentityTesting HostFileTesting HostCalendarTesting HostReplaceTesting HostDescriptionTesting
 compiler/src/backend/wf_floor.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting HostIdentityTesting HostFileTesting HostCalendarTesting HostReplaceTesting HostDescriptionTesting
-lib/std/fs/module.wfm HostRunSource
-lib/std/io/module.wfm HostRunSource
-lib/std/modules.wfg HostRunSource
-lib/std/net/module.wfm HostRunSource
-lib/std/process/module.wfm ProgramCalls HostRunSource
-lib/std/text/module.wfm HostRunSource
-lib/std/time/module.wfm HostRunSource
+lib/std/fs/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFilesDefs HostRunSource
+lib/std/io/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFilesDefs HostRunSource
+lib/std/modules.wfg StandardInterfaces HostRunSource
+lib/std/net/module.wfm Whitefoot/ReadProgram/StandardInterfaces HostRunSource
+lib/std/process/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramCalls HostRunSource
+lib/std/text/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFilesDefs HostRunSource
+lib/std/time/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFilesDefs ProgramHostsDefs HostRunSource
 proof/Fixtures/DeclaredHeaderWrites/index.wf DeclaredHeaderWrites
 proof/Fixtures/DeclaredHeaderWrites/joined-undeclared.wf DeclaredHeaderWrites
 proof/Fixtures/DeclaredHeaderWrites/joined.wf DeclaredHeaderWrites
@@ -82,8 +82,11 @@ tests/conformance/cases/eff1-pos-index-parameter-written-after-last-access.wf Pr
 tests/conformance/cases/eff1-pos-index-parameter-written-before-break.wf DeclaredHeaderWrites
 tests/conformance/cases/eff1-pos-range-formed-before-loop-writing-endpoint-parameter.wf DeclaredHeaderWrites
 tests/conformance/cases/eff1-pos-reference-index-read-before-loop-writing-index-parameter.wf DeclaredHeaderWrites
+tests/conformance/cases/eff2-neg-uncovered-borrow-endpoint-beside-call-conflict.wf ProgramCalls
 tests/conformance/cases/eff5-neg-a-rebound-parameter-names-the-other-argument.wf ProgramCalls
+tests/conformance/cases/eff5-neg-covered-borrow-endpoint-beside-call-conflict.wf ProgramCalls
 tests/conformance/cases/eff5-neg-one-argument-index-positions.wf ProgramCalls
+tests/conformance/cases/eff5-neg-swap-borrow-offset-beside-target.wf ProgramCalls
 tests/conformance/cases/eff5-pos-one-argument-bystander-values.wf DeclaredHeaderWrites
 tests/conformance/cases/eff5-pos-window-operation-through-all.wf ProgramCalls
 tests/conformance/cases/fn10-pos-incoming-key-set-selection.wf ProgramCalls
