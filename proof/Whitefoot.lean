@@ -27,6 +27,7 @@ public import Whitefoot.ChapterSettingProof.OwnSteps
 public import Whitefoot.ChapterSettingProof.Occupied
 public import Whitefoot.ChapterSettingProof.Equality
 public import Whitefoot.ChapterSettingProof.Presence
+public import Whitefoot.DescribeProof.BindingEntry
 public import Whitefoot.DescribeProof.BindingReturn
 public import Whitefoot.DescribeProof.Expressions.DescriptorActs
 public import Whitefoot.DescribeProof.Expressions.DescriptorCase
