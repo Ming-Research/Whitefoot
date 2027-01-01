@@ -289,17 +289,20 @@ theorem entry_inside (i : CalleeRows.Inputs c ty) (reach : Reaches c env (Machin
 theorem joinPlace_loc (ctx : MemberCtx) (σ : SourceSite) (r : String) :
     (ctx.joinPlace σ r).loc = .path ⟨.binding r, []⟩ := rfl
 
-/-- At a launch that gives the join's entry values, a taken member reads there the
-cell the inner launch names. -/
-theorem launch_reads (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf c.code.base)
+/-- At the launch of a taken member its view lists all that is told of the member, and
+among it the joins of a site launched inside it; a name that is not the member's own
+at that inner launch stands for what the launching frame reads under it. -/
+theorem launch_views (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf c.code.base)
     (L : Launched c env m k.origin k.site m₀ g) (member : (y, k) ∈ m.members) (taken : k.taken = true)
     (look : m.strand? s = some x) (live : x.completed = false) {f : Frame SourcePt} {fs : List (Frame SourcePt)}
     (frames : x.frames = f :: fs) (under : y <+: f.origin) {σ : SourceSite} (site : c.code.siteAt f.point = some σ)
-    {ctx : MemberCtx} (reading : c.code.ctxOf? m y = some ctx) {d : SiteCell}
-    (cell : d ∈ σ.cells c.code.base.params c.code.base.source) (own : ¬ y <+: (homeIn f.point.inside f.act d.root).1)
-    {v : Valuation} (value : SiteValue c env m₀ g k.index (ctx.joinPlace σ d.root) v) :
-    (launchDenotes (siteReading c env) m₀ g).place k.index (ctx.joinPlace σ d.root)
-      (Place.binding (homeIn f.point.inside f.act d.root) d.root) := by
+    {ctx : MemberCtx} (reading : c.code.ctxOf? m y = some ctx)
+    (away : ¬ y <+: (reaching f.point.inside f.act).1) :
+    (∀ a ∈ ctx.view.accesses, a ∈ (((siteReading c env).views g.point).member k.index).accesses) ∧
+      (∀ r, ¬ y <+: (homeIn f.point.inside f.act r).1 →
+        homeIn f.point.inside f.act r = homeIn g.point.inside g.act r) ∧
+      ∀ d ∈ σ.cells c.code.base.params c.code.base.source,
+        ∃ a ∈ ctx.view.accesses, a.place = some (ctx.joinPlace σ d.root) := by
   obtain ⟨st, es, cells, next, m₁, launching, step, rest, born, new⟩ := member_born L member
   have reach₁ := L.reached.tail step
   have reach := Lineage.append reach₁ rest
@@ -307,8 +310,6 @@ theorem launch_reads (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf
   obtain ⟨e, child, entry, strand, run, first⟩ := taken_entry L.reached launching step born new taken
   -- The enclosing member's first frame, and what it stands in.
   have head := head_line look frames
-  have away : ¬ y <+: (reaching f.point.inside f.act).1 := fun above =>
-    own (above.trans ((ok.reaching_above reach look live _ f (Nat.lt_succ_self _) head).2 d.root))
   obtain ⟨b, on, enc⟩ := ok.climb reach look live _ f (Nat.lt_succ_self _) head under away
   obtain ⟨w₀, w, one, two, near, region⟩ := enc.regions
   obtain ⟨t, z, there, mem⟩ := CalleeRows.line_frame on
@@ -346,43 +347,68 @@ theorem launch_reads (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf
   obtain ⟨stmt, standing⟩ := first_stands i.formed hσ (sitesOf_first (sites ▸ hσ)) foundσ
   have same : τ.fn = σ.fn := by rw [← named_fn found, ← named_fn foundσ]
   rw [← at_] at pre proper
-  obtain ⟨a, told, place⟩ := joined_viewed (base := c.code.base) (sites ▸ hτ) (sites ▸ hσ) same memτ pre proper
-    standing cell
   have here' : (siteCodeOf c.code.base).siteAt g.point = some τ := by rw [← derived]; exact here
   obtain ⟨view, made, viewed⟩ := launchView_memberOf here' found index
   have listing : ((siteReading c env).views g.point).member k.index = view.1 := by
     show (c.code.launchView g.point).member k.index = view.1
     rw [derived]
     exact viewed
-  -- The name stands for what it does at the member's launch.
-  have home : homeIn f.point.inside f.act d.root = homeIn g.point.inside g.act d.root := by
-    have up := (enc.homes d.root).resolve_left own
+  refine ⟨fun a told => ?_, fun r own => ?_, fun d cell => ?_⟩
+  · rw [ctxAt] at told
+    rw [listing, memberOf_view made]
+    exact told
+  · -- The name stands for what it does at the member's launch.
+    have up := (enc.homes r).resolve_left own
     rw [up, one] at own ⊢
-    rcases CalleeRows.seen_home seen b.act d.root with eq | eq
+    rcases CalleeRows.seen_home seen b.act r with eq | eq
     · refine (own ?_).elim
-      show y <+: (w₀.home b.act d.root).1
+      show y <+: (w₀.home b.act r).1
       rw [eq, enc.act]
       exact List.prefix_refl _
     · exact eq
-  refine ⟨⟨a, ?_, ?_⟩, .path ⟨.binding d.root, []⟩, v, rfl, value, ⟨?_, rfl⟩, .one (Place.binding g.act d.root), rfl,
-    Place.binding g.act d.root, List.mem_cons_self, ?_⟩
-  · show a ∈ (((siteReading c env).views g.point).member k.index).accesses
-    rw [listing, memberOf_view made]
-    exact told
-  · rw [place, ctxAt]
+  · rw [ctxAt]
+    exact joined_viewed (base := c.code.base) (sites ▸ hτ) (sites ▸ hσ) same memτ pre proper standing cell
+
+/-- At a launch that gives the join's entry values, a taken member reads there the
+cell the inner launch names. -/
+theorem launch_reads (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf c.code.base)
+    (L : Launched c env m k.origin k.site m₀ g) (member : (y, k) ∈ m.members) (taken : k.taken = true)
+    (look : m.strand? s = some x) (live : x.completed = false) {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+    (frames : x.frames = f :: fs) (under : y <+: f.origin) {σ : SourceSite} (site : c.code.siteAt f.point = some σ)
+    {ctx : MemberCtx} (reading : c.code.ctxOf? m y = some ctx) {d : SiteCell}
+    (cell : d ∈ σ.cells c.code.base.params c.code.base.source) (own : ¬ y <+: (homeIn f.point.inside f.act d.root).1)
+    {v : Valuation} (value : SiteValue c env m₀ g k.index (ctx.joinPlace σ d.root) v) :
+    (launchDenotes (siteReading c env) m₀ g).place k.index (ctx.joinPlace σ d.root)
+      (Place.binding (homeIn f.point.inside f.act d.root) d.root) := by
+  obtain ⟨_, _, _, _, _, _, step, rest, _⟩ := member_born L member
+  have reach := Lineage.append (L.reached.tail step) rest
+  have away : ¬ y <+: (reaching f.point.inside f.act).1 := fun above =>
+    own (above.trans (((aligned_reached i reach).reaching_above reach look live _ f (Nat.lt_succ_self _)
+      (head_line look frames)).2 d.root))
+  obtain ⟨viewed, homes, lists⟩ := launch_views i derived L member taken look live frames under site reading away
+  obtain ⟨a, told, place⟩ := lists d cell
+  refine ⟨⟨a, viewed a told, place⟩, .path ⟨.binding d.root, []⟩, v, rfl, value, ⟨?_, rfl⟩,
+    .one (Place.binding g.act d.root), rfl, Place.binding g.act d.root, List.mem_cons_self, ?_⟩
   · show RPlace.heldAt siteCells v _ g.act ⟨.binding d.root, []⟩ = true
     simp [RPlace.heldAt, RPlace.hasDeref, boundsHold, boundedIn, shapedAlong]
-  · rw [home]
+  · rw [homes d.root own]
     simp [siteReading, Place.renamed, Place.binding, swapOwner, homeIn]
+
+/-- At the launch `m₀` by frame `g`, each entry of the join that strand `x` is at has
+values for member `y`: the member, run alone from there, stands at the inner site's
+launch. One launch, and the machine the join starts from. -/
+def JoinArrivesAt (c : Started SiteCode) (env : Env) (m₀ m : Machine SourcePt) (g : Frame SourcePt) (y : StrandId)
+    (k : MemberKey) (x : Strand SourcePt) : Prop :=
+  ∀ f fs σ ctx, x.frames = f :: fs → c.code.siteAt f.point = some σ → c.code.ctxOf? m y = some ctx →
+    ∀ d ∈ σ.cells c.code.base.params c.code.base.source, ¬ y <+: (homeIn f.point.inside f.act d.root).1 →
+      ∃ v, SiteValue c env m₀ g k.index (ctx.joinPlace σ d.root) v
 
 /-- At the launch `denotesAt` takes for the member's site, each entry of the join
 has values: the member, run alone from there, stands at the inner site's launch. -/
 def JoinArrives (c : Started SiteCode) (env : Env) (m : Machine SourcePt) (y : StrandId) (k : MemberKey)
     (x : Strand SourcePt) : Prop :=
   ∃ h : ∃ z : Machine SourcePt × Frame SourcePt, Launched c env m k.origin k.site z.1 z.2,
-    ∀ f fs σ ctx, x.frames = f :: fs → c.code.siteAt f.point = some σ → c.code.ctxOf? m y = some ctx →
-      ∀ d ∈ σ.cells c.code.base.params c.code.base.source, ¬ y <+: (homeIn f.point.inside f.act d.root).1 →
-        ∃ v, SiteValue c env h.choose.1 h.choose.2 k.index (ctx.joinPlace σ d.root) v
+    JoinArrivesAt c env h.choose.1 m h.choose.2 y k x
 
 theorem arrived_reads (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf c.code.base)
     (member : (y, k) ∈ m.members) (taken : k.taken = true) (look : m.strand? s = some x) (live : x.completed = false)

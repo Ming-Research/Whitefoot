@@ -101,7 +101,7 @@ private theorem own_row {f : Frame SourcePt} {fs : List (Frame SourcePt)} (look 
   rfl
 
 theorem no_row {ids : List StrandId} {cells : List Cell} {next : SourcePt} (look : m.strand? s = some x)
-    (mode : x.mode = .joining ids cells next) : m.ownRow? y s = none := by
+    (mode : x.mode = .joining ids cells next) {act : ActId} : m.ownRow? y s act = none := by
   unfold Machine.ownRow?
   have head : rowFrame? m (.strand s) = none := by
     simp only [rowFrame?, look, Option.bind_some, mode]

@@ -57,6 +57,7 @@ structure MarkedBy (c : Started SiteCode) (env : Env) (ms : Nat → Machine Sour
   inside : y <+: z
   path : ExecutingRuns c env y (fun _ => True) (Machine.start c) (fun _ => none) (ms u) now
   stands : (ms u).standsFor b.place = (ms t).standsFor a.place
+  mutable : ((ms t).standsFor a.place).root.immutableB = false
   told : ∀ q, now.next y (ms u) e.strand = some q → ∀ ctx, ∀ w ∈ c.code.tells ctx q, w ∈ c.code.tells ctx f.point
 
 /-- A site accumulates a binding in one way. -/
@@ -221,13 +222,16 @@ theorem mark_written (i : CalleeRows.Inputs c ty) (names : ReaderNames c.code.ba
       Place.binding (homeIn f.point.inside f.act d.root) d.root :=
     stands_for_copy reachU (List.mem_of_find?_eq_some found) entry []
   refine ⟨ids, cells, next, z, part.index, _, v, u, i', e, b, now, mode, hz, at_, mark, high, turn, kind, writes, marked,
-    below, pre, past, ?_, fun q runs ctx w told => ?_⟩
+    below, pre, past, ?_, ?_, fun q runs ctx w told => ?_⟩
   · rw [marked, copied, reached, standsPart, whole]
+  · have cellAt : (ms t).standsFor a.place = Place.binding (homeIn f.point.inside f.act d.root) d.root := by
+      rw [reached, standsPart, whole]
+    exact (congrArg (fun q : Place => q.root.immutableB) cellAt).trans rfl
   · exact (held.executes i reachU pre ne (based u low (Nat.le_of_lt early)) ⟨_, present⟩ below runs).told site' region ctx told
 
 /-- The write of a mark's join is told of member `y`'s launch statement where the
-writes that marked the copies are covered. -/
-theorem mark_covered (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf c.code.base)
+write that marked the copy is covered. -/
+theorem mark_covered_by (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf c.code.base)
     (names : ReaderNames c.code.base.params c.code.base.source)
     (un : ∀ f ∈ c.code.base.source.fns, MemberNames.Unkeyed f) {den : Denotes SitePlace}
     {who : StrandId → Prop} {now : ExecutingStatements}
@@ -236,7 +240,9 @@ theorem mark_covered (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf
     (member : (y, k) ∈ (ms t).members) (step : stepBy c env (ms t) s = some (ms (t + 1)))
     (look : (ms t).strand? s = some x) (under : y <+: (ms t).originOf s)
     (here : (stepAccesses (ms t) (ms (t + 1)))[n]? = some (s, a)) (marked : MarkWrite (ms t) x a)
-    (covered : MarkedWritesCovered c env den ms t y k x) :
+    (covered : ∀ f fs, x.frames = f :: fs → ∀ ids cells next z num cl v u j e b earlier,
+      MarkedBy c env ms t y x f a ids cells next z num cl v u j e b earlier →
+        StatementAccessCovered c.code den (ms u) y e.strand k (earlier.next y (ms u) e.strand) b) :
     StatementAccessCovered c.code den (ms t) y s k (now.next y (ms t) s) a := by
   have le := Nat.le_of_lt lt
   have reach := run.started le
@@ -273,8 +279,7 @@ theorem mark_covered (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf
   obtain ⟨_, _, _, z, num, _, _, u, j, e, b, earlier, M⟩ :=
     mark_written i names unnamed run steps lt step look under here marked top out E.inside
   have reachU := run.started (Nat.le_trans (Nat.le_of_lt M.earlier) le)
-  have cover := covered _ _ _ M.mode z M.child num _ _ M.cell M.family u j e b earlier M.earlier M.turn M.kind M.writes
-    M.place M.below M.path
+  have cover := covered f fs top _ _ _ _ _ _ _ _ _ _ _ _ M
   unfold StatementAccessCovered at cover
   rw [M.stands, whole] at cover
   rcases cover with mine | ⟨_, external⟩
@@ -307,6 +312,22 @@ theorem mark_covered (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf
       rw [← M.stands]
       exact covers
     · cases M.writes.symm.trans quiet
+
+/-- The same from the covers of every write of a marked copy. -/
+theorem mark_covered (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf c.code.base)
+    (names : ReaderNames c.code.base.params c.code.base.source)
+    (un : ∀ f ∈ c.code.base.source.fns, MemberNames.Unkeyed f) {den : Denotes SitePlace}
+    {who : StrandId → Prop} {now : ExecutingStatements}
+    (unnamed : CopiesUnnamedIn c env (ms p)) (run : RunTo c env ms p) (steps : Lineage.Preserves c env (ms p))
+    (lt : t < p) (path : ExecutingRuns c env y who (Machine.start c) (fun _ => none) (ms t) now)
+    (member : (y, k) ∈ (ms t).members) (step : stepBy c env (ms t) s = some (ms (t + 1)))
+    (look : (ms t).strand? s = some x) (under : y <+: (ms t).originOf s)
+    (here : (stepAccesses (ms t) (ms (t + 1)))[n]? = some (s, a)) (marked : MarkWrite (ms t) x a)
+    (covered : MarkedWritesCovered c env den ms t y k x) :
+    StatementAccessCovered c.code den (ms t) y s k (now.next y (ms t) s) a :=
+  mark_covered_by i derived names un unnamed run steps lt path member step look under here marked
+    fun _ _ _ _ _ _ z _ _ _ _ _ _ _ _ M => covered _ _ _ M.mode z M.child _ _ _ M.cell M.family _ _ _ _ _ M.earlier M.turn
+      M.kind M.writes M.place M.below M.path
 
 #print axioms mark_written
 #print axioms mark_covered
