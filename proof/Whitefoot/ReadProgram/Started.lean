@@ -3,6 +3,7 @@ module
 public import Whitefoot.SafetyPremises.Common
 public import Whitefoot.ReadProgram.Library
 public import Whitefoot.Prelude.LinkedTurn
+public import Whitefoot.OwnProofs.SuppliedCreation
 
 /-! # Ownership points and dispatch on the machine prepared for this run -/
 
@@ -55,10 +56,26 @@ private theorem bodyNames {inp : ReadBodies.Inputs Ty} {place : ReadBodies.Placi
     {bs : ReadBodies.ReadBodies Ty} (ok : ReadBodies.readBodies inp place = .ok bs) :
     bs.parts.map Prod.fst = inp.sigs.map Prod.fst ∧ bs.parts.length = bs.prog.length := by
   unfold ReadBodies.readBodies at ok
+  dsimp only at ok
   split at ok <;> cases ok
   constructor
-  · simp only [List.map_map, Function.comp_def]
+  · simp only [List.map_map]
+    apply List.map_congr_left
+    rintro ⟨_, _⟩ _
+    rfl
   · simp only [List.length_map]
+
+private theorem placedNames {inp : ReadBodies.Inputs Ty} {sites : List SourceSite}
+    {bs : ReadBodies.ReadBodies Ty}
+    (ok : (if sites.isEmpty then ReadBodies.readBodies inp else
+      ReadBodies.readLaunched inp sites) = .ok bs) :
+    bs.parts.map Prod.fst = inp.sigs.map Prod.fst ∧ bs.parts.length = bs.prog.length := by
+  split at ok
+  · exact bodyNames ok
+  · unfold ReadBodies.readLaunched at ok
+    dsimp only at ok
+    have same := bodyNames ok
+    exact same
 
 def Points.Numbered (ps : Points) (b : Built) (o : Outer) : Prop :=
   ps.bodies.parts.map Prod.fst = (functionsOf b o (fun _ => none)).map (·.name) ∧
@@ -77,11 +94,7 @@ private theorem numberedPoints {b : Built} {o : Outer} {sites : List SourceSite}
     | error => cases read
     | ok bs =>
       cases read
-      have eq : bs.parts.map Prod.fst = inp.sigs.map Prod.fst ∧ bs.parts.length = bs.prog.length := by
-        split at h
-        · exact bodyNames h
-        · unfold ReadBodies.readLaunched at h
-          exact bodyNames h
+      have eq := placedNames (inp := inp) (sites := sites) h
       exact ⟨eq.1.trans names, eq.2⟩
   · cases read
 
@@ -218,6 +231,51 @@ theorem dispatch (read : readParallel g src = .ok r)
     change r.markAt S.code.code f.point = _
     simp [markAt, atPoint, found, decl]
   · rw [prog]; exact body
+
+/-- A real continuation fixes both marks. Its entry may create an object,
+but the continuation never carries a second creation. -/
+theorem resumeMarks {c : LinkedSites} {base : NodeMap SourcePt Ty}
+    {i fn : Nat} {name : String} {after : ActId → Row SourcePt}
+    (found : suppliedRow? c.definitions (resumePt i) = some (name, after))
+    (decl : r.declarationIndex name = some fn) :
+    ∃ created, (r.linkedNodes c base).supplied (suppliedPt i) = some ⟨fn, i, true, created⟩ ∧
+      (r.linkedNodes c base).supplied (resumePt i) = some ⟨fn, i, false, none⟩ := by
+  have lookup := found
+  rw [suppliedRow?_resume] at lookup
+  obtain ⟨d, hit, lookup⟩ := Option.bind_eq_some_iff.mp lookup
+  obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp lookup
+  have named := (Prod.mk.inj eq).1
+  have entry : suppliedRow? c.definitions (suppliedPt i) = some (name, d.first) := by
+    rw [suppliedRow?_entry, hit, Option.map_some, named]
+  refine ⟨creation d, ?_, ?_⟩
+  · have phase : suppliedPoint? (suppliedPt i) = some (i, true) := rfl
+    simp [linkedNodes, markAt, phase, entry, decl, hit]
+  · have phase : suppliedPoint? (resumePt i) = some (i, false) := rfl
+    simp [linkedNodes, markAt, phase, found, decl]
+
+theorem continuation {base : NodeMap SourcePt Ty} (nodes : S.nodeOf = r.linkedNodes S.code.code base)
+    {f : Frame SourcePt} {mark : SuppliedPoint Ty}
+    (statement : LinkedStatement r.built.parts.inv S.env.inputs (r.outer.apps.map Prod.fst)
+      r.declarationIndex S S.code.code f mark)
+    {m : Machine SourcePt} {st : Strand SourcePt} {u es ctl n}
+    (ran : S.result m st f = .ok u es ctl) (edge : n ∈ ctl.continuations) :
+    S.nodeOf n = none ∧ S.nodeOf.functionAt n = S.nodeOf.functionAt f.point ∧
+      S.nodeOf.creationResume mark.instanceIndex f.point n = true := by
+  obtain ⟨name, decl, turn⟩ := statement.turn
+  obtain ⟨defs, i, after, linked, pt, next, found⟩ := turn.continuation ran edge
+  have same : defs = S.code.code.definitions := Option.some.inj (linked.symm.trans statement.linked)
+  subst defs
+  have phase := statement.phase
+  rw [pt] at phase
+  change some (i, true) = some (mark.instanceIndex, mark.entry) at phase
+  have index := (Prod.mk.inj (Option.some.inj phase)).1
+  obtain ⟨created, entry, resume⟩ := resumeMarks (base := base) found decl
+  have absent : S.nodeOf.node (suppliedPt i) = none := by rw [nodes]; rfl
+  have last : S.nodeOf.node (resumePt i) = none := by rw [nodes]; rfl
+  rw [← nodes] at entry resume
+  rw [pt, next, ← index]
+  exact ⟨last, by simp [NodeMap.functionAt, absent, last, entry, resume],
+    by simp [NodeMap.creationResume, absent, last, entry, resume]⟩
 
 theorem windowAt (library : R.library src = r.library formal)
     (prepared : R.codeFor src S.env.inputs = some S.code.code)
