@@ -1545,12 +1545,26 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
 
 /-- The parallel reading supplies the source of the inventory and window rows.
 Only declaration shape and name uniqueness remain to be checked here. -/
-example {R : Reader} {src : SourceProgram} {given : ReadProgram.Given} {r : ReadProgram.Parallel}
-    (read : ReadProgram.readParallel given src = .ok r) (same : R.code src = r.code)
+example {R : Reader} {src : SourceProgram} {g : ReadProgram.Given} {r : ReadProgram.Parallel}
+    (read : ReadProgram.readParallel g src = .ok r) (same : R.code src = r.code)
     (plain : (siteInput (R.code src).base.source).StructsPlain)
     (names : ReadProgram.Laws.DistinctNames (siteInput (R.code src).base.source)) :
     SiteRules (R.code src).base.source :=
   SiteRules.ofParallel read same plain names
+
+/-- Check the original table and every enclosing entrance separately. -/
+example {prm : RowParams} {source : Source} {bound : List (String × Owned)} {fn : SourceFn}
+    (reads : SiteReads source prm bound) (listed : fn ∈ source.fns) (path : List SoloMember) :
+    let c := siteSym prm source fn
+    let atPoint := SiteSteps.siteAt c (siteDerivationFor source c)
+    (∀ q p acts inv label, (q, Into.invariant p acts inv label) ∈ c.table →
+      ∃ s, atPoint p = some s) →
+    (∀ m, (m = entryOf fn ∨ ∃ a ∈ c.arrivals, a.1.2 = m) → ∃ s, atPoint (SPt.of m) = some s) →
+    (∀ member ∈ path, SoloTable.Entrance fn.name c.order member) →
+    SymCode.Ordered (soloCode prm source fn path) := by
+  intro c atPoint invariants machine entrances
+  exact SoloTable.solo_ordered prm source fn path
+    (SiteSteps.siteOrdered reads listed invariants machine) entrances
 
 /-- Recover the guard turn and the whole batch from the strict predecessors. -/
 example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
