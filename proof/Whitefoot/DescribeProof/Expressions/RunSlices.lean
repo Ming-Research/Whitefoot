@@ -44,7 +44,7 @@ private theorem storage_not_number {σ : StateSetting} (laws : StateLaws σ) {t 
   subst x
   have fit := typed_of_typedHeld (show typedHeld σ (.owned w.value) t = true from typed)
   obtain ⟨_, long, _⟩ := laws.measure_present t "len" w.value fit (laws.element_len t e element)
-  exact Option.noConfusion ((laws.count_words.unmeasured _ _ _ t "len" fit).symm.trans long)
+  cases (laws.count_words.unmeasured _ _ _ t "len" fit).symm.trans long
 
 /-- A bare reference has already been given before the endpoints. Recover
 its selection at the later cut, even when the endpoints consume bindings. -/
@@ -62,7 +62,7 @@ theorem SliceAt.bare (given : OperandPremises env start received m prior s f K f
   have known := through_operand given targets P cut holds covers content type refers
     ⟨p, List.mem_singleton_self _, owned_root got⟩
     fun _ before _ => storage_not_number prem.laws element before
-  refine ⟨content, known, fun _ bad => nomatch bad, fun y goes => ?_⟩
+  refine ⟨content, known, ⟨fun r bad => absurd (show none = some r from bad) (by simp), fun y goes => ?_⟩⟩
   have eq : some ref = some y := goes
   cases eq
   have well := (cut.stands.edge.formed prem.accepts prem.reads prem.laws).1
@@ -170,5 +170,56 @@ theorem slice_storage_named (given : OperandPremises env start received m prior 
     have eq : z = u := by omega
     rw [made_slots prem.laws cells storage.ranges made, eq, offsets, Nat.sub_self]
     exact empty_run_version
+
+/-- Both forms end with the same slice. Transport the endpoint words over
+the optional projection and use the judgment in the state it leaves. -/
+theorem RunForm.storage_slice (given : OperandPremises env start received m prior s f K fn rd q written)
+    (versions : VersionsHeld R src m prior s f)
+    {pre : List (Act (R.setting src))} {run : RunBorrow} {source : RunSource}
+    (forms : RunForm rd name run source lo hi ty
+      (pre ++ [.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo))]))
+    (edge : OnEdge R src m prior s f
+      (pre ++ (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo)) :: later)) st a out)
+    {mid : SValuation → Prop} (projection : ActsTaken (R.setting src) st pre a a out mid)
+    (words : RunEnds st a out lo hi z u tl tu)
+    (type : ((st.applyAll pre).tyOf ((st.applyAll pre).canon ref)).bind (R.setting src).referent = some base)
+    (cells : (R.setting src).rangeCells = some tc)
+    (kind : tc.rangeKind base = some mode) (element : (R.setting src).element base = some el)
+    {target : (R.setting src).Ty} (refers : (R.setting src).referent ty = some target)
+    (elements : (R.setting src).element target = some el) (ordinary : (R.setting src).entryElement target = none)
+    (at_ : ∀ v, mid v → CoversUnder (R.setting src) (st.applyAll pre) a v →
+      SliceAt (st.applyAll pre) a v ref p ks base)
+    (slots : ∀ result, z.toNat ≤ u.toNat →
+      RunMade (some (tc.subscript base)) a.store z u (.ref p ks) result →
+      z < u → ∀ v, mid v → CoversUnder (R.setting src) (st.applyAll pre) a v → ∀ t,
+        ((st.applyAll pre).targetsOf (st.applyAll pre).nodes.length ref).filter
+          (RefTarget.selected v (evalAll (R.setting src) v (st.applyAll pre))) = [t] →
+        ∀ d, (st.applyAll pre).formal? t.root = some d →
+          runInVersion (R.setting src) (st.applyAll pre) v a t.root (some result) = true) :
+    NamedOf st (pre ++ [.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo))]) lo hi a out (.ref p ks) ∧
+    ∀ result, z.toNat ≤ u.toNat → RunMade (some (tc.subscript base)) a.store z u (.ref p ks) result →
+      RunFormed st (pre ++ [.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo))]) name result a out := by
+  have quiet : Formed.Rootless pre := fun act mem => forms.rootless act (List.mem_append_left _ mem)
+  refine ⟨⟨pre, .slice name len ref mode lo hi ty (.sub (.name hi) (.name lo)), some ref, a, mid,
+    rfl, rfl, quiet, projection, fun _ _ _ bad => by cases bad⟩, ?_⟩
+  intro result order made
+  refine forms.finish (pre := pre) rfl projection ?_
+  by_cases input : ∃ v, mid v ∧ CoversUnder (R.setting src) (st.applyAll pre) a v
+  · obtain ⟨_, _, prem⟩ := given.premises
+    obtain ⟨wf, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
+    have ok := (RootTypes.formed_append formed).1
+    have lower := type_kept prem.laws wf ok quiet words.lower
+    have upper := type_kept prem.laws wf ok quiet words.upper
+    refine slice_storage_named given versions (onEdge_after edge projection) ⟨lower, upper, ?_⟩ input type cells
+      kind element refers elements ordinary at_ order made (slots result order made)
+    intro v holds covers
+    obtain ⟨⟨l, _, lt, lv⟩, h, _, ht, hv⟩ := words.after prem.laws projection wf ok quiet v holds covers
+    cases Option.some.inj (lt.symm.trans lower)
+    cases Option.some.inj (ht.symm.trans upper)
+    exact ⟨⟨l, lv⟩, h, hv⟩
+  · refine ⟨FromAct (st.applyAll pre) (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo))) a a mid,
+      .cons _ _ _ _ a _ _ _ (fun v holds covers => (input ⟨v, holds, covers⟩).elim) (.nil _ _ _), ?_⟩
+    rintro w ⟨v, _, holds, covers, _⟩
+    exact (input ⟨v, holds, covers⟩).elim
 
 end Kernel.DescribeProof
