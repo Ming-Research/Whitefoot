@@ -50,7 +50,7 @@ def confinedCheck (r : Parallel) : Bool :=
 
 theorem confined (r : Parallel) (ok : confinedCheck r = true) :
     SuppliedConfined r.code r.calls.functions (r.calls.points.layout r.built r.outer) := by
-  obtain ⟨empty, bodies⟩ := Bool.and_eq_true.mp ok
+  obtain ⟨empty, bodies⟩ := Bool.and_eq_true_iff.mp ok
   have nil : r.outer.apps = [] := List.isEmpty_iff.mp empty
   constructor
   · intro pt supplied
@@ -62,22 +62,78 @@ theorem confined (r : Parallel) (ok : confinedCheck r = true) :
     have present := List.all_eq_true.mp bodies f (List.mem_of_find?_eq_some found)
     simp [missing, ordinary] at present
 
--- Use the second named entry so the first row initializes a local before
--- calling exit_status. Both starts use this same code and initial point.
-def observations (name : String) (hidden : Bool) :=
-  let p := processGraph
-  let choice := (selecting name).entry
-  let a := programReader p choice 64
-  let r := project (inputs p choice 64) p
+/-- Only object zero of the hidden case is shared. Check its integer
+against the actual chapter setting, including any carried invariants. -/
+def stateCheck (I : ChapterInput) : Bool :=
+  typedHeld I.chapterSetting (.owned (.int 64 false 7)) (MT.owned Ty.u64) &&
+    (I.chapterSetting.carries (MT.owned Ty.u64)).isEmpty
+
+theorem states (I : ChapterInput) (tc : TypeCells Ty) (hidden : Bool)
+    (h : I.chapterSetting.History) (store : Store) (ok : stateCheck I = true) :
+    StatesMeet (σ := I.chapterSetting) MT.ownedTy? h store (retainedWith tc hidden) objectType := by
+  intro i x get kind ty eq
+  match i with
+  | 0 =>
+    cases hidden with
+    | false => cases get; cases kind
+    | true =>
+      cases get
+      change MT.ownedTy? ty = some Ty.u64 at eq
+      cases ty with
+      | owned t =>
+        change some t = some Ty.u64 at eq
+        cases eq
+        obtain ⟨typed, empty⟩ := Bool.and_eq_true_iff.mp ok
+        refine ⟨typed, ?_⟩
+        intro c mem
+        rw [List.isEmpty_iff.mp empty] at mem
+        cases mem
+      | ref | unread => cases eq
+  | 1 => cases hidden <;> cases get; cases kind
+  | _ + 2 => cases hidden <;> cases get
+
+def observe (g : Given) (p : SourceProgram) (hidden : Bool) :=
+  let a := reader g p.stdRoot
+  let r := project g p
   let tc := r.calls.cells
   let prog := r.calls.points.bodies.prog
   let start := retainedWith tc hidden
   let constants := prog.constants (Code.consts (a.code p))
   let checked := prog[0]?.any fun b =>
     b.params.isEmpty && startCheck tc b start (caller hidden) objectType constants
-  (checked, confinedCheck r, SafetyControls.entryChecked a p start,
+  (checked && stateCheck r.input, confinedCheck r, SafetyControls.entryChecked a p start,
     ((a.layout p).supplied (a.entryFrame p start).point).isNone,
     EntryExhaustion.localRow a p start)
+
+/-- The checks refer to one projection. This implication does not use
+compiled evaluation as a proof of either the checks or acceptance. -/
+theorem trusted_iff (g : Given) (p : SourceProgram) (hidden : Bool) (permits : HostPermits)
+    (historyOK : permits [])
+    (ok : observe g p hidden = (true, true, true, true, true)) :
+    (reader g p.stdRoot).TrustedBase permits p EntryExhaustion.env
+      (retainedWith (project g p).calls.cells hidden) ↔ hidden = false := by
+  let r := project g p
+  constructor
+  · intro base
+    exact (contents r.calls.cells hidden).mp base.frozen
+  intro scalar
+  let a := reader g p.stdRoot
+  have initial : permits (Kernel.history (a.startOf p (retainedWith r.calls.cells hidden)).trace) := by
+    cases hidden <;> exact historyOK
+  let m := a.startOf p (retainedWith r.calls.cells hidden)
+  simp only [observe, Prod.mk.injEq, Bool.and_eq_true] at ok
+  obtain ⟨⟨storage, state⟩, bound, entry, ordinary, row⟩ := ok
+  refine EntryExhaustion.trusted entry ?_ ((contents r.calls.cells hidden).mpr scalar)
+    initial (confined r bound) (Option.isNone_iff_eq_none.mp ordinary) row
+  obtain ⟨b, get, check⟩ := (Option.any_eq_true _ _).mp storage
+  have body : ((reader g p.stdRoot).bodies p)[0]? = some b := get
+  rw [body]
+  exact formed (Bool.and_eq_true_iff.mp check).2
+    (states r.input r.calls.cells hidden (a.history p m.trace) m.store state)
+
+-- The second entry initializes a local before calling exit_status.
+def observations (name : String) (hidden : Bool) :=
+  observe (inputs processGraph (selecting name).entry 64) processGraph hidden
 
 #eval show IO Unit from do
   for hidden in [false, true] do
@@ -87,6 +143,7 @@ def observations (name : String) (hidden : Bool) :=
     unless storage && confinedOK && entry && ordinary && actual == (true, true, true, true, true) do
       throw <| IO.userError s!"hidden={hidden}, (storage, confinement, entry, unsupplied, local row), first={reprStr direct}, second={reprStr actual}"
 
+#print axioms trusted_iff
 #print axioms confined
 #print axioms formed
 #print axioms contents
