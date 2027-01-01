@@ -246,7 +246,7 @@ theorem terminated_position {status : Held} {z : StrandId} {k : MemberKey} {star
     MemberPosition c env (terminated n status) z k y start w := by
   obtain ⟨before, by_, past, launch, path, rest⟩ := pos.birth
   obtain ⟨t, solo, control, agree⟩ := pos.control
-  refine ⟨⟨before, by_, past, launch, path.tail step, rest⟩, pos.alone, pos.strand, pos.id, pos.counts, t, solo,
+  refine ⟨⟨before, by_, past, launch, path.tail step, rest⟩, pos.alone, pos.strand, pos.id, pos.counts, pos.currentKey, t, solo,
     control, fun p kept stable => ?_⟩
   exact agree p kept fun u v i first next suffix => stable u v i first next (suffix.tail step)
 

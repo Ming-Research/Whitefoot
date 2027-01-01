@@ -2009,6 +2009,11 @@ theorem StepRecords.retiredKey {P : Type} {a m : Machine P} {s t : StrandId} {k 
   refine ⟨ne, ?_⟩
   simp only [strand?_setStrand_other _ other, StepWalk.strand_retire, child, ite_true]
 
+/-- The issuer cannot be one of the members retired by its own step. -/
+theorem StepRecords.ownKey {P : Type} {a m : Machine P} {s : StrandId} {k : MemberKey}
+    (h : StepRecords a m s) (old : (s, k) ∈ a.members) : (s, k) ∈ m.members :=
+  Classical.byContradiction fun gone => (h.retiredKey old gone).1 rfl
+
 /-- A running member keeps its launch record across every source,
 including a retry by another strand. -/
 theorem StepRecords.activeKey {P : Type} {a m : Machine P} {s t : StrandId}

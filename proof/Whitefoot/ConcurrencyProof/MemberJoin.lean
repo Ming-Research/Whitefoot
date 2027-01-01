@@ -85,7 +85,8 @@ theorem memberJoinFrom_of (launch : MemberJoinLaunch) (available : MemberJoinAva
   refine ⟨t, u, ?_, result.running, ⟨after, first, rest⟩, result.continuation⟩
   refine ⟨joinedBirth paused.birth ready.wait.launch actual,
     appendSolo paused.alone (.step _ _ _ trivial first rest), result.current, result.id,
-    fun o h => (result.counts o).trans (ordered.counts o h), s, present, control, storage ?_⟩
+    fun o h => (result.counts o).trans (ordered.counts o h),
+    by rw [result.members]; exact ready.member, s, present, control, storage ?_⟩
   intro cl hi
   apply result.endpoint cl hi
   rw [ordered.initial cl hi]

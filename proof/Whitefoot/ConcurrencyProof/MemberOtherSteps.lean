@@ -1268,9 +1268,14 @@ theorem memberKept {C P : Type} [Code C P] {c : C} {env : Env} {last m next : Ma
     unfold handlesHeld at counted
     omega
   refine ⟨⟨b, a, past, launch, path.tail h, fresh, member, chosen⟩, pos.alone, kept, pos.id,
-    ?_, t, solo, ⟨frames, done, reach, ?_, head, run, rest⟩, ?_⟩
+    ?_, ?_, t, solo, ⟨frames, done, reach, ?_, head, run, rest⟩, ?_⟩
   · intro o pre
     exact (records.2.2.1 o (fun e => outside (e ▸ pre))).trans (pos.counts o pre)
+  · apply Classical.byContradiction
+    intro gone
+    have absent := (records.retiredKey mem gone).2
+    rw [kept] at absent
+    contradiction
   · exact (filter_kept rel.life inv.dead (inv.owes st (List.mem_of_find?_eq_some current)) held).trans
       pending
   · intro p retained stable

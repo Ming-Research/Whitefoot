@@ -153,7 +153,8 @@ theorem advanced (facts : MemberFacts c env J V den T m)
   obtain ⟨t₀, look₀, _, agree⟩ := pos.control
   obtain rfl := Option.some.inj (look₀.symm.trans look)
   exact ⟨⟨before, s, reached, step, path.tail (s := .strand y) stepM, new, mem, taken⟩,
-    ReplayControl.snoc pos.alone trivial stepN, lookS, ReplaySteps.foundId lookS, counts, t', lookT,
+    ReplayControl.snoc pos.alone trivial stepN, lookS, ReplaySteps.foundId lookS, counts,
+    (frameRecords _ _ c env m u (.strand y) facts.reached stepM).ownKey pos.currentKey, t', lookT,
     control, MemberEdits.agreesAfter (OtherStep.Inv.path facts.reached (OtherStep.Inv.start c)) inv
       (.step _ _ _ (.strand y) stepM (.refl _)) (.step _ _ _ (.strand y) stepN (.refl _)) holding
       edited agree⟩

@@ -719,7 +719,7 @@ theorem memberBirths : MemberBirths := by
     | strand s =>
       refine ⟨absent miss, st, running, ?_⟩
       refine ⟨⟨m, s, facts.reached, e, .refl _, new, mem, taken⟩,
-        .refl _, lookup, id, fun _ _ => rfl, st, lookup, ?_, ?_⟩
+        .refl _, lookup, id, fun _ _ => rfl, mem, st, lookup, ?_, ?_⟩
       · simp [MemberControl, pending, mode, member, dest]
       · exact fun _ _ _ => ⟨rfl, fun _ _ => rfl⟩
     | host t => exact (new (by rw [← host_members e]; exact mem)).elim

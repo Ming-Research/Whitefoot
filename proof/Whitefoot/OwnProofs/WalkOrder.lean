@@ -4,6 +4,7 @@ public import Whitefoot.OwnProofs.Consequences
 public import Whitefoot.OwnProofs.HostCalls
 public import Whitefoot.OwnProofs.RowNext
 public import Whitefoot.Determinism
+public import Whitefoot.ConcurrencyProof.StepWalk
 
 /-!
 # Part L4, block G, part 7. Derived release walks [STOR-3]
@@ -248,8 +249,9 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
          done)
       | (rename_i hw; have eq := write_walks hw; cases h
          simpa only [Machine.setStrand, List.append_nil] using eq)
-      | (rename_i _ hw; have eq := writes_walks hw; cases h
-         simp [Machine.setStrand, Machine.dropActivation, Machine.dropActivations, eq, emit_walks])
+      | (rename_i _ hw
+         have eq := (StepWalk.resume_tables h).2.trans (writes_walks hw)
+         simpa only [Machine.dropActivation, Machine.dropActivations, emit_walks, List.append_nil] using eq)
   case scopeExit =>
     simp only [applyControl] at h
     repeat' split at h

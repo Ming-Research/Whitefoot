@@ -1686,6 +1686,9 @@ structure MemberPosition (c : C) (env : Env) (m : Machine P) (y : StrandId) (k :
   strand : m.strand? y = some st
   id : st.id = y
   counts : ∀ o, y <+: o → m.counts o = n.counts o
+  /-- The birth remains historical after a retry. A simulation position
+  also needs the key in the machine being compared. -/
+  currentKey : (y, k) ∈ m.members
   control : ∃ t, n.strand? y = some t ∧ MemberControl m n st t ∧
     ∀ p, MemberRetained m n t p → OutsidePreserves c env start m y p →
       PlaceAgrees m.store n.store p

@@ -665,6 +665,45 @@ theorem settle_counts {m n : Machine P} {order : List StrandId} {eff es : List E
     · rw [ite_eq_right ready] at ok
       cases ok
 
+/-- Publishing a guard or retiring its private subtree preserves the
+object table and the release walk paired with each object. -/
+theorem finish_tables {m n : Machine P} {order : List StrandId} {eff es : List Effect}
+    {st : Strand P} {g : GuardAttempt P}
+    (ok : finishGuard order eff m st g = .next n es) :
+    n.objects = m.objects ∧ n.walks = m.walks := by
+  have tables (v : Machine P) (ks : List EvKind) :
+      (v.emit st.id ks).objects = v.objects ∧ (v.emit st.id ks).walks = v.walks := by
+    unfold Machine.emit
+    split <;> exact ⟨rfl, rfl⟩
+  unfold finishGuard at ok
+  split at ok
+  · cases ok
+  · rename_i answer reads evaluated
+    let cleared : Machine P := { m with store := m.store.setRoot g.result none }
+    have cut := tables cleared (g.resultEvents reads)
+    simp only [settleGuard] at ok
+    split at ok
+    · cases ok
+      have published := tables (cleared.emit st.id (g.resultEvents reads)) (g.header.effects g.target)
+      exact ⟨published.1.trans cut.1, published.2.trans cut.2⟩
+    · split at ok
+      · cases ok
+        exact cut
+      · cases ok
+
+theorem resume_tables {m n : Machine P} {order : List StrandId} {eff es : List Effect}
+    {st : Strand P} {dests : List Place}
+    (ok : resumeCaller order eff m st dests = .next n es) :
+    n.objects = m.objects ∧ n.walks = m.walks := by
+  unfold resumeCaller at ok
+  split at ok
+  · split at ok
+    · exact finish_tables ok
+    · cases ok
+      exact ⟨rfl, rfl⟩
+  · cases ok
+    exact ⟨rfl, rfl⟩
+
 /-- The caller is the only record installed at the decision. The
 remaining records form a subset with the same successful lookups, even
 on a machine with duplicate ids. No release is added to the caller. -/

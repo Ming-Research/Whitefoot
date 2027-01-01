@@ -339,7 +339,7 @@ structure Near (c : C) (env : Env) (m : Machine P) (y : StrandId) (st : Strand P
   agree : ∀ p, MemberRetained m n t p → OutsidePreserves c env start m y p → PlaceAgrees m.store n.store p
 
 theorem Near.position (near : Near c env m y st start n t) (birth : MemberStart c env m y k start)
-    (look : m.strand? y = some st) (mode : st.mode = .run) (member : st.member = true)
+    (key : (y, k) ∈ m.members) (look : m.strand? y = some st) (mode : st.mode = .run) (member : st.member = true)
     (result : st.resultTo = none) (head : ∀ p ∈ t.pending.head?, p.programPlace n = true) :
     MemberPosition c env m y k st start n where
   birth := birth
@@ -347,6 +347,7 @@ theorem Near.position (near : Near c env m y st start n t) (birth : MemberStart 
   strand := look
   id := ReplaySteps.foundId look
   counts := near.counts
+  currentKey := key
   control := ⟨t, near.look, ⟨near.frames, near.completed, near.reach, near.queue, head, mode, near.run,
     (ReplaySteps.foundId look).trans (ReplaySteps.foundId near.look).symm, member, near.member, result,
     near.result⟩, near.agree⟩
@@ -784,7 +785,8 @@ theorem pendingTransfer {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judge
       (n₁.objects.map Prod.fst) _ n₁ t₁ near₁ active₁ (fun _ ho => ReplayOwed.keyOf ho) (Nat.le_refl _)
     obtain ⟨before, s, reached, first, path, fresh, born, _⟩ := pos.birth
     refine ⟨_, .inl ⟨n₁, n₂, near₂.position
-      ⟨before, s, reached, first, path.tail (s := .strand y) step, fresh, born, taken⟩ look₁ mode isMember
+      ⟨before, s, reached, first, path.tail (s := .strand y) step, fresh, born, taken⟩
+      ((frameRecords _ _ c env m _ (.strand y) facts.reached step).ownKey pos.currentKey) look₁ mode isMember
       result head₂, path₂, ?_⟩⟩
     cases program : Pending.programPlace m x with
     | false =>
