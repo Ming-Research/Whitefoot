@@ -95,6 +95,31 @@ def checkedWrite (c : Started SiteCode) (env : Env) (m pre start : Machine Sourc
       !u.own && u.use.writes && u.place.any fun q =>
         [0, 1].any fun i => reachesWrite c env pre start g y q i a
 
+/-- `checkedWrite` at one entry of the member's listing, its place and the value
+of its offset. -/
+def checkedEntry (c : Started SiteCode) (env : Env) (m pre start : Machine SourcePt)
+    (g : Frame SourcePt) (y : StrandId) (k : MemberKey) (a : Access) (u : FootAccess SitePlace)
+    (q : SitePlace) (i : Nat) : Bool :=
+  a.writes && !a.place.root.immutableB &&
+    (m.members.all fun pair => !(pair.2.origin == k.origin && pair.2.site == k.site) ||
+      !ownRootB pair.1 a.place.root) &&
+    (!u.own && u.use.writes && u.place == some q && reachesWrite c env pre start g y q i a)
+
+theorem write_of_entry {c : Started SiteCode} {env : Env} {m pre start : Machine SourcePt}
+    {g : Frame SourcePt} {y : StrandId} {k : MemberKey} {a : Access} {u : FootAccess SitePlace} {q : SitePlace} {i : Nat}
+    (ok : checkedEntry c env m pre start g y k a u q i = true)
+    (mem : u ∈ ((c.code.launchView g.point).member k.index).accesses) (value : i ∈ [0, 1]) :
+    checkedWrite c env m pre start g y k a = true := by
+  unfold checkedEntry at ok
+  obtain ⟨front, entry⟩ := Bool.and_eq_true_iff.mp ok
+  obtain ⟨entry, hit⟩ := Bool.and_eq_true_iff.mp entry
+  obtain ⟨mode, placed⟩ := Bool.and_eq_true_iff.mp entry
+  unfold checkedWrite
+  refine Bool.and_eq_true_iff.mpr ⟨front, List.any_eq_true.mpr ⟨u, mem, ?_⟩⟩
+  refine Bool.and_eq_true_iff.mpr ⟨mode, ?_⟩
+  rw [eq_of_beq placed]
+  exact List.any_eq_true.mpr ⟨i, value, hit⟩
+
 section
 variable {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   {p j t n : Nat} {y s : StrandId} {k : MemberKey} {g : Frame SourcePt}
@@ -179,6 +204,16 @@ theorem write_of_check (run : RunTo c env ms p)
       refine ⟨⟨?_, rfl⟩, sel, ?_, d, reach, rfl⟩
       · rw [store]; exact held
       · rw [store]; exact h
+
+/-- So the very entry and offset that `nestedInputs` finds give the listing. -/
+theorem listed_of_entry {u : FootAccess SitePlace} {q : SitePlace} {i : Nat} (run : RunTo c env ms p)
+    (L : MemberLaunch c env ms p j st g xs cs next y k)
+    (mem : u ∈ ((c.code.launchView g.point).member k.index).accesses) (value : i ∈ [0, 1])
+    (ok : checkedEntry c env (ms p) (ms j) (ms (j + 1)) g y k a u q i = true) :
+    ListedAt c.code.launchView (launchDenotes (siteReading c env)) (ms p) (ms j) g y k a :=
+  write_of_check run L (write_of_entry ok mem value)
+
+#print axioms listed_of_entry
 
 /-- Inspect every enclosing layer, including the iteration above a
 call. In these programs the callee runs on the call member itself. -/
@@ -434,36 +469,61 @@ def writes (m : Machine SourcePt) (who : StrandId) (root : Root) : Bool :=
     | .access a => a.kind == .write && a.place.root == root
     | _ => false
 
-/-- The same inner call gets the loop index from its starter and the
-array from the enclosing function. Check the physical write against
-the launch view with and without its change of activation. -/
-private def nestedInputs (code : Started SiteCode) (steps : List Turn) (y : StrandId)
-    (k : MemberKey) (a : Access) : Bool := Id.run do
-  let some (turn, g) := starts steps y k | return false
-  let some st := turn.pre.strand? turn.who | return false
-  let .ok _ _ (.overlap entries _ _) :=
-    execRow st.reach (Code.rowAt code g.point g.act) turn.pre.store [] | return false
-  let some (pt, args) := entries[k.index]? | return false
-  let some w := pt.inside | return false
+/-- The inner call gets the loop index from its starter and the array from the
+enclosing function. One entry of its listing, with one value for the offset,
+serves both uses of the write of the array: the launch lists it
+(`checkedEntry`), and the input installed for the array is the operand it is at
+(`InputOperand`). The result names each part that fails. -/
+private def nestedInputs (code : Started SiteCode) (steps : List Turn) (m : Machine SourcePt) (y : StrandId)
+    (k : MemberKey) (a : Access) : List String := Id.run do
+  let env := taking.unordered
+  let some (turn, g) := starts steps y k | return ["launch"]
+  let some st := turn.pre.strand? turn.who | return ["starter"]
+  let .ok _ _ (.overlap members _ _) :=
+    execRow st.reach (Code.rowAt code g.point g.act) turn.pre.store [] | return ["row"]
+  let some (pt, args) := members[k.index]? | return ["member"]
+  let some w := pt.inside | return ["role"]
   let top : ActId := ([], 0)
   let arr := binderName "a" [0]
   let idx := binderName "i" [2, 0]
   let child := (y, 0)
-  let installed := fun name home =>
+  let installed := fun (name : String) (home : ActId) =>
     let slot := Root.binding child ("%arg." ++ name)
     let value := some (Held.ref (Place.binding home name))
     w.outer.lookup name == some home && homeIn g.point.inside g.act name == home &&
     (bindArgs {} child args).root? slot == value && turn.post.store.root? slot == value
-  unless g.act != top && pt.callAct?.isNone && noEntries turn.post.store child &&
-    installed idx g.act && installed arr top &&
-    turn.post.store.root? (.binding child ("%arg." ++ arr)) !=
-      some (Held.ref (Place.binding g.act arr)) do return false
-  return ((code.code.launchView g.point).member k.index).accesses.any fun u =>
-    u.use.writes && !u.own && u.place.any fun q =>
-      q.place.root == .binding arr && [0, 1].any fun i =>
-        reachesWrite code taking.unordered turn.pre turn.post g y q i a &&
-        !(concretize siteCells (fun _ => i) turn.pre.store g.act q.place.duringCall).any
-          fun sel => sel.reach.any fun d => d.covers a.place
+  -- What an entry's place selects for the offset `i`, where `name` is at `home`.
+  let selection := fun (name : String) (home : ActId) (q : SitePlace) (i : Nat) =>
+    let names := swapOwner g.act fun x => if x == name then home else homeIn g.point.inside g.act x
+    (concretize siteCells (fun _ => i) (turn.pre.store.renamed names) g.act q.place.duringCall).map
+      (MemberSelections.renamed names)
+  let covers := fun (sel : Option Sel) => sel.any fun z => (z.accessed a.writes).any (·.covers a.place)
+  let operand := fun (name : String) (home : ActId) (q : SitePlace) (i : Nat) =>
+    installed name home && q.place.root == .binding name && covers (selection name home q i)
+  let listed := fun (u : FootAccess SitePlace) (q : SitePlace) (i : Nat) =>
+    checkedEntry code env m turn.pre turn.post g y k a u q i
+  let entries := ((code.code.launchView g.point).member k.index).accesses
+  let found := entries.zipIdx.flatMap fun (u, e) => match u.place with
+    | none => []
+    | some q => [0, 1].filterMap fun i => if listed u q i then some (e, u, q, i) else none
+  let [(e, u, q, i)] := found | return [s!"{found.length} entries list the write"]
+  let other := 1 - i
+  let rest := entries.eraseIdx e
+  let parts : List (String × Bool) := [
+    ("a launch by the iteration", g.act != top && pt.callAct?.isNone && noEntries turn.post.store child),
+    ("the offset of this iteration", (turn.pre.members.lookup k.origin).any (·.index == i)),
+    ("the operand of the same entry", operand arr top q i),
+    -- The starter for the array's home: no such input, and its store has no such array.
+    ("the starter as home", !installed arr g.act && !covers (selection arr g.act q i)),
+    -- The index's input is installed and the entry selects the element. Only the name differs.
+    ("the index for the array", installed idx g.act && covers (selection idx g.act q i) && !operand idx g.act q i),
+    -- The other offset selects an element, which is not the one written.
+    ("the other element", (selection arr top q other).isSome && !covers (selection arr top q other) &&
+      !operand arr top q other && !listed u q other),
+    -- No other entry serves either use, and one of them has a place.
+    ("another entry", rest.any (·.place.isSome) && rest.all fun v => v.place.all fun p =>
+      [0, 1].all fun n => !listed v p n && !operand arr top p n)]
+  return parts.filterMap fun (what, ok) => if ok then none else some what
 
 /-- With both sites taken, the assignment writes its own copy and
 the inner join writes its starter's copy. The call writes the array.
@@ -490,7 +550,7 @@ def checkLayers (code : Started SiteCode) (steps : List Turn) (m : Machine Sourc
           ownRootB y target == !call &&
           (!call || (writesOf steps arr).any fun (actor, a) =>
             actor == z && checkEvent code taking.unordered steps m actor a true &&
-              nestedInputs code steps actor l a)
+              (nestedInputs code steps m actor l a).isEmpty)
 
 #eval show IO Unit from do
   let errors := wrong mixed
@@ -505,7 +565,10 @@ def checkLayers (code : Started SiteCode) (steps : List Turn) (m : Machine Sourc
       let events := m.trace.toList.filterMap fun e => match e.kind with
         | .access a => if a.writes then some (e.strand, a.place.root) else none
         | _ => none
-      throw <| IO.userError s!"unexpected nested writes {reprStr events} {details c steps m}"
+      let arr := Root.binding ([], 0) (binderName "a" [0])
+      let parts := (writesOf steps arr).map fun (y, a) => (y, ((m.members.lookup y).map fun k =>
+        nestedInputs c steps m y k a))
+      throw <| IO.userError s!"unexpected nested writes {reprStr events} {reprStr parts} {details c steps m}"
 
 /-- The assignment runs first in the last-strand schedule. It writes
 a different binding from the one passed to put. -/
