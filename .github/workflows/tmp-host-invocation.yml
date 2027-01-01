@@ -124,3 +124,27 @@ jobs:
           IN
           cat timers
           tail -n +2 timers | diff -u - <(printf '%s\n' waiting waiting fired '2 unit' fired '1 cancelled')
+          mkdir file-test
+          cd file-test
+          mkdir child
+          timeout 60 "$host" <<'IN' > files
+          begin x x x 1 x61
+          fs.open_directory_write 10 0 x6368696c64 0 5
+          fs.create_new_file 11 11 x6162 0 1
+          fs.append_once 11 x00ff0102 1 4
+          fs.truncate_file 11 2
+          fs.sync_file 11
+          fs.close_write 11
+          fs.rename_file 11 x61 0 1 x62 0 1
+          fs.move_file 11 x62 0 1 0 x63 0 1
+          fs.sync_directory 0
+          fs.open_file 12 0 x63 0 1
+          fs.read_at 12 0 0 4
+          fs.close_read 12
+          fs.remove_file 0 x63 0 1
+          fs.close_directory_write 11
+          end
+          IN
+          cat files
+          tail -n +2 files | diff -u - <(printf '%s\n' directory-write writable 'progress 4' unit unit unit unit unit unit opened 'read 2 xff01' unit unit unit)
+          test ! -e c
