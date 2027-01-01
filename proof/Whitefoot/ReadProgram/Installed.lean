@@ -98,7 +98,7 @@ theorem preparedInstallation (formed : start.Formed)
   · rw [atIssue, atEntry, stepBy_started]
     exact step
   · rw [atIssue, atEntry]
-    exact (began_started (code := code)).mpr began
+    exact (began_started (code := R.startedFor src env start formed prepared)).mpr began
 
 #print axioms began_started
 #print axioms preparedInstallation
