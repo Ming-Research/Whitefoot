@@ -50,7 +50,10 @@ theorem statement_lands (returns : Resumes ctl dests resume) {pi : PosInfo} {rd 
       declaredTail? prm sp src f e' = some dc' → False := by
     intro e' dc' kind sole made
     obtain rfl := rowCall_same one hx (.returned kind sole)
-    exact enters.plain (tail_transfers (declared_tail made).2.2.2)
+    have transfers := tail_transfers (declared_tail made).2.2.2
+    cases returns with
+    | body => exact Enters.plain enters transfers
+    | host => exact (HostRow.calls enters).plain transfers
   rcases stmtEdges_lands named caller ed edge c called with five | ⟨kind, _, _, sole, made⟩ |
     ⟨dc, ⟨e, at_, declared⟩, lands⟩
   · rw [zero] at five
@@ -129,7 +132,8 @@ theorem source_lands (returns : Resumes ctl dests resume) (found : src.fn? pt.fn
     Delivered prm sp src f pt t act dests ctl resume ed c := by
   rcases symEdges_sited stands edge (.inl (by rw [called]; exact Option.some_ne_none _)) with
     tail | ⟨five, _⟩ | ⟨stage, stmt, _, _, rowed, _⟩ | ⟨xs, i, second, stage⟩
-  · exact (own_execRow_finishes r (tail_row tail caller found named stands) ran).elim
+  · have never := own_execRow_finishes r (tail_row tail caller found named stands) ran
+    cases returns <;> exact never.elim
   · unfold sourceRowOf at ran
     obtain ⟨_, _, eq⟩ := InPlaceCalls.sourceRow_joins five ran
     cases returns <;> cases eq

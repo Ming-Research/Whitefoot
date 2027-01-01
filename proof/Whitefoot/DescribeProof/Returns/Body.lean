@@ -406,14 +406,15 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
       (c := .call entry passed dests resume) (st := st) (before := before) (info := info)
       (inputs := inputs) (a1 := a1) (values := args) (by rw [actual.point]; exact passedTo) (by rw [actual.point]; exact gives)
       (ClauseReads.ready_of_running actual.running) actual.running.2.2.1 actual.fresh
-      (by rw [actual.point]; exact library) ret actual.act (outside op hop)
+      (by rw [actual.point]; exact library) ret ((lastAct op hop).trans firstAct.symm)
+      (outside op hop)
     obtain ⟨matched, executed⟩ := supplied_table h ret actual inst
     rw [actual.point] at signed
     have readyAt := ClauseReads.ready_of_running actual.running
     obtain ⟨arrives, fresh⟩ := EntryRows.fresh_arrival h free firstSo.execution readyAt actual.fresh
     have members := (at_entry (info := info) (passed := passed) k.act).2
     obtain ⟨arrivedAt, held⟩ := EntryRows.passed_arrived (h.lands free firstSo.execution)
-      firstSo.execution actual.bound passedTo gives readyAt arrives fresh signed hu cu (values u hu cu) members
+      firstSo.execution actual.bound.received passedTo gives readyAt arrives fresh signed hu cu (values u hu cu) members
     have same := table_entry_stores (s := a1.store) firstSo.execution arrives fresh signed.entered (values u hu cu) arrivedAt held
     rw [← actual.stored] at executed
     have ran : rowExecuted (R.setting src) info.callee (parameters k.act info passed)

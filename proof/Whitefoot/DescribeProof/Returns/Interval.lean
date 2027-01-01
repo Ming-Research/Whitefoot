@@ -310,7 +310,7 @@ theorem returned_edits_at {m made : Machine SourcePt} {prior earlier : List (Mac
     {st : State (R.setting src)} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry passed dests resume))
@@ -325,15 +325,15 @@ theorem returned_edits_at {m made : Machine SourcePt} {prior earlier : List (Mac
     ∃ n later under, prior = n :: later ∧ atEnd.strand? s = some under ∧
       ((∃ fn i, (w.realization src).site k.point = some (fn, i)) →
         SourceInterval w src env start received ms prior.length earlier.length later.length s under k
-          info.callee store passed ∧
+          (g.origin, (made.counts g.origin).acts) info.callee store passed ∧
         KeptOutside (KeptRoot s under.holding k.act)
           (fun d => (StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
-            (ms (earlier.length + 1)) k.act d ∧
+            (ms (earlier.length + 1)) (g.origin, (made.counts g.origin).acts) d ∧
             ParentsThere (ms (earlier.length + 1)).store d) ∧
             KeptRoot s under.holding k.act d.root ∧ ∀ x, d.root ≠ .constant x)
           (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store) := by
   obtain ⟨n, later, under, k', rs', end', past, found, running, edits⟩ :=
-    returned_edits h covered free so ready arrives row at_ given
+    returned_edits h free so ready arrives row at_ given
   obtain ⟨rfl, rfl, rfl⟩ := ending_unique h free so row ends found
   exact ⟨n, later, under, past, running, edits⟩
 

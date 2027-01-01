@@ -245,7 +245,7 @@ theorem continuing_operation {w : Witness R} {permits : HostPermits} {env : Env}
   obtain ⟨_, _, at_, given⟩ := take q before info after into evaluates
   have noEnd := ListCalls.not_ended pr free so.execution ready arrives row
   obtain ⟨_, _, _, op, _, _, _, _, _, _, held, post⟩ :=
-    returned landed covered so row noCall noJoin noHost noEnd at_ given
+    returned landed covered so ready arrives row noCall noJoin noHost noEnd at_ given
   apply operation_read h op
   obtain ⟨d, decl, _, _, ty⟩ := (continuation_given pr.accepts pr.reads into five).1.contract
   obtain ⟨value, isValue, typed⟩ := post.typed.2.2
@@ -362,8 +362,8 @@ theorem direct_ends (h : Here R src m prior s f strand fn s0 st inputs)
   · refine ⟨strand, store, events, h.ready, h.at_, row, rfl, inputs, e.callPoint, e.acts, c.info,
       st, a1, args, targs, own, r, h.walked.traced, into, h.state, taken, op, op.first h.at_ row, ?_,
       c.after, state, step, atCall, suffix⟩
-    refine .mk _ _ _ [] _ _ _ _ _ _ _ _ _ params result into h.state taken returned
-      given.typed given.posts given.invariants ?_
+    refine .mk _ _ _ [] _ _ _ _ _ _ _ _ _ params result a2.history into h.state taken returned
+      given.typed given.posts given.invariants ?_ fun _ _ => rfl
     rw [held]
     exact .nil _ _ _
   · intro final atExit v holds covers

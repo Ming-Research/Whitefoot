@@ -509,7 +509,7 @@ theorem second_slots (names : SourceNames.Fns (R.source src)) (reads : R.Reads s
     (act : ActId) :
     hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) pt act) pt act = [] := by
   have eleven : pt.phase = 11 := second
-  refine SitePlaces.no_slots_kept (.inr (.inr (.inr eleven))) (row_begins reads plain (by omega) (by unfold runLeavePhase; omega) (by unfold loopLaunchPhase; omega)
+  refine SitePlaces.no_slots_kept (.inr (.inr (.inr (.inl eleven)))) (row_begins reads plain (by omega) (by unfold runLeavePhase; omega) (by unfold loopLaunchPhase; omega)
     (second_begins names plain (fun g pi found info => .inl ⟨second, pm, ?_⟩) act))
   obtain rfl : fn = g := Option.some.inj (fn_.symm.trans found)
   obtain ⟨pi', info', stmt, scope, _⟩ := position_info stands

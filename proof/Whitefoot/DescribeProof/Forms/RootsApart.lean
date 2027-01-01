@@ -109,7 +109,7 @@ theorem declared_entry_apart {σ : StateSetting} {src : Source} {prm : RowParams
     off (c := '@') (by decide) (by decide +kernel) (by
       rw [e, binder_chars]
       exact List.mem_append_right _ List.mem_cons_self)
-  rcases known with ⟨n, q, eq⟩ | bind | ⟨z, eq⟩ | ⟨w, _, q, eq⟩
+  rcases known with ⟨n, q, eq⟩ | bind | ⟨z, _, eq⟩ | ⟨w, _, q, eq⟩
   · exact keyed _ _ eq
   · rcases binding_root reads hf bind with own | ⟨x, q, eq, _⟩
     · intro e

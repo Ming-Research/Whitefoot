@@ -23,6 +23,21 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
   {st0 : State (R.setting src)} {inputs : SValuation → Prop} {move : PartMove}
 
+/-- An edge that lands where such a statement goes on goes to no transfer. -/
+theorem landed_unjoined {σ : StateSetting} {pt : SourcePt} {e : SymEdge σ} (landed : TakeLanded fn pt e) :
+    e.dst.phase ≠ 16 := by
+  obtain ⟨_, _, lands⟩ := landed
+  unfold TakeLands at lands
+  rcases lands with came | ⟨_, at_⟩ | ⟨_, at_, _⟩ | ⟨_, at_, _⟩
+  · rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only at h <;> omega
+  · dsimp only at at_
+    unfold leavePhase at at_
+    omega
+  · dsimp only at at_
+    omega
+  · dsimp only at at_
+    omega
+
 theorem Here.second_noncall (h : Here R src m prior s f strand fn s0 st0 inputs)
     (premises : DescribePremises w permits src env start received)
     (expressions : ExpressionsTake R src env start m prior) (writes : WritesTake R src env start m prior)
@@ -66,7 +81,7 @@ theorem Here.second_noncall (h : Here R src m prior s f strand fn s0 st0 inputs)
   have actual : TakeLanded fn f.point e := ⟨landed.1.trans h.named.symm, landed.2⟩
   have empty := taking_slots premises.contexts.names.source premises.reads h.mem h.fn_ h.stands
     (fun is => ret ((Formed.partMove_prod moves).trans is)) (by rw [rowStmt_some moves]; exact passed) actual f.act
-  refine .inl (went_held h premises ?_ image bound (fun x mem => held_plain numbered mem) (spent t events c ok))
+  refine .inl (went_held h premises ?_ (fun e mem call => image e mem call (landed_unjoined (lands e mem call))) bound (fun x mem => held_plain numbered mem) (spent t events c ok))
   refine ⟨e, mem, call, exit, opens, landed.2.1, made, own, extra, roots, aside, a, out, going, ?_⟩
   intro v holds covers
   rw [h.own, empty]

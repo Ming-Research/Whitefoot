@@ -791,12 +791,18 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
     split
     · split
       · split
-        · exact hCallQuiet _ _ _ _ qAgain off_nil
-        · exact hReturningCall out _ _ _ off_nil
-      · exact hObject _ _ _ _ _ False qAgain off_nil False.elim
-      · split
-        · next made => exact hReturning out _ _ (off_rootless (expr_rootless made))
         · exact kept_nil
+        · split
+          · exact hQuiet _ _ _ _ (goPlain (.inl is) o 16 (by decide) (by decide)) off_nil
+          · exact hReturningCall out _ _ _ off_nil
+      · split
+        · split
+          · exact hCallQuiet _ _ _ _ qAgain off_nil
+          · exact hReturningCall out _ _ _ off_nil
+        · exact hObject _ _ _ _ _ False qAgain off_nil False.elim
+        · split
+          · next made => exact hReturning out _ _ (off_rootless (expr_rootless made))
+          · exact kept_nil
     · split
       · next made =>
         dsimp only
@@ -805,6 +811,15 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
       · exact kept_nil
   · exact hReturning (outKind (.inl (RootTypes.kind_plain dispatched (by decide) (by decide)))
       (.inl (opened 1 at_ (by decide)))) _ _ off_nil
+  -- A transfer that waited for a join.
+  · have is := RootTypes.kind_plain dispatched (by decide) (by decide)
+    split
+    · split
+      · split
+        · exact hReturningCall (outKind (.inl is) (.inl (opened 16 at_ (by decide)))) _ _ _ (off_transfer reads hf real pt.pos)
+        · exact kept_nil
+      · exact kept_nil
+    · exact kept_nil
   · exact hReturning (outKind (.inl (RootTypes.kind_plain dispatched (by decide) (by decide)))
       (.inl (opened 17 at_ (by decide)))) _ _ (off_pairs fun _ _ => nofun)
   -- A conditional.
@@ -1068,8 +1083,11 @@ theorem symEdges_kept : Kept (deferredTuple prm sp src f) f z (symEdgesOf prm sp
             · next call =>
               intro due
               obtain ⟨no, noCall, from_⟩ := carries due
-              refine ⟨fun mem => (List.mem_append.1 mem).elim no fun mem => leaves _ mem rfl, noCall,
+              refine ⟨fun mem => (List.mem_append.1 mem).elim no fun mem => ?_, noCall,
                 from_.imp back (Or.imp Binds.left id)⟩
+              split at mem
+              · cases mem
+              · exact leaves _ mem rfl
           · rw [RootTypes.rowStmt_some moves] at kept
             exact kept _ _
 

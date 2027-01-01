@@ -640,6 +640,8 @@ theorem single_edge (phase : pt.phase = 0) (kind : stmt.prod = "return_stmt")
   obtain ⟨name, pos, ph, caller⟩ := pt
   obtain rfl : ph = 0 := phase
   have test : testKind? stmt = none := by simp [testKind?, valueForm?, kind]
+  have transfer : declaredTail? prm sp src fn expr = none :=
+    no_transfer (name := fn.name) fun plain => by cases decl.symm.trans plain.2
   dsimp only
   cases via : leavesVia prm fn stmt ⟨name, pos, 0, caller⟩ (takenAt prm src fn.name fn.body stmt pos 0) with
   | none =>
@@ -647,13 +649,13 @@ theorem single_edge (phase : pt.phase = 0) (kind : stmt.prod = "return_stmt")
     refine ⟨e, mem, ?_⟩
     cases built : callInfoOf rd fuel dc (fun tag => s!"{pos}.{0} {tag}") s!"{pos}.0 {"result"}" s!"{pos}.0 {"call"}" with
     | none =>
-      simp only [stmtEdges, early0, test, Option.getD_none, kind, one, decl, inside, via,
-        Bool.false_eq_true, ↓reduceIte, Option.toList_none, List.map_nil, List.isEmpty_nil, built] at mem
+      simp only [stmtEdges, early0, test, Option.getD_none, kind, one, transfer, decl, inside, via,
+        Bool.false_or, Bool.false_eq_true, ↓reduceIte, Option.toList_none, List.map_nil, List.isEmpty_nil, built] at mem
       cases mem
     | some pair =>
       obtain ⟨acts, info⟩ := pair
-      simp only [stmtEdges, early0, test, Option.getD_none, kind, one, decl, inside, via,
-        Bool.false_eq_true, ↓reduceIte, Option.toList_none, List.map_nil, List.isEmpty_nil, built] at mem
+      simp only [stmtEdges, early0, test, Option.getD_none, kind, one, transfer, decl, inside, via,
+        Bool.false_or, Bool.false_eq_true, ↓reduceIte, Option.toList_none, List.map_nil, List.isEmpty_nil, built] at mem
       have result := (RootTypes.info_result built).1
       have same := List.mem_singleton.1 mem
       subst e
@@ -663,14 +665,14 @@ theorem single_edge (phase : pt.phase = 0) (kind : stmt.prod = "return_stmt")
     | none =>
       apply False.elim
       apply nonempty
-      simp only [stmtEdges, early0, test, Option.getD_none, kind, one, decl, inside, via,
-        Bool.false_eq_true, ↓reduceIte, Option.toList_some, List.map_cons, List.map_nil,
+      simp only [stmtEdges, early0, test, Option.getD_none, kind, one, transfer, decl, inside, via,
+        Bool.false_or, Bool.false_eq_true, ↓reduceIte, Option.toList_some, List.map_cons, List.map_nil,
         List.isEmpty_cons, List.flatMap_cons, List.flatMap_nil, built, List.append_nil]
     | some pair =>
       obtain ⟨acts, info⟩ := pair
       refine ⟨acts, info, (RootTypes.info_result built).1, (RootTypes.info_result built).2, ?_⟩
-      simp only [stmtEdges, early0, test, Option.getD_none, kind, one, decl, inside, via,
-        Bool.false_eq_true, ↓reduceIte, Option.toList_some, List.map_cons, List.map_nil,
+      simp only [stmtEdges, early0, test, Option.getD_none, kind, one, transfer, decl, inside, via,
+        Bool.false_or, Bool.false_eq_true, ↓reduceIte, Option.toList_some, List.map_cons, List.map_nil,
         List.isEmpty_cons, List.flatMap_cons, List.flatMap_nil, built, List.append_nil, List.nil_append]
       <;> rfl
 

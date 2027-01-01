@@ -159,7 +159,7 @@ open CarriedOwed RelSubst StateProof ExitProof
 
 /-! ## The two theorems -/
 
-theorem any_some {A : Type} {p : A → Bool} : ∀ {o : Option A}, o.any p = true → ∃ a, p a = true
+theorem any_holds {A : Type} {p : A → Bool} : ∀ {o : Option A}, o.any p = true → ∃ a, p a = true
   | some a, h => ⟨a, h⟩
   | none, h => by simp at h
 
@@ -177,7 +177,7 @@ theorem callDerivedGivesInvariants : CallDerivedGivesInvariants := by
   simp only [bne_self_eq_false, Bool.false_or, List.any_eq_true] at hc
   obtain ⟨⟨y, ty', r⟩, -, hc⟩ := hc
   simp only [Bool.and_eq_true] at hc
-  obtain ⟨bt, hform⟩ := any_some hc.2
+  obtain ⟨bt, hform⟩ := any_holds hc.2
   have hformed : statedFailure σ.toRelSetting
       { ({ sig.ctx with params := sig.params.map fun (x, ty, _) => (x, ty) } : PlaceCtx σ.toRelSetting) with
         binder := some ((σ.carriedClause c).1, bt) } .typeInvariant (σ.carriedClause c).2 = none :=

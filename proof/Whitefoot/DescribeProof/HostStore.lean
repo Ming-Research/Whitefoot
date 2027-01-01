@@ -91,7 +91,7 @@ theorem taken_after_writes (h : DescribePremises w permits src env start receive
   have member : ∀ z ∈ ws, z.2 ∈ writes := by
     rw [← ordered]
     exact fun _ hz => List.mem_map_of_mem hz
-  refine ⟨⟨rfl, rfl, rfl, ?_⟩, ended, ?_, ?_, fun z hz => readback _ (member z hz)⟩
+  refine ⟨⟨⟨rfl, rfl, rfl, ?_⟩, ?_, ?_, fun z hz => readback _ (member z hz)⟩, ended⟩
   · intro x ty k _
     exact (outside ⟨.constant x, []⟩ fun p hp =>
       ov_overlaps_of_root (targets_mutable h free reach row p hp x)).symm

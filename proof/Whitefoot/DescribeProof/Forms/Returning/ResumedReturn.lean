@@ -83,6 +83,12 @@ theorem return_origin {σ : StateSetting} {prm : RowParams} {sp : SourceStatePar
   simp only [zero, Formed.early0, test, Option.getD_none, kind, ↓reduceIte]
   split
   · next expr single =>
+    split
+    · split
+      · exact to_nil
+      · split
+        · exact hEdge _ _ _ _ _ (off_phase (show (16 : Nat) ≠ 1 by decide))
+        · exact hReturningCall _ _ _
     cases declared : declaredCall? prm sp src f.name expr with
     | some dc =>
       dsimp only

@@ -263,7 +263,7 @@ theorem entryClause_over {sig : EntrySig σ} (formed : sig.formed = true) :
     have hx : y ∈ sig.contract.params := by
       rw [← hnames]
       exact List.mem_map.2 ⟨(y, ty, r), hy, rfl⟩
-    obtain ⟨bt, hform⟩ := any_some hform
+    obtain ⟨bt, hform⟩ := any_holds hform
     have hformed : statedFailure σ.toRelSetting
         { ({ sig.ctx with params := sig.params.map fun (x, ty, _) => (x, ty) } : PlaceCtx σ.toRelSetting) with
           binder := some ((σ.carriedClause c).1, bt) } .typeInvariant (σ.carriedClause c).2 = none :=

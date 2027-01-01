@@ -40,7 +40,7 @@ theorem waiting_slot (begun : CallWrites.Begun w m before args) (waiting : calle
   rw [stack] at order
   have older := (List.pairwise_cons.mp (List.pairwise_append.mp order).2.1).1 caller waiting
   rw [act] at older
-  refine ⟨older, ?_⟩
+  refine ⟨⟨older.1, by rw [begun.first]; exact older.2⟩, ?_⟩
   intro a x eq
   have same : caller.act = a := (Root.binding.inj eq).1
   rw [← same]
@@ -60,7 +60,7 @@ theorem earlier_through_body (begun : CallWrites.Begun w m before args) (checked
     Earlier caller.act i before (n.afterRow w.call.strand store evs).store := by
   have path := Realized.run_passesAbove.mpr path
   obtain ⟨k, le, last⟩ := begun.under.along begun.reached.2.2.1 path reach
-  obtain ⟨act, level, _⟩ := Returns.waiting_top last reach run ⟨caller, callers, frames, waits⟩
+  obtain ⟨act, level, _⟩ := DescribeProof.Returns.waiting_top last reach run ⟨caller, callers, frames, waits⟩
   have waiting : caller ∈ w.below := by
     have below : caller :: callers = w.below := (List.cons.inj (frames.symm.trans level)).2
     rw [← below]
@@ -70,7 +70,7 @@ theorem earlier_through_body (begun : CallWrites.Begun w m before args) (checked
   have other : ∀ x, (listSlot caller.act j).root ≠ .binding w.call.act x := by
     intro x eq
     rw [eq] at old
-    exact Nat.lt_irrefl _ old.2
+    exact Ongoing.young (Nat.le_refl _) old
   have edits := (begun.under.moves begun.reached.2.2.1 path reach (fun _ => run.2.1) old standing).2.1
   have final := (last.last reach history (Realized.run_running.mpr run) ran rfl act old).1
   rw [Machine.afterRow_store]

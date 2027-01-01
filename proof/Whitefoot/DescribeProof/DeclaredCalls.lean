@@ -155,6 +155,31 @@ theorem CallEdges.declared_tail_ends {fn : SourceFn} {dc : DeclaredCall σ}
   split at made <;> cases made
   rfl
 
+/-- A self-tail transfer is no call that returns to the caller's row. -/
+theorem tail_plain {fn : SourceFn} {as : List Tree} (self : tailArgs prm src fn e = some as) (name : String) :
+    callOf prm src e = none ∧ declaredCall? prm sp src name e = none := by
+  unfold tailArgs at self
+  split at self
+  · rename_i ck kids
+    split at self
+    · rename_i marked
+      split at self
+      · rename_i n resolved
+        have uncalled : callOf prm src e = none := by simp [callOf, kids, marked]
+        have unnamed : instanceOf? prm src name none e = none := by simp [instanceOf?, kids, resolved]
+        exact ⟨uncalled, by simp [declaredCall?, uncalled, unnamed, kids, marked]⟩
+      · cases self
+    · cases self
+  · cases self
+
+/-- A call that returns to the caller's row is no self-tail transfer. -/
+theorem no_transfer {fn : SourceFn} {name : String}
+    (calls : ¬ (callOf prm src e = none ∧ declaredCall? prm sp src name e = none)) :
+    declaredTail? prm sp src fn e = none := by
+  cases self : tailArgs prm src fn e with
+  | none => simp [declaredTail?, self]
+  | some as => exact (calls (tail_plain self name)).elim
+
 /-- A call an expression makes of a function of the source is of its body. -/
 theorem declared_body {g : SourceFn} {as : List (String × Tree)} {dc : DeclaredCall σ}
     (called : callOf prm src e = some (g, as)) (h : declaredCall? prm sp src caller e = some dc) :

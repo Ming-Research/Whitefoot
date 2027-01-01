@@ -159,6 +159,7 @@ theorem Here.spent_return (h : Here R src m prior s f strand fn s0 st0 inputs)
     (none_ : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
     (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move) (second : f.point.phase = afterPartMove)
     (kind : s0.stmt.prod = "return_stmt") {e : Tree} (one : move.stmt.kids.filter (·.prod == "expr") = [e])
+    (tail : tailArgs (R.params src) (R.source src) fn e = none)
     (call : callOf (R.params src) (R.source src) e = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none)
     (object : objectOf (R.params src) (R.source src) e = none) (jumps : PlainJump R src m f strand) :
@@ -181,10 +182,7 @@ theorem Here.spent_return (h : Here R src m prior s f strand fn s0 st0 inputs)
     exact .returns ks restored.symm
   cases gives : exprActs (R.params src) (R.stateParams src) (R.source src) (secondReads R src fn f.point move)
       (R.setting src).truth fuel s!"{f.point.pos}.{0} {"value"}" e with
-  | none =>
-    have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, ret]
-    refine absurd ?_ row.some_
-    simp only [stmtEdges, early0, test, ret, only, declared, object, gives, Option.getD_none, ↓reduceIte]
+  | none => exact absurd (one_none ret only tail declared object gives) row.some_
   | some found =>
     refine h.spent_value premises free reach moves kids (by simp [rowExprs, prod, one]) gives
       (k := fun h =>

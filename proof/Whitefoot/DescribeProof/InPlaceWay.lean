@@ -164,7 +164,7 @@ theorem operation_goes_on (h : DescribePremises w permits src env start received
   have landed := h.lands free so.execution
   have noEnd := ListCalls.not_ended h free so.execution ready arrives row
   obtain ⟨refs, own, r, targs, here, _, edge, a2, params, result, eq, kept, held, post⟩ :=
-    returned_with_edge landed covered so row noCall noJoin noHost noEnd at_ given
+    returned_with_edge landed covered so ready arrives row noCall noJoin noHost noEnd at_ given
   subst a2
   have five := (row_at_call landed covered so row noJoin ⟨_, _, _, _, at_.into⟩).1
   have acts := (continuation_given h.accepts h.reads at_.into five).1.evaluated.1

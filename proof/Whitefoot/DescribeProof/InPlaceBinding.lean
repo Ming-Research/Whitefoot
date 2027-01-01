@@ -212,7 +212,7 @@ theorem continuing_cases {w : Witness R} {permits : HostPermits} {env : Env}
          (stmt.prod = "let_stmt" → formOf stmt = none)) := by
   obtain ⟨q, before, info, after, into⟩ := passes
   have pass : PassesCall (R.symbolic src) (SPt.of g.point) := ⟨q, before, info, after, into⟩
-  rcases CallPoints.call_at h.reads here.caller into with five | listed | opening
+  rcases CallPoints.call_at h.reads here.caller into with five | listed | transfer | opening
   · have no := (row_in_place (h.lands free so.execution) covered so ready arrives row noJoin pass).1
     rw [SPt.of_plain here.caller] at no
     exact (no five).elim
@@ -222,6 +222,22 @@ theorem continuing_cases {w : Witness R} {permits : HostPermits} {env : Env}
     cases here.stands.symm.trans at_
     exact .inl (stage_returns h covered formed free known parts expressions so reads ready arrives row
       noCall noJoin noHost here pass others stage)
+  · -- The expression of a transfer is no operation, which this row ran.
+    obtain ⟨other, tree, _, _, _, e', _, call⟩ := transfer
+    have eq := Option.some.inj (call.found.symm.trans here.fn_)
+    subst other
+    obtain ⟨_, _, read⟩ : ∃ names n, statementRead (R.params src) (R.source src) fn g.point = some (tree, names, n) := by
+      rcases call.phase with ⟨at_, _⟩ | ⟨_, _, _, _, _, read⟩
+      · obtain ⟨_, _, _, read, _⟩ := at_.row
+        exact ⟨_, _, read⟩
+      · exact ⟨_, _, read⟩
+    obtain ⟨tree', _, _, e, _, _, _, _, _, actual, first, decl, _⟩ :=
+      continuing_operation h covered formed free expressions so ready arrives row noCall noJoin noHost here pass
+    have same : tree' = tree := congrArg Prod.fst (Option.some.inj (actual.symm.trans read))
+    subst tree'
+    obtain rfl : e' = e := by simpa [rowExprs, call.kind, call.sole] using first
+    have plain := (tail_plain (sp := R.stateParams src) (CallEdges.declared_tail call.made).2.2.2 fn.name).2
+    cases decl.symm.trans plain
   obtain ⟨other, stmt, rd, fuel, written, point, x, _, called, _⟩ := opening
   have eq := Option.some.inj (point.found.symm.trans here.fn_)
   subst other

@@ -561,7 +561,7 @@ theorem returnTo_sound {s : Store} {w : Owned} (at_ : Stands c derive body.row i
           have call := returnedB_sound constants writes back
           have given := argsB_sound passed
           have symbolic := SymReturn.mk (c := c) (derives := derive) q z.point before after info st z.arrival a1
-            { a1 with store := left } b prior args out _ _ into atP taken (fun u hu cover =>
+            { a1 with store := left } b prior args out _ _ a1.history into atP taken (fun u hu cover =>
               have alike := arg.alike wfMid hu cover
               ⟨alike.returned call, alike.arguments given⟩) ⟨rfl, rfl, w, rfl, typed⟩
             (by
@@ -571,7 +571,7 @@ theorem returnTo_sound {s : Store} {w : Owned} (at_ : Stands c derive body.row i
             (by
               intro e mem
               rw [List.isEmpty_iff.1 carried] at mem
-              cases mem) last
+              cases mem) last (fun _ _ => rfl)
           have none_ : ∀ x, (st.applyAll before).formal? x = none := fun x => by
             cases found : (st.applyAll before).formal? x with
             | none => rfl
@@ -589,7 +589,7 @@ theorem returnTo_sound {s : Store} {w : Owned} (at_ : Stands c derive body.row i
             (fun before' info' after' into' => by
               rw [into] at into'
               cases into'
-              refine ⟨support, fun u _ _ _ _ _ => ⟨no_formal_cuts none_, quiet_support apartCont ?_ quiet⟩⟩
+              refine ⟨support, fun u _ _ _ _ _ _ => ⟨no_formal_cuts none_, quiet_support apartCont ?_ quiet⟩⟩
               show rowsApartHeld a1.entry body id = true
               rw [show a1.entry = z.arrival.entry from same.1]
               exact actsFrom_rows run)

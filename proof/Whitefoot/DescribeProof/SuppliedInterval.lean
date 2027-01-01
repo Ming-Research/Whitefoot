@@ -71,8 +71,8 @@ theorem supplied_return {R : Reader} {w : Witness R} {permits : HostPermits} {sr
     (f := k) (by rw [frames]; exact List.mem_cons_self) last
   obtain ⟨_, points⟩ := kept next (made :: earlier) sub
   obtain ⟨_, _, startFound, _, _, _, _, stack⟩ := id ready
-  have entry := points _ (List.mem_of_find?_eq_some startFound) f (by rw [stack]; exact List.mem_cons_self)
-    same.symm ⟨_, runs.entry⟩
+  have entry := (points _ (List.mem_of_find?_eq_some startFound) f (by rw [stack]; exact List.mem_cons_self)
+    same.symm).2 ⟨_, runs.entry⟩
   have named := Option.some.inj (entry.symm.trans runs.first)
   rw [named] at marked
   exact ⟨sig, ty, written, signed, supplied_from_entry runs ex sub running same marked,

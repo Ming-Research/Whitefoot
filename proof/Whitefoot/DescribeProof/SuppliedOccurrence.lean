@@ -189,8 +189,16 @@ theorem Incoming.apart (a : Incoming w src env start received m made earlier s f
   obtain ⟨params, ordered, mem⟩ : ∃ params, ReturnArgs (R.setting src) (a.st.applyAll a.before) a.info v params ∧
       ∀ e ∈ params, (e.name, e.held) ∈ a.args := by
     have taken := row.taken.2.2.2.2.2
-    rcases row.enters with ⟨_, _, eq⟩ | ⟨_, _, _, eq⟩ <;> rw [eq] at taken <;> exact taken v hv cov
-  obtain ⟨_, whole⟩ := reference_operands accepts reads row a.caller hv cov ordered (by rwa [order])
+    rcases row.enters with ⟨_, _, eq⟩ | ⟨_, _, _, eq⟩ | ⟨_, eq⟩ <;> rw [eq] at taken <;> exact taken v hv cov
+  have keeps : ∀ rel, a.c ≠ .tail f.point a.args rel := by
+    intro rel eq
+    have kind := a.kind
+    split at kind
+    · obtain ⟨_, _, _, _, is⟩ := kind
+      cases is.symm.trans eq
+    · obtain ⟨_, _, _, is⟩ := kind
+      cases is.symm.trans eq
+  obtain ⟨_, whole⟩ := reference_operands accepts reads row keeps a.caller hv cov ordered (by rwa [order])
   have signed : R.SignatureOf src f.point a.info.callee sig := by
     rw [a.named]
     obtain ⟨ty, written, decl⟩ := a.declaration

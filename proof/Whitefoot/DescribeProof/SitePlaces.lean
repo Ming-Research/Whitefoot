@@ -281,7 +281,7 @@ end Reading
 /-- At these phases only the first read or move can ask for a slot,
 and that slot holds the whole result of the preceding call. -/
 private theorem slots_kept {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
-    {pt : SourcePt} {act : ActId} (early : pt.phase < 4 ∨ 5 ≤ pt.phase ∧ pt.phase ≤ 7 ∨ pt.phase = 11) :
+    {pt : SourcePt} {act : ActId} (early : pt.phase < 4 ∨ 5 ≤ pt.phase ∧ pt.phase ≤ 7 ∨ pt.phase = 11 ∨ pt.phase = 16) :
     hiddenSlots prm sp source c row pt act =
       (match row with
       | .read p _ => if p = Place.binding act (hiddenName "result" pt.pos) then
@@ -325,7 +325,7 @@ open FirstReads in
 result, lists no slot of an earlier row where it does not begin by taking
 that result. -/
 theorem no_slots_kept {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
-    {pt : SourcePt} {act : ActId} (early : pt.phase < 4 ∨ pt.phase = 5 ∨ pt.phase = 7 ∨ pt.phase = 11)
+    {pt : SourcePt} {act : ActId} (early : pt.phase < 4 ∨ pt.phase = 5 ∨ pt.phase = 7 ∨ pt.phase = 11 ∨ pt.phase = 16)
     (begins : Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) row) :
     hiddenSlots prm sp source c row pt act = [] := by
   rw [slots_kept (by omega)]

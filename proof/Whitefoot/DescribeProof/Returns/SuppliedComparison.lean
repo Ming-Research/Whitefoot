@@ -87,7 +87,7 @@ theorem supplied_comparison (h : DescribePremises w permits src env start receiv
   obtain ⟨arrives, first⟩ := fresh_arrival h free ex ready fresh
   obtain ⟨v, hv, cov⟩ := someValue
   have args := return_args f.act bound.distinct (passed.arguments hv cov)
-  obtain ⟨arrived, kept⟩ := passed_arrived (h.lands free ex) ex bound passed gives ready arrives first signed
+  obtain ⟨arrived, kept⟩ := passed_arrived (h.lands free ex) ex bound.received passed gives ready arrives first signed
     hv cov args (at_entry (info := b.info) (passed := b.passed) f.act).2
   have checked := compared_at_entry signed.entered args arrived
     (apart (by simp) b.s f ready arrives first sig (by rw [point]; exact signed.signature.entersWith))

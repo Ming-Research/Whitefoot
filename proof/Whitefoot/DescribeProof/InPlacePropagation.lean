@@ -226,7 +226,7 @@ theorem propagation_edges (phase : pt.phase = 0) (kind : s.prod = "let_stmt") (f
     cases via : leavesVia prm fn s ⟨name, pos, 0, caller⟩ (takenAt prm src fn.name fn.body s pos 0) <;>
       simp only [stmtEdges, early0, test, kind, form, passed, decl, inside, built, via,
         Option.getD_none, Option.any_none, Option.toList_none, Option.toList_some, List.map_cons, List.map_nil,
-        List.isEmpty_cons, List.isEmpty_nil, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+        List.isEmpty_cons, List.isEmpty_nil, List.flatMap_cons, List.flatMap_nil, List.append_nil, ite_self,
         Bool.false_eq_true, ↓reduceIte]
   | some pair =>
     obtain ⟨acts, info⟩ := pair

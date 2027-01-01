@@ -582,6 +582,10 @@ private theorem begins_tail (hs : ScopeAt N act scope) {info : PosLookup} {pt : 
     {as : List Tree} : Begins N (tailRow mk prm src info pt act scope fuel f as) :=
   begins_atoms hs fun _ => begins_passed fun _ => begins_finish _
 
+/-- The row of a self-tail transfer begins at a binding its names give. -/
+theorem transfer_begins (hs : ScopeAt N act scope) {info : PosLookup} {pt : SourcePt} {f : SourceFn}
+    {as : List Tree} : Begins N (tailRow mk prm src info pt act scope fuel f as) := begins_tail hs
+
 private theorem begins_apply {op : ObjectOp} {h : Held} (at_ : At N h) {dest : Place} {next : P} :
     Begins N (op.apply h dest next) := by
   unfold ObjectOp.apply

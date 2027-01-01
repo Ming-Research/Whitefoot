@@ -206,6 +206,7 @@ theorem Here.second_outcome (h : Here R src m prior s f strand fn s0 st0 inputs)
         simp [kind0, prop, binds0])
   obtain ⟨ty, type, _⟩ := Option.bind_eq_some_iff.1 typed
   refine h.second_step premises free ex others expressions writes none_ moves second (.inr ⟨kind0, has⟩)
+    (fun tree fuel is => by rw [is]; exact propagating_stays h.stands kind form noValue passed binds declared)
     (h.spent_outcome premises free reach expressions writes none_ moves second passed call declared object jumps)
     jumps fun pi fuel stmt ret row begun => ?_
   rw [← stmt] at kind form noValue kids binds fresh
