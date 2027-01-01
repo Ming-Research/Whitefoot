@@ -2068,21 +2068,21 @@ theorem Ongoing.Spares.selection {e : Event} (spares : w.Spares e) (x : String)
       · rename_i writes
         cases inv
         obtain ⟨targets, support⟩ := safe.written a kind (by rw [writes]; decide)
-        exact Bool.and_eq_true.mpr ⟨Bool.not_eq_true'.mpr (StrandLocal.any_eq_false_of targets),
-          Bool.not_eq_true'.mpr (StrandLocal.any_eq_false_of support)⟩
+        simp only [Bool.and_eq_true, Bool.not_eq_true']
+        exact ⟨StrandLocal.any_eq_false_of targets, StrandLocal.any_eq_false_of support⟩
       · rename_i takes
         obtain ⟨targets, support⟩ := safe.written a kind (by rw [takes]; decide)
         cases mark : a.updateTarget with
         | true =>
           simp [mark] at inv
           subst ev
-          exact Bool.and_eq_true.mpr ⟨Bool.not_eq_true'.mpr (StrandLocal.any_eq_false_of targets),
-            Bool.not_eq_true'.mpr (StrandLocal.any_eq_false_of support)⟩
+          simp only [Bool.and_eq_true, Bool.not_eq_true']
+          exact ⟨StrandLocal.any_eq_false_of targets, StrandLocal.any_eq_false_of support⟩
         | false =>
           simp [mark] at inv
           subst ev
-          exact Bool.and_eq_true.mpr ⟨Bool.not_eq_true'.mpr (StrandLocal.any_eq_false_of (safe.taken a kind takes mark)),
-            Bool.not_eq_true'.mpr (StrandLocal.any_eq_false_of support)⟩
+          simp only [Bool.and_eq_true, Bool.not_eq_true']
+          exact ⟨StrandLocal.any_eq_false_of (safe.taken a kind takes mark), StrandLocal.any_eq_false_of support⟩
       · cases inv
     · rename_i rs kind
       cases inv

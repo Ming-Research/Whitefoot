@@ -162,20 +162,18 @@ theorem covered_ends_for (binding : Option (Root × List Place × RefSupport)) {
   | write => exact ⟨_, rfl, proper⟩
   | consume =>
     refine ⟨_, rfl, ?_⟩
-    split
-    · exact proper
-    · exact eaten
+    split <;> split <;> first | exact proper | exact eaten
 
 theorem covered_ends (r : Root) (ts : List Place) (base : RefSupport) {e : Event} {x : Access} {q z : Place} (kind : e.kind = .access x)
     (writes : x.writes = true) (covers : x.place.covers q = true) (above : q.covers z = true)
     (lt : q.path.length < z.path.length) :
-    ∃ ev, invEvOf (fun _ => none) e binding = some ev ∧ invalidates machineRel ev z = true :=
+    ∃ ev, invEvOf (fun _ => none) e (some (r, ts, base)) = some ev ∧ invalidates machineRel ev z = true :=
   covered_ends_for _ kind writes covers above lt
 
 /-- On the way from one machine to another, the head of every place above `z` is
 kept where no event between them ends a reference to `z`. -/
 theorem Path.above {binding : Option (Root × List Place × RefSupport)} (path : Path m n) {z : Place} (live : Alive m n z)
-    (spared : ∀ e ∈ stepEvents m n, ∀ ev, invEvOf (fun _ => none) e (some (r, ts, base)) = some ev →
+    (spared : ∀ e ∈ stepEvents m n, ∀ ev, invEvOf (fun _ => none) e binding = some ev →
       invalidates machineRel ev z = false)
     {q : Place} (above : q.covers z = true) (lt : q.path.length < z.path.length) :
     SameHead (m.store.get? q) (n.store.get? q) := by
