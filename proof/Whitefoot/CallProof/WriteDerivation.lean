@@ -72,14 +72,14 @@ theorem quiet_excludes (reach : Reaches c env (Machine.start c) m) (step : stepB
     (late : (RowEvent.accesses evs).length ≤ k) (here : (stepAccesses m n)[k]? = some (s, a)) : False := by
   have recs := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
   obtain ⟨m₂, es, control, done⟩ := ReplaySteps.rowNextOf step look ran.owes ran.mode ran.frames ran.row
-  obtain ⟨es₁, tr₁, kinds⟩ := StepUses.row_lists recs x.id store evs (RowEvent.accesses evs)
+  let stamp := rowStamp c m store x f fs ctl
+  obtain ⟨es₁, tr₁, kinds⟩ := StepUses.stamped_lists recs x.id store evs stamp
   obtain ⟨es₂, tr₂, silent⟩ := quiet_control_adds quiet control
   have tr : n.trace.toList = m.trace.toList ++ (es₁ ++ es₂) := by
-    have rowed : (ReplaySteps.rowMachine m x.id store evs).trace.toList = m.trace.toList ++ es₁ := tr₁
     rw [done]
     show m₂.trace.toList = _
-    rw [tr₂, rowed, List.append_assoc]
-  have first : accessesOf es₁ = RowEvent.accesses evs := by
+    rw [tr₂, tr₁, List.append_assoc]
+  have first : accessesOf es₁ = (RowEvent.accesses evs).map stamp.access := by
     unfold accessesOf
     rw [← accesses_row, ← kinds, List.filterMap_map]
     rfl
@@ -90,7 +90,7 @@ theorem quiet_excludes (reach : Reaches c env (Machine.start c) m) (step : stepB
     | _ => rfl
   have at_ := (access_at tr here).1
   have split : accessesOf (es₁ ++ es₂) = accessesOf es₁ ++ accessesOf es₂ := List.filterMap_append
-  rw [split, first, last, List.append_nil, List.getElem?_eq_none late] at at_
+  rw [split, first, last, List.append_nil, List.getElem?_eq_none (by rw [List.length_map]; exact late)] at at_
   cases at_
 
 /-- A strand that runs its frames is stepped by itself, not by the host. -/
@@ -227,14 +227,15 @@ theorem MemberLaunch.produced (L : MemberLaunch c env ms p j st g members cells 
     exact ⟨origin, by rw [(FrameReach.struct_reaches reach).org X mem_ f at_]; exact origin⟩
   cases why with
   | @row f rest store evs ctl ran here =>
+    have lt := (List.getElem?_eq_some_iff.mp (Option.map_eq_some_iff.mp here).choose_spec.1).1
     cases F.roles u z X f rest store evs ctl w.after w.before w.below look ran with
-    | own at_ _ => exact .own (.row ⟨at_, look, store, ran⟩ here)
+    | own at_ _ =>
+      exact .own (w.made.of_row reach (own_step step live who look ran.mode) ⟨at_, look, store, ran⟩ lt)
     | callee before issued open_ strand _ =>
       refine .inside ⟨⟨_, _, _, _, _, _, _, _, _, before, issued, open_, strand, ?_⟩⟩
       rintro ⟨rfl, X', _, _, _, _, other, ranOther, late⟩
       cases Option.some.inj (look.symm.trans other)
       obtain ⟨_, _, rfl, _⟩ := ran_same ran ranOther
-      have lt := (List.getElem?_eq_some_iff.mp here).1
       omega
   | @control f rest store evs ctl ran by_ after =>
     have turn := own_step step live who look ran.mode
