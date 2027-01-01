@@ -20,7 +20,7 @@ def Computed (k : NodeKind) : Prop :=
   | .val (.extent ..) | .val (.measure ..) | .ver (.write _ [] .consumed) => True
   | _ => False
 
-private theorem computed_eq (place : v.place = w.place) (took : v.took = w.took)
+theorem computed_eq (place : v.place = w.place) (took : v.took = w.took)
     (memo : List (String × Option Held)) (tyOf : String → Option σ.Ty)
     (n : SNode σ) (ok : Computed n.kind) :
     evalNode σ v memo tyOf n = evalNode σ w memo tyOf n := by
@@ -36,10 +36,10 @@ private theorem computed_eq (place : v.place = w.place) (took : v.took = w.took)
 
 /-- Compare the folds from oldest to newest. A capture can instead be
 justified by its actual content in the completed state. -/
-private theorem fold_eq (place : v.place = w.place) (took : v.took = w.took)
+theorem fold_eq
     (tyOf : String → Option σ.Ty) (ns : List (SNode σ))
     (unique : noRepeat (ns.map (·.name)) = true)
-    (same : ∀ n ∈ ns, Computed n.kind ∨
+    (same : ∀ n ∈ ns, (∀ memo, evalNode σ v memo tyOf n = evalNode σ w memo tyOf n) ∨
       contentIn (foldMemo σ v tyOf ns) n.name = contentIn (foldMemo σ w tyOf ns) n.name) :
     foldMemo σ v tyOf ns = foldMemo σ w tyOf ns := by
   induction ns with
@@ -55,7 +55,7 @@ private theorem fold_eq (place : v.place = w.place) (took : v.took = w.took)
         exact .inr eq)
     rw [foldMemo_cons, foldMemo_cons, tail]
     rcases same n List.mem_cons_self with ok | eq
-    · rw [computed_eq place took _ tyOf n ok]
+    · rw [ok]
     · rw [foldMemo_cons, foldMemo_cons, contentIn_cons_self, contentIn_cons_self, tail] at eq
       rw [eq]
 
@@ -63,7 +63,10 @@ theorem memo_eq (wf : T.WellFormed = true) (place : v.place = w.place) (took : v
     (same : ∀ n ∈ T.nodes, ¬ Computed n.kind →
       contentIn (evalAll σ v T) n.name = contentIn (evalAll σ w T) n.name) :
     evalAll σ v T = evalAll σ w T :=
-  fold_eq place took T.tyOf T.nodes (wf_parts wf).1 fun n hn => Classical.or_iff_not_imp_left.mpr (same n hn)
+  fold_eq T.tyOf T.nodes (wf_parts wf).1 fun n hn => by
+    by_cases ok : Computed n.kind
+    · exact .inl fun memo => computed_eq place took memo T.tyOf n ok
+    · exact .inr (same n hn ok)
 
 def Computes (st T : State σ) : Prop :=
   ∀ n ∈ T.nodes, ¬ Computed n.kind → n ∈ st.nodes

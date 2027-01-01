@@ -2932,6 +2932,7 @@ public import Whitefoot.DescribeProof.BodyWrites
 public import Whitefoot.DescribeProof.WriteBackStore
 public import Whitefoot.DescribeProof.WriteBackTaken
 public import Whitefoot.DescribeProof.ReturnApart
+public import Whitefoot.DescribeProof.ArgumentCaptures
 public import Whitefoot.DescribeProof.ArgumentNodes
 public import Whitefoot.DescribeProof.ArgumentReads
 public import Whitefoot.DescribeProof.ArgumentReplay
