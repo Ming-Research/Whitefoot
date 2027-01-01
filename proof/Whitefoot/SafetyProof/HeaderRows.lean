@@ -408,25 +408,88 @@ theorem boundaryFrame_readAct (m : Machine SourcePt) (f : Frame SourcePt) :
 
 #print axioms boundaryFrame_readAct
 
+section Boundary
+open InOrder
+
+/-- After pairing, a body statement executes at the combined activation.
+A call still uses the saved member activation, and a returning point keeps
+its saved frames. -/
+def statementSpeaker (g : Frame (Point SourcePt)) : Frame (Point SourcePt) :=
+  { g with point := match g.point with
+    | .member p a fs => if p.inside.isSome then .own p else .member p a fs
+    | pt => pt }
+
+def boundaryStack {Ty : Type} (nodes : NodeMap SourcePt Ty) (m : Machine SourcePt)
+    (fs : List (Frame SourcePt)) : List (Frame (Point SourcePt)) :=
+  (stack nodes (fs.map (boundaryFrame m))).map statementSpeaker
+
+theorem boundaryTop {Ty : Type} (nodes : NodeMap SourcePt Ty) (m : Machine SourcePt)
+    (f : Frame SourcePt) (fs : List (Frame SourcePt))
+    (role : f.point.caller = none ∨ ∃ w, f.point.caller = some (.member w))
+    (active : nodes.memberEnd (m.statementFrame f).point = none)
+    (pair : ∀ w, f.point.caller = some (.member w) →
+      f.act ≠ w.base ∧ f.dests = [] ∧ f.children = [] ∧
+      ∃ g rest, stack nodes (fs.map (boundaryFrame m)) = g :: rest ∧ g.act = w.base) :
+    ∃ g rest, boundaryStack nodes m (f :: fs) = g :: rest ∧
+      g.point = .own (m.statementFrame f).point ∧ g.act = (m.statementFrame f).act ∧
+      g.origin = f.origin := by
+  change ∃ g rest, (push nodes (boundaryFrame m f) (stack nodes (fs.map (boundaryFrame m)))).map
+    statementSpeaker = g :: rest ∧ _
+  rcases role with plain | ⟨w, member⟩
+  · have same : (boundaryFrame m f).readAct = (boundaryFrame m f).act := by
+      rw [boundaryFrame_readAct]
+      change PointReading.act f.point f.act = f.act
+      change f.point.callAct?.getD ((f.point.inside.map (·.base)).getD f.act) = _
+      simp [SourcePt.callAct?, SourcePt.inside, plain]
+    rw [own_push _ _ _ same, List.map_cons]
+    refine ⟨_, _, rfl, rfl, ?_, rfl⟩
+    change f.act = (f.point.inside.map (·.base)).getD f.act
+    simp [SourcePt.inside, plain]
+  · obtain ⟨ne, ds, cs, g, rest, below, base⟩ := pair w member
+    have read : (boundaryFrame m f).readAct = w.base := by
+      rw [boundaryFrame_readAct]
+      change f.point.callAct?.getD ((f.point.inside.map (·.base)).getD f.act) = _
+      simp [SourcePt.callAct?, SourcePt.inside, member]
+    have empty : (boundaryFrame m f).dests = [] := by
+      change f.dests.map (Place.renamed (viewNames m.running)) = []
+      rw [ds] <;> rfl
+    have diff : (boundaryFrame m f).act ≠ (boundaryFrame m f).readAct := by
+      rw [read]
+      exact ne
+    rw [below, member_push _ _ _ _ diff (read.trans base.symm) empty cs, List.map_cons]
+    refine ⟨_, _, rfl, ?_, ?_, rfl⟩
+    · have inside : (boundaryFrame m f).point.inside = some w.atSite := by
+        simp [boundaryFrame, Machine.statementFrame, SourcePt.atSite, SourcePt.inside, member]
+      change nodes.memberEnd (boundaryFrame m f).point = none at active
+      simp [statementSpeaker, represent, active, inside] <;> rfl
+    · change (boundaryFrame m f).readAct = (f.point.inside.map (·.base)).getD f.act
+      simp [read, SourcePt.inside, member]
+
+#print axioms boundaryTop
+
 theorem boundaryChildren {Ty : Type} (nodes : NodeMap SourcePt Ty) (m : Machine SourcePt)
     (i : StrandId) (fs : List (Frame SourcePt)) :
-    ((InOrder.stack nodes (fs.map (boundaryFrame m))).any fun g => g.children.contains i) =
+    ((boundaryStack nodes m fs).any fun g => g.children.contains i) =
       fs.any fun f => f.children.contains i := by
+  unfold boundaryStack
+  rw [List.any_map]
+  change ((stack nodes (fs.map (boundaryFrame m))).any fun g => g.children.contains i) = _
   rw [InOrder.stack_children, List.any_map] <;> rfl
 
-open InOrder in
 theorem stackedReads {Ty : Type} (nodes : NodeMap SourcePt Ty) (m : Machine SourcePt)
     (steps : StrandId → Nat → Nat) :
-    let frames := fun (fs : List (Frame SourcePt)) => stack nodes (fs.map (boundaryFrame m))
+    let frames := boundaryStack nodes m
     SequentialArrivals.Reads (strand Point.own frames steps) m
       (machine Point.own frames steps m.asSource) :=
-  boundaryReads Point.own (fun fs => stack nodes (fs.map (boundaryFrame m))) steps
+  boundaryReads Point.own (boundaryStack nodes m) steps
     (boundaryChildren nodes m) rfl rfl rfl rfl rfl
 
 #print axioms stackedReads
 #print axioms boundaryChildren
 #print axioms boundaryReads
 #print axioms boundaryDistinct
+
+end Boundary
 
 section Projection
 
