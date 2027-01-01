@@ -298,6 +298,7 @@ impl State<'_> {
         }
         match path.end {
             KeptEnd::Measure(measure) => self.measure_word((node, named), measure, words),
+            KeptEnd::Header => self.measure_words((node, named), words),
             KeptEnd::Below => {
                 let most = words.found.len() + WORDS;
                 let before = words.found.len();
@@ -370,11 +371,7 @@ impl State<'_> {
     /// The paths a leaf's copy keeps for the argument at `position` of `call`:
     /// what each entry of the declared row names, or all of the argument where
     /// the row is not known.
-    pub(crate) fn kept_paths(
-        &self,
-        call: &IrAnalysisCall,
-        position: usize,
-    ) -> Vec<KeptPath> {
+    pub(crate) fn kept_paths(&self, call: &IrAnalysisCall, position: usize) -> Vec<KeptPath> {
         let whole = || {
             vec![KeptPath {
                 steps: Vec::new(),

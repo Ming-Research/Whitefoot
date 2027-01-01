@@ -17,9 +17,9 @@ use crate::lowering::builder::{
 };
 use crate::semantic::model::IntegerType;
 use crate::semantic::{
-    AddedRead, AddedRefusal, BindingId, CheckedFunction, CheckedPlaceMap, CheckedPlaceRoot, CheckedPlaceStep, CheckedPlaces,
-    CheckedResolvedPlace, CheckedResolvedStep, CheckedStatement, CheckedType, FunctionOverlap,
-    IndexedReduction, LoopActualization, LoopOverlap, Split,
+    AddedRead, AddedRefusal, BindingId, CheckedFunction, CheckedPlaceMap, CheckedPlaceRoot,
+    CheckedPlaceStep, CheckedPlaces, CheckedResolvedPlace, CheckedResolvedStep, CheckedStatement,
+    CheckedType, FunctionOverlap, IndexedReduction, LoopActualization, LoopOverlap, Split,
 };
 use crate::{
     IrAnalysisInstruction, IrBlock, IrBlockId, IrFunction, IrIndexedRun, IrInstruction,

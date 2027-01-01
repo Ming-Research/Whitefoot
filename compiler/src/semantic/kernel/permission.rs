@@ -53,9 +53,7 @@ use crate::ir::IrFunction;
 use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::model::{CheckedFunction, CheckedType, CheckedValue};
 use crate::semantic::overlap::storage::{CallStoragePair, CalleeBoundary};
-use crate::semantic::overlap::{
-    AddedConflict, AddedPair, Permitted, PermittedLoop, SharedWrite,
-};
+use crate::semantic::overlap::{AddedConflict, AddedPair, Permitted, PermittedLoop, SharedWrite};
 
 /// What the permission reads of one analyzed inventory: its callee rows, its
 /// types and const items, every function's analysis phase where one was

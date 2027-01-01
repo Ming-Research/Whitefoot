@@ -25,10 +25,10 @@ use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::model::{
     CheckedConst, CheckedElement, CheckedType, CheckedValue, FloatType, IntegerType, NominalId,
 };
-use crate::semantic::overlap::{AddedConflict, AddedPair, AddedRead, KeptStep, SharedWrite};
 use crate::semantic::overlap::storage::{
     CallStorageConflict, CallStoragePair, ConflictEnd, End, EndKind, PairSide,
 };
+use crate::semantic::overlap::{AddedConflict, AddedPair, AddedRead, KeptStep, SharedWrite};
 
 /// The permissions of one function, with the answers they were judged with.
 #[derive(Clone, Debug, Eq, PartialEq)]

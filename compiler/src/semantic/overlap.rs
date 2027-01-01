@@ -33,8 +33,8 @@ pub(crate) use added::{
 pub(crate) use recognize::{ConditionalCall, conditional_call};
 pub(crate) use storage::CallStoragePair;
 
-use recognize::{call_projection, nested_bodies};
 use added::Readers;
+use recognize::{call_projection, nested_bodies};
 use split::Splits;
 use storage::CalleeBoundary;
 

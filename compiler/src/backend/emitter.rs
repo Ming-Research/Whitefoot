@@ -73,11 +73,11 @@ pub(crate) use frontier::is_recursion_budget_symbol;
 use frontier::{Grain, RecursiveFrontiers, recursion_budget_symbol};
 pub use parallel::module_requires_parallel_runtime;
 use parallel::{
-    HandedOut, LoopSplitSite, ParallelThunks, parallel_pool_query_declaration,
+    HandedOut, LoopSplitSite, ParallelThunks, entered_clone_set, parallel_pool_query_declaration,
     parallel_pool_query_fallback, parallel_recursion_budget_declaration,
     parallel_recursion_budget_fallback, parallel_runtime_declarations, parallel_runtime_fallback,
-    entered_clone_set, parallel_split_budget_declaration, parallel_split_budget_fallback,
-    sequential_clone_set, sequential_clone_symbol,
+    parallel_split_budget_declaration, parallel_split_budget_fallback, sequential_clone_set,
+    sequential_clone_symbol,
 };
 use resource_records::{
     emit_posix_resource_write, latched_resource_record_writer, resource_record_latch,
@@ -1792,18 +1792,17 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         if sequential_clones.is_none() {
             for overlap in function.overlaps() {
                 // One ordinary ABI, with a budget field only for a synthesized variant.
-                let Some(frames) =
-                    ordinary_overlap_lane_frames(
-                        program,
-                        target,
-                        function,
-                        overlap,
-                        &|callee, site| {
-                            grain.is_some_and(|grain| frontiers.stays(callee, grain))
-                                && !(entered_clones.contains(&callee)
-                                    && function.sequential_calls.contains(&site))
-                        },
-                    )?
+                let Some(frames) = ordinary_overlap_lane_frames(
+                    program,
+                    target,
+                    function,
+                    overlap,
+                    &|callee, site| {
+                        grain.is_some_and(|grain| frontiers.stays(callee, grain))
+                            && !(entered_clones.contains(&callee)
+                                && function.sequential_calls.contains(&site))
+                    },
+                )?
                 else {
                     continue;
                 };

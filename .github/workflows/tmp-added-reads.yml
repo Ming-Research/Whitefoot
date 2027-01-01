@@ -3,11 +3,17 @@ on:
   push:
     branches: ['wf-try/**']
 jobs:
-  compile:
+  probe:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - name: Set up the host toolchain
         run: |
           sh .github/host-toolchain.sh start sanitizers
@@ -16,20 +22,32 @@ jobs:
           cargo fetch --locked --manifest-path compiler/Cargo.toml
           sh .github/host-toolchain.sh wait sanitizers
       - name: Format
+        if: matrix.side == 'after'
         run: |
           cargo fmt --manifest-path compiler/Cargo.toml --all
           git diff --no-color
+          git checkout -q -- compiler
+      - name: Take the unfixed compiler
+        if: matrix.side == 'before'
+        run: git checkout -q e536fba209 -- compiler/src
       - name: Build the compiler
         run: perl .github/run-check.pl probe/build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc
-      - name: Lint
-        if: always()
-        run: perl .github/run-check.pl probe/lint make -C compiler lint
       - name: Probe
         run: |
           wf="$GITHUB_WORKSPACE/$(find . -path '*gate/whitefootc' -type f | head -1)"
-          cp research/investigations/indexed-reductions/added-reads/*.wf .tmp-probe/
+          cp research/investigations/indexed-reductions/added-reads/*records.wf tests/programs/parallel/added_reads.wf .tmp-probe/
           cd .tmp-probe
-          TSAN=1 WHITEFOOT_CHECK_TIMEOUT=2400 perl ../.github/run-check.pl probe/run sh run.sh "$wf" 10 $(ls *.wf | sed 's/.wf$//')
+          TSAN=1 WHITEFOOT_CHECK_TIMEOUT=2400 perl ../.github/run-check.pl probe/run sh run.sh "$wf" 5 $(ls *.wf | sed 's/.wf$//')
+      - name: Ledgers
+        run: |
+          wf="$GITHUB_WORKSPACE/$(find . -path '*gate/whitefootc' -type f | head -1)"
+          for p in $(ls tests/programs/*.wf tests/programs/*/*.wf); do
+            echo "LEDGER $p"
+            timeout 300 "$wf" --par --par-ledger "$p" -o /tmp/x.par 2>&1 | grep -E "^PAR (split|actualization|group|site)" | grep -v "call grain"
+          done; true
+      - name: Lint
+        if: matrix.side == 'after'
+        run: perl .github/run-check.pl probe/lint make -C compiler lint
       - name: Test
-        if: success() || failure()
-        run: perl .github/run-check.pl probe/test cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- overlap lowering backend permission receipts indexed
+        if: matrix.side == 'after' && (success() || failure())
+        run: perl .github/run-check.pl probe/test cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- indexed rewrite overlap receipts

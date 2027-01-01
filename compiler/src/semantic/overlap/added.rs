@@ -56,6 +56,9 @@ pub(crate) struct KeptPath {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum KeptEnd {
     Measure(CheckedMeasure),
+    /// Every word the run the path names has beside its elements, and nothing
+    /// of an element.
+    Header,
     /// Every measure and pointer of what the path names, behind a pointer
     /// too. A copy ends at a pointer it holds: what that reaches is the
     /// original, unless it is a copy itself.
@@ -63,12 +66,11 @@ pub(crate) enum KeptEnd {
 }
 
 impl KeptPath {
-    /// The words on the way to, and below, the element storage of the run at
-    /// `steps`.
+    /// The words that lead to the elements of the run at `steps`.
     pub(crate) fn run(steps: impl IntoIterator<Item = KeptStep>) -> Self {
         Self {
-            steps: steps.into_iter().chain([KeptStep::Element]).collect(),
-            end: KeptEnd::Below,
+            steps: steps.into_iter().collect(),
+            end: KeptEnd::Header,
         }
     }
 }
@@ -134,7 +136,9 @@ pub(crate) fn run_positions(entry: &[CheckedEffectStep]) -> Vec<usize> {
                     | CheckedEffectStep::Page(_)
                     | CheckedEffectStep::Range { .. }
                     | CheckedEffectStep::Part(_)
-            ) && !at.checked_sub(1).is_some_and(|above| several(&entry[above]))
+            ) && !at
+                .checked_sub(1)
+                .is_some_and(|above| several(&entry[above]))
         })
         .collect()
 }
@@ -150,7 +154,12 @@ pub(crate) fn run_path(steps: &[CheckedEffectStep]) -> Vec<KeptStep> {
                 field: *field,
             },
             CheckedEffectStep::Deref => KeptStep::Deref,
-            _ if at.checked_sub(1).is_some_and(|above| several(&steps[above])) => continue,
+            _ if at
+                .checked_sub(1)
+                .is_some_and(|above| several(&steps[above])) =>
+            {
+                continue;
+            }
             _ => KeptStep::Element,
         });
     }
@@ -163,7 +172,10 @@ pub(crate) enum AddedRead {
     /// What a split of the loop at `inner` reads at its start to give each
     /// leaf its own cells of what `update` writes: the length of the run, the
     /// pointers to it, and what a copied block keeps.
-    Loop { inner: NodePath, update: SharedWrite },
+    Loop {
+        inner: NodePath,
+        update: SharedWrite,
+    },
     /// The `Box` pointers loaded where the reference at the node is formed.
     Formation(NodePath),
     /// The length of the run at `run` below what an argument of the call

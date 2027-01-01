@@ -48,8 +48,7 @@ fn words_at<'k>(kept: &'k IrKept, path: &[IrPlaceStep]) -> Words<'k> {
                 let (first, rest) = match steps.split_first() {
                     Some(split) => split,
                     None => {
-                        return (entry.end == KeptEnd::Below)
-                            .then_some((&[][..], KeptEnd::Below));
+                        return (entry.end == KeptEnd::Below).then_some((&[][..], KeptEnd::Below));
                     }
                 };
                 let same = match step {
@@ -237,12 +236,11 @@ impl FunctionEmitter<'_, '_> {
                 steps.is_empty()
                     && match end {
                         KeptEnd::Measure(CheckedMeasure::Length) => word == 0,
-                        KeptEnd::Measure(CheckedMeasure::Capacity) => {
-                            word == 1 && runtime_capacity
-                        }
+                        KeptEnd::Measure(CheckedMeasure::Capacity) => word == 1 && runtime_capacity,
                         KeptEnd::Measure(CheckedMeasure::Head) => {
                             ring_capacity.is_some() && word + 1 == header
                         }
+                        KeptEnd::Header => true,
                         KeptEnd::Measure(_) | KeptEnd::Below => false,
                     }
             })

@@ -1091,23 +1091,21 @@ fn counted() -> result: u64 pure {
 }
 "#;
 
-/// [PAR-1] An inner split takes a `Box` owner from the slot the outer loop's
-/// chunk has it in: one of the chunk's own where the outer loop leaves the
-/// owner alone, and the function's where it may replace it. An inner loop that
-/// replaces the owner makes the outer one do so too, so the pairs below are
-/// all there are.
+/// [PAR-1] An inner split takes a `Box` owner by value where no loop around it
+/// may replace it, and otherwise by the address of the slot that holds it: the
+/// pointer is then loaded where the source uses it, which is all the
+/// permission has compared with the replacement. An inner loop that replaces
+/// the owner makes the outer one do so too, so the pairs below are all there
+/// are.
 #[test]
 fn an_inner_split_takes_a_box_owner_from_where_the_outer_one_has_it() {
     let functions = NESTED_OWNERS.split_inclusive("\n}\n").collect::<Vec<_>>();
     let expected: [(&str, [&[&str]; 2]); 5] = [
         ("read", [&["owner"], &["owner"]]),
         ("run_read", [&["elements"], &["elements"]]),
-        ("swapped", [&["owner"], &["slot", "slot"]]),
         // The small frame also keeps the captures the loop does not use: `two`.
-        (
-            "run_swapped",
-            [&["elements", "elements"], &["slot", "slot"]],
-        ),
+        ("swapped", [&["slot", "slot"], &["slot", "slot"]]),
+        ("run_swapped", [&["slot", "slot"], &["slot", "slot"]]),
         ("swapped_inside", [&["slot", "slot"], &["slot", "slot"]]),
     ];
     let captured = |name: &str| {
