@@ -19,7 +19,7 @@ and nothing else, since two launches of one member may find different stores.
 
 namespace Kernel.CallProof.AloneAtLaunch
 
-open SoloAgreement BirthAgreement PlaceWalk
+open SoloAgreement PlaceWalk
 
 variable {c : Started SiteCode} {env : Env} {m₀ start q₀ n u w : Machine SourcePt} {f g : Frame SourcePt}
   {y first : StrandId} {k : MemberKey}
