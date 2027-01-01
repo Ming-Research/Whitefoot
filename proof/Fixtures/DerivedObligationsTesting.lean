@@ -24,8 +24,9 @@ open DerivedObligations (le lt ge at_)
 
 def derived {σ : StateSetting} (st : State σ) (g : Stated) : Bool :=
   st.WellFormed && ObligationProblem.derives st (.holds .localInvariant 0 g none)
-def limit {σ : StateSetting} (st : State σ) (g : Stated) : Bool :=
+def formedRefusal {σ : StateSetting} (st : State σ) (g : Stated) : Bool :=
   st.WellFormed && !ObligationProblem.derives st (.holds .localInvariant 0 g none)
+abbrev limit {σ : StateSetting} (st : State σ) (g : Stated) := formedRefusal st g
 def eq (a b : Term) : Rel := .cmp .eq a b
 def lo (t : Term) : Term := .field t "lo"
 def hi (t : Term) : Term := .field t "hi"
@@ -364,7 +365,7 @@ private def conditionalTruth (reverse : Bool) (input : Nat) : Bool :=
         | .ok ls => !ls.isEmpty && links.any fun link => link.1 == ls
         | .error _ => false
   guarded && (st.facts.filter namesX).length == 2 && !E.valued [] "x5" && (st.node? "x5").any E.opens &&
-    limit st (.rel (.isV (n "b") false "False")) &&
+    st.WellFormed && !derived st (.rel (.isV (n "b") false "False")) &&
     (derived st (.rel (.isV (n "b") false "True")) == (input != 2))
 
 #guard conditionalTruth false 0
@@ -403,6 +404,81 @@ def constant (z : Int) : State cfg :=
 def over (z : Int) : Stated := .rel (.bare (.row "/defined" ["u64"] (.cons (lit 5) (.cons (lit z) .nil))))
 #guard derived (base []) (over 2)
 #guard !derived (base []) (over 0)
+
+/- OP-18 fixes neither operand from a trial. With a fixed divisor in
+the state instead, each alternative separately implies the bound. -/
+private def trialDivisor (choice : Rel) : State cfg :=
+  let q := Rel.bare (.row "/defined" ["u64"] (.cons (lit 5) (.cons (n "y") .nil)))
+  base [.rel choice, .rel (.truth2 .bor (.truth1 .bnot q) (le (n "x") (lit 4)))]
+
+#guard (let st := trialDivisor (.truth2 .bor (eq (n "y") (lit 2)) (eq (n "y") (lit 3)))
+        st.WellFormed && !derived st (.rel (le (n "x") (lit 4))))
+#guard [2, 3].all fun z =>
+  derived (trialDivisor (eq (n "y") (lit z))) (.rel (le (n "x") (lit 4)))
+
+/-- `5 /defined y` in a requirement, `y` a value the state's facts fix: a
+disjunction with it is what is left of it there, and the query asked by itself
+is decided, whichever fact comes first. -/
+def query : Rel := .bare (.row "/defined" ["u64"] (.cons (lit 5) (.cons (n "y") .nil)))
+def implied : Stated := .rel (.truth2 .bor (.truth1 .bnot query) (.cmp .le (n "x") (lit 4)))
+#guard derived (base [.rel (eq (n "y") (lit 2)), implied]) (.rel (le (n "x") (lit 4)))
+#guard derived (base [implied, .rel (eq (n "y") (lit 2))]) (.rel (le (n "x") (lit 4)))
+#guard !derived (base [.rel (eq (n "y") (lit 0)), implied]) (.rel (le (n "x") (lit 4)))
+#guard !derived (base [implied]) (.rel (le (n "x") (lit 4)))
+#guard derived (base [.rel (eq (n "y") (lit 2))]) (.rel query)
+#guard derived (base [.rel (eq (n "y") (lit 0))]) (.rel (.truth1 .bnot query))
+#guard !derived (base [.rel (eq (n "y") (lit 0))]) (.rel query)
+#guard !derived (base []) (.rel query)
+
+/- Inspect the two predicates emitted by the translator before and after
+DER-1 selects k = 0. The guard must use truth and require production,
+just as a negated query in a disjunction does. -/
+open ObligationProblem in
+private def selectedQuery (guarded : Bool) (z : Option Int) : Option Bool := do
+  let q := Rel.bare (.row "/defined" ["u64"] (.cons (lit 5) (.cons (at_ "v" "k") .nil)))
+  let bound := le (n "x") (lit 4)
+  let clause := if guarded then all "k" (lit 1) bound [q]
+    else all "k" (lit 1) (.truth2 .bor (.truth1 .bnot q) bound)
+  let cell := Term.index (n "v") (lit 0)
+  let given := match z with
+    | some y => eq cell (lit y)
+    | none => le cell (lit 2)
+  let st := stateAtEntry stSetting (sig [("v", .arr u64, false), ("x", u64, false)]
+    [.rel (eq (len (n "v")) (lit 1)), .rel given, clause])
+  guard st.WellFormed
+  let c ← prepareClauses st [] [] (.rel bound)
+  let E := envOf c.state c.typed c.made c.state.facts [] false c.goal
+  let p ← problemOf c.state c.typed [] false c.goal [] c.made
+  let k ← E.doms.findIdx? fun d => d.row == "/defined" && !d.made
+  let m ← E.doms.findIdx? fun d => d.row == "/defined" && d.made
+  let done := (Der.complete p .negated).1
+  let values := p.domainValues done.reads done.allLits
+  let found := p.schemas.zipIdx.any fun (s, i) =>
+    done.formed.contains (i, [Der.Affine.ofConst 0]) && s.vars.any fun b =>
+    s.reads.any fun r =>
+      let args := [Der.Affine.ofConst 5, Der.Affine.var r.atom]
+      r.path == [.sub (.var b.atom)] && s.concls.any fun (l, needs) =>
+        needs.contains (.dom m args true) &&
+        (if guarded then needs.contains (.dom k args true)
+         else (l.clos true).contains (.dom k args false)) &&
+        done.reads.any fun atZero =>
+          let xs := [Der.Affine.ofConst 5, Der.Affine.var atZero.atom]
+          atZero.ver == r.ver && atZero.path == [.sub (.ofConst 0)] &&
+          (done.insts.any fun inst =>
+            inst.prem.contains (.dom m xs true) &&
+            (if guarded then inst.prem.contains (.dom k xs true)
+             else (inst.concl.clos true).contains (.dom k xs false))) &&
+          (match z with
+           | some y => values.contains (.dom k xs (y != 0)) && values.contains (.dom m xs true)
+           | none => !(Der.domainAtoms values).any fun d => d.2 == xs)
+  return found && (derived st (.rel bound) == (z == some 2))
+
+#guard selectedQuery true (some 2) == some true
+#guard selectedQuery true (some 0) == some true
+#guard selectedQuery true none == some true
+#guard selectedQuery false (some 2) == some true
+#guard selectedQuery false (some 0) == some true
+#guard selectedQuery false none == some true
 
 /-- `let b = if m < 10 { x < 5 } else { x < 9 };` with `x <= 3`. -/
 def joined : St := ite ((stateAtEntry stSetting (sig [("x", u64, false), ("m", u64, false)] [.rel (le (n "x") (lit 3))])).applyAll

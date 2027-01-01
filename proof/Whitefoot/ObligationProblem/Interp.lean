@@ -43,11 +43,11 @@ def fieldsMem (L : Labels) (g : String → Mem) : List (SStep × String) → Mem
   | [], _ | _ :: _, [] => 0
   | (s, y) :: rest, a :: q => if labelStep L s = some a then g y q else fieldsMem L g rest (a :: q)
 
-/-- The length of the container some fields of a node lead to, `g` giving what
+/-- The length of the container a path of a node leads to, `g` giving what
 each node holds; 0 where none is named. -/
-def lenVal (L : Labels) (g : String → Mem) : Option (String × List String) → Int
+def lenVal (L : Labels) (g : String → Mem) : Option (String × SPath) → Int
   | none => 0
-  | some e => g e.1 (stepsOf L g (e.2.map .field) ++ [.sel ((labelAt L (.measure "len")).getD L.length)])
+  | some e => g e.1 (stepsOf L g e.2 ++ [.sel ((labelAt L (.measure "len")).getD L.length)])
 
 /-- An offset's value. -/
 def ZBound.val (L : Labels) (g : String → Mem) (b : ZBound) : Int :=
@@ -106,7 +106,11 @@ def fallback (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (g
       match E.headerKept n with
       | some k => fun q => if k.2.any (·.covers (q.map PathVal.shape)) then 0 else g k.1 q
       | none => fun _ => 0
-    | .ver (.region old ..) | .ver (.stored old ..) | .ver (.slots old ..) => g old
+    | .ver (.stored old ..) =>
+      match E.growth n with
+      | some k => g k.1
+      | none => g old
+    | .ver (.region old ..) | .ver (.slots old ..) => g old
     | _ => fun _ => 0
 
 /-- What a node holds, over what the nodes it names hold. -/
@@ -178,6 +182,32 @@ theorem headerKept_reads {E : Env σ} {n : SNode σ} {k : String × List Der.Cha
     · cases h
   · cases h
 
+/-- The version a call that makes a window grow keeps the content of is the one
+before the call. -/
+theorem growth_before {E : Env σ} {name old : String} {call : TableCall} {k : Nat} {t : TableTarget} {ty : σ.Ty}
+    {g : String × SPath × List ChangedPlace} (h : E.growth ⟨name, .ver (.stored old call k t), ty⟩ = some g) :
+    g.1 = t.before := by
+  unfold Env.growth at h
+  dsimp only at h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  split at h
+  · cases h
+    rfl
+  · cases h
+
+theorem growth_reads {E : Env σ} {n : SNode σ} {g : String × SPath × List ChangedPlace} (h : E.growth n = some g) :
+    g.1 ∈ n.reads := by
+  obtain ⟨name, kind, ty⟩ := n
+  have h0 := h
+  unfold Env.growth at h
+  dsimp only at h
+  split at h
+  · rw [growth_before h0]
+    simp [SNode.reads, TableTarget.reads]
+  · cases h
+
 theorem fallback_congr {E : Env σ} {v : SValuation} {M : List (String × Option Held)} {g g' : String → Mem}
     {n : SNode σ} (h : ∀ y ∈ n.reads, g y = g' y) : fallback E v M g n = fallback E v M g' n := by
   unfold fallback
@@ -216,7 +246,9 @@ theorem fallback_congr {E : Env σ} {v : SValuation} {M : List (String × Option
       · split
         · next k hk => rw [h k.1 (headerKept_reads hk)]
         · rfl
-      · exact h _ List.mem_cons_self
+      · split
+        · next k hk => exact h k.1 (growth_reads hk)
+        · exact h _ List.mem_cons_self
       · exact h _ List.mem_cons_self
       · exact h _ List.mem_cons_self
       · rfl
@@ -340,6 +372,10 @@ def verMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) : Ve
   | .part x k => partMem E (E.mem v M) x k
   | .alt x i => altMem E (E.mem v M) (wholeMem E v M) x i
   | .taken x => wholeMem E v M (.taken x)
+  | .app i =>
+    match E.doms[i]? with
+    | some d => rowMem E.labels d
+    | none => fun _ => 0
 
 def Env.versMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (k : Nat) : Mem :=
   match E.vers[k]? with

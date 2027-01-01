@@ -195,6 +195,76 @@ theorem range_written {s : Tree} (is : s.prod = "psuffix") :
     hasNode (m.written s).kids "range_tail" = hasNode s.kids "range_tail" := by
   rw [suffix_kids is, has_written atoms]
 
+/-- Substitution changes the offset atom, but keeps the subscript that
+resumes a place walk after a range. -/
+theorem runElement_written {s : Tree} (is : s.prod = "psuffix") :
+    runElementStep (m.written s) = runElementStep s := by
+  unfold runElementStep
+  rw [suffix_kids is]
+  cases s.kids with
+  | nil => rfl
+  | cons o rest =>
+    cases o with
+    | leaf t =>
+      cases rest with
+      | nil => rw [List.map_cons, written_leaf, List.map_nil]
+      | cons a more =>
+        rw [List.map_cons, written_leaf, List.map_cons]
+        dsimp only
+        rw [written_prod atoms, has_written atoms]
+    | node pr ks =>
+      rw [List.map_cons]
+      cases h : m.written (.node pr ks) with
+      | leaf w => cases written_word atoms h
+      | node _ _ => rfl
+
+/-- Replacing the held operands leaves the final range at the same
+position and rewrites its relative steps in order. -/
+theorem runSuffix_written {front rest last tail : List Tree} {pr pr' : String}
+    (is : ∀ s ∈ rest, s.prod = "psuffix")
+    (cut : runSuffix? (.node pr front) rest = some (.node pr last, tail)) :
+    runSuffix? (.node pr' (front.map m.written)) (rest.map m.written) =
+      some (.node pr' (last.map m.written), tail.map m.written) := by
+  have ranges : (rest.map m.written).any (fun s => hasNode s.kids "range_tail") =
+      rest.any (fun s => hasNode s.kids "range_tail") := by
+    clear cut
+    induction rest with
+    | nil => rfl
+    | cons s ss ih =>
+      rw [List.map_cons, List.any_cons, List.any_cons, range_written atoms (is s List.mem_cons_self)]
+      rw [ih fun a ha => is a (List.mem_cons_of_mem _ ha)]
+  unfold runSuffix? at cut ⊢
+  rw [ranges]
+  split at cut
+  · next many =>
+    rw [ite_eq_left many]
+    have atStep : ∀ (test : Tree → Bool), (∀ s ∈ rest, test (m.written s) = test s) →
+        ∀ i : Nat, (rest.map m.written)[i]?.any test = rest[i]?.any test := by
+      intro test same i
+      rw [List.getElem?_map]
+      cases h : rest[i]? with
+      | none => rfl
+      | some a => exact same a (List.mem_of_getElem? h)
+    have range := atStep (fun s => hasNode s.kids "range_tail") (fun s hs => range_written atoms (is s hs))
+    have elem := atStep runElementStep (fun s hs => runElement_written atoms (is s hs))
+    have head : (rest.map m.written).head?.any runElementStep = rest.head?.any runElementStep := by
+      have eq := elem 0
+      cases rest <;> exact eq
+    unfold laterRun? at cut ⊢
+    simp only [List.length_map, range, head, elem]
+    obtain ⟨i, hit, cut⟩ := Option.bind_eq_some_iff.1 cut
+    obtain ⟨a, first, cut⟩ := Option.bind_eq_some_iff.1 cut
+    obtain ⟨b, between, cut⟩ := Option.bind_eq_some_iff.1 cut
+    refine Option.bind_eq_some_iff.2 ⟨i, hit, Option.bind_eq_some_iff.2 ⟨a, first,
+      Option.bind_eq_some_iff.2 ⟨b, between, ?_⟩⟩⟩
+    change some (Tree.node pr (front ++ rest.take (i + 1)), rest.drop (i + 1)) = some (.node pr last, tail) at cut
+    cases cut
+    rw [List.map_append, List.map_take, List.map_drop] <;> rfl
+  · next one =>
+    rw [ite_eq_right one]
+    cases cut
+    rfl
+
 theorem referent_written {s : Tree} (is : s.prod = "psuffix") : isReferentStep (m.written s) = isReferentStep s := by
   unfold isReferentStep
   rw [suffix_kids is]

@@ -1,4 +1,5 @@
 import Fixtures.HeaderFactsTesting
+import Whitefoot.TypeCells
 
 /-!
 # More steps through a range, a rebound reference and an element of one (#2074)
@@ -9,15 +10,14 @@ another or through a reference to the array, the elements have fields, and a ste
 is made twice. REF-4 says which elements a range has, STATE-3 that a step keeps
 every place it does not write and that a write through a reference of several
 targets changes the one selected, STATE-5 what a header keeps, and OWN-1 and
-WIN-3 that no element of a range is without a value. `limit` marks one that
-follows and is not derived, as in `KeptFactsTesting.lean`.
+WIN-3 that no element of a range is without a value.
 -/
 
 namespace RangeFactsTesting
 
 open Kernel RelProbe StateProbe
 open DerivedObligations (le lt ge at_)
-open DerivedObligationsTesting (eq lo hi all derived limit)
+open DerivedObligationsTesting (eq lo hi all derived)
 
 /-- The arrays' cells, by which the slot of an offset is that offset. -/
 def cells : TypeCells T where
@@ -125,10 +125,14 @@ def two : Runs := (ite ((entered [("xs", .arr u64, false), ("ys", .arr u64, fals
      is (len (n "ys")) 9, all "a" (len (n "ys")) (le (at_ "ys" "a") (lit 4))]).applyAll consts)
   [cut "ra" "xs" [] "c2" "c5" (lit 3), .declare "s" "s" "ra" "s1"]
   [cut "rb" "ys" [] "c2" "c5" (lit 3), .declare "s" "s" "rb" "s2"]).applyAll [.read "vs" "s" []]
--- The two arrays are two roots, and nothing is kept of either (LEAN-L9/1205.md).
+-- The two arrays are two roots, and each keeps what lies outside its own range.
 #guard [is (len (n "xs")) 9, .rel (le (element "xs" 1) (lit 5)), is (len (n "ys")) 9, .rel (le (element "ys" 1) (lit 4))].all
-  fun g => derived two g && limit (fill two "vs") g
+  fun g => derived two g && derived (fill two "vs") g
 #guard !derived (fill two "vs") (.rel (le (element "xs" 3) (lit 5)))
+#guard !derived (fill two "vs") (.rel (le (element "ys" 3) (lit 4)))
+/-- `set s^[1] = 9;`. -/
+def twoSet : Runs := two.applyAll [.through "vs" [.index "c1"] (.value "c9") "x1"]
+#guard known twoSet == but [3] && known twoSet "ys" 4 == but [3]
 
 /-! ### Endpoints that are values: `let s = &xs[a..b]; setSecond(q: s);` -/
 
@@ -152,9 +156,17 @@ def atI : Stated := .rel (le (at_ "xs" "i") (lit 5))
 /-! ### A range taken through a reference to the array: `let p = &xs; let s = &p^[2..5];` -/
 
 def through : Runs := xs.applyAll [.form "p" "xs" [] (.ref (.arr u64)) none, slice "rs" "p" "c2" "c5" 3]
--- Nothing is kept of the array (LEAN-L9/1205.md).
-#guard [is (len (n "xs")) 9, .rel (le (element "xs" 1) (lit 5))].all fun g => derived through g && limit (fill through "rs") g
-#guard !derived (fill through "rs") (.rel (le (element "xs" 3) (lit 5)))
+#guard known (fill through "rs") == but [2, 3, 4]
+/-- `let p = &rows[i]; let s = &p^[2..5];`, where `rows[j]` is another row. -/
+def throughRow : Runs := fill ((entered [("rows", .arr (.arr u64), false), ("i", u64, false), ("j", u64, false)]
+    [.rel (lt (n "i") (len (n "rows"))), .rel (lt (n "j") (len (n "rows"))), .rel (.cmp .ne (n "i") (n "j")),
+     is (len (at_ "rows" "i")) 9, is (len (at_ "rows" "j")) 9, is (.index (at_ "rows" "i") (lit 1)) 5,
+     is (.index (at_ "rows" "i") (lit 3)) 5,
+     is (.index (at_ "rows" "j") (lit 3)) 5]).applyAll
+  (consts ++ [.read "vi" "i" [], .form "p" "rows" [.index "vi"] (.ref (.arr u64)) none, slice "rs" "p" "c2" "c5" 3])) "rs"
+#guard derived throughRow (is (.index (at_ "rows" "i") (lit 1)) 5)
+#guard derived throughRow (is (.index (at_ "rows" "j") (lit 3)) 5)
+#guard !derived throughRow (is (.index (at_ "rows" "i") (lit 3)) 5)
 
 /-! ## Elements with fields: `let s = &ws[2..5];`
 
@@ -175,10 +187,12 @@ def filled : Runs := call ws "setSecond" "q" "rs" (.arr .pair)
 #guard known lo filled == but [2, 3, 4] && known hi filled == but [2, 3, 4]
 /-- `let e = &s^[1]; bump(p: e);`, which writes the field `lo` of element 3. -/
 def part : Runs := call (ws.applyAll [.refPart "re" "rs" [.index "c1"] (.ref .pair)]) "bump" "p" "re" .pair
--- Nothing is kept of the array (LEAN-L9/1205.md).
-#guard [is (len (n "ws")) 9, .rel (le (lo (element "ws" 1)) (lit 5)), .rel (le (hi (element "ws" 3)) (lit 5))].all
-  fun g => derived ws g && limit part g
-#guard !derived part (.rel (le (lo (element "ws" 3)) (lit 5)))
+#guard known lo part == but [3] && known hi part == but []
+/-- `let e = &s^[1]; set e^.lo = 9;`, and a call that writes each field of `e^`. -/
+def partSet : Runs := ws.applyAll [.refPart "re" "rs" [.index "c1"] (.ref .pair), .through "re" [.field "lo"] (.value "c9") "w1"]
+#guard known lo partSet == but [3] && known hi partSet == but []
+def partFilled : Runs := call (ws.applyAll [.refPart "re" "rs" [.index "c1"] (.ref .pair)]) "setSecond" "q" "re" .pair
+#guard known lo partFilled == but [3] && known hi partFilled == but [3]
 
 end Fields
 
@@ -214,9 +228,9 @@ def sliced (reqs : List Rel) : Runs := fill ((entry (le (lit 3) (len (deref "v")
 #guard derived (entry bound .pair) (.rel (ge (hi (item "i")) (lit 0)))
 #guard !derived (entry bound .pair) (.rel (ge (hi (item "i")) (lit 1)))
 -- The subscript is an element itself. That it is inside is a requirement on an
--- element, which is not known of a later read (LEAN-L9/1205.md).
+-- element, and a later read of it at the same version is the same value [STATE-3].
 #guard (entry (lt (item "i") (len (deref "v")) :: bound)).WellFormed &&
-  !defined (entry (lt (item "i") (len (deref "v")) :: bound)) (.index (deref "v") (item "i"))
+  defined (entry (lt (item "i") (len (deref "v")) :: bound)) (.index (deref "v") (item "i"))
 #guard !defined (entry) (.index (deref "v") (item "i"))
 
 end Parameter
@@ -261,5 +275,78 @@ def field : Runs := looped { root := "ws", steps := [.place (.index "*"), .place
 #guard derived (call field "setSecond" "q" "vr" u64) length
 
 end Rebound
+
+namespace Paired
+
+abbrev pages : StateSetting :=
+  { stSetting with
+    rangeCells := some { cells with
+      pageSize := fun _ => 4
+      segmented := fun _ => true
+      segmentExtent := fun _ _ => L3.extent [4, 4, 1] } }
+
+/-- `let s = &xs.page(0); let t = &xs.page(1); set s^[0] = 3;` and, where
+`again`, `set t^[0] = 9;`, for the runs `first` and `second` of `xs`. Two pages,
+and two segments, have no element in common [OWN-7, REF-4]. -/
+def paired (first second : Capture × Int) (again : Bool) (offset := "zero") (initial := "zero") :
+    State pages :=
+  ((stateAtEntry pages
+    { fn := "f", params := [("xs", .arr u64, false)], ctx := {},
+      contract := { params := ["xs"], result := "result", requires := [.rel (eq (len (n "xs")) (lit 9))], ensures := [] } }).applyAll
+    [.lit "zero" (u 0) u64, .lit "one" (u 1) u64, .lit "two" (u 2) u64,
+     .lit "three" (u 3) u64, .lit "nine" (u 9) u64,
+     .formRange "rs" "rn" "xs" [] (.ref (.arr u64)) first.1 (lit first.2), .declare "s" "s" "rs" "s0",
+     .formRange "rt" "tn" "xs" [] (.ref (.arr u64)) second.1 (lit second.2), .declare "t" "t" "rt" "t0",
+     .through "rs" [.index initial] (.value "three") "xs1"]).applyAll
+    (if again then [.through "rt" [.index offset] (.value "nine") "xs2"] else [])
+def readBack : Stated := .rel (eq (.index (deref "s") (lit 0)) (lit 3))
+def stays (first second : Capture × Int) : Bool :=
+  derived (paired first second false) readBack && derived (paired first second true) readBack
+def turns (first second : Capture × Int) : Bool :=
+  derived (paired first second false) readBack && (paired first second true).WellFormed &&
+    !derived (paired first second true) readBack
+
+-- Separate the first write's read-back from preservation by the second.
+#guard (paired (.page "zero", 4) (.page "one", 4) false).WellFormed
+#guard derived (paired (.page "zero", 4) (.page "one", 4) false) (.rel (eq (len (deref "s")) (lit 4)))
+#guard derived (paired (.page "zero", 4) (.page "one", 4) false)
+  (.rel (ge (.index (deref "s") (lit 0)) (lit 0)))
+#guard derived (paired (.page "zero", 4) (.page "one", 4) false) readBack
+#guard derived (paired (.segment "zero", 4) (.segment "one", 4) false) readBack
+#guard derived (paired (.all, 9) (.all, 9) false) readBack
+-- The stored element is selected by its relative offset within the run.
+def secondSlot := paired (.interval .contiguous "one" "three" none, 2)
+  (.interval .contiguous "zero" "one" none, 1) false (initial := "one")
+#guard secondSlot.WellFormed
+#guard derived secondSlot (.rel (eq (.index (deref "s") (lit 1)) (lit 3)))
+#guard !derived secondSlot readBack
+#guard stays (.page "zero", 4) (.page "one", 4)
+-- The third page of nine elements has just one element.
+#guard stays (.page "two", 1) (.page "zero", 4)
+#guard stays (.segment "zero", 4) (.segment "one", 4)
+#guard stays (.segment "two", 1) (.segment "zero", 4)
+#guard turns (.segment "one", 4) (.segment "one", 4)
+#guard stays (.interval .contiguous "zero" "one" none, 1) (.interval .contiguous "one" "three" none, 2)
+-- Reverse the shared endpoint and cross two writes. A second capture
+-- of the same interval, on the other hand, can overwrite the element.
+def earlier := paired (.interval .contiguous "one" "three" none, 2)
+  (.interval .contiguous "zero" "one" none, 1) true
+#guard derived earlier readBack
+#guard derived (earlier.applyAll [.through "rt" [.index "zero"] (.value "one") "xs3"]) readBack
+#guard turns (.interval .contiguous "one" "three" none, 2) (.interval .contiguous "one" "three" none, 2)
+#guard turns (.page "zero", 4) (.page "zero", 4)
+#guard turns (.all, 9) (.all, 9)
+#guard derived (paired (.all, 9) (.all, 9) true "one") readBack
+#guard derived (paired (.all, 9) (.all, 9) true "zero" "one")
+  (.rel (eq (.index (deref "s") (lit 1)) (lit 3)))
+-- A later write elsewhere cannot restore an overwritten value.
+def changedAll := (paired (.all, 9) (.all, 9) true "one").applyAll
+  [.through "rt" [.index "zero"] (.value "nine") "xs3",
+   .through "rt" [.index "two"] (.value "one") "xs4"]
+#guard changedAll.WellFormed && !derived changedAll readBack
+#guard turns (.all, 9) (.segment "one", 4)
+#guard turns (.page "zero", 4) (.interval .contiguous "one" "three" none, 2)
+
+end Paired
 
 end RangeFactsTesting

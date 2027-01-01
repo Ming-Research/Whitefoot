@@ -294,18 +294,18 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
     simp only [cells, refers, elements, atVer, here, inCells, at_, Capture.canonical, Capture.parent?, Capture.mode?, valid,
       from_, based, selects, derefStep, own, sameEl, captured, extent, count, sameHeld, Held.same, Bool.not_true,
       Bool.false_eq_true, ite_false, Bool.and_true, beq_self_eq_true]
-  obtain ⟨g, own', fits⟩ := rangeAt_fits laws covers atVer (fun none_ => by
+  obtain ⟨g, own', fits⟩ := rangeAt_fits (selector := .interval mode lo hi parent) laws covers atVer (fun none_ => by
       cases parent with
       | none => exact ends
       | some x => cases none_) (fun none_ bt type' => by
       rw [here] at type'
       cases type'
-      exact holds none_) ranged
+      exact holds none_) (fun none_ => (within none_).1) ranged
   rw [own] at own'
   cases own'
   obtain ⟨nodes, content, isVal⟩ := run_formed laws well (e := st.canonTerm (.sub (.name hi) (.name lo)))
     (ts := [⟨[], root, ver, path.canonical st.canon, (Capture.interval mode lo hi parent).canonical st.canon,
-      st.projectionOf root, none, false, false⟩]) (by
+      st.projectionOf root, none, false, false, (st.formal? root).isNone⟩]) (by
       show st.formRange name len root path ty _ _ = _
       unfold State.formRange
       rw [atVer]) formed fresh freshLen (bne_iff_ne.1 apart) refers (List.find?_cons_of_pos rfl) rfl own fits counted

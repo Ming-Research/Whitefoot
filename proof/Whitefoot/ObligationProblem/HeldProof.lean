@@ -476,6 +476,40 @@ theorem runReferent_held (hm : ModelsUnder σ st f v) (hsrc : CountedSources σ 
     rw [hh] at h5
     exact ⟨e, b, es, ks, h1, h2, h3, hh, h5.2.2.2.1⟩
 
+/-- A read that begins where an available one does is available, where a range
+admits it. -/
+theorem available_along (laws : StateLaws σ) {b u : ReadUse} (hroot : b.root = u.root)
+    (hsel : b.selection = u.selection) (hent : entersRun u.term = true) (h : b.available σ f) : u.available σ f := by
+  unfold ReadUse.available at h ⊢
+  rw [hroot, hsel] at h
+  cases hs : u.selection with
+  | none =>
+    rw [hs] at h
+    exact h
+  | some a =>
+    rw [hs] at h
+    obtain ⟨e, ty, w, h1, h2, h3, h4, h5, _⟩ := h
+    have steps : ∀ g : RelFrame σ.toRelSetting, ∀ s ∈ u.term.observation (fun i =>
+        ((evalInt σ.toRelSetting g i).map ObservationStep.index).getD .missing), TermStep s = true :=
+      fun g => Frozen.obs_steps _ (fun i => by
+        show TermStep (((evalInt σ.toRelSetting g i).map ObservationStep.index).getD .missing) = true
+        cases evalInt σ.toRelSetting g i <;> rfl) u.term
+    refine ⟨e, ty, w, h1, h2, h3, h4, h5, ?_⟩
+    cases hh : e.held with
+    | owned _ =>
+      rw [hh] at h5
+      exact h5.elim
+    | ref p ks =>
+      rw [hh] at h5
+      exact underBinders_all (fun g => read_typed laws _ (steps g) [] ty (some w)
+        (fun x hx => by cases hx; exact typedHeld_typed h5) rfl) _ _
+    | range b es ks =>
+      rw [hh] at h4 h5
+      cases h4
+      exact underBinders_all (fun g => run_typed laws h5.2.2.1 _ (steps g) (enters_start (fun i => by
+        show RunStart [((evalInt σ.toRelSetting g i).map ObservationStep.index).getD .missing]
+        cases evalInt σ.toRelSetting g i <;> trivial) u.term hent)) _ _
+
 /-- A read that enters a reference `heldReferent` finds is available, and its
 reference points where the state records. -/
 theorem backed_ok (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : CountedSources σ st v f us) {u : ReadUse}
@@ -524,22 +558,27 @@ theorem backed_ok (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : Cou
     exact h6
 
 theorem sourced_leads {u : ReadUse} (h : sourced st us u = true) : (∃ b ∈ us, u = b) ∨
+    (entersRun u.term = true ∧ ∃ b ∈ us, b.root = u.root ∧ b.selection = u.selection) ∨
     ∃ a run ty, u.selection = some a ∧ heldReferent run st us u.root a = some ty ∧
       (run = true → entersRun u.term = true) := by
   unfold sourced at h
-  rw [Bool.or_eq_true] at h
-  rcases h with h | h
+  rw [Bool.or_eq_true, Bool.or_eq_true] at h
+  rcases h with (h | h) | h
   · obtain ⟨b, hb, hs⟩ := List.any_eq_true.1 h
     exact Or.inl ⟨b, hb, readUse_same_eq u b hs⟩
+  · rw [Bool.and_eq_true] at h
+    obtain ⟨b, hb, hs⟩ := List.any_eq_true.1 h.2
+    rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq] at hs
+    exact Or.inr (Or.inl ⟨h.1, b, hb, hs.1, hs.2⟩)
   · split at h
     · next a hsel =>
       rw [Bool.or_eq_true] at h
       rcases h with h | h
       · obtain ⟨ty, hty⟩ := Option.isSome_iff_exists.1 h
-        exact Or.inr ⟨a, false, ty, hsel, hty, fun h => by cases h⟩
+        exact Or.inr (Or.inr ⟨a, false, ty, hsel, hty, fun h => by cases h⟩)
       · rw [Bool.and_eq_true] at h
         obtain ⟨ty, hty⟩ := Option.isSome_iff_exists.1 h.2
-        exact Or.inr ⟨a, true, ty, hsel, hty, fun _ => h.1⟩
+        exact Or.inr (Or.inr ⟨a, true, ty, hsel, hty, fun _ => h.1⟩)
     · cases h
 
 /-- A sourced read is available, and its reference points where the state
@@ -548,8 +587,11 @@ theorem sourced_ok (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : Fr
     (h : sourced st us u = true) : FrameSources σ st v f [u] := by
   refine ⟨hsrc.1, fun u' hu' => ?_⟩
   rw [List.mem_singleton.1 hu']
-  rcases sourced_leads h with ⟨b, hb, rfl⟩ | ⟨a, run, ty, hsel, hty, hent⟩
+  rcases sourced_leads h with ⟨b, hb, rfl⟩ | ⟨ent, b, hb, hroot, hsb⟩ | ⟨a, run, ty, hsel, hty, hent⟩
   · exact hsrc.2 _ hb
+  · obtain ⟨av, source⟩ := hsrc.2 b hb
+    rw [hroot, hsb] at source
+    exact ⟨available_along laws hroot hsb ent av, source⟩
   · obtain ⟨b, hb, hroot, hsb⟩ := heldReferent_use hty
     exact backed_ok laws hm hsrc.counted hsel hty hent ⟨b, hb, hroot, hsb, (hsrc.2 b hb).1⟩
 
@@ -559,8 +601,19 @@ theorem sourced_counted (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc
     {u : ReadUse} (h : sourced st us u = true) (kept : UseKept (Backed f us) u) : CountedSources σ st v f [u] := by
   refine ⟨hsrc.1, fun u' hu' => ?_⟩
   rw [List.mem_singleton.1 hu']
-  rcases sourced_leads h with ⟨b, hb, rfl⟩ | ⟨a, run, ty, hsel, hty, hent⟩
+  rcases sourced_leads h with ⟨b, hb, rfl⟩ | ⟨ent, b, hb, hroot, hsb⟩ | ⟨a, run, ty, hsel, hty, hent⟩
   · exact hsrc.2 _ hb
+  · obtain ⟨there, source⟩ := hsrc.2 b hb
+    rw [hroot, hsb] at source
+    rcases there with av | ⟨⟨a, e, tb, c, es, ks, hsa, _, found, rest⟩, valid⟩
+    · exact ⟨Or.inl (available_along laws hroot hsb ent av), source⟩
+    · have hsel : u.selection = some a := hsb.symm.trans hsa
+      by_cases back : Backed f us u.root a
+      · obtain ⟨b', _, hroot', hsel', av⟩ := back
+        exact ⟨Or.inl (available_along laws hroot' (hsel'.trans hsel.symm) ent av), source⟩
+      · have direct := (kept a hsel).resolve_left back
+        rw [hroot] at found valid
+        exact ⟨Or.inr ⟨⟨a, e, tb, c, es, ks, hsel, direct, found, rest⟩, valid⟩, source⟩
   · obtain ⟨b, hb, hroot, hsb⟩ := heldReferent_use hty
     by_cases back : Backed f us u.root a
     · have ok := backed_ok laws hm hsrc hsel hty hent back
@@ -1259,23 +1312,26 @@ theorem heldMeasures_true (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hs
     obtain ⟨item, hi, mem⟩ := List.mem_flatMap.1 mem
     exact rels _ _ (valid item hi).1 (valid item hi).2 r mem
 
+/-- What is known of each of some kept reads holds. -/
+theorem heldFacts_each (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : CountedSources σ st v f us)
+    {ask : List Stated → Stated → Bool} (hask : AskSound (Backed f us) f ask) {bs : List Binder} {gs : List Rel}
+    (scope : ScopeKept (Backed f us) bs gs) (hbs : eachTuple σ.toRelSetting (fun _ => True) f bs) :
+    ∀ ts : List Term, (∀ t ∈ ts, TermKept (Backed f us) t) → InScope f bs gs fun g =>
+      ∀ r ∈ ts.flatMap (heldFacts st us ask bs gs), evalRel σ.toRelSetting g r = some true
+  | [], _ => InScope.of_all hbs fun g r hr => by simp at hr
+  | t :: ts, hk => by
+    refine ((heldFacts_true laws hm hsrc hask scope hbs (hk t List.mem_cons_self)).and
+      (heldFacts_each laws hm hsrc hask scope hbs ts fun a ha => hk a (List.mem_cons_of_mem _ ha))).mono
+        fun g hg r hr => ?_
+    rw [List.flatMap_cons] at hr
+    exact (List.mem_append.1 hr).elim (hg.1 r) (hg.2 r)
+
 /-- What `heldOf` states of kept terms holds, and its own uses are kept. -/
 theorem heldOf_known (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : CountedSources σ st v f us)
     {ask : List Stated → Stated → Bool} (hask : AskSound (Backed f us) f ask) {bs : List Binder} {gs : List Rel}
     (scope : ScopeKept (Backed f us) bs gs) (hbs : eachTuple σ.toRelSetting (fun _ => True) f bs)
     (reads : List ReadUse) (kept : ∀ u ∈ reads, Kept (Backed f us) u.term) :
     ∀ s ∈ heldOf st us ask bs gs reads, Known (Backed f us) f s := by
-  have each : ∀ ts : List Term, (∀ t ∈ ts, TermKept (Backed f us) t) → InScope f bs gs fun g =>
-      ∀ r ∈ ts.flatMap (heldFacts st us ask bs gs), evalRel σ.toRelSetting g r = some true := by
-    intro ts
-    induction ts with
-    | nil => exact fun _ => InScope.of_all hbs fun g r hr => by simp at hr
-    | cons t ts ih =>
-      intro hk
-      refine ((heldFacts_true laws hm hsrc hask scope hbs (hk t List.mem_cons_self)).and
-        (ih fun a ha => hk a (List.mem_cons_of_mem _ ha))).mono fun g hg r hr => ?_
-      rw [List.flatMap_cons] at hr
-      exact (List.mem_append.1 hr).elim (hg.1 r) (hg.2 r)
   let ts := distinctTerms (reads.map (·.term))
   let vs := (ts.filter fun t => !(variantValues t).isEmpty && heldValue st us ask bs gs t).flatMap variantValues
   have kts : ∀ t ∈ ts, TermKept (Backed f us) t := by
@@ -1290,13 +1346,21 @@ theorem heldOf_known (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : 
       exact variantValues_kept w (kts w (List.mem_filter.1 hw).1) t ht
   have measures := heldMeasures_true laws hm hsrc hask scope hbs ts kts
   intro s hs
-  refine ⟨knownAt_owed ((((each _ kall).and measures.1)).mono fun g hg r mem => ?_) s hs,
+  refine ⟨knownAt_owed (((heldFacts_each laws hm hsrc hask scope hbs _ kall).and measures.1).mono fun g hg r mem => ?_) s hs,
     knownAt_kept scope (fun r mem => ?_) s hs⟩
   · exact (List.mem_append.mp mem).elim (hg.1 r) (hg.2 r)
   · rcases List.mem_append.1 mem with mem | mem
     · obtain ⟨t, ht, mem⟩ := List.mem_flatMap.1 mem
       exact heldFacts_kept (kall t ht) r mem
     · exact measures.2 r mem
+
+theorem endsOwed_kept {L : String → Bool → Prop} {pre : List Binder} {b : Binder} (hpre : ∀ a ∈ pre, BinderKept L a)
+    (hb : BinderKept L b) : StatedKept L (endsOwed pre b) :=
+  rangeRels_kept ⟨hpre, fun _ h => by cases h⟩ fun r hr => by
+    rcases List.mem_cons.1 hr with rfl | hr
+    · exact cmp_kept hb.1 hb.1
+    · rw [List.mem_singleton.1 hr]
+      exact cmp_kept hb.2 hb.2
 
 /-- Clauses that hold with their reads defined. -/
 def AllOwed (f : RelFrame σ.toRelSetting) (hs : List Stated) : Prop := ∀ s ∈ hs, StatedOwed σ.toRelSetting f s
@@ -1339,18 +1403,33 @@ theorem heldUnder_known (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc
     · next ha =>
       refine heldUnder_known laws hm hsrc hask c guards concl rest _ (pre ++ [b])
         (by rw [List.append_assoc]; exact hb) h1 (each_snoc pre f ?_)
-      have kept : StatedKept (Backed f us) (endsOwed pre b) :=
-        rangeRels_kept ⟨hpre, fun _ h => by cases h⟩ fun r hr => by
-          rcases List.mem_cons.1 hr with rfl | hr
-          · exact cmp_kept hbk.1 hbk.1
-          · rw [List.mem_singleton.1 hr]
-            exact cmp_kept hbk.2 hbk.2
+      have kept : StatedKept (Backed f us) (endsOwed pre b) := endsOwed_kept hpre hbk
       have h2 : Owed σ.toRelSetting f
           { name := "", binders := pre, guards := [], concl := [.cmp .le b.lo b.lo, .cmp .le b.hi b.hi] } :=
         hask _ h1 [] _ (fun _ h => by cases h) kept ha
       exact eachTuple_mono (fun g hg => ⟨int_of_le (hg _ List.mem_cons_self fun _ hx => by cases hx),
         int_of_le (hg _ (List.mem_cons_of_mem _ List.mem_cons_self) fun _ hx => by cases hx)⟩) _ _ h2
     · exact h1
+
+/-- Each range of some binders has a value where `rangesValued` says so. -/
+theorem rangesValued_each {L : String → Bool → Prop} {ask : List Stated → Stated → Bool} (hask : AskSound L f ask) :
+    ∀ (rest pre : List Binder), (∀ b ∈ pre ++ rest, BinderKept L b) → eachTuple σ.toRelSetting (fun _ => True) f pre →
+      rangesValued ask pre rest = true → eachTuple σ.toRelSetting (fun _ => True) f (pre ++ rest)
+  | [], pre, _, hb, _ => by
+    rw [List.append_nil]
+    exact hb
+  | b :: rest, pre, hk, hb, h => by
+    unfold rangesValued at h
+    obtain ⟨ha, hr⟩ := Bool.and_eq_true_iff.1 h
+    have h2 : Owed σ.toRelSetting f
+        { name := "", binders := pre, guards := [], concl := [.cmp .le b.lo b.lo, .cmp .le b.hi b.hi] } :=
+      hask [] _ (fun _ h => by cases h) (endsOwed_kept (fun a ha => hk a (List.mem_append_left _ ha))
+        (hk b (List.mem_append_right _ List.mem_cons_self))) ha
+    have h3 := rangesValued_each hask rest (pre ++ [b]) (by rw [List.append_assoc]; exact hk) (each_snoc pre f
+      (eachTuple_mono (fun g hg => ⟨int_of_le (hg _ List.mem_cons_self fun _ hx => by cases hx),
+        int_of_le (hg _ (List.mem_cons_of_mem _ List.mem_cons_self) fun _ hx => by cases hx)⟩) _ _ h2)) hr
+    rw [List.append_assoc] at h3
+    exact h3
 
 theorem heldIn_known (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : CountedSources σ st v f us)
     {ask : List Stated → List Stated → Stated → Bool}
