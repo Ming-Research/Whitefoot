@@ -790,3 +790,32 @@ example {src : Source} {s : SiteState src} {a b : ArrivalAt (siteStateSetting sr
   MemberEntry.declaredCounter kept run
 
 end LaunchRun
+
+namespace LaunchRun
+open Kernel Kernel.SiteSteps
+
+/-- Neither reading the endpoints nor installing the private counter
+adds a node that consults a root's placement. -/
+example {src : Source} (rules : SiteRules src) {s : SiteState src} (wf : StateProof.WF s)
+    (derive : SiteState src → Obligation → Bool) (h : HeaderInfo) :
+    (header _ derive s (alone h)).nodeRoots = s.nodeRoots :=
+  MemberEntry.privateRoots rules wf derive h
+
+/-- The entering edge has already declared the counter when it captures
+the endpoints. No absence or freshness premise is supplied at the header. -/
+example {src : Source} (rules : SiteRules src) {row : List RowEntry} {alive : String → Prop}
+    {s : SiteState src} {a b : ArrivalAt (siteStateSetting src)} {prior out : SValuation → Prop}
+    {v : SValuation} (derive : SiteState src → Obligation → Bool) {h : HeaderInfo} {n : Counted}
+    {pre : List (Act (siteStateSetting src))} {value ver : String} {gone : List String}
+    (counter : h.counted = some n) (kept : n.root ∉ gone) {lo hi : Int} :
+    let acts := pre ++ .declare n.name n.root value ver :: gone.map Act.leave
+    let enter := siteActs s acts
+    Performs s acts a b prior out → SitePoint row alive enter b out v →
+    (alone h).formedIn enter [] = true →
+    ((enter.names.lookup n.lower).bind b.place).bind b.store.get? = some (.owned (.int 64 false lo)) →
+    ((enter.names.lookup n.upper).bind b.place).bind b.store.get? = some (.owned (.int 64 false hi)) →
+    CountedRange derive enter b h n lo hi := by
+  intro acts enter run point formed lower upper
+  exact MemberEntry.declaredRange rules derive counter kept run point formed lower upper
+
+end LaunchRun
