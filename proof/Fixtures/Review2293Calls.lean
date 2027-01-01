@@ -88,6 +88,13 @@ private def cases : List (String × SourceProgram × List String) := [
     ["EFF-5 look(at: &v[0_u64..s.hi][1_u64], token: move s.token);"]),
   ("only the lower endpoint", one "look(at: &v[s.lo..3_u64][1_u64], token: move s.token)",
     ["EFF-5 look(at: &v[s.lo..3_u64][1_u64], token: move s.token);"]),
+  ("a moved field through a reference", program ""
+    "  let r = &s.token.number;\n  return look(at: &v[r^], token: move s.token);\n",
+    ["EFF-5 look(at: &v[r^], token: move s.token);"]),
+  ("an independent field through a reference", program ""
+    "  let r = &s2.token.number;\n  return look(at: &v[r^], token: move s.token);\n", []),
+  ("a saved field through a reference", program ""
+    "  let r = &s.token.number;\n  let k = r^;\n  return look(at: &v[k], token: move s.token);\n", []),
   ("a previous capture", program "" "  let r = &v[s.k];\n  return look(at: r, token: move s.token);\n", []),
   -- The two calls of a result list hold their offsets under one name, one after the other.
   ("a list, neither", pair firstSafe secondSafe, []),
@@ -125,7 +132,8 @@ private def positionVerdict (source : String) (saved : Bool) : List String :=
 #eval Kernel.Modules.Fixtures.Forms.demand <| HeldSubscriptsTesting.positionPrograms.flatMap fun (source, _) =>
   positionVerdict source false ++ positionVerdict (HeldSubscriptsTesting.savePositions source) true
 
-#eval Kernel.Modules.Fixtures.Forms.demand expansionFailures
+#eval checkSiblingRange
+#eval checkSiblingIndex
 
 end Kernel.ReadProgram.Fixtures.Review2293
 

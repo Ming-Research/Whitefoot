@@ -1034,7 +1034,7 @@ private def joinedExpansion (twice : Bool) : Option Bool :=
   if got == some true then [] else [s!"joined offset, repeated {twice}: {repr got}"]
 
 -- The paths contributed by every single occurrence must reproduce the recorded list.
-def expansionFailures : List String := [false, true].flatMap fun twice =>
+private def expansionFailures : List String := [false, true].flatMap fun twice =>
   let got := atRecordedCall (joinedOffset twice none) ["pick", "token"] [6] fun b _ _ _ site st _ => Id.run do
     let some f := b.source.fns.find? (·.params == ["pick", "token"]) | return false
     let some s := stmtAt f.body [6] | return false
@@ -1046,6 +1046,8 @@ def expansionFailures : List String := [false, true].flatMap fun twice =>
       (List.range reads.length).all fun k =>
         !exactList (reads.eraseIdx k) && !exactList (reads.modify k fun x => (1, x.2))
   if got == some true then [] else [s!"source expansion, repeated {twice}: {repr got}"]
+
+#eval Kernel.Modules.Fixtures.Forms.demand expansionFailures
 
 /-- The joined selector case from eff5-neg-key-set-of-one-joined-entries-reference-written.
 Only the callee boundary is needed here, so omit the unrelated global array slice. -/
@@ -1249,10 +1251,16 @@ private def offsetCases : List (String × String × Nat × List (Nat × CodePath
     if first == index && v == binderName "v" [0] then [] else [s!"another read first: {reprStr first}"]
   | got => [s!"an offset under an offset: {reprStr got}"]
 
-#eval expectComparison (besideMove "&v[s.lo..s.hi][s.k]" "s.token")
-  ["EFF-5 look(at: &v[s.lo..s.hi][s.k], token: move s.token);"]
-#eval expectComparison (besideMove "&v[s.k]" "s.token")
-  ["EFF-5 look(at: &v[s.k], token: move s.token);"]
+/-- Run the two whole-owner checks with the other field-move verdicts.
+Keeping them together lets the caller inspect all stages of a result list. -/
+def checkSiblingRange : IO Unit :=
+  expectComparison (besideMove "&v[s.lo..s.hi][s.k]" "s.token")
+    ["EFF-5 look(at: &v[s.lo..s.hi][s.k], token: move s.token);"]
+
+def checkSiblingIndex : IO Unit :=
+  expectComparison (besideMove "&v[s.k]" "s.token")
+    ["EFF-5 look(at: &v[s.k], token: move s.token);"]
+
 -- A whole binding moves here, so the call is one row, and its offsets are no held values.
 #eval expectComparison (besideMove "&v[other.number]" "other")
   ["EFF-5 look(at: &v[other.number], token: move other);"]
