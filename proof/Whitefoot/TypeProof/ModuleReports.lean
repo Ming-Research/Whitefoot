@@ -78,27 +78,44 @@ private theorem noQuestion {α β : Type} {xs : List α} {f : α → Option β}
   | none => rfl
   | some _ => rw [e] at h; contradiction
 
-set_option maxHeartbeats 800000 in
+private theorem noPlacements {inv : Inventory} {qs : List LocatedQuestion}
+    (h : placementReports inv qs = []) :
+    ∀ q s, (q, s) ∈ qs → (judgeType9 inv [q]).toRejection s = none :=
+  fun q s => noQuestion (xs := qs)
+    (f := fun x => (judgeType9 inv [x.1]).toRejection x.2) h (q, s)
+
+private theorem declarationDetails (sc : NameScope) :
+    let inv := Inventory.ofProgram sc.pr sc.l3 sc.p
+    let result := typeDeclState sc inv
+    argumentReports sc inv result.1.staged = [] →
+    (sc.d.constSlots sc).flatMap ConstSlot.faults = [] →
+    placementReportsIn inv (placeSummaries inv) (type9QuestionsIn sc result.2 (placeSummaries inv)) = [] →
+    DeclarationReports sc := by
+  intro inv result args slots questions
+  have quiet := (declarationPlacements sc inv).symm.trans questions
+  exact ⟨args, (noTypingOrGroups args).1, List.flatMap_eq_nil_iff.mp slots, noPlacements quiet⟩
+
+private theorem clearStages (c : ModuleChecks) (h : c.staged = []) :
+    c.perDecl = [] ∧ c.bindings = [] := by
+  simp only [ModuleChecks.staged, List.append_eq_nil_iff] at h
+  exact h.1.1.1
+
 theorem details {p : Modules.Program} {m : ModId} (h : moduleStaged pr l3 p m = []) :
     bindingCycleFaults pr l3 p m = [] ∧
     ∀ f d, (f, d) ∈ moduleDecls p m → DeclarationReports (NameScope.of pr l3 p m f d) := by
-  simp only [moduleStaged, ModuleChecks.staged, moduleChecks] at h
-  obtain ⟨rest, _⟩ := List.append_eq_nil_iff.mp h
-  obtain ⟨rest, _⟩ := List.append_eq_nil_iff.mp rest
-  obtain ⟨rest, _⟩ := List.append_eq_nil_iff.mp rest
-  obtain ⟨per, cycles⟩ := List.append_eq_nil_iff.mp rest
+  obtain ⟨per, cycles⟩ := clearStages (moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p)
+    p.nominals p.unitOrdinal) h
   refine ⟨cycles, ?_⟩
   intro f d hd
   let sc := NameScope.of pr l3 p m f d
   let inv := Inventory.ofProgram pr l3 p
+  dsimp only [moduleChecks] at per
   have check := List.flatMap_eq_nil_iff.mp per (sc, d, typeDeclState sc inv)
     (List.mem_map.mpr ⟨(sc, d), List.mem_map.mpr ⟨(f, d), hd, rfl⟩, rfl⟩)
   obtain ⟨check, _⟩ := List.append_eq_nil_iff.mp check
   obtain ⟨argsSlots, questions⟩ := List.append_eq_nil_iff.mp check
   obtain ⟨args, slots⟩ := List.append_eq_nil_iff.mp argsSlots
-  refine ⟨args, (noTypingOrGroups args).1, List.flatMap_eq_nil_iff.mp slots, ?_⟩
-  intro _ q s mem
-  exact noQuestion ((declarationPlacements sc inv).symm.trans (List.map_eq_nil_iff.mp questions)) (q, s) mem
+  exact declarationDetails sc args slots (List.map_eq_nil_iff.mp questions)
 
 theorem allStages {xs : List Staged} (stages : TypingState.Stages xs)
     (res : (xs.filter (·.1 == .resolution)).map (·.2) = [])
