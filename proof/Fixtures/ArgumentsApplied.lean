@@ -582,7 +582,7 @@ theorem references (twice : Bool) {N : Nat} (le : N ≤ 5) : ReferencesKept (cod
     entry_kept (all_stay twice q (by omega) q' (by omega) ordered) (acts_of has) (acts_of has') x
   referents q q' act x u hq hq' _ hu :=
     CallProof.roots_imp (referent_bare (all_bare twice q (by omega) q' (by omega)) hu) fun _ h => h.1
-  members j s st g act gn k gf gb x u begins _ at₀ node _ := by
+  members j s st g act gn k gf gb a x u begins _ at₀ node _ _ := by
     obtain ⟨_, _, _, rfl⟩ := begins_at begins
     cases (calls at₀ (head_call twice)).symm.trans node
 

@@ -13,6 +13,12 @@ Every program a test compiled runs as its own process group with both outputs dr
 - rejected: an agent proposed the command deadline alone for a program that never finishes; the owner rejected it, because it stops the whole command only after 30 minutes, before the stuck suite's summary is written (data: `research/investigations/test-economy/time-budgets.md`).
 - rejected: an agent proposed the test harness's report of a long test; the owner rejected it, because stable libtest only reports a test running past 60 s and never stops it.
 
+### decision a-timing-run-is-judged-less-the-host-delay
+On Linux a test whose program reports its own lateness judges it less the time the host held up its threads and timed input; a run so excused does not count, and 250 ms or more is never excused.
+- rejected: an agent proposed raising the limit past 100 ms; the architect rejected it for the owner, because every machine would pass smaller real faults, such as 88 to 90 ms (data: `research/investigations/timing-test-flakes/README.md`).
+- rejected: an agent proposed running the timing tests alone on the build machine; the architect rejected it for the owner, because each batch takes about 70 s longer and a failure still shows no cause.
+- rejected: an agent proposed tolerating a few late runs in each case; the architect rejected it for the owner, because it hides a real fault that shows only now and then, on any machine.
+
 ### decision tests-reuse-immutable-build-products
 Tests reuse immutable native objects and dependency-tracked example executables, rerun every assertion, and keep distinct compiler modes and macro-interposed builds apart.
 - replaced: Rebuilding every support unit for each case was on main; the owner changed it, because repeated compilation of identical support code checks no new behavior.
@@ -418,6 +424,10 @@ A fast Lean check estimated at 600 s or more that waited under 300 s tries eight
 - rejected: an agent proposed four machines with fourteen checks divided at once; the architect rejected it for the owner, because a check saves less, closer to the 20% it must save to merge (data: `research/investigations/test-economy/lean-split-fast.md`).
 - rejected: an agent proposed eight machines with six checks divided at once; the architect rejected it for the owner, because it saves about as much time as six with more jobs over the 120 GitHub runs at once (data: `research/investigations/test-economy/lean-split-fast.md`).
 - replaced: At most eight divided checks at once, six machines or one, was on main; the architect changed it for the owner, because 73 of 80 long checks met the limit while GitHub's machines were mostly free (data: `research/investigations/test-economy/lean-split-fast.md`).
+
+### decision a-lone-fast-proof-check-publishes-its-own-results
+A fast check of `proof` alone chooses its start in one job and publishes its results from the job `proof`; the job `results` runs only where that one published none.
+- rejected: an agent proposed one job that chooses and checks; the architect rejected it for the owner, because it saves only about 0.4% of the machine time more and would have to wait for a change of the engine (data: `research/investigations/test-economy/lean-machine-costs.md`).
 
 ### decision a-fast-lean-check-builds-nothing-after-a-failed-part
 Where a part of a divided fast Lean check did not pass, its last job builds nothing more and reports every part's errors and the modules that are not built.

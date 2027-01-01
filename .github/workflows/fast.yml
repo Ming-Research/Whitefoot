@@ -50,7 +50,8 @@
 #
 # Each job writes its results as JUnit XML with .github/junit.py, and the last
 # job puts them together, each job's latest made since the job's start in the
-# run's latest attempt, in the artifact `test-results`, which the engine reads: each test with its name,
+# run's latest attempt, in the artifact `test-results`, which the engine reads (a
+# run of `proof` alone writes it from that job): each test with its name,
 # its outcome and what a failed one printed; a test binary that was built and
 # did not run to its result as a testsuite with no testcase and an error; and
 # a step of a job's own that failed beside its tests as a testsuite of the
@@ -172,7 +173,7 @@ jobs:
       # Rust toolchain, as the gate sets them up.
       - name: Set up GitHub's machine
         run: |
-          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth 1 origin "$GITHUB_SHA"
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$GITHUB_SHA"
           sh .github/host-toolchain.sh start
           (cd compiler && rustc --version && cargo --version)
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
@@ -474,7 +475,7 @@ jobs:
         run: |
           # Read the result format from the workflow revision; a commit older
           # than it, whose run-check.pl records no stages, is skipped.
-          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$GITHUB_SHA"
           git show "$GITHUB_SHA:.github/junit.py" > "$RUNNER_TEMP/workflow-junit.py"
           required=()
           if [[ "$STAGE" == success ]]; then
@@ -557,7 +558,7 @@ jobs:
         run: |
           # Read the result format from the workflow revision; a commit older
           # than it, whose run-check.pl records no stages, is skipped.
-          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$GITHUB_SHA"
           git show "$GITHUB_SHA:.github/junit.py" > "$RUNNER_TEMP/workflow-junit.py"
           required=()
           if [[ "$STAGE" == success ]]; then
@@ -646,7 +647,7 @@ jobs:
         id: scripts
         run: |
           echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_OUTPUT"
-          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags origin "$GITHUB_SHA"
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --filter=blob:none origin "$GITHUB_SHA"
           git show "$GITHUB_SHA:.github/proof-sources.pl" > "$RUNNER_TEMP/proof-start.pl"
           git show "$GITHUB_SHA:.github/proof-room.sh" > "$RUNNER_TEMP/proof-room.sh"
 
@@ -782,7 +783,7 @@ jobs:
       # The scripts of the exchange are this workflow's, as those that divide.
       - name: Take the scripts of the exchange
         run: |
-          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$GITHUB_SHA"
           mkdir "$RUNNER_TEMP/share"
           git show "$GITHUB_SHA:.github/proof-share.pl" > "$RUNNER_TEMP/proof-share.pl"
           git show "$GITHUB_SHA:.github/proof-sources.pl" > "$RUNNER_TEMP/share/proof-sources.pl"
@@ -939,8 +940,10 @@ jobs:
       contents: read
       actions: read
     # The build kept and the commit checked, where the cache holds the save:
-    # the job `supersede` deletes what that build supersedes.
+    # the job `supersede` deletes what that build supersedes. `published` says
+    # that the job made the artifact the engine reads itself.
     outputs:
+      published: ${{ steps.publish.outcome == 'success' && 'true' || '' }}
       kept: ${{ steps.kept.outputs.cache-hit == 'true' && steps.keep.outputs.key || '' }}
       commit: ${{ steps.keep.outputs.commit }}
     steps:
@@ -978,7 +981,7 @@ jobs:
         run: |
           echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_OUTPUT"
           mkdir "$RUNNER_TEMP/proof-check"
-          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$GITHUB_SHA"
           git show "$GITHUB_SHA:.github/proof-sources.pl" > "$RUNNER_TEMP/proof-start.pl"
           git show "$GITHUB_SHA:.github/proof-join.sh" > "$RUNNER_TEMP/proof-join.sh"
           from=HEAD
@@ -1280,16 +1283,31 @@ jobs:
           path: ${{ runner.temp }}/junit
           if-no-files-found: ignore
 
-  # A work keeps its newest fast build: once one is saved, the fast builds it
-  # supersedes are deleted (.github/proof-sources.pl supersede), so that they
-  # do not push other builds out of the cache or add to its hourly peak. This is
-  # the one job with a token that can delete, so it runs this workflow's script,
+      # Where nothing else was asked for, these are all the results of the run,
+      # and the job `results`, which would wait for a machine to copy them, is
+      # skipped. Where nothing was written or the upload fails, that job runs.
+      - name: Publish the results of a check of the proof alone
+        id: publish
+        if: ${{ !cancelled() && inputs.tests == '' && join(fromJSON(inputs.checks || '[]'), ',') == 'proof' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: ${{ runner.temp }}/junit
+          if-no-files-found: error
+
+  # A work keeps its newest fast build: the fast builds that a newer one
+  # supersedes are deleted (.github/proof-sources.pl sweep), so that they do not
+  # push other builds out of the cache or add to its hourly peak. Only a divided
+  # check does this, for the build it saved and for those that checks on one
+  # machine saved, and fast-state.yml does it on every push to main. This is the one
+  # job here with a token that can delete, so it runs this workflow's script,
   # reads the checked commit's history and checks out and runs none of its files.
   # A failure here fails no check.
   supersede:
     name: Delete superseded Lean builds
-    needs: proof
-    if: ${{ !cancelled() && needs.proof.outputs.kept != '' }}
+    needs: [proof-start, proof]
+    if: ${{ !cancelled() && needs.proof-start.outputs.parts != '[]' && needs.proof.outputs.kept != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     continue-on-error: true
@@ -1304,21 +1322,22 @@ jobs:
           filter: blob:none
           persist-credentials: false
 
-      - name: Delete what the kept build supersedes
+      - name: Delete the superseded builds
         env:
           GH_TOKEN: ${{ github.token }}
           KEPT: ${{ needs.proof.outputs.kept }}
           COMMIT: ${{ needs.proof.outputs.commit }}
         run: |
           git cat-file -e "$COMMIT^{commit}" 2>/dev/null || git fetch --quiet --no-tags --filter=blob:none origin "$COMMIT"
-          perl .github/proof-sources.pl supersede "$KEPT" "$COMMIT"
+          perl .github/proof-sources.pl sweep "$KEPT" "$COMMIT"
 
-  # The results of every job that ran, in the one artifact the engine reads.
+  # The results of every job that ran, in the one artifact the engine reads. A
+  # check of the proof alone has published its own.
   # Where no job kept results there is nothing to put together, and the
   # engine says the run uploaded none.
   results:
     needs: [tests, static, runtime, proof-start, proof-part, proof]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.proof.outputs.published != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # Listing the run's artifacts needs the read scope.
