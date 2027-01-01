@@ -1,4 +1,5 @@
 import Whitefoot.ArrivalDemands
+import Whitefoot.OwnProofs.RowPart
 import Whitefoot.ConcurrencyProof.PlainPoints
 import Fixtures.Examples
 import Fixtures.HeaderIdentities
@@ -255,6 +256,20 @@ private def changeSlot (claim : Bool) (h : Held) : Row Unit :=
   if claim then .claim slot (fun _ => some h) (fun _ => .finish (.goto ()))
   else .write slot h (.finish (.goto ()))
 
+private theorem claimStep (old new : Held) :
+    execRow {} (changeSlot true new) (initial old) [] =
+      .ok ((initial old).setRoot slot.root (some new))
+        [.access { kind := .write, place := slot, claim := true } (some new)] (.goto ()) := by
+  have read : (initial old).get? slot = some old := by
+    change (({ acts := [a] } : Store).setRoot slot.root (some old)).root? slot.root = _
+    exact Store.root?_setRoot_self _ _ _
+  let access : Access := { kind := .write, place := slot, claim := true }
+  have move : RowAdvance {} (changeSlot true new) (initial old) access [.access access (some new)]
+      (.finish (.goto ())) ((initial old).setRoot slot.root (some new)) :=
+    .claim (p := slot) (u := fun _ => some new) (k := fun _ => .finish (.goto ()))
+      (old := old) rfl rfl read rfl rfl
+  exact move.runs []
+
 private def edits (claim : Bool) (old new : Held) : Prop :=
   match execRow {} (changeSlot claim new) (initial old) [] with
   | .ok _ es _ => RangeEdits (initial old) slot.root es
@@ -285,7 +300,9 @@ example (claim : Bool) : edits claim (.owned (u8 1)) (.owned (u8 2)) := by
       exact safe
   cases claim
   · exact plain false none rfl
-  · exact plain true (some (.owned (u8 2))) rfl
+  · unfold edits
+    rw [claimStep]
+    exact plain true (some (.owned (u8 2))) rfl
 
 private theorem refused (claim : Bool) (old new : Held)
     (diff : rangeInfo (some new) ≠ rangeInfo (some old)) : ¬ edits claim old new := by
@@ -295,7 +312,14 @@ private theorem refused (claim : Bool) (old new : Held)
     intro safe
     have same := RangeEdits.info safe ok
     have got : st.root? slot.root = some new := by
-      cases claim <;> cases ok <;> exact Store.root?_setRoot_self _ _ _
+      cases claim with
+      | false =>
+        cases ok
+        exact Store.root?_setRoot_self _ _ _
+      | true =>
+        rw [claimStep] at ok
+        cases ok
+        exact Store.root?_setRoot_self _ _ _
     rw [got] at same
     exact diff same
   | stuck => exact id
