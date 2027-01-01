@@ -36,7 +36,7 @@ theorem above_present {a : Owned} (here : ownedAt s p = some a)
 
 private theorem above_path {r : Path}
     (whole : r = [] → (ownedAt s p).isSome = true)
-    (below : ∀ j < r.length, ((ownedAt s ⟨p.root, p.path ++ r.take j⟩).map Owned.shape).join.isSome = true)
+    (below : ∀ j < r.length, ((ownedAt s ⟨p.root, p.path ++ r.take j⟩).map Owned.writeShape).join.isSome = true)
     (i : Nat) (lt : i < (p.path ++ r).length) :
     ParentAt s ⟨p.root, (p.path ++ r).take i⟩ := by
   rw [List.length_append] at lt
@@ -61,15 +61,16 @@ private theorem above_path {r : Path}
       rw [he] at shape
       cases a with
       | agg => exact Or.inl ⟨_, _, _, ownedAt_get he⟩
+      | keyed => exact Or.inr ⟨_, ownedAt_get he⟩
       | _ => cases shape
 
 private theorem stored_shape {w a : Owned} {q : Path} (alike : writesAlike w a q = true)
-    (i : Nat) (lt : i < q.length) : ((a.at? (q.take i)).map Owned.shape).join.isSome = true := by
+    (i : Nat) (lt : i < q.length) : ((a.at? (q.take i)).map Owned.writeShape).join.isSome = true := by
   have above := (takes_of_alike alike).above (q.take i) (List.take_prefix i q) fun eq => by
     have len := congrArg List.length eq
     rw [List.length_take] at len
     omega
-  rw [← shapeAt_some, ← above.1]
+  rw [← writeShapeAt_some, ← above.1]
   exact above.2
 
 /-- Only a write of an entire projected element needs separate evidence

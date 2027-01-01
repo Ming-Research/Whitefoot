@@ -26,9 +26,9 @@ theorem mixed_at_cut {Q : Path → Prop} (mix : Mixed Q old input final)
     (layout : ∀ q, Q q → Due Q old input q) (cut : Path)
     (spared : ∀ p, cut <+: p → (∀ q, Q q → ¬ q <+: p ∧ ¬ p <+: q) →
       old.at? p = input.at? p) : final.at? cut = input.at? cut := by
-  apply content_ext
+  apply write_content_ext
   intro r
-  simp only [shapeAt, ← rel_at?_append]
+  simp only [writeShapeAt, ← rel_at?_append]
   let p := cut ++ r
   by_cases under : ∃ q, Q q ∧ q <+: p
   · obtain ⟨q, named, le⟩ := under
@@ -38,7 +38,7 @@ theorem mixed_at_cut {Q : Path → Prop} (mix : Mixed Q old input final)
   by_cases over : ∃ q, Q q ∧ p <+: q
   · obtain ⟨q, named, le⟩ := over
     obtain ⟨same, agg⟩ := shape_over layout named le clear
-    have shape := mix.above p clear
+    have shape := mix.parents p clear
     rw [← shape] at agg
     exact .inr ⟨shape.trans same, agg⟩
   have off : ∀ q, Q q → ¬ q <+: p ∧ ¬ p <+: q :=

@@ -26,8 +26,8 @@ variable {σ : StateSetting} {w y : Owned} {s : Option Owned} {q : Path}
 /-- Compare shapes only on the way to the replacement. The replacement
 itself can change its tag and size. -/
 structure ReturnShapes (w y : Owned) (s : Option Owned) (q : Path) : Prop where
-  above : ∀ p, p <+: q → p ≠ q → shapeAt (some w) p = shapeAt s p ∧
-    shapeAt (some w) p = shapeAt (some y) p ∧ (shapeAt (some w) p).join.isSome = true
+  above : ∀ p, p <+: q → p ≠ q → writeShapeAt (some w) p = writeShapeAt s p ∧
+    writeShapeAt (some w) p = writeShapeAt (some y) p ∧ (writeShapeAt (some w) p).join.isSome = true
   differs : w.at? q ≠ y.at? q
 
 theorem ReturnShapes.of_takes {x : Owned} {p : Path}
@@ -62,17 +62,20 @@ theorem return_shapes {st : State σ} {info : CallInfo σ} {v : SValuation}
   rw [capt.stored _ _ _ stored]
   exact ReturnShapes.of_takes (takes_of_alike same) after pre diff
 
-theorem ReturnShapes.head (H : ReturnShapes w y s (i :: q)) :
+theorem ReturnShapes.head (H : ReturnShapes w y s (i :: q)) (plain : ∀ m, w ≠ .keyed m) :
     w.tag? = s.bind Owned.tag? ∧ y.tag? = s.bind Owned.tag? ∧ i < w.partCount ∧ i < y.partCount := by
   obtain ⟨left, right, agg⟩ := H.above [] List.nil_prefix (List.cons_ne_nil _ _).symm
-  rw [shapeAt_nil, shapeAt_nil] at left right
-  rw [shapeAt_nil] at agg
+  rw [writeShapeAt_nil, writeShapeAt_nil] at left right
+  rw [writeShapeAt_nil] at agg
   cases s with
   | none => cases left
   | some x =>
-    have hx : w.shape = x.shape := Option.some.inj left
-    have hy : w.shape = y.shape := Option.some.inj right
-    have full : w.shape.isSome = true := agg
+    have hx : w.shape = x.shape := shape_of_writeShape (Option.some.inj left)
+    have hy : w.shape = y.shape := shape_of_writeShape (Option.some.inj right)
+    have full : w.shape.isSome = true := by
+      cases w
+      case keyed m => exact False.elim (plain m rfl)
+      all_goals first | rfl | cases agg
     have bound : i < w.partCount := by
       apply Nat.lt_of_not_ge
       intro large
@@ -94,9 +97,9 @@ theorem ReturnShapes.child {a b : Owned} (H : ReturnShapes w y s (i :: q))
       obtain ⟨t, rfl⟩ := pre
       exact ⟨t, rfl⟩
     have facts := H.above (i :: p) more (fun eq => ne (List.cons.inj eq).2)
-    have down : shapeAt s (i :: p) = shapeAt (s.bind (·.at? [i])) p :=
-      congrArg (Option.map Owned.shape) (CallWrites.at_append s [i] p)
-    rw [down, shapeAt_some w, shapeAt_some y, under w p, under y p, left, right,
+    have down : writeShapeAt s (i :: p) = writeShapeAt (s.bind (·.at? [i])) p :=
+      congrArg (Option.map Owned.writeShape) (CallWrites.at_append s [i] p)
+    rw [down, writeShapeAt_some w, writeShapeAt_some y, under w p, under y p, left, right,
       Option.bind_some, Option.bind_some] at facts
     exact facts
   · intro eq
@@ -124,7 +127,7 @@ private theorem extend_walks (laws : StateLaws σ) (H : ReturnShapes w y s (i ::
     (next : ∀ a b, ReturnShapes a b (s.bind (·.at? [i])) q →
       σ.typed a el = true → σ.typed b el = true → WalksBoth σ idx el a b q) :
     WalksBoth σ idx ty w y (i :: q) := by
-  obtain ⟨tw, ty', lw, ly⟩ := H.head
+  obtain ⟨tw, ty', lw, ly⟩ := H.head (laws.parts_unmapped _ _ old).1
   obtain ⟨a, left, ta, first⟩ := single_step laws old lw (part w tw)
   obtain ⟨b, right, tb, last⟩ := single_step laws new ly (part y ty')
   obtain ⟨path, t, x, z⟩ := next a b (H.child left right) ta tb

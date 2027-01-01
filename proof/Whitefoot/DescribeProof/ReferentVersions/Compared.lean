@@ -8,7 +8,7 @@ public import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 # What the caller's version agrees on before a call
 
 A cut in the enclosing row supplies the entire value below it. Only
-strict ancestors of the cut still need shape evidence. For a projected
+strict ancestors of the cut still need node evidence. For a projected
 parameter the cut is an ordinal in the original capture, even when the
 argument was formed by slicing that capture again.
 -/
@@ -44,7 +44,7 @@ theorem AgreesAt.alike (agree : AgreesAt s e h v) (path : CutPath e h cut z)
   exact ⟨fun y pre _ => agree.shapes path above under y pre, fun _ _ => value,
     fun i _ _ => congrArg (fun a => lengthAdmits a i) value⟩
 
-open StateProof StateProof.Writes
+open StateProof StateProof.Writes StateProof.FollowsProof
 
 theorem ComparedAt.entry (s : Store) (e : RowEntry) (h : Held) :
     ComparedAt s e h (captureContents s h) :=
@@ -57,19 +57,13 @@ theorem ComparedAt.alike (before : ComparedAt s e h v) (path : CutPath e h cut z
 
 variable {t : Store} {p : Place} {c : Option Held} {q y : Path} {a b a' b' u : Option Owned}
 
-private theorem shape_outside (edit : Put q u a a') (off : ¬ q <+: y) :
-    shapeAt a' y = shapeAt a y := by
-  rcases edit with ⟨rfl, _⟩ | ⟨_, _, rfl, rfl, _, set⟩
-  · exact absurd List.nil_prefix off
-  exact DescribeProof.ReferencesSelect.shape_put set off
-
-private theorem shape_paired (left : Put q u a a') (right : Put q u b b')
-    (same : shapeAt a y = shapeAt b y) : shapeAt a' y = shapeAt b' y := by
+theorem paired_nodes (left : Put q u a a') (right : Put q u b b')
+    (same : nodeAt a y = nodeAt b y) : nodeAt a' y = nodeAt b' y := by
   by_cases under : q <+: y
   · obtain ⟨tail, rfl⟩ := under
-    unfold shapeAt
-    rw [at_append, at_append b', (FollowsProof.put_at left).1, (FollowsProof.put_at right).1]
-  rw [shape_outside left under, shape_outside right under, same]
+    unfold nodeAt
+    rw [at_append, at_append b', (put_at left).1, (put_at right).1]
+  rw [(put_at left).2 y under, (put_at right).2 y under, same]
 
 private theorem projected_prefix {i : Nat} (pre : y <+: [i]) (ne : y ≠ [i]) : y = [] := by
   cases y with
@@ -82,17 +76,17 @@ theorem ComparedAt.beside (before : ComparedAt s e h v) (put : s.put p c = some 
     (apart : ∀ r z, CutPath e h r z → p.overlaps z = false) : ComparedAt t e h v := by
   refine ⟨before.values.beside put apart, ?_⟩
   intro r z path y pre ne
-  rw [before.above r z path y pre ne]
+  rw [before.nodes r z path y pre ne]
   have off := apart r z path
   cases h with
   | owned => exact False.elim path
   | range base es ks =>
     obtain ⟨_, i, rfl, _⟩ := path
     rw [projected_prefix pre ne]
-    exact shape_placeless s t (c := .range base es ks) (x := []) rfl
+    exact node_of_place (fun _ eq => nomatch eq)
   | ref base ks =>
     obtain ⟨_, rfl⟩ := path
-    change shapeAt (ownedAt s base) y = shapeAt (ownedAt t base) y
+    change nodeAt (ownedAt s base) y = nodeAt (ownedAt t base) y
     have clear : p.covers (base.below r) = false := (Bool.or_eq_false_iff.mp off).1
     cases inside : base.covers p with
     | false =>
@@ -107,7 +101,7 @@ theorem ComparedAt.beside (before : ComparedAt s e h v) (put : s.put p c = some 
       obtain ⟨q, rfl⟩ := covers_split inside
       have edit := written_put (store_written (r := base.root) (path := base.path) (q := q) put)
       rw [← ownedAt_eq, ← ownedAt_eq] at edit
-      refine (shape_outside (y := y) edit ?_).symm
+      refine ((put_at edit).2 y ?_).symm
       intro under
       have cov : (base.below q).covers (base.below r) = true :=
         ov_covers_iff.mpr ⟨rfl, (List.prefix_append_right_inj base.path).mpr (under.trans pre)⟩
@@ -120,7 +114,7 @@ theorem ComparedAt.own (before : ComparedAt s e h v) (put : s.put p c = some t)
     (distinct : ∀ b es ks, h = .range b es ks → placesApart es = true) : ComparedAt t e h a' := by
   refine ⟨before.values.own put loc edit distinct, ?_⟩
   intro r z path y pre ne
-  have same := before.above r z path y pre ne
+  have same := before.nodes r z path y pre ne
   cases h with
   | owned => exact False.elim path
   | ref base ks =>
@@ -128,7 +122,7 @@ theorem ComparedAt.own (before : ComparedAt s e h v) (put : s.put p c = some t)
     subst p
     have store := written_put (store_written (r := base.root) (path := base.path) (q := q) put)
     rw [← ownedAt_eq, ← ownedAt_eq] at store
-    exact shape_paired edit store same
+    exact paired_nodes edit store same
   | range base es ks =>
     obtain ⟨_, i, rfl, _⟩ := path
     have empty := projected_prefix pre ne
@@ -136,7 +130,7 @@ theorem ComparedAt.own (before : ComparedAt s e h v) (put : s.put p c = some t)
     cases q with
     | nil => cases loc
     | cons j tail =>
-      rw [shape_outside (y := []) edit (by simp), same]
-      exact shape_placeless s t (c := .range base es ks) (x := []) rfl
+      rw [(put_at edit).2 [] (by simp), same]
+      exact node_of_place (fun _ eq => nomatch eq)
 
 end Kernel.ReferentVersions

@@ -37,6 +37,23 @@ private theorem matching {a b : Owned} (eq : a.writeShape = b.writeShape) (ok : 
     all_goals cases eq
   all_goals cases ok
 
+/-- Parent layouts retain the tag of an aggregate and distinguish a
+sparse table from all scalar values. -/
+theorem parent_variant {a b : Owned} (eq : a.writeShape = b.writeShape) (ok : b.writeShape.isSome = true) :
+    SameVariant a b := by
+  cases (matching eq (by rw [eq]; exact ok)).1 with
+  | agg => exact .inl ⟨_, rfl, rfl⟩
+  | keyed => exact .inr ⟨_, _, rfl, rfl⟩
+
+theorem keyed_parent {a b : Owned} {x : Path} {s : Sparse}
+    (eq : writeShapeAt (some a) x = writeShapeAt (some b) x) (hit : a.at? x = some (.keyed s)) :
+    ∃ t, b.at? x = some (.keyed t) := by
+  rw [writeShapeAt_some, writeShapeAt_some, hit, Option.map_some] at eq
+  obtain ⟨v, found, same⟩ := Option.map_eq_some_iff.mp eq.symm
+  cases v
+  case keyed => exact ⟨_, found⟩
+  all_goals cases same
+
 /-- An absent key may yield a default entry. The depth bound covers
 these entries as well as the children stored explicitly. -/
 private theorem write_value_ext (n : Nat) (a b : Owned) (bound : HeaderPlaces.Enough n a)

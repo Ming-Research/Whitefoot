@@ -196,7 +196,7 @@ theorem header_overlay_at {h : HeaderInfo} {nexts : List (State σ)} {s : State 
     let names := namedAt σ (h.placesOf r) pj ty
     let rooms := roomsAt σ (h.placesOf r) pj ty
     ∃ y, contentIn (evalAll σ u (headerSummaries st h)) (versionName h r) = some (.owned y) ∧
-      DiffersAt names rooms x y ∧ TakesAt names y z ∧ Roomy rooms y z ∧ Mix x z y := by
+      DiffersAt names rooms x y ∧ MatchedTakes names y z ∧ MatchedRoomy rooms y z ∧ Mix x z y := by
   obtain ⟨laws, wf, _, formed, _⟩ := arrived
   have ok := (headerExtends σ (fun _ _ => false) laws st h nexts wf formed).2.1
   have sub := (header_grows ((headerParts_of laws formed).avoids old)).nodes
@@ -209,7 +209,7 @@ theorem header_overlay_at {h : HeaderInfo} {nexts : List (State σ)} {s : State 
   have actual : u.own (versionName h r) = rootContent st a r := own_value inputs.2.2.2 overlay first
   have value := header_over ok u node (Bool.eq_false_iff.1 part) before
     ((tyOf_cases wf ok sub (.inl has)).trans type) (actual.trans physical)
-  obtain ⟨takes, room⟩ := overlay_takes laws listed (st.projectionOf r).isSome x z ty
+  obtain ⟨takes, room⟩ := overlay_matched laws listed (st.projectionOf r).isSome x z ty
   exact ⟨_, value, overlay_differs _ _ _ _ _, takes, room, headerOverlay_mix _ _ _ _ _⟩
 
 end Kernel.StateProof

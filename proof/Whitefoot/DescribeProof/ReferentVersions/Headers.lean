@@ -23,41 +23,66 @@ def HeaderChange (N R : PlaceSet) (w m : Owned) (p : Path) : Prop :=
   (N (tagsTo (some w) p) ∧ w.at? p ≠ m.at? p) ∨
   (R (tagsTo (some w) p) ∧ shapeAt (some w) p ≠ shapeAt (some m) p)
 
-private theorem unchanged_node (laid : DiffersAt N R w m)
+private theorem unchanged_shape (laid : DiffersAt N R w m)
     (closed : ∀ r s, N r → N (r ++ s)) (p : Path) (off : ¬ HeaderChange N R w m p) :
-    m.at? p = w.at? p ∨ (shapeAt (some m) p = shapeAt (some w) p ∧
-      (shapeAt (some m) p).join.isSome = true) := by
+    shapeAt (some m) p = shapeAt (some w) p := by
   by_cases same : w.at? p = m.at? p
-  · exact .inl same.symm
+  · rw [shapeAt_some, shapeAt_some, same]
   have no : ¬ placesBelow N (tagsTo (some w) p) [] := by
     intro here
     exact off (.inl ⟨by simpa [placesBelow] using here, same⟩)
   have localDiff := laid.at_ closed p
   unfold SlotDiffers at localDiff
   rcases localDiff.resolve_left no with ⟨a, b⟩ | ⟨u, v, a, b, sub⟩
-  · exact .inl (b.trans a.symm)
+  · rw [shapeAt_some, shapeAt_some, a, b]
   cases sub with
   | named here => exact absurd here no
-  | same => exact .inl (b.trans a.symm)
+  | same => rw [shapeAt_some, shapeAt_some, a, b]
+  | keyed => simp [shapeAt_some, a, b, Owned.shape]
   | parts growth _ _ =>
-    right
-    refine ⟨?_, by rw [shapeAt_some, b]; rfl⟩
     rcases growth with len | ⟨room, _⟩
     · simp [shapeAt_some, a, b, Owned.shape, len]
     · apply Classical.byContradiction
       intro diff
       exact off (.inr ⟨by simpa [placesBelow] using room, Ne.symm diff⟩)
 
+/-- Equal defaults alone leave explicit cells unconstrained. Restrict
+the difference to this subtree and check every named descendant. -/
+private theorem unchanged_subtree (laid : DiffersAt N R w m)
+    (closed : ∀ r s, N r → N (r ++ s)) (p : Path)
+    (off : ∀ q, ¬ HeaderChange N R w m (p ++ q)) : m.at? p = w.at? p := by
+  by_cases same : w.at? p = m.at? p
+  · exact same.symm
+  have no : ¬ placesBelow N (tagsTo (some w) p) [] := by
+    intro here
+    exact off [] (by rw [List.append_nil]; exact .inl ⟨by simpa [placesBelow] using here, same⟩)
+  rcases (laid.at_ closed p).resolve_left no with ⟨a, b⟩ | ⟨u, v, a, b, sub⟩
+  · exact b.trans a.symm
+  rw [a, b]
+  refine congrArg some (sub.settled ?_ ?_).symm
+  · intro q named _ _
+    have eq : w.at? (p ++ q) = m.at? (p ++ q) := by
+      apply Classical.byContradiction
+      intro diff
+      refine off q (.inl ⟨?_, diff⟩)
+      rw [tagsTo_append, Option.bind_some, a]
+      exact named
+    rwa [rel_at?_append, rel_at?_append m, a, b, Option.bind_some, Option.bind_some] at eq
+  · intro q hp hp' tag ps qs _ _ hu hv
+    have eq := unchanged_shape laid closed (p ++ q) (off q)
+    rw [shapeAt_some, shapeAt_some, rel_at?_append, rel_at?_append w, a, b, Option.bind_some,
+      Option.bind_some, hu, hv] at eq
+    have len : qs.length = ps.length := congrArg (fun x : Bool × Nat × Nat => x.2.2)
+      (Option.some.inj (Option.some.inj eq))
+    exact Nat.le_of_eq len
+
 /-- With no listed changes, even versions with different names have
 the same content. The two versions must both be present. -/
 theorem unchanged_header {σ : StateSetting} {pj : Bool} {ty : σ.Ty}
     (laid : DiffersAt (HeaderPlaces.namedAt σ [] pj ty) (HeaderPlaces.roomsAt σ [] pj ty) w m) :
     m = w := by
-  apply Option.some.inj
-  apply content_ext
-  intro p
-  exact unchanged_node laid (HeaderPlaces.named_closed _ _ _) p
-    (by simp [HeaderChange, HeaderPlaces.namedAt, HeaderPlaces.roomsAt])
+  exact (laid.settled (fun _ named => by simp [HeaderPlaces.namedAt] at named)
+    (fun _ _ _ _ _ _ room => by simp [HeaderPlaces.roomsAt] at room)).symm
 
 theorem FilledSlots.mixed (before : FilledSlots h (some w))
     (input : FilledSlots h (some x)) (mix : Mix w x m) : FilledSlots h (some m) := by
@@ -88,14 +113,9 @@ theorem ValueAt.assembled (laws : StateLaws σ)
       (fun e mem cat param => (agree e mem cat param).values), fun _ => rfl, fun _ => rfl,
     fun tracked => (before.filled tracked).mixed full mix, agree⟩
   · intro p off
-    rcases unchanged_node laid closed p (fun h => off p h (List.prefix_refl _)) with eq | shape
-    · rw [shapeAt_some, shapeAt_some, eq]
-    exact shape.1
+    exact unchanged_shape laid closed p (fun h => off p h (List.prefix_refl _))
   · intro p off
-    apply content_ext
-    intro r
-    simp only [shapeAt, ← rel_at?_append]
-    exact unchanged_node laid closed (p ++ r) (fun h => (off _ h).2 (List.prefix_append p r))
+    exact unchanged_subtree laid closed p (fun r h => (off _ h).2 (List.prefix_append p r))
 
 /-- The selected symbolic input y agrees with the physical input x
 at row cuts. Elsewhere the overlay can retain the entering version w. -/
@@ -105,16 +125,13 @@ theorem ValueAt.header (laws : StateLaws σ)
     (actual : captureContents t h = some x) (there : ReferentThere σ t ty h)
     (closed : ∀ r s, N r → N (r ++ s))
     (change : DiffersAt N R w y) (laid : DiffersAt N R w m)
-    (takes : TakesAt N m x) (room : Roomy R m x) (mix : Mix w x m)
-    (reach : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
-      ∀ cut z, CutPath e h cut z →
-        StateProof.Reaches m cut ∧ StateProof.Reaches x cut)
+    (takes : HeaderPlaces.MatchedTakes N m x) (room : HeaderPlaces.MatchedRoomy R m x) (mix : Mix w x m)
     (plan : CallCuts σ row d ty h (HeaderChange N R w m) w t cuts) :
     ValueAt σ row alive t root d ty h (some m) := by
   have agree : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
       ComparedAt t e h (some m) := by
     intro e mem cat param
-    exact (incoming.compared e mem cat param).header actual closed change laid takes room mix (reach e mem cat param)
+    exact (incoming.compared e mem cat param).overlay actual closed change laid takes room mix
   exact before.assembled laws actual there closed laid mix plan agree
 
 end Kernel.ReferentVersions

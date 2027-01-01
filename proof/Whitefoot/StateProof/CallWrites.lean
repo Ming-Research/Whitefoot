@@ -362,7 +362,7 @@ theorem rowAgrees_same {st : State σ} {info : CallInfo σ} {v u : SValuation} {
 
 /-! ## A written root -/
 
-/-- A changed parent is copied from the store or is an aggregate
+/-- A changed parent is copied from the store or matches its layout
 above a write. Only an untouched parent needs the old comparison. -/
 theorem Mixed.clear {Q : Path → Prop} {w p m : Owned} (M : Mixed Q w p m)
     (T : ∀ q, Q q → Due Q w p q) {path : Path} (actual : p.unmapped path = true)
@@ -376,9 +376,9 @@ theorem Mixed.clear {Q : Path → Prop} {w p m : Owned} (M : Mixed Q w p m)
   have off : ∀ q, Q q → ¬ q <+: x := fun q hq pre => under ⟨q, hq, pre⟩
   by_cases above : ∃ q, Q q ∧ x <+: q
   · obtain ⟨q, hq, pre⟩ := above
-    have agg := (shape_over T hq pre off).2
-    rw [← M.above x off, shapeAt_some, hit] at agg
-    cases agg
+    have same := (M.parents x off).trans (shape_over T hq pre off).1
+    obtain ⟨t, there⟩ := keyed_parent same hit
+    exact unmapped_iff.mp actual x tail eq ne t there
   have side : ∀ q, Q q → ¬ x <+: q := fun q hq pre => above ⟨q, hq, pre⟩
   rw [M.beside x (fun q hq => ⟨off q hq, side q hq⟩)] at hit
   have before := old fun q hq pre =>
@@ -513,7 +513,7 @@ theorem written_holds (laws : StateLaws σ) {st : State σ} {info : CallInfo σ}
         rw [List.prefix_nil.1 hpre] at hz'
         cases hz'
       have h4 := M.above [] hne
-      have h5 := (shape_over T hq List.nil_prefix hne).1
+      have h5 := shapeAt_of_parents (shape_over T hq List.nil_prefix hne).1
       have h6 := h5.symm.trans h4.symm
       rw [shapeAt_nil, shapeAt_nil] at h6
       exact Option.some.inj h6
@@ -530,15 +530,14 @@ theorem written_holds (laws : StateLaws σ) {st : State σ} {info : CallInfo σ}
         have hno : ∀ q, PathAt st info u a.store r q → ¬ q <+: ([] : Path) := fun q hq hpre =>
           hwhole (by rw [← List.prefix_nil.1 hpre]; exact hq)
         obtain ⟨g1, g2⟩ := shape_over T hxq List.nil_prefix hno
-        have g3 := M.above [] hno
-        rw [shapeAt_nil] at g1 g2 g3
-        rw [shapeAt_nil] at g1 g3
-        obtain ⟨tg, hwt⟩ := shape_tag (show w.shape.isSome = true from g2)
-        have hp1 : p.tag? = some tg := (shape_parts (Option.some.inj g1)).1.symm.trans hwt
-        have hm1 : m.tag? = some tg := (shape_parts (Option.some.inj g3)).1.trans hwt
+        have g3 := M.parents [] hno
+        rw [writeShapeAt_nil] at g1 g2 g3
+        rw [writeShapeAt_nil] at g1 g3
+        have hp1 := parent_variant (a := p) (b := w) (Option.some.inj g1).symm g2
+        have hm1 := parent_variant (a := m) (b := w) (Option.some.inj g3) g2
         obtain ⟨_, hv0, _⟩ := F.plain hnr (observed_some hreg)
         rw [ho] at hv0
-        exact ⟨(inRange_tag _ (.inl ⟨tg, hm1, hwt⟩)).trans hv0, (inRange_tag _ (.inl ⟨tg, hp1, hwt⟩)).trans hv0⟩
+        exact ⟨(inRange_tag _ hm1).trans hv0, (inRange_tag _ hp1).trans hv0⟩
     · have actual := parents_after R.same hm hf hcap F.verTy R.typed
       rw [← hafter] at actual
       refine ordinaryParents_iff.mpr fun ps mem part hp => ?_
@@ -551,10 +550,15 @@ theorem written_holds (laws : StateLaws σ) {st : State σ} {info : CallInfo σ}
           rw [ho] at hw
           cases hw
           obtain ⟨x, hq⟩ := hx
-          have agg := (shape_over T hq List.nil_prefix (fun q hq pre =>
-            off q hq (pre.trans List.nil_prefix))).2
-          rw [shapeAt_nil] at agg
-          exact ⟨agg, count⟩
+          have eq := shapeAt_of_parents (shape_over T hq List.nil_prefix (fun q hq pre =>
+            off q hq (pre.trans List.nil_prefix))).1
+          rw [shapeAt_nil, shapeAt_nil] at eq
+          have projected : p = projectRange a'.store es := by
+            rw [he] at hafter
+            exact Option.some.inj hafter
+          refine ⟨?_, count⟩
+          rw [show w.shape = p.shape from Option.some.inj eq, projected]
+          rfl
         · have held := F.held
           rw [he] at held
           cases held
