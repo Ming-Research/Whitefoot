@@ -66,7 +66,25 @@ theorem ReadsMachine.of_lookup {a : ArrivalAt (siteStateSetting src)} {u : Machi
     (agree : a.store.get? loc = u.store.get? loc) : ReadsMachine a u g r :=
   ⟨loc, logical, by rw [physical]; exact agree⟩
 
+/-- A comparison at the address used by a member row also supplies
+the direct offset read when no copy covers this binding. Check the
+entire redirect list, including copies inherited from outer members. -/
+theorem ReadsMachine.of_unredirected {u : Machine SourcePt} {g : Frame SourcePt}
+    {w : MemberAt} {r : String} {reach : StrandReach}
+    (caller : g.point.caller = some (.member w))
+    (logical : a.place r = some (memberBinding g r))
+    (miss : reach.redirect.find? (fun (cell, _) => cell.covers (memberBinding g r)) = none)
+    (agree : let loc := (w.place g.act (.binding g.act r)).redirectBy reach.redirect
+             a.store.get? loc = u.store.get? loc) : ReadsMachine a u g r := by
+  have home : w.place g.act (.binding g.act r) = memberBinding g r := by
+    simp [MemberAt.place, Place.binding, memberBinding, caller]
+  apply ReadsMachine.of_lookup logical rfl
+  dsimp only at agree
+  rw [home, Place.redirectBy, miss] at agree
+  exact agree
+
 #print axioms ReadsMachine.of_lookup
+#print axioms ReadsMachine.of_unredirected
 
 /-- Each observation at one arrival uses the same interpretation of
 the state, even when several subscripts are read there. -/
