@@ -9,7 +9,7 @@ public import Whitefoot.DescribeProof.Expressions.Walking
 public import Whitefoot.DescribeProof.Forms.Evaluating
 public import Whitefoot.DescribeProof.Forms.Names
 public import Whitefoot.DescribeProof.Forms.Held
-public import Whitefoot.DescribeProof.HeldReferences.Access
+public import Whitefoot.DescribeProof.HeldReferences.OrdinaryPaths
 public import Whitefoot.ExchangeDestination
 public import Whitefoot.StateProof.Values
 
@@ -88,12 +88,13 @@ def ExchangeBacking {σ : StateSetting} (e : ExchangeOrigin.Site σ) (v : SValua
     e.read.tyOf (e.read.canon e.ref) = some tr → σ.referent tr = some ty →
     selectedPlace σ e.atReads.store (contentIndex (evalAll σ v e.read)) ty g (e.right.path.canonical e.read.canon) =
       some e.q →
-    ∃ A, Aligned σ e.atReads.store A ∧ HeldReferences.Reached σ e.atReads.store A e.p e.ty ∧
+    ∃ A track, AliveWith σ e.read v e.atReads A track ∧ tg.writable = true ∧
+      HeldReferences.Reached σ e.atReads.store A e.p e.ty ∧
       ReferentThere σ e.atReads.store ty g ∧
       HeldReferences.Settled σ e.read v e.atReads.store A tg g ty ∧
       (∀ run es ks, g = .range run es ks → ExchangeSlots run.toPlace es) ∧
-      (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces e.read e.atReads tg.root, ∃ q, x.1 = u.1.below q ∧
-        TypeLeads σ (tagsAt e.atReads.store u.1) u.2 q x.2) ∧
+      (e.read.formal? tg.root ≠ none → ∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces e.read e.atReads tg.root,
+        LedFrom σ e.atReads.store u.1 u.2 x.1 x.2) ∧
       ∀ d, e.read.formal? tg.root = some d → ∃ c k t, e.atReads.capture d = some c ∧
         e.read.rootVer tg.root = some k ∧ e.read.tyOf k = some t ∧ ReferentThere σ e.atReads.store t c ∧
         (∀ x ∈ c.typedPlaces t, HeldReferences.Placed σ e.atReads.store A x) ∧ Spares e.p (some (.owned e.y)) (some c)
@@ -141,8 +142,14 @@ theorem exchange_resolved {σ : StateSetting} (laws : StateLaws σ) (e : Exchang
     ExchangeOrigin.Resolved e (e.read.perform e.put) b z := by
   obtain ⟨tg, one, oldAddress⟩ := (captured.rightPlace.2 e.ref e.indirect).1
   obtain ⟨g, tr, ty, value, type, refers, sel⟩ := HeldReferences.through_parts oldAddress
-  obtain ⟨_, aligned, led, was, settled, slots, paths, formal⟩ :=
+  obtain ⟨_, _, alive, writable, led, was, settled, slots, capturedPaths, formal⟩ :=
     backing tg g tr ty one oldAddress value type refers sel
+  have aligned := alive.aligned
+  have paths : ∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces e.read e.atReads tg.root,
+      LedFrom σ e.atReads.store u.1 u.2 x.1 x.2 := by
+    by_cases own : e.read.formal? tg.root = none
+    · exact settled.ordinary_paths laws before alive own writable
+    · exact capturedPaths own
   have spared := exchange_slots_spare settled sel safe slots (.owned e.y)
   have placed := settled.places
   have replacement := saved _ _ captured.right captured.rightType

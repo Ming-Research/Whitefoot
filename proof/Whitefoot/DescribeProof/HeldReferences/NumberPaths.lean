@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.HeldReferences.OrdinaryPaths
 public import Whitefoot.DescribeProof.HeldReferences.NumberStanding
 
 /-! # Write paths from a prefix that may have borrowed a count -/
@@ -247,29 +248,7 @@ theorem ordinary_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     (writes : t.writable = true) :
     ∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2 := by
   obtain ⟨target, spots⟩ := write_target laws wf cover al valid resolves known one content typed writes
-  obtain ⟨p, ver, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open target (writable_ordinary writes)
-  have stand := stand_of cover hp hr ht hb
-  have place : a.place t.root = some p := by rw [← cover.2.1, hp]
-  have spot := (al.root t.root ver p base (mem_of_lookup _ hr) ordinary place ht).2
-  intro x hx
-  refine ⟨(p, base), by simp [rootPlaces, hr, ht, ordinary, place], ?_⟩
-  rcases spots x hx with reached | ⟨_, d, formal, _⟩
-  · refine aligned_leads laws al.aligned spot reached ?_
-    have inside : Inside S t p parent x.1 := by
-      cases h with
-      | owned _ => cases hx
-      | ref q ks =>
-        rw [List.mem_singleton.1 hx]
-        exact way_inside stand way
-      | range b es ks => exact (way.2.each x.1 (places_held hx)).2
-    obtain ⟨y, mem, above⟩ := (inside_iff stand).1 inside
-    have proj : S.projectionOf t.root = none := by unfold State.projectionOf; rw [ordinary]; rfl
-    rw [proj] at hb
-    obtain rfl : Held.ref p = parent := Option.some.inj hb
-    rw [List.mem_singleton.1 mem] at above
-    exact above
-  · rw [ordinary] at formal
-    cases formal
+  exact ordinary_target_paths laws cover al ordinary writes target spots
 
 /-- A captured range has an element type even when it names no places. -/
 theorem formal_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
