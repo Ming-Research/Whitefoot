@@ -353,7 +353,8 @@ theorem RangeInput.descriptorAtCut (d : RangeInput ctx) {s : SiteState ctx.src} 
 
 /-- A cut may have many proofs of judgment. Its actual site, function and
 member are fixed by the three lookups at the launch index. -/
-theorem FirstCut.selectValues (P : ∀ row, FirstCut w src start received env m b y k row → MemberCtx → SPt → SValuation → Prop)
+theorem FirstCut.selectValues (P : ∀ row, FirstCut w src start received env m b y k row →
+      MemberCtx → SPt → SValuation → Prop)
     (points : ∀ row (c : FirstCut w src start received env m b y k row) s fn member,
       c.Judged s fn member → ∀ pt, ∃ z, P row c (context (R.code src) s fn member) pt z) :
     ∃ val : CutValuation w src start received env m b y k,
@@ -384,7 +385,8 @@ theorem FirstCut.selectValues (P : ∀ row, FirstCut w src start received env m 
 /-- Assemble the values field after matching evaluated operands and
 stops to the member's actions. Each measurement uses the residual store.
 The relation P specifies the interpretations available at each point. -/
-theorem valuesFromCuts (P : ∀ row, FirstCut w src start received env m b y k row → MemberCtx → SPt → SValuation → Prop)
+theorem valuesFromCuts (P : ∀ row, FirstCut w src start received env m b y k row →
+      MemberCtx → SPt → SValuation → Prop)
     (points : ∀ row (c : FirstCut w src start received env m b y k row) s fn member,
       c.Judged s fn member → ∀ pt, ∃ z, P row c (context (R.code src) s fn member) pt z)
     (eval : ∀ row (c : FirstCut w src start received env m b y k row) s fn member,
@@ -550,8 +552,9 @@ theorem FirstCut.startedEdge (c : FirstCut w src start received env m b y k row)
     ⟨{ initial.measured with input := rfl }, initial.typed, initial.values⟩
   obtain ⟨_, out, _, performed, beside, _⟩ :=
     c.measuredPrefix (finish := finish) undeclared reads rules hf starts formed edge own.measured
-      (fun _ eq _ => by rw [eq]; exact initial.typed) taken ran
-  exact ⟨out, own, ⟨performed, fun act mem => (edge.batch act (List.mem_append_left _ mem)).edge, support⟩, beside⟩
+      (fun u (eq : u = v) _ => by rw [eq]; exact initial.typed) taken ran
+  exact ⟨out, own, ⟨performed,
+    fun act mem => (edge.batch act (List.mem_append_left _ mem)).edge, support⟩, beside⟩
 
 #print axioms FirstCut.startedEdge
 
