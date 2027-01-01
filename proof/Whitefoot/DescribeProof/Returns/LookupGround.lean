@@ -26,7 +26,7 @@ private theorem row_steps_fixed (path : RowPath) :
   rw [fixed, eq]
   cases step <;> rfl
 
-private theorem entry_above_selected {x : String} {ts us : List (StepR T)} {e : RowEntry}
+theorem entry_above_selected {x : String} {ts us : List (StepR T)} {e : RowEntry}
     {start selected : Sel} {p : Place}
     (cover : entryCovers tc pr x false ⟨.refParam x, ts⟩ e = true)
     (nd : .deref ∉ ts) (reached : StepsReached ts us)

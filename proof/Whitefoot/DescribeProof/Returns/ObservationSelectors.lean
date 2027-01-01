@@ -39,8 +39,8 @@ inductive MeasureSupportAt (σ : StateSetting) (part : ObservedPart) :
 
 variable {T : Type} {tc : TypeCells T}
 
-theorem locate_observation
-    (seen : RegionReads.Seen σ tc (RegionReads.Shaped tc) (fun _ => some 0) (fun _ => 0) ty o
+theorem locate_observation {offset : String → Option Int} {val : Valuation}
+    (seen : RegionReads.Seen σ tc (RegionReads.Shaped tc) offset val ty o
       (steps.map RowStep.toStepR))
     (mem : part ∈ observePath σ idx o base ty w false) :
     base ++ steps.map RowStep.part <+: part.path ∨
