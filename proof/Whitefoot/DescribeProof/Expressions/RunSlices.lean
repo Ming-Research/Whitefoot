@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.PlaceReferences
 public import Whitefoot.DescribeProof.Expressions.RunBounds
+public import Whitefoot.DescribeProof.Expressions.RunTypes
 public import Whitefoot.DescribeProof.Expressions.RunVersions
 public import Whitefoot.DescribeProof.Expressions.RunsNamed
 
@@ -351,5 +352,131 @@ theorem RunForm.storage_slice (given : OperandPremises env start received m prio
       .cons _ _ _ _ a _ _ _ (fun v holds covers => (input ⟨v, holds, covers⟩).elim) (.nil _ _ _), ?_⟩
     rintro w ⟨v, _, holds, covers, _⟩
     exact (input ⟨v, holds, covers⟩).elim
+
+open RootTypes
+
+/-- A bare slice through a binding starts with a single read. Its type
+at the endpoint cut is still the source binding's type, so the row
+uses the subscript cell of that very storage. -/
+theorem RunActsOf.bare_cell (given : OperandPremises env start received m prior s f K fn rd q written)
+    {fuel : Nat} {run : RunBorrow} {e : Tree} {bs ls us form : List (Act (R.setting src))}
+    {at1 : PlaceAt} {made : RunSource} {b : ArrivalAt (R.setting src)} {held : SValuation → Prop}
+    (parts : RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form)
+    (is : e.prod = "expr") (borrowed : borrowedRun e = some run)
+    (mem : (q, written e) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written e)
+    (edge : Kernel.OnEdge R src m prior s f (bs ++ ((ls ++ us) ++ (form ++ later))) st b held)
+    (through : at1.through = some ref) (empty : at1.path = []) (binding : ref ≠ name ++ " run")
+    (cells : (R.setting src).rangeCells = some tc)
+    (type : let T := (st.applyAll bs).applyAll (ls ++ us)
+            (T.tyOf (T.canon ref)).bind (R.setting src).referent = some base) :
+    ∀ sub, (R.params src).subscript (R.source src) run.step = some sub → tc.subscript base = sub := by
+  obtain ⟨_, _, prem⟩ := given.premises
+  obtain ⟨_, _, listed⟩ := given.reads
+  obtain ⟨x, r, steps, kids, scope, below, read⟩ : ∃ x r steps,
+      run.base.kids = .node "pbase" [.leaf x] :: steps ∧ List.lookup x.text rd.names = some r ∧
+      Below steps true [] ∧ bs = [.read ref r []] := by
+    have found := parts.base
+    cases fuel with
+    | zero => unfold placeActs at found; cases found
+    | succ fuel =>
+      obtain ⟨x, r, steps, kids, scope, ways⟩ := place_cases found
+      rcases ways with ⟨_, _, _, none_, _⟩ | ⟨_, s0, rest, tail, rfl, word, walk, read, _, goes, _⟩ |
+        ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, goes, _⟩
+      · cases through.symm.trans none_
+      · rw [empty] at walk
+        obtain ⟨rfl, rfl⟩ := steps_none walk
+        have steps := steps_as _ _ _ _ _ walk
+        rw [Option.some.inj (goes.symm.trans through)] at read
+        exact ⟨x, r, [s0], kids, scope, ⟨(reached_held word steps).1, steps⟩, read⟩
+      · exact (binding (Option.some.inj (through.symm.trans goes))).elim
+  obtain ⟨baseTy, tc', mode', expr, cells', kind, _⟩ := source_cases parts.source
+  have same := Option.some.inj (cells'.symm.trans cells)
+  subst tc'
+  have empties : EmptiesAll rd.names (ls ++ us) := fun act inside => (List.mem_append.1 inside).elim
+    ((operands_empty rd fuel).atom _ _ _ parts.lower act) ((operands_empty rd fuel).atom _ _ _ parts.upper act)
+  have quiet : Formed.Rootless (ls ++ us) := fun act inside => (empties act inside).1
+  subst bs
+  obtain ⟨wf, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
+  obtain ⟨one, rest⟩ := RootTypes.formed_cons (a := .read ref r []) (as := (ls ++ us) ++ (form ++ later)) formed
+  obtain ⟨tr, tr', root, leads, value⟩ := RootTypes.value_read prem.laws (wellFormed_iff.1 wf) one
+  have sameTy := Option.some.inj (show some tr = some tr' from leads)
+  subst tr'
+  have next := (transfersExtend _ (fun _ _ => false) prem.laws).2.1 _ _ wf one
+  have kept := type_kept prem.laws next.2 (RootTypes.formed_append (xs := ls ++ us) rest).1 quiet (x := ref) value
+  have refers : (R.setting src).referent tr = some base := by
+    change (((st.perform (.read ref r [])).applyAll (ls ++ us)).tyOf
+      (((st.perform (.read ref r [])).applyAll (ls ++ us)).canon ref)).bind (R.setting src).referent = some base at type
+    rw [kept] at type
+    exact type
+  obtain ⟨_, cell⟩ := edge.run_base_types prem.accepts prem.reads prem.laws given.fn_ listed is borrowed mem origin
+    kids below (base := base) (t := base) (fun B rooted => by rw [(rooted _ _ scope).1 _ root]; exact refers)
+    rfl expr cells kind
+  exact cell
+
+/-- A slice directly after a reference read needs version slots only
+for nonempty results rooted at a formal. -/
+theorem RunActsOf.of_bare (given : OperandPremises env start received m prior s f K fn rd q written)
+    (targets : RunTargets R src m prior s f fn rd q written) (P : ThroughPremises R src m prior s f fn rd q written)
+    (versions : VersionsHeld R src m prior s f)
+    {fuel : Nat} {run : RunBorrow} {e : Tree} {bs ls us form : List (Act (R.setting src))}
+    {at1 : PlaceAt} {made : RunSource} {above : List Tree} {h : Held}
+    (parts : RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form)
+    (is : e.prod = "expr") (borrowed : borrowedRun e = some run)
+    (mem : (q, written e) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written e)
+    {b c0 : ArrivalAt (R.setting src)} {held out0 : SValuation → Prop}
+    (edge : Kernel.OnEdge R src m prior s f (bs ++ ((ls ++ us) ++ (form ++ later))) st b held)
+    (placed : NamesPlaced rd.names f.readAct st b held)
+    (first : ActsTaken (R.setting src) st bs b c0 held out0)
+    (says : ∀ v, out0 v → CoversUnder (R.setting src) (st.applyAll bs) c0 v →
+      BaseSays (R.params src) (R.source src) f.readAct at1 above (st.applyAll bs) c0 v h)
+    (ends : ActsTaken (R.setting src) (st.applyAll bs) (ls ++ us) c0 a out0 out)
+    (row : ∃ recorded, InRow R src m prior s f recorded (form ++ later) ((st.applyAll bs).applyAll (ls ++ us)) a out)
+    (parent : made.parent = some ref) (empty : at1.path = []) (binding : ref ≠ name ++ " run")
+    (shape : form = [.slice name len ref made.mode lo hi ty (.sub (.name hi) (.name lo))])
+    (single : ∀ rb es keys, h ≠ .range rb es keys)
+    (stand : EndsStand rd run lo hi z u ((st.applyAll bs).applyAll (ls ++ us)) a out)
+    (input : ∃ v, out v ∧ CoversUnder (R.setting src) ((st.applyAll bs).applyAll (ls ++ us)) a v)
+    (slots : let T := (st.applyAll bs).applyAll (ls ++ us)
+             ∀ result, z.toNat ≤ u.toNat →
+               RunMade ((R.params src).subscript (R.source src) run.step) a.store z u h result →
+               z < u → ∀ v, out v → CoversUnder (R.setting src) T a v → ∀ t,
+                 (T.targetsOf T.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v T)) = [t] →
+                 ∀ d, T.formal? t.root = some d → runInVersion (R.setting src) T v a t.root (some result) = true) :
+    NamedOf ((st.applyAll bs).applyAll (ls ++ us)) form lo hi a out h ∧
+      ∀ result, z.toNat ≤ u.toNat →
+        RunMade ((R.params src).subscript (R.source src) run.step) a.store z u h result →
+          RunFormed ((st.applyAll bs).applyAll (ls ++ us)) form name result a out := by
+  subst form
+  obtain ⟨_, _, prem⟩ := given.premises
+  obtain ⟨_, _, listed⟩ := given.reads
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
+  have cut := parts.through_ends given is borrowed mem origin edge placed first ends row parent
+  have content := parts.bare_at_ends given P.live is borrowed mem origin edge placed first says ends row parent empty
+  obtain ⟨v, hv, cv⟩ := input
+  obtain ⟨tr, type⟩ := cut.typed given
+  obtain ⟨t, refers⟩ := P.live.refers cut empty v hv cv _ _ (content v hv cv) type
+  obtain ⟨p0, keys, rfl⟩ : ∃ p0 keys, h = .ref p0 keys := by
+    obtain ⟨_, _, there⟩ := P.live.typed cut v hv cv _ _ _ (content v hv cv) type refers
+    cases h with
+    | ref p0 keys => exact ⟨p0, keys, rfl⟩
+    | owned _ => exact there.elim
+    | range rb es keys => exact absurd rfl (single rb es keys)
+  obtain ⟨mv, atoms, back, types, _⟩ := reading_written prem.reads hf listed
+  obtain ⟨target, cell, resultTy, element, ordinary⟩ := run_referent prem.reads hf atoms is borrowed
+    (by rw [← back]; exact mem) ((types e).symm.trans parts.type)
+  obtain ⟨_, tc, _, _, cells, _⟩ := source_cases parts.source
+  obtain ⟨baseTy, bound, kind, elems, at_⟩ := bare_slice_facts given targets P cut empty ⟨v, hv, cv⟩ content
+    cells resultTy element
+  have same := parts.bare_cell given is borrowed mem origin edge (parent_through parts.source parent) empty binding cells bound
+  obtain ⟨_, _, words⟩ := ends_at_cut given is borrowed mem parts.lower parts.upper edge stand
+  refine ⟨⟨[], _, some ref, a, out, rfl, rfl, fun _ mem => (by cases mem), .nil _ _ _,
+    fun _ _ _ bad => by cases bad⟩, ?_⟩
+  intro result order step
+  have required := slots result order step
+  obtain ⟨sub, hd, cp, isSub, rest⟩ := step
+  obtain rfl := same sub isSub
+  refine parts.forms.finish (pre := []) rfl (.nil _ _ _) ?_
+  exact slice_storage_named given versions (onEdge_after (onEdge_after edge first) ends) words ⟨v, hv, cv⟩ bound
+    cells kind elems resultTy element ordinary at_ order ⟨_, hd, cp, rfl, rest⟩ required
 
 end Kernel.DescribeProof
