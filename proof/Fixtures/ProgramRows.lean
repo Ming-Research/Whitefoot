@@ -174,10 +174,10 @@ def positionPrograms : List (String × Nat) := [
       let b := builtOf given src
       let reading := match readCallsChecked b (outerOf b) [] with
         | .ok _ => "ok"
-        | .error es => reprStr (es.map (·.form))
+        | .error es => reprStr (es.map ReadBodies.UnreadForm.form)
       let returned := (original.replace "status: std::process::ExitStatus" "result: u64").replace
         "return std::process::exit_status(code: 0_u8);" "return y;"
       let result := Kernel.ReadProgram.Fixtures.runs (bundle returned)
-      IO.println s!"length probe starts={starts} saved={saved} read={reading} result={result}"
+      IO.println s!"length probe starts={starts} saved={saved} read={reading} result={result} correct={reading == "ok" && result == "7"}"
 
 end Kernel.ReadProgram.Fixtures.LengthProbe
