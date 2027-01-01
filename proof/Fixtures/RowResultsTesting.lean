@@ -110,7 +110,8 @@ def between : Stated := all 0 1 (atLeast (elem "v" (n "k"))) [atLeast (elem "w" 
 #guard !derived (first []) goal
 #guard !derived (first [all 0 1 (atLeast (elem "w" (n "k")))]) goal
 #guard !derived (first [between, all 0 1 (atLeast (elem "w" (n "k")))]) goal
+-- Where the obligation reads `v[0]` itself, the first round has the clause in between.
 #guard derived (first [between, all 0 1 (atLeast (elem "w" (n "k")))] [.read "y" "v" [.index "i"]])
-  (.truth2 .band goal goal)
+  (.truth2 .band goal (atLeast (n "y")))
 
 end RowResultsTesting
