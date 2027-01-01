@@ -475,7 +475,7 @@ theorem launch_eval {src : Source} (s : SiteState src) (v : SValuation)
       by_cases h : r = x
       · simp [rest, h]
       · unfold rest
-        rw [if_neg h]
+        rw [ite_eq_right h]
         exact away r (by simp [h, off]))
       (fun n hn r hr => free n hn r (List.mem_cons_of_mem _ hr))
     exact (evalAll_place_fresh { v with place := rest } place (root := x)
