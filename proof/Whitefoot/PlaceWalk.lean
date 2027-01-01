@@ -483,12 +483,15 @@ private theorem steps_succ {n : Nat} (steps_ : Steps Q get c p act entry n) (ran
         rw [row] at go ⊢
         obtain ⟨h, ps, seen, rest_, value, names⟩ := atom_seen offset go
         revert seen rest_ value
-        split
-        · rename_i i
-          cases sub : c.prm.subscript c.src s with
-          | none => exact fun _ no _ => no.stop
-          | some cell =>
-            cases direct cell sub
+        cases sub : c.prm.subscript c.src s with
+        | none =>
+          dsimp only
+          split <;> exact fun _ no _ => no.stop
+        | some cell =>
+          cases direct cell sub
+          dsimp only
+          split
+          · rename_i i
             intro seen rest_ value
             refine .index (n := i.toNat) (ds := [base.place]) seen (value i rfl) names ?_
               (steps_ { place := base.place.below (Layout.slotPath i.toNat), keys := base.keys } _ _ _ _ read after rest_)
@@ -496,7 +499,7 @@ private theorem steps_succ {n : Nat} (steps_ : Steps Q get c p act entry n) (ran
             have hop := Hop.index (v := v) base.place (sequenceCell q.ty) (.at q.offsets.length) (cell_known _)
             rw [is] at hop
             exact hop
-        · exact fun _ no _ => no.stop
+          · exact fun _ no _ => no.stop
       · cases read
     · split at read
       · rename_i run lo hi _ ends
@@ -742,6 +745,7 @@ theorem place_walk {t : Tree} {target : Option TargetPlace} {r : ResolvedPlace}
                 dsimp only at go
                 refine ⟨_, _, _, _, .referent b q (referentTy c.tys b) _ (.elems d es) by_ is got rfl,
                   .read got (.refl _), ?_⟩
+                dsimp only
                 by_cases ranged : hasNode s'.kids "range_tail" = true
                 · rw [ite_eq_left ranged] at go ⊢
                   exact (all_steps n).2.2 _ _ _ _ _ _ _ rfl
