@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.SiteCells
-public import Whitefoot.StateReading
 
 /-!
 # Where the source's borrows start [REF-1]

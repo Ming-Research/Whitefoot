@@ -574,12 +574,11 @@ theorem call_forms {g : SourceFn} {as : List (String × Tree)} {dests : List Pla
   | some r => exact .finish ⟨.inl (bound_names named), to⟩ (args_values (bound_args ha))
 
 /-- The place an assignment writes. -/
-private theorem target_set {p : Tree} {k : KeyedPlace → Row P}
-    (sets : ∀ q : KeyedPlace, Only (fun b n => R b n ∨ (b = act ∧ Base scope p n)) q.borrowed →
-      PlacePaths.Below p q.place → W q.place)
+private theorem target_set {s p : Tree} {k : KeyedPlace → Row P} (sets : TargetPuts W act R scope s)
+    (kind : s.prod = "set_stmt") (found : s.kids.find? (·.prod == "place") = some p)
     (hk : ∀ q : KeyedPlace, RootFree q.place → W q.place → Forms Y R W (k q)) :
     Forms Y R W (withPlace prm src act scope fuel p k) :=
-  place_set free fun q hq below => hk q (Only.place hq).free (sets q hq below)
+  place_set free fun q hq below => hk q (Only.place hq).free (sets kind p found q hq below)
 
 theorem target_forms {t : CallTarget} (lib : Entered mk Y t) {as : List Tree} {dest : Place} {resume : Option P}
     (ok : ∀ a ∈ as, AtomOk prm src scope (R act) a) (to : dest.Unopened) :
@@ -859,7 +858,7 @@ theorem stmt_forms {f : SourceFn} {pt : SourcePt} {pi : PosInfo} (lib : Supplies
     | (with_reducible refine place_forms free ?_ ?_
        · exact through_ok (by assumption) (by args_fit fits)
        intro _ _)
-    | (with_reducible refine target_set free (sets (by assumption) _ (by assumption)) ?_; intro _ _ _)
+    | (with_reducible refine target_set free sets (by assumption) (by assumption) ?_; intro _ _ _)
     | (with_reducible refine place_any free ?_; intro _ _)
     | (with_reducible refine atom_any free ?_; intro _)
     | (with_reducible refine expr_forms free puts.reached ?_ ?_

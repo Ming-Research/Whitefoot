@@ -33,7 +33,7 @@ theorem borrows_storage (ok : (reader g std).Accepts p) :
 and no edge releases it. -/
 theorem references_read (ok : (reader g std).Accepts p) :
     ReferencesRead ((reader g std).source p) ((reader g std).params p) := by
-  refine ⟨fun _ mem => (function_fit ok mem).1.1, fun f mem pt gone same x hx => ?_⟩
+  refine ⟨fun _ mem => (function_fit ok mem).1.1, fun f mem pt gone same x hx => ?_, borrows_storage ok⟩
   obtain ⟨i,b,t,get,name,decl⟩ := released_body ok hx
   have owners := (function_fit ok mem).2
   unfold Parallel.ownersApart at owners

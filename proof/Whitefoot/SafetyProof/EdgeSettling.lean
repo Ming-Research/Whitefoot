@@ -335,12 +335,12 @@ private theorem Past.rows_before {i : Input R} {d : Reading R} {read : Event →
   · exact members u ys sub active
   exact Past.ordinary_rows past ex plain sub active
 
-private theorem entry_reads_act (i : Input R) (d : Reading R) :
-    ∀ a, PointReading.act (Code.entry (P := SourcePt) (i.real d).code) a = a := by
+private theorem entry_reads_act {start : EntryStart} {received : start.Formed} :
+    ∀ a, PointReading.act (Code.entry (P := SourcePt) (R.started src start received)) a = a := by
   intro a
-  let pt : SourcePt := Code.entry (R.code i.src)
+  let pt : SourcePt := Code.entry (R.code src)
   change pt.callAct?.getD ((pt.inside.map (·.base)).getD a) = a
-  simp [pt, SourcePt.callAct?, SourcePt.inside, (R.code i.src).entry_caller]
+  simp [pt, SourcePt.callAct?, SourcePt.inside, (R.code src).entry_caller]
 
 /-- Read a pending return through the ownership projection, including
 when a call member on another strand prevents a plain stack reading. -/
@@ -377,7 +377,7 @@ theorem MemberReturns.of_projected {i : Input R} {d : Reading R} {read : Event �
   letI := R.bodyTypes i.src
   let A := i.real d
   have atRow := past.rows_before ex plain members
-  have entry := entry_reads_act i d
+  have entry := entry_reads_act (src := i.src) (start := i.start) (received := i.base.entry.2.formed)
   obtain ⟨sizes, timed, boundaries⟩ := member_boundaries (A := A) entry ex none_ atRow
   constructor
   intro u prior _ _ _ _ _ _ _ _ _ atEnd _ _ _ _ _ _ _ _ _ _ _ prev n later eq same
@@ -511,15 +511,16 @@ private theorem source_in_past {v u : Event} {ys : Path}
 /-- Only a strand with no outstanding releases needs a binding check.
 For delayed host writes use the source of this particular step, which
 is strictly earlier even when the target is the newest machine. -/
-theorem FixedSteps.of_strands {i : Input R} {d : Reading R} {read : Event → Store}
-    {x : String} (past : i.Past d read m) (ex : Execution i.code i.env (m :: xs))
-    (places : RowsNameTheirPlaces (P := SourcePt) i.code i.env)
+theorem FixedSteps.of_strands (w : Witness R) {env : Env} {start : EntryStart} {received : start.Formed}
+    {x : String} (apart : ∀ u ys, u :: ys <:+ xs → ¬ Race u.trace)
+    (ex : Execution (R.started src start received) env (m :: xs))
+    (places : RowsNameTheirPlaces (P := SourcePt) (R.started src start received) env)
     (strand : ∀ v u ys, v :: u :: ys <:+ m :: xs →
-      (∃ p a inputs, R.Traced i.src s act (u :: ys) p a inputs) →
+      (∃ p a inputs, R.Traced src s act (u :: ys) p a inputs) →
       FrameStep.Allocated u act →
-      ∀ t st, stepBy i.code i.env u t = some v → u.strand? t = some st → st.pending = [] →
+      ∀ t st, stepBy (R.started src start received) env u t = some v → u.strand? t = some st → st.pending = [] →
       ∀ e ∈ stepEvents u v, ∀ ts b, e.kind ≠ .refBind (.binding act x) ts b) :
-    FixedSteps R i.src m xs s act x := by
+    FixedSteps R src m xs s act x := by
   intro v u ys sub trace allocated
   obtain ⟨⟨source, step⟩, earlier⟩ := execution_tail (execution_suffix _ v (u :: ys) ex sub)
   have reach := newest_reached earlier
@@ -534,18 +535,18 @@ theorem FixedSteps.of_strands {i : Input R} {d : Reading R} {read : Event → St
     exact fun e he ts b => quiet e he _ ts b
   cases source with
   | strand t =>
-    have taken : stepBy i.code i.env u t = some v := step
+    have taken : stepBy (R.started src start received) env u t = some v := step
     obtain ⟨_, _, raw, _⟩ := ConsumeKeeps.stepBy_commit taken
     obtain ⟨z, found, _⟩ := (stepStrand_next_shape raw).2.1
     by_cases due : z.pending = []
     · exact strand v u ys sub trace allocated t z taken found due
-    exact unbound (Others.owed_unbinding (R := (i.real d).run) record found due taken)
+    exact unbound (Others.owed_unbinding (R := (w.realized src env start received).run) record found due taken)
   | host t =>
     apply unbound
-    apply Others.production_unbinding_of (R := (i.real d).run) (s := t) step
+    apply Others.production_unbinding_of (R := (w.realized src env start received).run) (s := t) step
     intro z k dest writes next found mode
     have prior := source_in_past sub
-    have rows := places u v (.host t) reach (past.earlier_race_free ex u ys prior) step
+    have rows := places u v (.host t) reach (apart u ys prior) step
     have id : z.id = t := by simpa using List.find?_some found
     subst t
     exact rows.2.1 u v z k dest writes next reach step (.refl _) found mode
@@ -716,34 +717,35 @@ private theorem binding_reader {Ty : Type} [DecidableEq Ty]
 /-- For a strand with no pending work, only running a row can
 introduce a binding. Join cells are excluded by earlier rows and
 the results at join and host resume are plain by frame reachability. -/
-theorem FixedSteps.of_rows {i : Input R} {d : Reading R} {read : Event → Store}
-    {x : String} (past : i.Past d read m) (ex : Execution i.code i.env (m :: xs))
-    (plain : i.Plain m xs) (none_ : NoneTaken m)
-    (places : RowsNameTheirPlaces (P := SourcePt) i.code i.env)
-    (members : ∀ u ys, u :: ys <:+ xs →
-      (∃ y st g act, RunningFrame i.code i.env u y st g ∧ g.point.caller = some (.call act)) →
-      RowEvidence i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src) d.nodes d.ownVal u)
+theorem FixedSteps.of_rows (w : Witness R) {env : Env} {start : EntryStart} {received : start.Formed}
+    {x : String} (apart : ∀ u ys, u :: ys <:+ xs → ¬ Race u.trace)
+    (ex : Execution (R.started src start received) env (m :: xs)) (none_ : NoneTaken m)
+    (places : RowsNameTheirPlaces (P := SourcePt) (R.started src start received) env)
+    (realized :
+      letI := R.bodyTypes src
+      let A := w.realized src env start received
+      ∀ u ys, u :: ys <:+ xs → RowsRealize A.code A.env A.tc A.pr A.prog A.nodeOf A.val u)
     (row : ∀ v u ys, v :: u :: ys <:+ m :: xs →
-      (∃ p a inputs, R.Traced i.src s act (u :: ys) p a inputs) →
+      (∃ p a inputs, R.Traced src s act (u :: ys) p a inputs) →
       FrameStep.Allocated u act →
-      ∀ t st, stepBy i.code i.env u t = some v → u.strand? t = some st → st.pending = [] →
+      ∀ t st, stepBy (R.started src start received) env u t = some v → u.strand? t = some st → st.pending = [] →
       st.mode = .run → ∀ g rest, st.frames = g :: rest → act = g.readAct →
-      ∀ fn j, d.nodes g.point = some (fn, j) → ∀ store events ctl,
-      execRow st.reach (Code.rowAt i.code g.point g.act) u.store [] = .ok store events ctl →
+      ∀ fn j, w.nodeOf.node g.point = some (fn, j) → ∀ store events ctl,
+      execRow st.reach (Code.rowAt (R.started src start received) g.point g.act) u.store [] = .ok store events ctl →
       ∀ ts b, RowEvent.refBind (.binding act x) ts b ∉ events) :
-    FixedSteps R i.src m xs s act x := by
-  letI := R.bodyTypes i.src
-  apply FixedSteps.of_strands past ex places
+    FixedSteps R src m xs s act x := by
+  letI := R.bodyTypes src
+  apply FixedSteps.of_strands w apart ex places
   intro v u ys sub trace allocated t st taken found due
   have prior := source_in_past sub
   have earlier := (execution_tail (execution_suffix _ v (u :: ys) ex sub)).2
   have reach := newest_reached earlier
-  have step : stepAt i.code i.env u (.strand t) = some v := taken
+  have step : stepAt (R.started src start received) env u (.strand t) = some v := taken
   obtain ⟨events, append⟩ := StateOrder.step_pre reach step
   rw [StepCounts.stepEvents_append append.symm]
   apply no_new_bind (t := u.trace)
   rw [← trace_append_of_list append]
-  have localRows := places u v _ reach (past.earlier_race_free ex u ys prior) step
+  have localRows := places u v _ reach (apart u ys prior) step
   by_cases runs : st.mode = .run
   · have check := row v u ys sub trace allocated t st taken found due runs
     have id : st.id = t := by simpa using List.find?_some found
@@ -769,16 +771,16 @@ theorem FixedSteps.of_rows {i : Input R} {d : Reading R} {read : Event → Store
         (fun o => (Machine.afterRow_counts u st.id store evs o).symm) allocated
       exact launch_bindings (v := w) old control limit x
     · intro ts b mem
-      have run : RunningFrame i.code i.env u st.id st g :=
+      have run : RunningFrame (R.started src start received) env u st.id st g :=
         ⟨reach, live, found, due, runs, rest, stack⟩
-      obtain ⟨eq, fn, j, at_⟩ := binding_reader (A := i.real d)
-        (past.rows_before ex plain members u ys prior) run stack res mem
+      obtain ⟨eq, fn, j, at_⟩ := binding_reader (A := w.realized src env start received)
+        (realized u ys prior) run stack res mem
       exact check g rest stack eq fn j at_ store evs ctl res ts b mem
   have refs := FrameReach.refs_reaches
     (MemberRestriction.localRows (.step _ _ _ _ step (.refl _)) localRows) reach
   have limit := none_.before reach (ObjectsMade.reaches_between xs m ex (prior.trans (List.suffix_cons _ _)))
-  have joins := (stood_on_history (A := i.real d) (entry_reads_act i d) earlier limit
-    (fun w zs part => past.rows_before ex plain members w zs
+  have joins := (stood_on_history (A := w.realized src env start received) entry_reads_act earlier limit
+    (fun z zs part => realized z zs
       (part.trans ((List.suffix_cons u ys).trans prior)))).2
   have mem : st ∈ u.strands := List.mem_of_find?_eq_some found
   obtain ⟨n, effects, raw, rfl⟩ := ConsumeKeeps.stepBy_commit taken
