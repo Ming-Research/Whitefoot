@@ -260,12 +260,11 @@ fn only_the_conflicting_call_through_a_wrapper_enters_its_clone() {
   return unit;
 }
 
-fn callee_records() -> wrong: Bool pure {
-  let stable = records_made();"#,
+fn callee_records() -> wrong: Bool pure {"#,
     );
     let source = source.replacen(
-        "    append_gate(t: &t, i: i);\n    gated_row(t: &t, i: i);",
-        "    forward(i: i, rows: &stable);\n    append_gate(t: &t, i: i);\n    forward(i: i, rows: &t);",
+        "  let t = records_made();\n  for (i in 0_u64..16_u64) {\n    append_gate(t: &t, i: i);\n    gated_row(t: &t, i: i);",
+        "  let t = records_made();\n  let stable = records_made();\n  for (i in 0_u64..16_u64) {\n    forward(i: i, rows: &stable);\n    append_gate(t: &t, i: i);\n    forward(i: i, rows: &t);",
         1,
     );
     let module = emit_with_overlap(source.as_bytes());
