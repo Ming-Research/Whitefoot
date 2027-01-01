@@ -254,8 +254,9 @@ theorem live_list_written {σ : StateSetting} {prm : RowParams} {sp : SourceStat
     have ne : pt.phase ≠ 21 + 2 * i := by split at phase <;> omega
     subst second
     have original : writtenSource prm src f.name s.stmt pt.phase =
-        some (.node "return_stmt" [e], some (21 + 2 * i)) := by
-      simp [writtenSource, start, stage, item, beq_iff_eq.mpr phase]
+        some (.node "return_stmt" [expr], some (21 + 2 * i)) := by
+      simp [writtenSource, start, stage, item]
+      simpa using phase
     simp [writtenCallAt, here, original, one, evaluatesWritten, move, ne, sameTree_self]
   | some m =>
     rw [move] at eval
@@ -269,9 +270,10 @@ theorem live_list_written {σ : StateSetting} {prm : RowParams} {sp : SourceStat
     have lookup := held_lookup here start item move
     have original : writtenSource prm src f.name s.stmt pt.phase =
         some (.node "return_stmt" [e], some (21 + 2 * i)) := by
-      simp [writtenSource, start, stage, item, beq_iff_eq.mpr phase]
+      simp [writtenSource, start, stage, item]
+      exact phase
     generalize (rowExprs m.stmt).headD e = generated at single back ⊢
-    simp only [writtenCallAt, here, Option.bind_some, original, one]
+    simp [writtenCallAt, here, original, one]
     simp [evaluatesWritten, move, phase, lookup, single, back, sameTree_self]
 
 end Kernel
