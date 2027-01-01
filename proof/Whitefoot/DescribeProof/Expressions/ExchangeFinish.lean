@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.ActsRead
-public import Whitefoot.DescribeProof.Expressions.ExchangeEdit
+public import Whitefoot.DescribeProof.Expressions.ExchangeRecords
 public import Whitefoot.DescribeProof.Expressions.RowReads
 public import Whitefoot.DescribeProof.Expressions.Walking
 public import Whitefoot.DescribeProof.Forms.Evaluating
@@ -13,6 +13,38 @@ public import Whitefoot.StateProof.Values
 /-! # The two reads, crossed writes and unit of an indirect exchange [OP-11] -/
 
 @[expose] public section
+
+namespace Kernel.ActsTaken
+
+/-- A completed walk may precede another completed walk. Neither can
+borrow a pending write from the other. -/
+theorem Edge.append {σ : StateSetting} {st : State σ} {xs ys : List (Act σ)}
+    {a b c : ArrivalAt σ} {input mid out : SValuation → Prop}
+    (one : Edge σ st xs a b input mid) (two : Edge σ (st.applyAll xs) ys b c mid out) :
+    Edge σ st (xs ++ ys) a c input out := by
+  unfold Edge at one two ⊢
+  rw [State.applyAll_append]
+  exact one.append two
+
+/-- Use the two actual operand walks in order. The first walk may have
+changed the store, and the second may have consumed a binding. -/
+theorem Edge.exchange_walks {σ : StateSetting} (e : ExchangeOrigin.Site σ)
+    {st : State σ} {a b c : ArrivalAt σ} {input mid reads final : SValuation → Prop}
+    (first : Edge σ st e.leftActs a b input mid)
+    (second : Edge σ (st.applyAll e.leftActs) e.rightActs b e.atReads mid reads)
+    (start : e.start = (st.applyAll e.leftActs).applyAll e.rightActs)
+    (tail : Edge σ e.start [e.i, e.j, e.put, e.last, .lit e.name .unit e.unitTy] e.atReads c reads final)
+    {acts : List (Act σ)}
+    (translated : exchangeActs e.rd e.fuel e.name e.first e.second = some (acts, e.name)) :
+    Edge σ st acts a c input final := by
+  have eq := congrArg Prod.fst (Option.some.inj (translated.symm.trans e.translated))
+  change acts = e.leftActs ++ e.rightActs ++ [e.i, e.j, e.put, e.last, .lit e.name .unit e.unitTy] at eq
+  rw [eq]
+  apply (first.append second).append
+  rw [State.applyAll_append, ← start]
+  exact tail
+
+end Kernel.ActsTaken
 
 namespace Kernel.DescribeProof
 
@@ -56,16 +88,24 @@ Only the resolution and storage paths are required at the intermediate
 arrival. The unit act leaves the resulting history unchanged. -/
 theorem exchange_finish {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
-    {strand : Strand SourcePt} (laws : StateLaws (R.setting src))
+    {strand : Strand SourcePt} {w : Witness R} {permits : HostPermits} {received : start.Formed}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
     (writes : WritesTake R src env start m prior) (ready : Ready m s f) (found : m.strand? s = some strand)
     (e : ExchangeOrigin.Site (R.setting src)) {input left right : SValuation → Prop}
+    (strandReach : e.reach = strand.reach)
+    (sourceRow : e.row = Code.rowAt (R.code src) f.point f.act) (initial : e.initial = m.store)
+    (valid : ValidWith m s f.readAct e.records e.start e.atReads)
+    (ordinary : (R.code src).preparationNames f.point = none)
     (i : ActsTaken (R.setting src) e.start [e.i] e.atReads e.atReads input left)
     (j : ActsTaken (R.setting src) (e.start.perform e.i) [e.j] e.atReads e.atReads left right)
-    (both : ∀ v, right v → CoversUnder (R.setting src) e.read e.atReads v → ExchangeOrigin.Captured e v)
-    (typed : ∀ v, right v → CoversUnder (R.setting src) e.read e.atReads v →
-      ValueTyped e.read v (e.name ++ " operand 0"))
-    (rightTyped : ∀ v, right v → CoversUnder (R.setting src) e.read e.atReads v →
-      ValueTyped e.read v (e.name ++ " operand 1"))
+    (sx : Saved e.read e.atReads right (e.name ++ " operand 0") (.owned e.x))
+    (sy : Saved e.read e.atReads right (e.name ++ " operand 1") (.owned e.y))
+    (named : ∀ v, right v → CoversUnder (R.setting src) e.read e.atReads v →
+      e.left.Is e.read e.atReads v e.p ∧ e.right.Is e.read e.atReads v e.q)
+    (leftType : e.read.tyOf (e.read.canon (e.name ++ " operand 0")) = some e.ty)
+    (rightType : e.read.tyOf (e.read.canon (e.name ++ " operand 1")) = some e.ty)
     (wf : e.read.WellFormed = true)
     (formed : e.read.actsFormed [e.put, e.last, .lit e.name .unit e.unitTy] = true)
     (unit : typedHeld (R.setting src) (.owned .unit) e.unitTy = true)
@@ -73,10 +113,7 @@ theorem exchange_finish {R : Reader} {src : SourceProgram} {env : Env} {start : 
     (edge : InRow R src m prior s f (e.records ++ e.readEvents)
       [e.put, e.last, .lit e.name .unit e.unitTy] e.read e.atReads right)
     (firstTyped : e.put.WritesTyped e.read)
-    {u middle : Store}
-    (firstMade : RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
-      (e.records ++ e.readEvents) e.p (some (.owned e.y)) u)
-    (firstKept : KeepsReferences (e.read.perform e.put) f.readAct u middle)
+    {middle store : Store}
     (one : e.atReads.store.put e.p (some (.owned e.y)) = some middle)
     (known : e.last.WritesTyped (e.read.perform e.put))
     (resolve : ∀ mid out, ActsTaken (R.setting src) e.read [e.put] e.atReads mid right out →
@@ -89,25 +126,32 @@ theorem exchange_finish {R : Reader} {src : SourceProgram} {env : Env} {start : 
       z.place = v.place → z.took = v.took →
       ∀ root old ty base path, Writes.Wrote e.read (e.read.perform e.put) e.atReads z root old ty base e.p path
         (some (.owned e.y)) → ExchangeOrigin.Resolved e (e.read.perform e.put) mid z)
-    {t store : Store}
-    (made : RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
-      (e.records ++ e.readEvents ++ changeRecords e.p (some (.owned e.y))) e.q (some (.owned e.x)) t)
-    (kept : KeepsReferences ((e.read.perform e.put).perform e.last) f.readAct t store)
     (put : middle.put e.q (some (.owned e.x)) = some store) :
     let acts := [e.i, e.j, e.put, e.last, Act.lit e.name .unit e.unitTy]
     let events := e.readEvents ++ (changeRecords e.p (some (.owned e.y)) ++ changeRecords e.q (some (.owned e.x)))
     ∃ b final, ActsTaken.Edge (R.setting src) e.start acts e.atReads b input final ∧
       b.store = store ∧ b.place = e.atReads.place ∧
+      (∃ last, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store e.next last
+        (e.records ++ events)) ∧
       ValidOn m s f.readAct e.records events e.start e.atReads (e.start.applyAll acts) b ∧
       ∀ z, final z → contentIn (evalAll (R.setting src) z (e.start.applyAll acts))
         ((e.start.applyAll acts).canon e.name) = some (.owned .unit) ∧
         TypeHolds (e.start.applyAll acts) e.name (.owned .unit) := by
+  have laws := h.laws
+  have path := e.stands
+  rw [strandReach, sourceRow, initial] at path
+  have actual : RowAt R src m s f strand False (.exchange e.p e.q e.next) e.records e.start e.atReads :=
+    ⟨⟨e.machine, path, e.agrees, False.elim⟩, valid, ordinary⟩
+  obtain ⟨_, t, firstMade, firstKept, made, kept, done⟩ :=
+    exchange_records h free reach ready found (by rw [← strandReach]; exact e.plain) actual e.oldLeft e.oldRight one put
+  have both : ∀ v, right v → CoversUnder (R.setting src) e.read e.atReads v → ExchangeOrigin.Captured e v :=
+    fun v hv cv => ⟨(named v hv cv).1, (named v hv cv).2, leftType, rightType, (sx v hv cv).1, (sy v hv cv).1⟩
   have writtenLeft : ∀ v, right v → CoversUnder (R.setting src) e.read e.atReads v →
       WrittenAt e.read v e.atReads e.p (some (.owned e.y)) e.put ∧ WriteStands e.read v e.atReads e.put :=
     fun v hv cv => FormsProof.writing_written e.writeLeft (both v hv cv).leftPlace
-      ⟨(both v hv cv).right, rightTyped v hv cv⟩
+      (sy v hv cv)
   obtain ⟨mid, out, first, same, placed, firstHistory, next⟩ :=
-    exchange_write writes ready found edge firstTyped writtenLeft firstMade firstKept one
+    exchange_write writes ready found edge firstTyped writtenLeft firstMade (firstKept _) one
   have edit := one.trans (congrArg some same.symm)
   have row : InRow R src m prior s f (e.records ++ e.readEvents ++ changeRecords e.p (some (.owned e.y)))
       [e.last] (e.read.perform e.put) mid out :=
@@ -126,11 +170,11 @@ theorem exchange_finish {R : Reader} {src : SourceProgram} {env : Env} {start : 
   have saved := FormsProof.valued_kept laws first wf single
     (rootless_one (writing_rootless _ _ _ _ e.writeLeft))
     (x := e.name ++ " operand 0") (h := .owned e.x)
-    (fun v hv cv => ⟨(both v hv cv).left, typed v hv cv⟩)
+    sx
   obtain ⟨b, after, finish, stored, place, valid, _⟩ :=
     writes.finish s f strand ready found e mid out p _ row known
       (fun z hz cv => exchange_target_type p laws wf single known hz (resolved z hz cv).destination)
-      resolved saved t store made kept (by rw [same]; exact put)
+      resolved saved t store made (kept _) (by rw [same]; exact put)
   let st := (e.read.perform e.put).perform e.last
   have well : st.WellFormed = true := FormsProof.acts_wellFormed laws (acts := [e.put, e.last]) wf
     (by simp only [State.actsFormed, Bool.and_true]; exact Bool.and_eq_true_iff.mpr ⟨formed.1, formed.2.1⟩)
@@ -143,7 +187,8 @@ theorem exchange_finish {R : Reader} {src : SourceProgram} {env : Env} {start : 
   have reads : ActsTaken.At (.plain e.start e.atReads input) [e.i, e.j, e.put] p.cut :=
     ⟨[.act e.i, .act e.j, .act e.put], rfl, p.prefix_run⟩
   have written : ActsTaken.At p.cut [e.last] (.plain st b after) := ⟨[.finish e], rfl, finish⟩
-  exact ⟨b, _, reads.append (written.append (ActsTaken.At.ordinary returns)), stored,
-    place.trans placed, validOn_after readHistory (validOn_after firstHistory history), value⟩
+  refine ⟨b, _, reads.append (written.append (ActsTaken.At.ordinary returns)), stored,
+    place.trans placed, ⟨t, ?_⟩, validOn_after readHistory (validOn_after firstHistory history), value⟩
+  simpa only [ExchangeOrigin.Site.readEvents, List.append_assoc] using done
 
 end Kernel.DescribeProof

@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.Expressions.Exchange
 public import Whitefoot.DescribeProof.Expressions.ExchangeRecords
 public import Whitefoot.DescribeProof.Expressions.ExchangePaths
 public import Whitefoot.DescribeProof.Expressions.OwnNames
@@ -22,12 +23,6 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt}
   {strand : Strand SourcePt} {acc : List RowEvent} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
   {prior : List (Machine SourcePt)} {held : SValuation → Prop}
-
-/-- The value named by an earlier read, with the type needed by a write. -/
-def Saved {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (held : SValuation → Prop)
-    (name : String) (value : Held) : Prop :=
-  ∀ v, held v → CoversUnder σ st a v →
-    contentIn (evalAll σ v st) (st.canon name) = some value ∧ ValueTyped st v name
 
 private theorem exchange_ordinary (h : DescribePremises w permits src env start received)
     {acts : List (Act (R.setting src))} (edge : OnEdge R src m prior s f acts st a held)

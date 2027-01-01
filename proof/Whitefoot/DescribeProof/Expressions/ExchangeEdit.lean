@@ -120,6 +120,12 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
   {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt}
   {strand : Strand SourcePt} {acc : List RowEvent} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
 
+/-- The value named by an earlier read, with the type needed by a write. -/
+def Saved {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (held : SValuation → Prop)
+    (name : String) (value : Held) : Prop :=
+  ∀ v, held v → CoversUnder σ st a v →
+    contentIn (evalAll σ v st) (st.canon name) = some value ∧ ValueTyped st v name
+
 /-- Consume one of the two records. Transport the placement of roots
 through the write using its postcondition, without assuming equal stores. -/
 theorem exchange_write {prior : List (Machine SourcePt)} (writes : WritesTake R src env start m prior)

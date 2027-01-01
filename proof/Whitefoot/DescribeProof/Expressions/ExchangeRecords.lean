@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.Expressions.Exchange
+public import Whitefoot.DescribeProof.Executed
 public import Whitefoot.DescribeProof.Complete
 public import Whitefoot.DescribeProof.Expressions.ExchangeEdit
 
