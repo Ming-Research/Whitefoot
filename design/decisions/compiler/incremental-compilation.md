@@ -3,7 +3,7 @@
 How the compiler reuses work across builds: its queries and identities, the evidence and objects it keeps, the cache, and the module workflow commands.
 
 ### decision verdicts-and-analyses-are-recording-queries
-Module verdicts and function proof analyses are dependency-recording queries over stable module and declaration identities; an entry's composition reruns its whole closure when its records change.
+Module verdicts and proof analyses are dependency-recording queries over stable module and declaration identities; an entry's composition reruns its closure when records change beyond `doc` text.
 - rejected: an agent proposed letting row positions, `pkg` paths, alias spellings or whole-table hashes decide whether a verdict, analysis or object is reused; the owner rejected it, because spelling edits can keep identities, while deleting an edge or retargeting an alias can break a use.
 - replaced: A first stage that committed to persistent formation, lookup, instance, summary and lowering queries was on main; the owner changed it, because no edit-build experiment had yet shown which composition reruns limit a consumer.
 - replaced: Building the owned representation only once an edit-latency measurement called for it was on main; the owner changed it, because that weighed build cost only, while the borrowed program had structural faults and a library module must be checked once.
@@ -83,7 +83,9 @@ Cache keys and an emitted module's record table identify records by module ident
 - rejected: an agent proposed that the compiler prune its cache directory of records other compiler identities wrote; the owner rejected it, because a developer's local cache is the developer's to clean, and the owner cleans it himself.
 
 ### decision emitted-source-positions-are-templates
-Emitted modules keep source positions as templates with fixed module name, logical file, line and column, and bind the display path of the current invocation when cached code is reused.
+Emitted modules bind ledger paths per invocation and embed wait locations using module names and logical files, or bundle basenames with input ordinals for duplicates.
+- replaced: Embedding invocation display paths in runtime wait locations was on main; the architect changed it for the owner, because stable names keep source coordinates and permit byte-identical builds in different directories.
+- rejected: an agent proposed keeping absolute paths and building wait descriptions apart; the architect rejected it for the owner, because products holding them could not be byte-identical across directories.
 - rejected: an agent proposed putting the display path into the cache key; the owner rejected it, because every new spelling of the same graph would then rebuild the whole program.
 
 ### decision frontend-admission-keeps-parses

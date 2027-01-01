@@ -100,7 +100,7 @@ theorem rooted_at (formed : CodeFormed σ c derives) {q : SPt} {T : State σ} (s
     T.formalsRooted = true := by
   have here := formed.2 q (Formed.states_fed c derives q T state).1
   simp only [SymCode.formedAt, Bool.and_eq_true] at here
-  have one := here.1.2.2
+  have one := here.1.2.2.1
   change (stateAt c derives q).all (·.formalsRooted) = true at one
   rw [state] at one
   exact one

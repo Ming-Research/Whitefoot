@@ -112,7 +112,7 @@ theorem comparison_signature (formed : sig.formed = true) (same : other.params =
 
 /-- Relate the two signatures before considering a particular run. Only
 the clauses of the declaration selected by the call are needed. -/
-theorem declared_comparison {R : Reader} {src : SourceProgram} (reads : R.Reads src)
+theorem source_comparison {R : Reader} {src : SourceProgram} (reads : R.Reads src)
     {g : SourceFn} (hg : g ∈ (R.source src).fns) {sig : EntrySig (R.setting src)}
     (entry : (R.stateParams src).entry g = some sig)
     (agreement : ∀ d, (R.stateParams src).declared g.name = some d → ParameterClausesAgree sig d)
@@ -138,6 +138,25 @@ theorem declared_comparison {R : Reader} {src : SourceProgram} (reads : R.Reads 
     rw [ctx]
     exact clauses x ty mem k kind
 
+/-- A signature with no reference parameters makes no comparisons.
+In particular this does not inspect the extra guarantees of a close. -/
+theorem comparison_values (formed : sig.formed = true) (same : other.params = sig.params)
+    (values : ∀ p ∈ sig.params, p.2.2 = false)
+    (s : Store) (params : List (RootEntry σ.toRelSetting)) :
+    comparisonParts σ other s params = some [] := by
+  have empty : sig.params.reverse.filter (·.2.2) = [] := by
+    apply List.eq_nil_iff_forall_not_mem.2
+    intro p mem
+    obtain ⟨hp, ref⟩ := List.mem_filter.1 mem
+    rw [values p (List.mem_reverse.1 hp)] at ref
+    cases ref
+  have known := (shape_for formed same).known
+  rw [empty, List.map_nil] at known
+  unfold comparisonParts
+  dsimp only
+  rw [known]
+  rfl
+
 /-- The comparison of a source function at entry also holds with
 the signature the calling row made from the declaration. -/
 theorem compared_from_entry {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
@@ -155,7 +174,7 @@ theorem compared_from_entry {R : Reader} {w : Witness R} {permits : HostPermits}
   have entered := EntryRows.entered_signature h.accepts h.reads hg entry given callee
   have result := compared_at_entry entered args arrived compared
   unfold comparedApart at result ⊢
-  rw [declared_comparison h.reads hg entry (h.parameterClauses g hg sig entry) given callee entered]
+  rw [source_comparison h.reads hg entry (h.parameterClauses g hg sig entry) given callee entered]
   exact result
 
 /-- Transfer the entry comparison to the store left by the calling row.

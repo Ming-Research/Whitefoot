@@ -140,6 +140,6 @@ theorem edge_state {R : Reader} {src : SourceProgram} (accepts : R.Accepts src)
   have ok := walk_ok (S := stateAt (R.symbolic src) (R.derives src)) (jump := fun _ _ => False) reads laws hf
     map entry (RootTypes.entry_formed P entry) counts
   rw [SPt.of_plain caller] at state
-  exact RootTypes.arrived_at ((base_all laws P.states entry ok _ s state fn).1 (.inl Formed.tagClass_empty) s state)
+  exact RootTypes.arrived_at ((base_all laws (P.states laws entry) entry ok _ s state fn).1 (.inl Formed.tagClass_empty) s state)
 
 end Kernel.DescribeProof.CalleeEnds

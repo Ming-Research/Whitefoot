@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.RowReasons
+public import Whitefoot.RowReasons.Defs
 public import Whitefoot.ConcurrencyProof.FirstFrames
 public import Whitefoot.ConcurrencyProof.MembersNeverWait
 public import Whitefoot.ConcurrencyProof.RunningFrames
@@ -774,7 +774,9 @@ inductive MachineStop (c : C) (env : Env) (m : Machine P) (s : StrandId) (why : 
       x.completed = true → x.resultTo.isSome = true → x.result = none → why = whyNoResult →
       MachineStop c env m s why
   | reducing {st : Strand P} {ids : List StrandId} {cells : List Cell} {next : P} : m.strand? s = some st →
-      st.mode = .joining ids cells next → why ∈ reduceStops → MachineStop c env m s why
+      st.mode = .joining ids cells next → st.pending = [] → waitingAtJoin m ids = none →
+      reduceCells (m.emit s (ids.map EvKind.join)) s st.reach (ids.map fun z => (z, 0)) 0 cells = .error why →
+      why ∈ reduceStops → MachineStop c env m s why
   | guard {st : Strand P} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} : m.ended = none →
       m.strand? s = some st → st.pending = [] → st.mode = .atomic o hd seen next → hd.words = [] →
       (hd.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) = false →
@@ -825,7 +827,7 @@ theorem stopped (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c)
         · rename_i failed
           cases h
           unfold reduceCells at failed
-          exact (parts_reason _ _ failed).imp id (.reducing hs eq)
+          exact (parts_reason _ _ failed).imp id (.reducing hs eq owes waits failed)
         rename_i reduced
         split at h
         · cases h
@@ -861,6 +863,24 @@ theorem stopped (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c)
         · cases h
         · split at h <;> cases h
 
+/-- A missing operation copy can only be reported by a ready join,
+before dropping the child activations. -/
+theorem missingCopy (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m) {s : StrandId}
+    (h : stepStrand c env m s = .stop (.stuck "a member's copy holds no value")) :
+    ∃ st : Strand P, ∃ ids cells next, m.strand? s = some st ∧ st.mode = .joining ids cells next ∧
+      st.pending = [] ∧ waitingAtJoin m ids = none ∧
+      reduceCells (m.emit s (ids.map EvKind.join)) s st.reach (ids.map fun z => (z, 0)) 0 cells =
+        .error "a member's copy holds no value" := by
+  rcases stopped rows reach h with fine | stop
+  · exact (fine.2 (by decide +kernel)).elim
+  · cases stop with
+    | reducing get mode pending ready failed _ => exact ⟨_, _, _, _, get, mode, pending, ready, failed⟩
+    | beginning _ _ _ _ mem => exact absurd mem (by decide +kernel)
+    | guard _ _ _ _ _ _ _ mem => exact absurd mem (by decide +kernel)
+    | leaving _ _ _ _ left_ =>
+      rcases left_ with ⟨eq, _⟩ | ⟨eq, _⟩ <;> exact absurd eq (by decide +kernel)
+    | member _ eq | joining _ _ _ _ eq | received _ _ _ _ _ _ _ eq => exact absurd eq (by decide +kernel)
+
 /-- Each reason a strand of a reached machine is stuck for is `Fine`, where it
 is no member whose next step waits. -/
 theorem fine (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m) {s : StrandId} {why : String}
@@ -875,7 +895,7 @@ theorem fine (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m)
     | guard _ _ _ _ _ _ _ mem =>
       have all : ∀ r ∈ guardStops, Fine r := by decide +kernel
       exact all why mem
-    | reducing _ _ mem =>
+    | reducing _ _ _ _ _ mem =>
       have all : ∀ r ∈ reduceStops, Fine r := by decide +kernel
       exact all why mem
     | leaving _ _ _ _ left_ => rcases left_ with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide +kernel

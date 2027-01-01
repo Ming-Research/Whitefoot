@@ -10,14 +10,20 @@ use crate::{
 };
 
 use super::super::model::{
-    CellContent, CheckedConstructor, CheckedElement, CheckedField, CheckedNominal, CheckedNominalKind,
-    CheckedNumericType, CheckedShared, CheckedType, CheckedVariant, IntegerType, NominalId,
+    CellContent, CheckedConstructor, CheckedElement, CheckedField, CheckedNominal,
+    CheckedNominalKind, CheckedNumericType, CheckedShared, CheckedType, CheckedVariant,
+    IntegerType, NominalId,
 };
 use super::generics::GenericSubstitution;
 use super::linearity::LinearityClass;
-use super::{
-    CheckStop, Checker, ConstructorTemplate, NominalInstance, NominalTemplate, PreludeType,
-};
+use super::{CheckStop, Checker, ConstructorTemplate, NominalTemplate, PreludeType};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Family {
+    Different,
+    Physical,
+    Both,
+}
 
 impl<'unit> Checker<'_, 'unit> {
     /// Scratch inventory for selector signatures. Invalid source templates
@@ -136,9 +142,14 @@ impl<'unit> Checker<'_, 'unit> {
                     GenericArgument::Type(ty) => GenericArgument::Type(
                         self.substitute_type_regions(check_context, *ty, regions)?,
                     ),
-                    GenericArgument::Function(value) => GenericArgument::Function(
-                        self.substitute_function_argument_regions(check_context, *value, regions, done)?,
-                    ),
+                    GenericArgument::Function(value) => {
+                        GenericArgument::Function(self.substitute_function_argument_regions(
+                            check_context,
+                            *value,
+                            regions,
+                            done,
+                        )?)
+                    }
                     GenericArgument::Const(value) => GenericArgument::Const(*value),
                 };
             bindings.push((*key, argument));
@@ -669,6 +680,26 @@ impl<'unit> Checker<'_, 'unit> {
         &mut self,
         check_context: &CheckContext<'_>,
     ) -> Result<(), CheckStop> {
+        // A newly declared head may become a handle when it completes.
+        // Keep it in its original position across view changes and retain
+        // shared handles even after acceptance for postcondition contexts.
+        let types = &mut self.types;
+        types.view.object_candidates.retain(|id| {
+            #[cfg(test)]
+            super::instance_work::add(|c| c.objects += 1);
+            let index = id.0 as usize;
+            types.nominal_states[index] != 2
+                || match types.nominals[index].kind {
+                    CheckedNominalKind::Shared {
+                        shape: CheckedShared::Object,
+                        ..
+                    } => true,
+                    CheckedNominalKind::Box { content, .. } => {
+                        content.is_frozen() && !types.accepted_object_instances.contains(id)
+                    }
+                    _ => false,
+                }
+        });
         self.validate_frozen_instances()?;
         self.validate_shared_instances(check_context)
     }
@@ -688,7 +719,9 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<(), CheckStop> {
         let keeps = check_context.active_postcondition.is_none();
         let mut accepted = Vec::new();
-        for id in &self.types.view.nominals {
+        for id in &self.types.view.object_candidates {
+            #[cfg(test)]
+            super::instance_work::add(|c| c.objects += 1);
             let CheckedNominalKind::Shared {
                 state,
                 shape: CheckedShared::Object,
@@ -700,7 +733,7 @@ impl<'unit> Checker<'_, 'unit> {
                 continue;
             }
             #[cfg(test)]
-            judged::record(*id, self.types.checked_type_name(CheckedType::Nominal(*id))?);
+            judged::record(*id, self.types)?;
             // [PROV-6] a type parameter written with no bound is linear at
             // the symbolic instance its function is checked at.
             let part =
@@ -748,7 +781,9 @@ impl<'unit> Checker<'_, 'unit> {
     /// judgment reads no context.
     fn validate_frozen_instances(&mut self) -> Result<(), CheckStop> {
         let mut accepted = Vec::new();
-        for id in &self.types.view.nominals {
+        for id in &self.types.view.object_candidates {
+            #[cfg(test)]
+            super::instance_work::add(|c| c.objects += 1);
             let CheckedNominalKind::Box { content, .. } = self.types.nominal(*id)?.kind else {
                 continue;
             };
@@ -760,7 +795,7 @@ impl<'unit> Checker<'_, 'unit> {
                 continue;
             }
             #[cfg(test)]
-            judged::record(*id, self.types.checked_type_name(CheckedType::Nominal(*id))?);
+            judged::record(*id, self.types)?;
             let (template, substitution) = self.types.source_nominal_instances[id.0 as usize]
                 .as_ref()
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
@@ -1241,22 +1276,21 @@ impl<'unit> Checker<'_, 'unit> {
         regions: &[(crate::DeclarationId, crate::DeclarationId)],
     ) -> Result<CheckedType, CheckStop> {
         if let Some(prelude) = self.types.prelude_type(id) {
-            let substituted = match prelude {
-                PreludeType::Option(value) => PreludeType::Option(self.substitute_type_regions(
-                    check_context,
-                    value,
-                    regions,
-                )?),
-                PreludeType::Result(ok, error) => PreludeType::Result(
-                    self.substitute_type_regions(check_context, ok, regions)?,
-                    self.substitute_type_regions(check_context, error, regions)?,
-                ),
-                PreludeType::Overflow
-                | PreludeType::DivError
-                | PreludeType::NarrowError
-                | PreludeType::ScanStep
-                | PreludeType::DecisionState => prelude,
-            };
+            let substituted =
+                match prelude {
+                    PreludeType::Option(value) => PreludeType::Option(
+                        self.substitute_type_regions(check_context, value, regions)?,
+                    ),
+                    PreludeType::Result(ok, error) => PreludeType::Result(
+                        self.substitute_type_regions(check_context, ok, regions)?,
+                        self.substitute_type_regions(check_context, error, regions)?,
+                    ),
+                    PreludeType::Overflow
+                    | PreludeType::DivError
+                    | PreludeType::NarrowError
+                    | PreludeType::ScanStep
+                    | PreludeType::DecisionState => prelude,
+                };
             if substituted == prelude {
                 return Ok(CheckedType::Nominal(id));
             }
@@ -1346,7 +1380,8 @@ impl<'unit> Checker<'_, 'unit> {
         }
         match self.types.nominal(id)?.kind {
             CheckedNominalKind::Box { content, .. } => {
-                let substituted = self.substitute_type_regions(check_context, content.read(), regions)?;
+                let substituted =
+                    self.substitute_type_regions(check_context, content.read(), regions)?;
                 if substituted == content.read() {
                     return Ok(CheckedType::Nominal(id));
                 }
@@ -1526,73 +1561,101 @@ impl<'unit> TypeContext<'unit> {
             shape,
         }))
     }
-    /// [S20] where each nominal instance's region axis leaves the program.
-    ///
-    /// Two instances share a representation when their region-erased source
-    /// families and complete reclamation graphs agree. Region identity is
-    /// proof-only, but the store's release class still selects runtime work.
-    /// This table uses declaration-level classes; physical specialization
-    /// interprets those classes in each accepted call's closed environment.
-    pub(super) fn nominal_lowering_aliases(&self) -> Result<Vec<NominalId>, CheckStop> {
-        self.nominal_aliases(true)
-    }
-    /// The region-erased source/type family used to select a release-class
-    /// specialization after semantic acceptance. Unlike the ordinary
-    /// lowering alias, this deliberately ignores a Box or Vector release
-    /// class; the physical specialization key restores those classes before
-    /// any IR type or cleanup action is selected.
-    pub(super) fn nominal_physical_aliases(&self) -> Result<Vec<NominalId>, CheckStop> {
-        self.nominal_aliases(false)
-    }
-    fn nominal_aliases(&self, release_sensitive: bool) -> Result<Vec<NominalId>, CheckStop> {
-        let mut aliases = Vec::with_capacity(self.nominals.len());
-        for index in 0..self.nominals.len() {
-            let id = NominalId(
-                u32::try_from(index).map_err(|_| SemanticCompilerFailure::CounterOverflow)?,
-            );
-            let mut alias = id;
-            for earlier in 0..index {
-                let candidate = NominalId(
-                    u32::try_from(earlier).map_err(|_| SemanticCompilerFailure::CounterOverflow)?,
-                );
-                if self.nominals_share_region_erased_family(id, candidate, release_sensitive)? {
-                    alias = candidate;
-                    break;
+    /// Only the name graph is needed for bucketing. Arguments precede
+    /// their applications, even where a field points back to its owner.
+    /// Equal buckets still need the complete field and release comparison.
+    fn family_bucket(&self, id: NominalId, earlier: &[u64]) -> Result<u64, CheckStop> {
+        use super::generics::GenericArgument;
+        use std::hash::{DefaultHasher, Hash, Hasher};
+
+        let mut hash = DefaultHasher::new();
+        let child = |ty: CheckedType, hash: &mut DefaultHasher| -> Result<(), CheckStop> {
+            std::mem::discriminant(&ty).hash(hash);
+            match ty {
+                CheckedType::Nominal(id) => earlier
+                    .get(id.0 as usize)
+                    .ok_or(SemanticCompilerFailure::InvalidResolution)?
+                    .hash(hash),
+                // Their element ids can differ within a physical family.
+                CheckedType::Array { .. }
+                | CheckedType::Buffer { .. }
+                | CheckedType::Window { .. }
+                | CheckedType::Segments { .. } => {}
+                _ => ty.hash(hash),
+            }
+            Ok(())
+        };
+        if let CheckedNominalKind::Box { content, .. } = self.nominal(id)?.kind {
+            // Owned and frozen cells can share a physical family.
+            0_u8.hash(&mut hash);
+            child(content.read(), &mut hash)?;
+        } else if let Some((template, substitution)) = self.source_nominal_instance_entry(id)? {
+            1_u8.hash(&mut hash);
+            template.hash(&mut hash);
+            for (key, argument) in substitution.entries() {
+                key.hash(&mut hash);
+                match argument {
+                    GenericArgument::Type(ty) => child(*ty, &mut hash)?,
+                    _ => argument.hash(&mut hash),
                 }
             }
-            aliases.push(alias);
+        } else if let Some(prelude) = self.prelude_type(id) {
+            2_u8.hash(&mut hash);
+            std::mem::discriminant(&prelude).hash(&mut hash);
+            match prelude {
+                PreludeType::Option(value) => child(value, &mut hash)?,
+                PreludeType::Result(ok, error) => {
+                    child(ok, &mut hash)?;
+                    child(error, &mut hash)?;
+                }
+                _ => {}
+            }
+        } else {
+            3_u8.hash(&mut hash);
+            self.result_list_ordinal_names(id).hash(&mut hash);
         }
-        Ok(aliases)
+        Ok(hash.finish())
     }
-    /// [S20] whether two nominals are two names for one representation that
-    /// differ in their regions alone.
-    ///
-    /// The same name shape — one source declaration at two regions, one
-    /// prelude shape over two region-blind-equal arguments, one result list
-    /// [REL-3] with the same ordinal names, or one `box`
-    /// [STOR-2] — and the same lowered content: a region names a store for
-    /// the proof, so two such nominals are two checked types and one IR
-    /// nominal. The content comparison is what keeps a difference the run
-    /// time *can* see out of the relation — a run or box's release class is
-    /// read off its region's own declaration [PROV-6]. Representation aliasing
-    /// keeps those classes distinct; the release-insensitive formation view
-    /// compares only the structural family.
-    ///
-    /// The relation reaches beyond a source instance because a call's region
-    /// substitution does: a callee returning `own Option<BlockPool<'s>>`
-    /// hands its caller an `Option<BlockPool<'a>>` [FN-2], and a multi-result
-    /// callee hands back its result-list nominal with every ordinal
-    /// substituted, so those two classes meet at the same boundary a source
-    /// instance does.
-    fn nominals_share_region_erased_family(
-        &self,
-        left: NominalId,
-        right: NominalId,
-        release_sensitive: bool,
-    ) -> Result<bool, CheckStop> {
-        if left == right {
-            return Ok(false);
+
+    /// Select the earliest physical match and the earliest match that
+    /// also shares all release actions. Hash iteration never orders ids.
+    pub(super) fn nominal_aliases(&self) -> Result<(Vec<NominalId>, Vec<NominalId>), CheckStop> {
+        let mut buckets = HashMap::<u64, Vec<NominalId>>::new();
+        let mut keys = Vec::with_capacity(self.nominals.len());
+        let mut lowering = Vec::with_capacity(self.nominals.len());
+        let mut physical = Vec::with_capacity(self.nominals.len());
+        for nominal in &self.nominals {
+            let id = nominal.id;
+            let key = self.family_bucket(id, &keys)?;
+            keys.push(key);
+            let candidates = buckets.entry(key).or_default();
+            let mut first = None;
+            let mut exact = id;
+            #[cfg(test)]
+            super::instance_work::add(|c| c.buckets += 1);
+            for &candidate in candidates.iter() {
+                #[cfg(test)]
+                super::instance_work::add(|c| c.pairs += 1);
+                match self.nominal_family(id, candidate)? {
+                    Family::Different => continue,
+                    Family::Physical => {
+                        first.get_or_insert(candidate);
+                    }
+                    Family::Both => {
+                        exact = candidate;
+                        break;
+                    }
+                }
+            }
+            lowering.push(exact);
+            physical.push(first.unwrap_or(exact));
+            candidates.push(id);
         }
+        Ok((lowering, physical))
+    }
+
+    fn nominal_family(&self, left: NominalId, right: NominalId) -> Result<Family, CheckStop> {
+        let mut family = Family::Both;
         // Every obligation is a pair of nodes in the finite checked type
         // graph. Visit each pair once, including recursive boxes, and finish
         // every reachable obligation. Neither depth nor traversal order can
@@ -1600,6 +1663,8 @@ impl<'unit> TypeContext<'unit> {
         let mut pending = vec![(CheckedType::Nominal(left), CheckedType::Nominal(right))];
         let mut visited = HashSet::new();
         while let Some((left, right)) = pending.pop() {
+            #[cfg(test)]
+            super::instance_work::add(|c| c.shapes += 1);
             if left == right || !visited.insert((left, right)) {
                 continue;
             }
@@ -1608,7 +1673,7 @@ impl<'unit> TypeContext<'unit> {
                     .nominals_have_same_region_erased_shape(
                         left,
                         right,
-                        release_sensitive,
+                        &mut family,
                         &mut pending,
                     )?,
                 (
@@ -1650,16 +1715,16 @@ impl<'unit> TypeContext<'unit> {
                 _ => false,
             };
             if !same {
-                return Ok(false);
+                return Ok(Family::Different);
             }
         }
-        Ok(true)
+        Ok(family)
     }
     fn nominals_have_same_region_erased_shape(
         &self,
         left: NominalId,
         right: NominalId,
-        release_sensitive: bool,
+        family: &mut Family,
         pending: &mut Vec<(CheckedType, CheckedType)>,
     ) -> Result<bool, CheckStop> {
         // Box content lives in the kind, rather than in fields. The ordinary
@@ -1671,7 +1736,10 @@ impl<'unit> TypeContext<'unit> {
                 CheckedNominalKind::Box { content: right, .. },
             ) => {
                 pending.push((left.read(), right.read()));
-                return Ok(!release_sensitive || left.release() == right.release());
+                if left.release() != right.release() {
+                    *family = Family::Physical;
+                }
+                return Ok(true);
             }
             (CheckedNominalKind::Box { .. }, _) | (_, CheckedNominalKind::Box { .. }) => {
                 return Ok(false);
@@ -1820,12 +1888,10 @@ impl<'unit> TypeContext<'unit> {
         declaration: crate::DeclarationId,
         substitution: &GenericSubstitution,
     ) -> Option<NominalId> {
-        self.nominals_by_declaration
-            .get(&declaration)
-            .into_iter()
-            .flatten()
-            .find(|instance| instance.substitution == *substitution)
-            .map(|instance| instance.id)
+        let instances = self.nominals_by_declaration.get(&declaration)?;
+        #[cfg(test)]
+        super::instance_work::add(|c| c.probes += 1);
+        instances.by_arguments.get(substitution).copied()
     }
     pub(super) fn declare_nominals(
         &mut self,
@@ -2057,10 +2123,12 @@ impl<'unit> TypeContext<'unit> {
             nocopy: template.nocopy,
             result_list: false,
         });
-        self.nominals_by_declaration
+        let instances = self
+            .nominals_by_declaration
             .entry(template.declaration)
-            .or_default()
-            .push(NominalInstance { id, substitution });
+            .or_default();
+        instances.by_arguments.insert(substitution, id);
+        instances.ordered.push(id);
         Ok(id)
     }
     /// One declaration's constructors, read off its symbolic instance
@@ -2183,19 +2251,126 @@ impl<'unit> TypeContext<'unit> {
 /// judge.
 #[cfg(test)]
 pub(in crate::semantic) mod judged {
-    use super::NominalId;
+    use super::{CheckStop, CheckedType, NominalId, TypeContext};
+    use crate::semantic::instance_work;
     use std::cell::RefCell;
 
     thread_local! {
         static JUDGED: RefCell<Vec<(NominalId, String)>> = const { RefCell::new(Vec::new()) };
     }
 
-    pub(in crate::semantic) fn record(instance: NominalId, name: String) {
+    /// The name is only for the test, so its rendering is not counted.
+    pub(super) fn record(instance: NominalId, types: &TypeContext<'_>) -> Result<(), CheckStop> {
+        let (nodes, bytes) = instance_work::display_work();
+        let name = types.checked_type_name(CheckedType::Nominal(instance))?;
+        instance_work::add(|c| {
+            c.diagnostic = nodes;
+            c.display_bytes = bytes;
+        });
         JUDGED.with(|judged| judged.borrow_mut().push((instance, name)));
+        Ok(())
     }
 
     /// Every judgment recorded on this thread since the last call.
     pub(in crate::semantic) fn take() -> Vec<(NominalId, String)> {
         JUDGED.with(|judged| std::mem::take(&mut *judged.borrow_mut()))
     }
+}
+
+/// The source interner would give duplicate declarations the same id.
+/// Exercise the family comparison with independently numbered graphs.
+#[cfg(test)]
+#[test]
+fn aliases_keep_the_first_match_for_each_release_policy() {
+    crate::semantic::tests::with_resolved_semantics(
+        b"fn sample() -> result: unit pure {\n  return unit;\n}\n",
+        |resolved, _| {
+            let declarations = DeclarationInventory::new(resolved)
+                .ok()
+                .expect("declarations");
+            let mut types = TypeContext::new(&declarations, crate::VerdictScope::Bundle);
+            let cell = |content| CheckedNominalKind::Box {
+                content,
+                region: None,
+            };
+            let field = |name: &str, ty| CheckedField {
+                name: name.into(),
+                ty,
+                readonly: false,
+            };
+            let nominal = |id| CheckedType::Nominal(NominalId(id));
+            let mut add = |kind, source| {
+                let id = NominalId(u32::try_from(types.nominals.len()).unwrap());
+                types.source_nominal_instances.push(source);
+                types.prelude_types.push(None);
+                types.push_nominal(CheckedNominal {
+                    id,
+                    name: "Node".into(),
+                    kind,
+                    linear: false,
+                    nocopy: true,
+                    result_list: false,
+                });
+            };
+            add(cell(CellContent::owned(CheckedType::Bool)), None);
+            add(cell(CellContent::frozen(CheckedType::Bool)), None);
+            add(cell(CellContent::frozen(CheckedType::Bool)), None);
+            // The worklist reaches the back edge first, then the cell
+            // release difference, then the scalar that can rule out both.
+            for (root, payload, tail) in [
+                (3, 0, CheckedType::Bool),
+                (5, 1, CheckedType::Bool),
+                (7, 1, CheckedType::Unit),
+                (9, 2, CheckedType::Bool),
+            ] {
+                add(
+                    CheckedNominalKind::Struct {
+                        fields: vec![
+                            field("tail", tail),
+                            field("payload", nominal(payload)),
+                            field("next", nominal(root + 1)),
+                        ],
+                    },
+                    Some((0, GenericSubstitution::default())),
+                );
+                add(cell(CellContent::owned(nominal(root))), None);
+            }
+            // Three members that differ from each other only in releases:
+            // the last has two physical matches and none that shares both.
+            for (left, right) in [(0, 0), (1, 0), (1, 1)] {
+                add(
+                    CheckedNominalKind::Struct {
+                        fields: vec![field("left", nominal(left)), field("right", nominal(right))],
+                    },
+                    Some((1, GenericSubstitution::default())),
+                );
+            }
+            let (lowering, physical) = types.nominal_aliases().ok().expect("complete graphs");
+            assert_eq!(
+                lowering,
+                [0, 1, 1, 3, 4, 5, 6, 7, 8, 5, 6, 11, 12, 13].map(NominalId)
+            );
+            assert_eq!(
+                physical,
+                [0, 0, 0, 3, 4, 3, 4, 7, 8, 3, 4, 11, 11, 11].map(NominalId)
+            );
+            for (index, current) in types.nominals.iter().enumerate() {
+                let mut first = current.id;
+                let mut exact = current.id;
+                for other in types.nominals[..index].iter().rev() {
+                    let relation = types
+                        .nominal_family(current.id, other.id)
+                        .ok()
+                        .expect("pair");
+                    if relation != Family::Different {
+                        first = other.id;
+                    }
+                    if relation == Family::Both {
+                        exact = other.id;
+                    }
+                }
+                assert_eq!((physical[index], lowering[index]), (first, exact));
+            }
+        },
+    );
 }

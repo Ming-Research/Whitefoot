@@ -134,16 +134,18 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         if self.owner_alias.scopes().next().is_some()
             && let [block] = target.blocks()
             && block.parameters().is_empty()
-            && let [IrInstruction::Define {
-                result: returned,
-                ty: IrType::Unit,
-                operation:
-                    IrOperation::RunBoundary {
-                        row,
-                        run,
-                        value: Some(value),
-                    },
-            }] = block.instructions()
+            && let [
+                IrInstruction::Define {
+                    result: returned,
+                    ty: IrType::Unit,
+                    operation:
+                        IrOperation::RunBoundary {
+                            row,
+                            run,
+                            value: Some(value),
+                        },
+                },
+            ] = block.instructions()
             && row.places()
             && let IrTerminator::Return {
                 value: actual_return,

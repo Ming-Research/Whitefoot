@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.ConcurrencyProof.WaitCalls
 public import Whitefoot.DescribeProof.EntryCalls
-public import Whitefoot.RowReasons
+public import Whitefoot.RowReasons.Sites
 public import Whitefoot.SourceSitesFollow
 
 /-! # Waiting at a call, after the row has selected its expression

@@ -559,7 +559,7 @@ theorem tuple_after_takes
       root := by rw [store]; exact Store.root?_setRoot_self _ _ _
       own, now
       typed := typed1
-      valid := valid_of_trace history trace f.readAct _ }
+      valid := (valid_of_trace history trace f.readAct _).1 }
     have beside : Beside f.readAct [hiddenName "result" pos] a.store t0 := (past.leaves free.reserved unnamed).beside
     refine does_listed row.atReads (aside := [resultsName pos, hiddenName "result" pos]) List.mem_cons_self
       (binder_own _ _) zs along1 edgeD (fun r => (congrFun placed r).trans (places0 r)) (fun z mem => ?_)
@@ -684,7 +684,7 @@ theorem Here.resumed_list (h : Here R src m prior s f strand fn s0 st0 inputs)
       premises.laws h.mem map entry (entry_formed P entry) counts
     have state := h.state
     rw [SPt.of_plain h.caller] at state
-    have at_ := (base_all premises.laws P.states entry walk _ st0 state h.named).1 (.inl Formed.tagClass_empty) st0
+    have at_ := (base_all premises.laws (P.states premises.laws entry) entry walk _ st0 state h.named).1 (.inl Formed.tagClass_empty) st0
       state
     exact at_.res.result one s0 h.stands taking
   rw [← is] at returned

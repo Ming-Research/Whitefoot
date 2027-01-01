@@ -22,11 +22,11 @@ namespace Kernel.StateProof.SourceEdges
 open DescribeProof.Formed SoloArgumentNames
 variable {σ : StateSetting} {f : SourceFn} {pt : SourcePt}
 
-/-- An operation is named by the point it stands at, and an arm and a counted
-binder's edge have no name of a fact of an operation's row. -/
+/-- An operation is named by the point it stands at, and an arm, a branch and a
+counted binder's edge have no name of a fact of an operation's row. -/
 def Operated : Act σ → Prop
   | .row name _ _ _ => Pointed name
-  | .arm _ _ _ site | .binder _ _ _ site => ¬ Tabled site
+  | .arm _ _ _ site | .branch _ _ site | .binder _ _ _ site => ¬ Tabled site
   | _ => True
 
 /-- An act of the shape a source edge gives it, with the names it gives. -/
@@ -79,10 +79,10 @@ theorem site_arm (pos : SPos) (phase k : Nat) : ¬ Tabled s!"{pos}.{phase} {s!"a
 theorem _root_.Kernel.SoloArgumentNames.Marked.unlike {name : String} (h : Marked name) : Unlike name :=
   ⟨'.', h, by decide⟩
 
-/-- Whether an act is none of an evaluation's, or an operation, or a counted
-binder's edge. -/
+/-- Whether an act is none of an evaluation's, or an operation, a branch or a
+counted binder's edge. -/
 def operates : Act σ → Bool
-  | .row .. | .binder .. => true
+  | .row .. | .branch .. | .binder .. => true
   | act => outsideEvaluation act
 
 /-- The acts are an evaluation without an operation, as that of an operand. -/
@@ -567,6 +567,12 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
     site_word pt.pos pt.phase "success" (c := 's') (by decide) (by decide) (by decide) (by decide)
   have hFailure : ¬ Tabled (nm "failure") :=
     site_word pt.pos pt.phase "failure" (c := 'e') (by decide) (by decide) (by decide) (by decide)
+  have hTrue : ¬ Tabled (nm "true") :=
+    site_word pt.pos pt.phase "true" (c := 'e') (by decide) (by decide) (by decide) (by decide)
+  have hFalse : ¬ Tabled (nm "false") :=
+    site_word pt.pos pt.phase "false" (c := 'e') (by decide) (by decide) (by decide) (by decide)
+  have hHolds : ¬ Tabled (nm "guard holds") :=
+    site_word pt.pos pt.phase "guard holds" (c := 's') (by decide) (by decide) (by decide) (by decide)
   have hInside : ¬ Tabled (nm "inside") :=
     site_word pt.pos pt.phase "inside" (c := 'e') (by decide) (by decide) (by decide) (by decide)
   have hOutside : ¬ Tabled (nm "outside") :=
@@ -583,8 +589,8 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
   have hCall : ∀ (k : Nat) q dc after, Batch after → Edges (callEdge k q dc after) :=
     fun k q dc after => hWith [] k q dc after
   have hBranches : ∀ acts c, Batch acts → Edges (branches acts c) := fun acts c h =>
-    edges_append (hEdge _ _ _ _ _ (batch_append h (batch_cons ⟨rfl, trivial, trivial⟩ batch_nil)) trivial)
-      (hEdge _ _ _ _ _ (batch_append h (batch_cons ⟨rfl, trivial, trivial⟩ batch_nil)) trivial)
+    edges_append (hEdge _ _ _ _ _ (batch_append h (batch_cons ⟨rfl, trivial, hTrue⟩ batch_nil)) trivial)
+      (hEdge _ _ _ _ _ (batch_append h (batch_cons ⟨rfl, trivial, hFalse⟩ batch_nil)) trivial)
   have hSteps : ∀ after v m, Batch after → HoldsBatch m → ∀ y ∈ armSteps after v m, Batch y.1 := by
     intro after v m ha hm
     simp only [armSteps]
@@ -715,7 +721,7 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
     simp only [guard] at h
     split at h
     · obtain ⟨⟨_,_⟩,eval,rfl⟩ := Option.map_eq_some_iff.mp h
-      exact batch_append (expr_batch (hnm _) eval) (batch_cons ⟨rfl, trivial, trivial⟩ batch_nil)
+      exact batch_append (expr_batch (hnm _) eval) (batch_cons ⟨rfl, trivial, hHolds⟩ batch_nil)
     · cases h
       exact batch_nil
   clear_value callEdgeWith callEdge onEdge branches armSteps armEdges ending returning returningCall objectEdge
@@ -775,6 +781,8 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
       | exact batch_map fun _ => ⟨rfl, trivial, trivial⟩
       | refine batch_cons ⟨rfl, hU _, trivial⟩ ?_
       | refine batch_cons ⟨rfl, trivial, trivial⟩ ?_
+      | refine batch_cons ⟨rfl, trivial, hTrue⟩ ?_
+      | refine batch_cons ⟨rfl, trivial, hFalse⟩ ?_
       | refine batch_cons ⟨rfl, trivial, hInside⟩ ?_
       | refine batch_cons ⟨rfl, trivial, hOutside⟩ ?_
       | refine batch_cons ⟨rfl, hU _, (hnm _).pointed⟩ ?_

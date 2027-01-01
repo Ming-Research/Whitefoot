@@ -302,10 +302,10 @@ theorem root_open (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (
     intro e he st hst
     obtain ⟨_, efn, ecaller⟩ := Formed.live_at _ _ _ _ he
     rw [SPt.of_plain ecaller] at hst
-    exact (base_all laws P.states entry O _ st hst efn).1 (.inl tagClass_empty) st hst
+    exact (base_all laws (P.states laws entry) entry O _ st hst efn).1 (.inl tagClass_empty) st hst
   have W := open_walk reads laws hf (not_nested accepts.contexts hf) entry (entry_formed P entry) O known
   rw [SPt.of_plain caller] at state
-  have at_ := (base_all laws P.states entry W _ st state fn).1 (.inl tagClass_empty) st state
+  have at_ := (base_all laws (P.states laws entry) entry W _ st state fn).1 (.inl tagClass_empty) st state
   obtain ⟨ty, ht⟩ := Writes.version_typed at_.wf has
   exact at_.typed r ty (RootTypes.rootTyOf_some has ht) ref
 

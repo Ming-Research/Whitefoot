@@ -169,16 +169,19 @@ theorem call_inv {entry resume : P} {args : List (String × Held)} {dests : List
   exact set_inv_da0 hinv S.hmem hs hid same sh' (wr_run hmode') (wl_run hmode')
     (pn_nil (by rw [hp']; exact S.hpend0)) da
 
+omit [Code C P] [DecidableEq Ty] in
+/-- A frame that returns from a source body has no statement open. -/
+theorem ret_closed {r : List Owned} (rf : RowFacts R f u (.ret r) fn j b node) (x : String) : ¬ OpenAt R f x := by
+  intro ho
+  obtain ⟨_, s0, r0, hlast⟩ := rf.edge
+  obtain ⟨_, t, hl, _⟩ := openAt_node rf.point rf.body ho
+  exact (rf.quiet t hl (Ev.ret s0 r0) (Ev.mem_of_getLast? hlast)).2 s0 r0 rfl
+
 theorem ret_inv {r : List Owned} {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m)
-    (S : RowStep R m st f callers u (.ret r) M1 fn j b node)
+    (S : RowRan R m st f callers u (.ret r) M1) (hnoopen : ∀ x, ¬ OpenAt R f x)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.ret r) accs eff = .next m₂ e) : HoldInv R m₂ := by
-  obtain ⟨lp, s0, r0, hlast⟩ := S.rf.edge
   have hfm : f ∈ st.frames := by rw [S.hfr]; exact List.mem_cons_self
-  have hnoopen : ∀ x, ¬ OpenAt R f x := by
-    intro x ho
-    obtain ⟨_, t, hl, _⟩ := openAt_node S.rf.point S.rf.body ho
-    exact (S.rf.quiet t hl (Ev.ret s0 r0) (Ev.mem_of_getLast? hlast)).2 s0 r0 rfl
   have hne : ∀ a x, Pr R m a x → a ≠ f.act := by
     intro a x hp ha
     have hop := pr_frame reach hp S.hmem hfm ha.symm

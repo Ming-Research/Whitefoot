@@ -77,7 +77,7 @@ private theorem selection (picked : rowProblem s o = some t) : FromFacts s t := 
   obtain ⟨⟨_, _⟩, _, picked⟩ := Option.bind_eq_some_iff.mp picked
   obtain ⟨⟨rows, _⟩, gather, picked⟩ := Option.bind_eq_some_iff.mp picked
   have origins : Collected s.facts rows := by
-    refine loop_keeps (fun p : List Row × List Der.Impl => Collected s.facts p.1) gather ?_ ?_
+    refine loop_keeps (fun p : List Row × Der.St => Collected s.facts p.1) gather ?_ ?_
     · intro _ _ _ _ _ h; cases h
     rintro ⟨f, c, x, q⟩ mem ⟨rs, produced⟩ z old step
     obtain ⟨g, hg, eq⟩ := List.mem_filterMap.mp mem

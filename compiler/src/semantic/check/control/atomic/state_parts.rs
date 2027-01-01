@@ -2,9 +2,8 @@
 //! [SHARE-3]: the places it may write, the keys that name one entry throughout it, and whether its
 //! checking uses a fact about a part its code need not reach.
 use super::super::super::super::model::{
-    BindingId, CheckedLoopId, CheckedMode, CheckedNominalKind, CheckedShared,
-    CheckedStateParts, CheckedStateWrite, CheckedStatement, CheckedTarget, CheckedType, IntegerType,
-    first_rebinding,
+    BindingId, CheckedLoopId, CheckedMode, CheckedNominalKind, CheckedShared, CheckedStateParts,
+    CheckedStateWrite, CheckedStatement, CheckedTarget, CheckedType, IntegerType, first_rebinding,
 };
 use super::super::super::super::places::{PlaceRoot, PlaceStep, Places};
 use super::super::super::super::range_facts::CheckedRangeLoop;
@@ -124,7 +123,12 @@ impl Checker<'_, '_> {
 
     /// Adds the spelling of the field path of each map `ty` holds through
     /// struct fields alone, below `path`, in declaration order.
-    fn state_maps(&self, ty: CheckedType, path: &mut String, maps: &mut Vec<String>) -> Result<(), CheckStop> {
+    fn state_maps(
+        &self,
+        ty: CheckedType,
+        path: &mut String,
+        maps: &mut Vec<String>,
+    ) -> Result<(), CheckStop> {
         let CheckedType::Nominal(nominal) = ty else {
             return Ok(());
         };
@@ -170,7 +174,10 @@ fn written_below(places: &Places, target: BindingId) -> Vec<CheckedStateWrite> {
                     whole: true,
                     inside_payload: false,
                 };
-                (root == PlaceRoot::Binding(target)).then_some((write, false)).into_iter().collect()
+                (root == PlaceRoot::Binding(target))
+                    .then_some((write, false))
+                    .into_iter()
+                    .collect()
             },
             &mut |above: Vec<Read>, step| {
                 once(
@@ -181,7 +188,8 @@ fn written_below(places: &Places, target: BindingId) -> Vec<CheckedStateWrite> {
                                 PlaceStep::Field(field) if write.whole => write.fields.push(field),
                                 _ => write.whole = false,
                             }
-                            write.inside_payload |= !covered && matches!(step, PlaceStep::Payload { .. });
+                            write.inside_payload |=
+                                !covered && matches!(step, PlaceStep::Payload { .. });
                             covered |= matches!(step, PlaceStep::Descendant(_));
                             (write, covered)
                         })
@@ -218,7 +226,9 @@ fn states_invariants(
             ..
         } => {
             !invariants.is_empty()
-                || loops.get(id).is_some_and(|stated| !stated.invariants.is_empty())
+                || loops
+                    .get(id)
+                    .is_some_and(|stated| !stated.invariants.is_empty())
                 || states_invariants(body, loops)
         }
         CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } => {

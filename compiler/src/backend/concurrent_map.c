@@ -103,12 +103,12 @@
 #define WF_CMAP_WRITE_UNDER_READ "write selection under a read-only whole hold"
 #ifndef WF_CMAP_REFUSED
 #define WF_CMAP_REFUSED(reason) wf_cmap_refuse(reason)
+#endif
 static _Noreturn void wf_cmap_refuse(const char *reason) {
     (void)fprintf(stderr, "whitefoot runtime: %s\n", reason);
     (void)fflush(stderr);
     abort();
 }
-#endif
 
 /* The map's test drives interleavings through these points: a writer that
  * is about to claim an empty or removed cell for an entry's key, and one
@@ -223,11 +223,9 @@ static inline unsigned wait_for_cell(unsigned *round) {
 static inline uint64_t position_of(uint64_t key) { return key * 0x9E3779B97F4A7C15ull; }
 static inline uint64_t start_of(const table *t, uint64_t key) { return position_of(key) >> t->shift; }
 
-static void bad_key(void) { abort(); }
-
 static inline void check_key(uint64_t key) {
     if (__builtin_expect(key == EMPTY || key >= REMOVED, 0))
-        bad_key();
+        wf_cmap_refuse("invalid concurrent map key tag");
 }
 
 /* A cell array the map keeps as its spare is owned by the map yet used by no
@@ -254,6 +252,12 @@ void __asan_unpoison_memory_region(void const volatile *addr, size_t size);
 #define CMAP_POISON(p, bytes) ((void)(p), (void)(bytes))
 #define CMAP_UNPOISON(p, bytes) ((void)(p), (void)(bytes))
 #endif
+
+/* A returned small entry keeps its free-list link in the first ASan shadow
+ * granule. The rest is no longer reachable by any entry reader. */
+#define FREE_ENTRY_LINK_BYTES 8u
+_Static_assert(sizeof(free_entry) <= FREE_ENTRY_LINK_BYTES, "entry free-list link fits its granule");
+_Static_assert(ENTRY_GRAIN % FREE_ENTRY_LINK_BYTES == 0, "entry nodes start on a shadow boundary");
 
 /* Host memory, zeroed, in a run of whole pages: aligned to and advised into
  * huge pages when it is 2 MiB or more, since a random probe in a large table
@@ -859,6 +863,7 @@ static node *node_memory(wf_cmap_user *u, uint64_t bytes) {
     free_entry *f = u->free[k];
     if (f != NULL) {
         u->free[k] = f->next;
+        CMAP_UNPOISON(f, bytes);
         WF_CMAP_HEAP_CHANGE((int64_t)bytes);
         return (node *)(void *)f;
     }
@@ -875,7 +880,7 @@ static node *node_memory(wf_cmap_user *u, uint64_t bytes) {
     u->cursor += bytes;
     u->room -= bytes;
     if ((uint64_t)(uintptr_t)n >> READER_SHIFT)
-        abort();
+        wf_cmap_refuse("concurrent map node address exceeds the cell encoding");
     /* The node request is live; the rest of the chunk is an allocator
      * reserve. Larger nodes are already counted by the host pool [PRE-2]. */
     WF_CMAP_HEAP_CHANGE((int64_t)bytes);
@@ -899,6 +904,7 @@ static void free_node(wf_cmap_user *u, node *n, uint64_t bytes) {
     unsigned k = (unsigned)(bytes / ENTRY_GRAIN) - 1;
     free_entry *f = (free_entry *)(void *)n;
     f->next = u->free[k];
+    CMAP_POISON((char *)f + FREE_ENTRY_LINK_BYTES, bytes - FREE_ENTRY_LINK_BYTES);
     u->free[k] = f;
 }
 
@@ -1288,7 +1294,7 @@ wf_cmap *wf_cmap_create_entries(uint64_t slot_size, uint64_t slot_align, uint64_
      * before emission, so this stops only a caller that breaks the
      * contract. */
     if (slot_align == 0 || slot_align > ENTRY_GRAIN || (slot_align & (slot_align - 1)) != 0)
-        abort();
+        wf_cmap_refuse("invalid concurrent map entry slot alignment");
     wf_cmap *map = wf_cmap_create(capacity);
     map->slot_size = slot_size;
     map->slot_align = slot_align;
@@ -1951,7 +1957,7 @@ uint64_t wf_cmap_key_set_insert(wf_key_set *set, const unsigned char *key, uint6
  * checks admitted, which no program can cause, so the program stops. */
 static const key_item *item_at(const wf_key_set *set, uint64_t index) {
     if (index >= set->len)
-        abort();
+        wf_cmap_refuse("concurrent map key set index is out of bounds");
     return &((const key_store *)set->store)->items[index];
 }
 
@@ -2030,8 +2036,8 @@ void wf_cmap_key_set_release(wf_key_set *set) {
  * do; it then holds the whole map instead, and a wait caused by another
  * statement's key of the same hash ends with the hold's patience, which
  * holds the whole map too. A hold lives in its statement's frame, so one
- * statement may hold entries of several maps, and of several header
- * bindings, at once. A hold asked to hold the whole map holds it from the
+ * statement may hold entries of several maps of one state at once.
+ * A hold asked to hold the whole map holds it from the
  * start, and its keys' entries under it. */
 
 /* How a hold's added keys stand. */
@@ -2118,8 +2124,6 @@ void wf_cmap_hold_begin(wf_cmap_holding *hold, wf_cmap *map) {
     hold->wants = 0;
     hold->whole = 0;
     hold->held = 0;
-    hold->primary = NULL;
-    hold->first = 0;
     hold->read = 0;
 }
 
@@ -2584,7 +2588,7 @@ int wf_cmap_hold_take(wf_cmap_user *u, wf_cmap_holding *hold, void *frame) {
 void *wf_cmap_hold_slot(const wf_cmap_holding *hold, uint64_t position) {
     const wf_cmap_held *keys = hold->keys != NULL ? hold->keys : hold->inline_keys;
     if (position >= hold->count)
-        abort();
+        wf_cmap_refuse("concurrent map hold slot index is out of bounds");
     return keys[position].slot;
 }
 
@@ -2617,7 +2621,7 @@ static int slot_present(const void *slot, uint64_t tag_offset, uint32_t tag_widt
         memcpy(&tag, at, sizeof tag);
         break;
     default:
-        abort();
+        wf_cmap_refuse("invalid concurrent map entry tag width");
     }
     return tag != none_tag;
 }
@@ -2750,7 +2754,7 @@ static void move_own(wf_cmap_user *u, uint64_t extra) {
 static void begin_own(wf_cmap *map, uint32_t access) {
     wf_cmap_holding *hold = map->whole_hold;
     if (map->tag_width == 0)
-        abort(); /* Only a map made with its tag's place is written this way. */
+        wf_cmap_refuse("owned concurrent map write requires an entry tag layout");
     if (hold != NULL && hold->read)
         WF_CMAP_REFUSED(WF_CMAP_WRITE_UNDER_READ);
     /* A map may become its caller's alone with a move its last statements
@@ -2892,7 +2896,7 @@ void *wf_cmap_held_entry(wf_cmap *map, const unsigned char *key, uint64_t length
     }
     wf_cmap_holding *hold = map->whole_hold;
     if (hold == NULL)
-        abort(); /* Accepted writes always run under a whole atomic hold. */
+        wf_cmap_refuse("concurrent map write selection requires a whole hold");
     /* A read-only hold's release never unlocks a cell this would lock. */
     if (hold->read)
         WF_CMAP_REFUSED(WF_CMAP_WRITE_UNDER_READ);
@@ -2931,7 +2935,8 @@ void *wf_cmap_held_entry(wf_cmap *map, const unsigned char *key, uint64_t length
             if (!e->leads) continue;
             cell *previous;
             int found = acquire_whole(hold, t, e->tag, e->key, e->length, &previous);
-            if (found != FOUND) abort();
+            if (found != FOUND)
+                wf_cmap_refuse("concurrent map whole hold lost a previously selected entry");
             e->cell = previous;
         }
     }
@@ -3073,7 +3078,7 @@ static void settle_whole_hold(wf_cmap *map, uint64_t tag_offset, uint32_t tag_wi
  * the swap from the map's generation. */
 void wf_cmap_swap(wf_cmap *a, wf_cmap *b, uint64_t tag_offset, uint32_t tag_width, uint64_t none_tag) {
     if (a->slot_size != b->slot_size || a->slot_align != b->slot_align)
-        abort();
+        wf_cmap_refuse("concurrent map swap requires matching entry slot layouts");
     /* A map no statement reaches may still have a move under way, whose
      * tables and list would not follow its entries. */
     finish_listed(a);
@@ -3203,7 +3208,7 @@ static void sort_scanned(scanned *keys, uint64_t count) {
 uint64_t wf_cmap_scan(wf_cmap *map, uint64_t cursor, uint64_t count, wf_key_set *set, uint64_t tag_offset,
                       uint32_t tag_width, uint64_t none_tag) {
     if (map->slot_size == 0)
-        abort();
+        wf_cmap_refuse("concurrent map scan requires an entry slot layout");
     /* The current table names every entry once, also while a move that a
      * statement left unfinished waits for a write of the map: a scan only
      * reads, beside other readers, so it finishes none. */
@@ -3384,7 +3389,7 @@ uint64_t wf_cmap_scan_within(wf_cmap *map, uint64_t cursor, uint64_t count, uint
                              wf_key_set *set, uint32_t *needs, uint64_t tag_offset,
                              uint32_t tag_width, uint64_t none_tag) {
     if (map->slot_size == 0)
-        abort();
+        wf_cmap_refuse("bounded concurrent map scan requires an entry slot layout");
     table *t = atomic_load_explicit(&map->current, memory_order_acquire);
     *needs = 0;
     if (wf_cmap_count_held(map, tag_offset, tag_width, none_tag) == 0)
@@ -3444,11 +3449,11 @@ uint64_t wf_cmap_scan_within(wf_cmap *map, uint64_t cursor, uint64_t count, uint
         if (!slot_present(slot_of(map, (node *)n), tag_offset, tag_width, none_tag))
             continue;
         if (used == kept)
-            abort();
+            wf_cmap_refuse("bounded concurrent map scan retained more keys than counted");
         keys[used++] = (scanned){position, n};
     }
     if (used != kept)
-        abort();
+        wf_cmap_refuse("bounded concurrent map scan retained fewer keys than counted");
     sort_scanned(keys, kept);
     /* Taking the spare would record its granted bytes, and its larger arena
      * can double to a larger grant than the fresh simulation predicts. Start
@@ -3466,8 +3471,10 @@ uint64_t wf_cmap_scan_within(wf_cmap *map, uint64_t cursor, uint64_t count, uint
 
 void wf_cmap_clear(wf_cmap *map, uint64_t tag_offset, uint32_t tag_width, uint64_t none_tag,
                    void (*release)(void *)) {
-    if (map->slot_size == 0 || map->whole_hold == NULL)
-        abort();
+    if (map->slot_size == 0)
+        wf_cmap_refuse("concurrent map clear requires an entry slot layout");
+    if (map->whole_hold == NULL)
+        wf_cmap_refuse("concurrent map clear requires a whole hold");
     wf_cmap *cleared = wf_cmap_create_entries(map->slot_size, map->slot_align, 0);
     wf_cmap_swap(map, cleared, tag_offset, tag_width, none_tag);
     cleared->cleared_release = release;
@@ -3601,6 +3608,7 @@ void wf_cmap_destroy(wf_cmap *map) {
         free_cells(map->spare, map->spare_capacity);
     for (chunk *c = map->chunks; c;) {
         chunk *older = c->older;
+        CMAP_UNPOISON(c, ENTRY_CHUNK);
         host_unmap(c, ENTRY_CHUNK);
         c = older;
     }
@@ -3608,6 +3616,7 @@ void wf_cmap_destroy(wf_cmap *map) {
         wf_cmap_user *u = &map->users[i];
         for (chunk *c = u->chunks; c;) {
             chunk *older = c->older;
+            CMAP_UNPOISON(c, ENTRY_CHUNK);
             host_unmap(c, ENTRY_CHUNK);
             c = older;
         }

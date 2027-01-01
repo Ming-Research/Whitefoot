@@ -173,12 +173,10 @@ theorem row_held (named : programPlacesNamed R.tc R.pr R.prog = true) (formed : 
     (before : ∀ fn j b, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → HeldSo b (runs fn) m.store f.act)
     {fn j : Nat} {b : Body Ty} (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) :
     HeldSo b (runs fn) u f.act := by
-  obtain ⟨fn', j', b', node, a, out, at'⟩ := SharesKept.at_of reach run res
-  obtain ⟨same, _⟩ := Prod.mk.inj (Option.some.inj (at'.point.symm.trans point))
-  subst same
+  obtain ⟨b', node, a, out, at'⟩ := SharesKept.at_of_node reach run res point
   have same : b' = b := Option.some.inj (at'.body.symm.trans body)
   subst same
-  have input := before fn' j' b' at'.point at'.body
+  have input := before fn j b' at'.point at'.body
   let d := SharesKept.contextOf reach (allAgree_of_agreeing returnAgrees R m reach) run stack res at'
   refine row_ends d named (runs := runs) ?_ (kinds_of d.toRowContext counted input)
   intro e mem
@@ -292,7 +290,7 @@ theorem call_recorded (named : programPlacesNamed R.tc R.pr R.prog = true) (form
       rcases is with ⟨zero, dest, eq⟩ | update
       · exact .inl ⟨zero, dest, false, eq⟩
       · exact .inr update
-    · obtain ⟨fn, j, b, node, a, o, at'⟩ := SharesKept.at_of reach run res
+    · obtain ⟨fn, j, b, node, a, o, at'⟩ := SharesKept.at_of_outside reach run res
       let d : RowWhole C P Ty := StepRow.whole
         { R, m, strand := s, st, f, fn, j, b, node, input := a, output := o
           store := u, events := es, ctl := .tail entry args rel, runs := reach.bare, running := run
@@ -354,7 +352,12 @@ def referenceTracking (R : SeqRun C P Ty) (runs : Nat → String → Option Bool
   landing {m s st f callers u es ctl} reach run stack res idle input := by
     have counted := reach.2.1.2
     have reach := uncounted reach
-    obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach run res
+    rcases Hold.row_facts_cases reach run res with ⟨fn, j, b, node, rf⟩ | library
+    rotate_left
+    · refine FrameSteps.Lands.library (library.control res) fun n mem fn j b point => ?_
+      change R.nodeOf n = some (fn, j) at point
+      rw [(library.stays _ _ _ res n mem).1] at point
+      cases point
     have kept : ∀ fn j b, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
         RecordedSo b (runs fn) u (m.afterRow s u es).trace f.act := fun fn j b point body =>
       (row_held named formed counted reach run stack res

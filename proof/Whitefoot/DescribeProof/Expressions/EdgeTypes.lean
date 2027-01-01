@@ -2,7 +2,6 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.EdgeSource
 public import Whitefoot.DescribeProof.Transfers
-public import Whitefoot.RowActsStatements
 public import Whitefoot.DescribeProof.RootTypes.Proved
 
 /-!

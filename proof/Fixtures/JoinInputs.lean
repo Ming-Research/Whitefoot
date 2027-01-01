@@ -111,12 +111,11 @@ def twoBreaks : String := program (pairDecl ++ fourDecl)
   (.ok (unfinished "beforeLoop" beforeLoop ++ unfinished "beforeCall" beforeCall ++ unfinished "oneName" oneName ++
     unfinished "twoBreaks" twoBreaks))
 
-/-! ## A limit of the model: one join under different conditions -/
+/-! ## One join under different conditions -/
 
 /-- A loop left by two `break`s after one join: the first stands in an arm with it, and
 the second after the conditional of that arm. The ways out have the join's record under
-different conditions, which `joinFormed` refuses and [STATE-4] does not. This is a limit
-of the model, which #2113 is to remove, and no rule of the language. -/
+different conditions. Each record applies only on the way that took it [STATE-4]. -/
 def nestedBreaks : String := program (pairDecl ++ fourDecl)
   ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let q = &s.left;", "  let z = four();", "  let y = four();",
    "  for (i in 0_u64..2_u64) {", "    if z == 4_u64 {", "      if y == 4_u64 {", "        set q = &s.right;",
@@ -124,8 +123,40 @@ def nestedBreaks : String := program (pairDecl ++ fourDecl)
    "    } else {", "      set q = &s.left;", "    }", "    if y == 5_u64 {", "      break;", "    }", "  }",
    "  let a = q^;", "  let e = a;"]
 
-#eval expectRun "the code of nestedBreaks"
-  (· == ["nestedBreaks: main at [5], phase 0: the transfer into it is not formed in the states before it"])
-  (.ok (unfinished "nestedBreaks" nestedBreaks))
+#eval expectRun "the code of nestedBreaks" (·.isEmpty) (.ok (unfinished "nestedBreaks" nestedBreaks))
+
+/-- At the read after the loop, compare the selected field with the value
+the machine reads. Removing the inner choice from the opposite target
+must admit that target at this very arrival. -/
+private def fieldRead (text field other : String) (expected : Int) : Except String Bool := do
+  let run ← followRun DeclaredPlaces.params text
+  let some k := run.carries.find? (fun k => (atPoint k.prev).any fun f =>
+    f.point.fn == "main" && f.point.pos == [5] && f.point.phase == 0) | .error "no loop exit"
+  let some f := atPoint k.prev | .error "no frame"
+  let st ← run.stateOf f
+  let some ver := st.rootVer (binderName "q" [1]) | .error "no q"
+  let v := run.value k f
+  let memo := evalAll (tracedOf run.d) v st
+  let targets := st.targetsOf st.nodes.length ver
+  let selected := st.selectedReadTargets ver v memo
+  let right := fun (t : RefTarget) => t.root == binderName "s" [0] && t.path == [.field field]
+  -- Isolate target guards from the independent origin test. Store both
+  -- targets under one origin and erase just one literal on the wrong one.
+  let some ty := st.tyOf ver | .error "missing reference type"
+  let [actual] := selected | .error "expected one selected field"
+  let pick := fun (t : RefTarget) =>
+    let copy := st.addNode "field control" (.val (.ref [actual, t])) ty
+    copy.selectedReadTargets "field control" v memo
+  let wrong := targets.any fun t =>
+    t.root == binderName "s" [0] && t.path == [.field other] && !t.selected v memo &&
+      (pick t).length == 1 && (pick t).all right && t.cond.any fun w =>
+        let loose := { t with cond := t.cond.erase w }
+        loose.selected v memo && (pick loose).any (fun u => u.root == t.root && u.path == t.path)
+  return selected.length == 1 && selected.all right && wrong &&
+    (versions st (run.read k f) v).contains (binderName "q" [1], ver, true) && endHolds text "e" [6] expected
+
+#eval expectRun "right after both joins" id (fieldRead nestedBreaks "right" "left" 2)
+#eval expectRun "left after both joins" id
+  (fieldRead (nestedBreaks.replace "if y == 4_u64" "if y == 3_u64") "left" "right" 1)
 
 end JoinInputs

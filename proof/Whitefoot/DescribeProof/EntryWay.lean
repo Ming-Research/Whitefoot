@@ -190,7 +190,7 @@ theorem slots_new {prm : RowParams} {sp : SourceStateParams σ} {source : Source
   · refine List.all_eq_true.2 fun x mem => ?_
     obtain ⟨slot, name, part⟩ := x
     have only : ∀ p : Place, (slot, name, part) ∈ (if p = Place.binding act (hiddenName "result" pt.pos) then
-        [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []) →
+        [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option (Nat × Nat)))] else []) →
         slot = hiddenName "result" pt.pos := by
       intro p h
       split at h

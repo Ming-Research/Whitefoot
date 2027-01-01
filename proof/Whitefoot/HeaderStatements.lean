@@ -1,6 +1,7 @@
 module
 
-public import Whitefoot.DescribeStatements
+public import Whitefoot.DescribeStatements.Headers
+public import Whitefoot.DescribeStatements.References
 
 /-!
 # The parts of `JoinsAndHeaders` (part L8)

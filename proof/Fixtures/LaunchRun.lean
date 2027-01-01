@@ -1,0 +1,545 @@
+import Fixtures.EntryReturnInstances
+import Fixtures.SharedOffsets
+import Whitefoot.SiteLaunch
+
+/-! # A run up to a launch, of a real program
+
+`SiteSteps.run_covered`, `statement_entries` and `iteration_entries` take a
+`SiteRun`, whose premises speak of every valuation that reaches a step. Here
+the machine runs a program from its start to the launch of a counted loop, and
+`run_sound` makes the `SiteRun` of that execution: the entry of `main`, the
+binding of `a`, and the header of the `loop` around the launch. `launched`
+adds the edge into the counted loop and its range, which are the premises
+`iteration_entries` has of the execution before a launch.
+
+The values of such a state are literals and versions of them, whose contents
+no valuation chooses (`closed_eval`). So an act taken under one valuation is
+taken under each. The checks decline any other act or header.
+
+The control runs the same program with another literal: its store at the launch
+is not the one the first program's run leaves. -/
+
+namespace LaunchRun
+
+open Kernel Kernel.SiteSteps Kernel.StateProof DescribeProof
+
+/-! ## States whose contents no valuation chooses -/
+
+section Closed
+
+variable {σ : StateSetting}
+
+def closedNode (n : SNode σ) : Bool :=
+  match n.kind with
+  | .val (.lit _) => true
+  | .ver (.value _) => true
+  | _ => false
+
+def closed (st : State σ) : Bool := st.nodes.all closedNode
+
+theorem closedNode_eval {n : SNode σ} (h : closedNode n = true) (memo : List (String × Option Held))
+    (tyOf : String → Option σ.Ty) (v w : SValuation) : evalNode σ v memo tyOf n = evalNode σ w memo tyOf n := by
+  obtain ⟨name, kind, ty⟩ := n
+  cases kind with
+  | val x => cases x <;> first | (cases h; done) | rfl
+  | ver x => cases x <;> first | (cases h; done) | rfl
+
+theorem closed_eval {st : State σ} (h : closed st = true) (v w : SValuation) :
+    evalAll σ v st = evalAll σ w st := by
+  have each : ∀ n ∈ st.nodes, closedNode n = true := List.all_eq_true.1 h
+  unfold evalAll
+  generalize st.tyOf = tyOf
+  generalize st.nodes = ns at each ⊢
+  induction ns with
+  | nil => rfl
+  | cons n ns ih =>
+    simp only [List.foldr_cons]
+    rw [ih fun x hx => each x (List.mem_cons_of_mem _ hx), closedNode_eval (each n List.mem_cons_self) _ _ v w]
+
+def plainAct : Act σ → Bool
+  | .lit .. => true
+  | .declare .. => true
+  | _ => false
+
+theorem taken_any {st : State σ} {act : Act σ} (plain : plainAct act = true) (here : closed st = true)
+    (after : closed (st.perform act) = true) {a b : ArrivalAt σ} {v w : SValuation} (h : ActTaken σ st w a b act) :
+    ActTaken σ st v a b act := by
+  cases act with
+  | lit name x ty =>
+    have h : b = a ∧ NewNodesTaken σ st w (.lit name x ty) := h
+    have moved : NewNodesTaken σ st v (.lit name x ty) := by
+      intro n hn new
+      rw [closed_eval after v w]
+      exact h.2 n hn new
+    exact ⟨h.1, moved⟩
+  | declare y root x ver =>
+    simp only [ActTaken, closed_eval here v w] at h ⊢
+    exact h
+  | _ => cases plain
+
+end Closed
+
+variable {src : Source}
+
+instance : DecidableEq (siteStateSetting src).Ty := inferInstanceAs (DecidableEq MT)
+
+theorem noConstants (x : String) : (siteStateSetting src).constant x = none := rfl
+
+/-! ## An edge -/
+
+theorem taken_plain {st : SiteState src} {act : Act (siteStateSetting src)} (plain : plainAct act = true) :
+    taken st act = act := by
+  cases act with
+  | lit => rfl
+  | declare => rfl
+  | _ => cases plain
+
+def blank : SValuation := ⟨fun _ => none, fun _ => none, fun _ => none, fun _ => none⟩
+
+/-- The arrival after the acts of an edge. `hist` is the history the machine
+has where the run ends. -/
+def edgeB (hist : (siteStateSetting src).History) : SiteState src → List (Act (siteStateSetting src)) →
+    ArrivalAt (siteStateSetting src) → Option (ArrivalAt (siteStateSetting src))
+  | _, [], a => some a
+  | st, act :: acts, a =>
+    if (plainAct act && closed st && closed (st.perform act) && act.formedIn st && !st.has "%quotient bound" &&
+        st.known.isEmpty) = true then
+      (StatementInstances.takeAct (fun _ _ _ _ => hist) blank st (StatementInstances.placed blank a) a act).bind
+        fun b => edgeB hist (siteAct st act) acts b
+    else none
+
+theorem edge_performs {hist : (siteStateSetting src).History} :
+    ∀ {acts : List (Act (siteStateSetting src))} {st : SiteState src} {a b : ArrivalAt (siteStateSetting src)},
+      edgeB hist st acts a = some b → ∀ prior, ∃ out, Performs st acts a b prior out
+  | [], st, a, b, h, prior => by
+    cases h
+    exact ⟨prior, .nil st a prior⟩
+  | act :: acts, st, a, b, h, prior => by
+    simp only [edgeB] at h
+    split at h
+    · rename_i c
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at c
+      obtain ⟨⟨⟨⟨⟨plain, here⟩, after⟩, formed⟩, free⟩, _⟩ := c
+      obtain ⟨m, one, rest⟩ := Option.bind_eq_some_iff.1 h
+      have same : taken st act = act := taken_plain plain
+      obtain ⟨out, run⟩ := edge_performs rest (FromAct st (taken st act) a m prior)
+      refine ⟨out, .cons st act acts a m b prior out ?_ free ?_ ?_ run⟩
+      · rw [same]
+        exact formed
+      · intro v _ _
+        refine ⟨[], fun _ _ => rfl, ?_⟩
+        rw [same]
+        exact taken_any plain here after (StatementInstances.takeAct_sound noConstants one)
+      · intro v w _ _ _ _ name r args ty occ row rt eq
+        subst eq
+        cases plain
+    · cases h
+
+theorem edge_each {hist : (siteStateSetting src).History} :
+    ∀ {acts : List (Act (siteStateSetting src))} {st : SiteState src} {a b : ArrivalAt (siteStateSetting src)},
+      edgeB hist st acts a = some b → ∀ pre act post, acts = pre ++ act :: post →
+        plainAct act = true ∧ (siteActs st pre).known = []
+  | [], _, _, _, _, pre, _, _, eq => by cases pre <;> cases eq
+  | x :: acts, st, a, b, h, pre, act, post, eq => by
+    simp only [edgeB] at h
+    split at h
+    · rename_i c
+      simp only [Bool.and_eq_true, List.isEmpty_iff] at c
+      obtain ⟨m, _, rest⟩ := Option.bind_eq_some_iff.1 h
+      cases pre with
+      | nil =>
+        obtain ⟨rfl, _⟩ := List.cons.inj eq
+        exact ⟨c.1.1.1.1.1, c.2⟩
+      | cons y pre =>
+        obtain ⟨rfl, tail⟩ := List.cons.inj eq
+        exact edge_each (hist := hist) rest pre act post tail
+    · cases h
+
+/-- A passing edge meets the premises of a run's edge, under any constraint on
+the valuations before it. `main` has no parameter and an empty effect row. -/
+theorem edge_sound {hist : (siteStateSetting src).History} {acts : List (Act (siteStateSetting src))}
+    {st : SiteState src} {a b : ArrivalAt (siteStateSetting src)} (h : edgeB hist st acts a = some b) (id : ActId)
+    (prior : SValuation → Prop) : ∃ out, SiteEdge [] id st acts a b prior out := by
+  obtain ⟨out, run⟩ := edge_performs h prior
+  refine ⟨out, run, fun act mem => ?_, fun pre act post eq d mid _ => ?_⟩
+  · obtain ⟨pre, post, eq⟩ := List.append_of_mem mem
+    have plain := (edge_each h pre act post eq).1
+    cases act with
+    | lit => rfl
+    | declare => rfl
+    | _ => cases plain
+  · obtain ⟨plain, known⟩ := edge_each h pre act post eq
+    have off : ∀ r, FormalsApart.Off (siteActs st pre) d r := by
+      intro r p _ x _ formal
+      rw [known] at formal
+      cases formal
+    refine ⟨⟨fun r _ _ => off r, fun r _ => off r, fun x e look => ?_⟩, Unit, {}, d.store, rfl, ?_, ?_⟩
+    · rw [known] at look
+      cases look
+    · intro e mem
+      have mem : e ∈ ([] : List RowEntry) := mem
+      cases mem
+    · intro before x after same writes
+      have mem : x ∈ [taken (siteActs st pre) act] := by
+        rw [same]
+        exact List.mem_append_right _ List.mem_cons_self
+      rw [List.mem_singleton.1 mem, taken_plain plain] at writes
+      cases act with
+      | lit => cases writes
+      | declare => cases writes
+      | _ => cases plain
+
+/-! ## A header that states nothing -/
+
+def headerB (derive : SiteState src → Obligation → Bool) (enter : SiteState src) (info : HeaderInfo)
+    (nexts : List (SiteState src)) : Bool :=
+  info.counted.isNone && info.summaries.isEmpty && info.invariants.isEmpty && info.overlayRoots.isEmpty &&
+    info.formedIn enter nexts && info.keptByNexts enter nexts && nexts.all (·.WellFormed) &&
+    (headerValues _ derive enter info).bindingsApart (info.stated.flatMap Stated.names).eraseDups &&
+    (headerRejection derive info enter nexts).isNone
+
+theorem header_sound {derive : SiteState src → Obligation → Bool} {enter : SiteState src} {info : HeaderInfo}
+    {nexts : List (SiteState src)} (h : headerB derive enter info nexts = true) (alive : String → Prop)
+    (a : ArrivalAt (siteStateSetting src)) (prior : SValuation → Prop) :
+    HeaderFormed derive enter info nexts ∧ BinderHolds _ info enter a false ∧
+      ReadsHeld _ enter a (enter.valueReads info.endpoints) ∧
+      VisitReads [] alive derive enter enter (baseBatchState enter info) info nexts a prior
+        ((baseBatchState enter info).readsFor info.stated) := by
+  simp only [headerB, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨counted, summaries⟩, invariants⟩, overlay⟩, formed⟩, kept⟩, every⟩, apart⟩, accepted⟩ := h
+  obtain ⟨name, writes, sums, count, invs⟩ := info
+  dsimp only at counted summaries invariants
+  subst counted summaries invariants
+  have gone : ∀ r, r ∈ HeaderInfo.overlayRoots ⟨name, writes, [], none, []⟩ → False := by
+    intro r mem
+    rw [overlay] at mem
+    cases mem
+  refine ⟨⟨formed, kept, List.all_eq_true.1 every, apart, accepted⟩, fun b mem => ?_, fun v _ => rfl, ?_⟩
+  · cases mem
+  · refine ⟨fun v _ _ => ⟨fun _ => none, rfl⟩, ⟨fun s mem => ?_, ?_⟩, fun v _ => rfl, ?_, fun v _ _ => ⟨?_, ?_, ?_⟩, ?_⟩
+    · have mem : s ∈ ([] : List Stated) := mem
+      cases mem
+    · intro v _ _ u mem
+      have mem : u ∈ ([] : List ReadUse) := mem
+      cases mem
+    · intro v _ _ u mem
+      have mem : u ∈ ([] : List ReadUse) := mem
+      cases mem
+    · intro r d _ mem
+      exact (gone r mem).elim
+    · intro r d _ mem
+      exact (gone r mem).elim
+    · intro r d _ mem
+      exact (gone r mem).elim
+    · intro u mem
+      have mem : u ∈ ([] : List ReadUse) := mem
+      cases mem
+
+/-! ## A run -/
+
+/-- The arrival at the last of the points `qs`, which lead on from `p`. -/
+def runB (hist : (siteStateSetting src).History) (c : SrcCode (siteStateSetting src))
+    (derive : SiteState src → Obligation → Bool) : SPt → ArrivalAt (siteStateSetting src) → List SPt →
+    Option (ArrivalAt (siteStateSetting src))
+  | _, a, [] => some a
+  | p, a, q :: qs =>
+    if q ∈ c.order then
+      match (SymCode.into c q : Into (siteStateSetting src) SPt), siteAt c derive p with
+      | .step r acts, some st =>
+        if r = p then (edgeB hist st acts a).bind fun b => runB hist c derive q b qs else none
+      | .header r acts info, some st =>
+        if r = p ∧ headerB derive (siteActs st acts) info (nextStates c derive q) = true then
+          (edgeB hist st acts a).bind fun b => runB hist c derive q b qs
+        else none
+      | _, _ => none
+    else none
+
+def final : SPt → List SPt → SPt
+  | p, [] => p
+  | _, q :: qs => final q qs
+
+/-- The headers among the points, the last first. -/
+def entered (c : SrcCode (siteStateSetting src)) : List SPt → List SPt
+  | [] => []
+  | q :: qs =>
+    match (SymCode.into c q : Into (siteStateSetting src) SPt) with
+    | .header .. => entered c qs ++ [q]
+    | _ => entered c qs
+
+theorem run_sound {hist : (siteStateSetting src).History} {c : SrcCode (siteStateSetting src)}
+    {derive : SiteState src → Obligation → Bool} {alive : String → Prop} {id : ActId} :
+    ∀ {qs : List SPt} {p : SPt} {a b : ArrivalAt (siteStateSetting src)}, runB hist c derive p a qs = some b →
+      ∀ {prior loops}, SiteRun c derive [] alive id p a prior loops →
+        ∃ out more, SiteRun c derive [] alive id (final p qs) b out more ∧
+          more.map (·.point) = entered c qs ++ loops.map (·.point)
+  | [], p, a, b, h, prior, loops, run => by
+    cases h
+    exact ⟨prior, loops, run, rfl⟩
+  | q :: qs, p, a, b, h, prior, loops, run => by
+    simp only [runB] at h
+    split at h
+    · rename_i listed
+      split at h
+      · rename_i r acts st into look
+        split at h
+        · rename_i same
+          subst same
+          obtain ⟨m, edge, rest⟩ := Option.bind_eq_some_iff.1 h
+          obtain ⟨mid, one⟩ := edge_sound edge id prior
+          obtain ⟨out, more, last, points⟩ := run_sound rest (.step _ q acts st a m prior mid loops listed into look run one)
+          refine ⟨out, more, last, points.trans ?_⟩
+          simp only [entered, into]
+        · cases h
+      · rename_i r acts info st into look
+        split at h
+        · rename_i both
+          obtain ⟨same, header⟩ := both
+          subst same
+          obtain ⟨m, edge, rest⟩ := Option.bind_eq_some_iff.1 h
+          obtain ⟨mid, one⟩ := edge_sound edge id prior
+          obtain ⟨formed, binder, ends, visit⟩ := header_sound header alive m mid
+          obtain ⟨out, more, last, points⟩ :=
+            run_sound rest (.enter _ q acts info st a m prior mid loops listed into look run one formed binder ends visit)
+          refine ⟨out, more, last, points.trans ?_⟩
+          simp only [entered, into, List.map_cons, List.append_assoc, List.singleton_append]
+        · cases h
+      · cases h
+    · cases h
+
+/-! ## The execution -/
+
+/-- A counted loop inside a `loop`, after a binding. -/
+def program (n : String) : Source :=
+  DerivedSites.mainOf ([s!"  let a = {n};", "  loop {"] ++ DerivedSites.times 2 ["    let y = a;"] ++ ["    break;", "  }"])
+
+def source : Source := program "2_u64"
+
+def siteIn (s : Source) : Option SourceSite :=
+  (sitesOf secondCaseParams s).find? fun x => x.fn == "main" && x.form == .loop
+
+def codeOf (s : Source) (site : SourceSite) : SiteCode := ⟨{ source := s, params := secondCaseParams }, [site]⟩
+
+/-- The machines from `m` to the first that launches a site. -/
+def toLaunch (code : SiteCode) : Nat → Machine SourcePt → List (Machine SourcePt)
+  | 0, _ => []
+  | n + 1, m =>
+    if (SharedOffsets.launchFrom code 1 m).isSome then [m]
+    else
+      match stepBy code SharedOffsets.env m [] with
+      | some next => m :: toLaunch code n next
+      | none => []
+
+/-- The code the first iteration of the site is judged on. -/
+def soloOf (f : SourceFn) (site : SourceSite) : SrcCode (siteStateSetting source) :=
+  soloCode secondCaseParams source f [.iteration site.first]
+
+/-- The root strand's frame at each machine, with its arrival. -/
+def arrivals (c : SrcCode (siteStateSetting source)) (ms : List (Machine SourcePt)) :
+    List (Frame SourcePt × ArrivalAt (siteStateSetting source)) :=
+  (ms.zip (arrivalRecords c.joinOf c.preds c.opens ms)).filterMap fun (m, w) =>
+    ((readyOf m).lookup []).map fun f =>
+      (f, arrivalRead (siteStateSetting source) ValidityDigest.ofTrace referentBinding (some w) [] f m)
+
+/-- The entry that leads to a point by steps and headers, with the points
+after it. -/
+def back (c : SrcCode (siteStateSetting source)) : Nat → SPt → List SPt → Option (SPt × List SPt)
+  | 0, _, _ => none
+  | n + 1, q, after =>
+    match (SymCode.into c q : Into (siteStateSetting source) SPt) with
+    | .entry _ => some (q, after)
+    | .step p _ => back c n p (q :: after)
+    | .header p _ _ => back c n p (q :: after)
+    | _ => none
+
+/-! ## The launch of a counted loop -/
+
+/-- What `CountedRange` says of a loop's binder and endpoints. -/
+def rangeB (derive : SiteState src → Obligation → Bool) (enter : SiteState src)
+    (a : ArrivalAt (siteStateSetting src)) (info : HeaderInfo) (lower upper : Int) : Bool :=
+  (alone info).formedIn enter [] && info.counted.any fun b =>
+    !enter.has (entryVerName b.root) &&
+    ((header _ derive enter (alone info)).nodes.all fun n => decide (b.root ∉ n.placeRoots)) &&
+    (enter.names.lookup b.lower).any fun rl => (enter.names.lookup b.upper).any fun ru =>
+      decide (enter.versionType rl [] = some ((siteStateSetting src).int 64 false)) &&
+      (a.place rl).any fun pl => (a.place ru).any fun pu =>
+        sameHeld (a.store.get? pl) (some (.owned (.int 64 false lower))) &&
+          sameHeld (a.store.get? pu) (some (.owned (.int 64 false upper)))
+
+theorem rangeB_sound {derive : SiteState src → Obligation → Bool} {enter : SiteState src}
+    {a : ArrivalAt (siteStateSetting src)} {info : HeaderInfo} {lower upper : Int}
+    (h : rangeB derive enter a info lower upper = true) : ∃ b, CountedRange derive enter a info b lower upper := by
+  simp only [rangeB, Bool.and_eq_true] at h
+  obtain ⟨formed, h⟩ := h
+  obtain ⟨b, counter, h⟩ := StatementInstances.any_some h
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨⟨noEntry, free⟩, h⟩ := h
+  obtain ⟨rl, low, h⟩ := StatementInstances.any_some h
+  obtain ⟨ru, high, h⟩ := StatementInstances.any_some h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨ty, h⟩ := h
+  obtain ⟨pl, lowAt, h⟩ := StatementInstances.any_some h
+  obtain ⟨pu, highAt, h⟩ := StatementInstances.any_some h
+  simp only [Bool.and_eq_true] at h
+  exact ⟨b, formed, counter, ⟨rl, ru, pl, pu, low, high, ty, lowAt, highAt, sameHeld_eq h.1, sameHeld_eq h.2⟩, noEntry,
+    fun n mem => of_decide_eq_true (List.all_eq_true.1 free n mem)⟩
+
+/-- An execution up to a launch: its first arrival, the points from there to
+the one before the counted loop's header, that header, and the arrival at the
+launch. -/
+structure Found where
+  f : SourceFn
+  site : SourceSite
+  start : SPt
+  points : List SPt
+  loop : SPt
+  first : ArrivalAt (siteStateSetting source)
+  last : ArrivalAt (siteStateSetting source)
+
+def Found.code (x : Found) : SrcCode (siteStateSetting source) := soloOf x.f x.site
+
+def Found.derive (x : Found) : SiteState source → Obligation → Bool := siteDerivationFor source x.code
+
+/-- The execution of `s`, read against the code of `source`. The machine
+launches at the point after the counted loop's header. -/
+def foundIn (s : Source) : Option Found := do
+  let f ← source.fn? "main"
+  let site ← siteIn source
+  let code := codeOf s site
+  let c := soloOf f site
+  let runs := arrivals c (toLaunch code 100 (Machine.start code))
+  let (_, first) ← runs.head?
+  let (frame, last) ← runs.getLast?
+  let .step loop [] := (SymCode.into c (SPt.of frame.point) : Into (siteStateSetting source) SPt) | none
+  let .header enter _ _ := (SymCode.into c loop : Into (siteStateSetting source) SPt) | none
+  let (start, points) ← back c 100 enter []
+  return { f, site, start, points, loop, first, last }
+
+def entryOk (x : Found) : Bool :=
+  decide (x.start ∈ x.code.order) &&
+    match (SymCode.into x.code x.start : Into (siteStateSetting source) SPt) with
+    | .entry sig => EntryReturnInstances.entryB sig x.first
+    | _ => false
+
+/-- The run from the first arrival, with the edge into the counted loop, has
+the machine's store and places at the launch, and the store holds the range. -/
+def launchOk (x : Found) (lower upper : Int) : Bool :=
+  decide (x.loop ∈ x.code.order) &&
+    match (SymCode.into x.code x.loop : Into (siteStateSetting source) SPt),
+        siteAt x.code x.derive (final x.start x.points) with
+    | .header e acts info, some st =>
+      decide (e = final x.start x.points) && (info.writes.isEmpty && info.summaries.isEmpty && info.invariants.isEmpty) &&
+        (runB x.last.history x.code x.derive x.start x.first x.points).any fun a =>
+          (edgeB x.last.history st acts a).any fun b =>
+            EntryReturnInstances.sameStore b.store x.last.store && EntryReturnInstances.sameStore b.entry x.last.entry &&
+              ((siteActs st acts).roots.all fun r => decide (b.place r.1 = x.last.place r.1)) &&
+              rangeB x.derive (siteActs st acts) b info lower upper
+    | _, _ => false
+
+def ok (x : Found) (lower upper : Int) : Bool := entryOk x && launchOk x lower upper
+
+/-- What `iteration_entries` takes of the execution before a launch, of one
+whose store there is the machine's. -/
+structure Launched (x : Found) (alive : String → Prop) (id : ActId) (lower upper : Int) (e : SPt)
+    (acts : List (Act (siteStateSetting source))) (info : HeaderInfo) (st : SiteState source)
+    (a b : ArrivalAt (siteStateSetting source)) (prior out : SValuation → Prop) (loops : List (OpenLoop source))
+    (n : Counted) : Prop where
+  listed : x.loop ∈ x.code.order
+  into : SymCode.into x.code x.loop = .header e acts (alone info)
+  look : siteAt x.code x.derive e = some st
+  run : SiteRun x.code x.derive [] alive id e a prior loops
+  edge : SiteEdge [] id st acts a b prior out
+  range : CountedRange x.derive (siteActs st acts) b info n lower upper
+  store : b.store = x.last.store
+  entry : b.entry = x.last.entry
+  places : ∀ r ∈ (siteActs st acts).roots, b.place r.1 = x.last.place r.1
+  passed : loops.map (·.point) = entered x.code x.points
+
+theorem launched {x : Found} {lower upper : Int} (h : ok x lower upper = true) (alive : String → Prop) (id : ActId) :
+    ∃ e acts info st a b prior out loops n, Launched x alive id lower upper e acts info st a b prior out loops n := by
+  simp only [ok, entryOk, launchOk, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨begun, entry⟩, listed, h⟩ := h
+  split at entry
+  · rename_i sig first
+    split at h
+    · rename_i e acts info st into look
+      simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
+      obtain ⟨⟨same, ⟨writes, summaries⟩, invariants⟩, h⟩ := h
+      obtain ⟨a, walk, h⟩ := StatementInstances.any_some h
+      obtain ⟨b, taken, h⟩ := StatementInstances.any_some h
+      simp only [Bool.and_eq_true] at h
+      obtain ⟨⟨⟨store, entered_⟩, places⟩, range⟩ := h
+      obtain ⟨n, range⟩ := rangeB_sound range
+      have begin_ : SiteRun x.code x.derive [] alive id x.start x.first (fun _ => True) [] :=
+        .entry _ sig _ begun first (EntryReturnInstances.entryB_sound noConstants entry)
+      obtain ⟨prior, loops, run, points⟩ := run_sound walk begin_
+      obtain ⟨out, edge⟩ := edge_sound taken id prior
+      subst same
+      have only : alone info = info := by
+        obtain ⟨name, w, s, c, i⟩ := info
+        dsimp only at writes summaries invariants
+        subst writes summaries invariants
+        rfl
+      refine ⟨_, acts, info, st, a, b, prior, out, loops, n, listed, ?_, look, run, edge, range,
+        EntryReturnInstances.sameStore_eq store, EntryReturnInstances.sameStore_eq entered_,
+        fun r mem => of_decide_eq_true (List.all_eq_true.1 places r mem), ?_⟩
+      · rw [only]
+        exact into
+      · rw [points, List.map_nil, List.append_nil]
+    · cases h
+  · cases entry
+
+/-- So each index of the range enters its iteration from the machine's store
+at the launch, under a valuation that covers it there. -/
+theorem entries {x : Found} {lower upper : Int} (h : ok x lower upper = true) (rules : SiteRules source)
+    (ordered : SymCode.Ordered x.code) (sound : DerivesSound _ x.derive) :
+    ∃ start enter b n, siteAt x.code x.derive x.loop = some start ∧ b.store = x.last.store ∧
+      ∀ (y : StrandId) (z : Int), FreshPlacement enter b (.binding (y, 0) n) →
+        lower ≤ z → z < upper → 0 ≤ z → z < 2 ^ 64 →
+        ∃ w, CoversUnder (siteStateSetting source) start (launchedAt b y n z) w := by
+  obtain ⟨e, acts, info, st, a, b, prior, out, loops, n, l⟩ := launched h (fun _ => True) ([], 0)
+  obtain ⟨_, start, look, _, _, each⟩ := iteration_entries rules ordered sound l.listed l.into l.look l.run l.edge l.range
+  refine ⟨start, siteActs st acts, b, n.root, look, l.store, fun y z fresh low high zero bound => ?_⟩
+  obtain ⟨w, cover, _⟩ := each y z fresh low high zero bound
+  exact ⟨w, cover⟩
+
+/-- Two iterations of that launch go on along their own paths. At any two
+arrivals, one on each path, both states are covered and give one content to
+each value computed before the loop. -/
+theorem shares {x : Found} {lower upper : Int} (h : ok x lower upper = true) (rules : SiteRules source)
+    (ordered : SymCode.Ordered x.code) (sound : DerivesSound _ x.derive) :
+    ∃ (enter : SiteState source) (b : ArrivalAt (siteStateSetting source)) (n : String), b.store = x.last.store ∧
+      ∀ (y₁ y₂ : StrandId) (z₁ z₂ : Int), FreshPlacement enter b (.binding (y₁, 0) n) →
+        FreshPlacement enter b (.binding (y₂, 0) n) → lower ≤ z₁ → z₁ < upper → 0 ≤ z₁ → z₁ < 2 ^ 64 →
+        lower ≤ z₂ → z₂ < upper → 0 ≤ z₂ → z₂ < 2 ^ 64 →
+        ∃ m₁ m₂ : Entered source, m₁.point = x.loop ∧ m₂.point = x.loop ∧
+          m₁.at_ = launchedAt b y₁ n z₁ ∧ m₂.at_ = launchedAt b y₂ n z₂ ∧
+          ∀ {p₁ p₂ a₁ a₂ prior₁ prior₂ loops₁ loops₂},
+            RunFrom x.code x.derive [] (fun _ => True) (y₁, 0) (some m₁) p₁ a₁ prior₁ loops₁ →
+            RunFrom x.code x.derive [] (fun _ => True) (y₂, 0) (some m₂) p₂ a₂ prior₂ loops₂ →
+            ∃ s₁ s₂ v₁ v₂, siteAt x.code x.derive p₁ = some s₁ ∧ siteAt x.code x.derive p₂ = some s₂ ∧
+              CoversUnder (siteStateSetting source) s₁ a₁ v₁ ∧ CoversUnder (siteStateSetting source) s₂ a₂ v₂ ∧
+              ∀ n ∈ enter.nodes, contentIn (evalAll _ v₁ s₁) n.name = contentIn (evalAll _ v₂ s₂) n.name := by
+  obtain ⟨e, acts, info, st, a, b, prior, out, loops, n, l⟩ := launched h (fun _ => True) ([], 0)
+  exact ⟨siteActs st acts, b, n.root, l.store,
+    iterations_share rules ordered sound l.listed l.into l.look l.run l.edge l.range⟩
+
+def declares {σ : StateSetting} : Act σ → Bool
+  | .declare .. => true
+  | _ => false
+
+#guard (siteIn source).any (·.outer.isEmpty)
+#guard (foundIn source).any (ok · 0 2)
+-- The run binds `a` on its way and enters the header of the `loop`.
+#guard (foundIn source).any fun x => x.points.any fun q =>
+  ((SymCode.into x.code q : Into (siteStateSetting source) SPt).edges.flatMap (·.2)).any declares
+#guard (foundIn source).any fun x => (entered x.code x.points).map (·.pos) == [[1]]
+-- The store holds this range and no other.
+#guard (foundIn source).any (!ok · 0 3)
+-- The machine of another program leaves another store.
+#guard (foundIn (program "3_u64")).any (!ok · 0 2)
+
+#print axioms launched
+#print axioms entries
+#print axioms shares
+
+end LaunchRun

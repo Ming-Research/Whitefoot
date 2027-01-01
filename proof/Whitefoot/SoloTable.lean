@@ -111,7 +111,8 @@ theorem slice_eq (point : SPt) :
 
 #print axioms slice_eq
 
-private theorem untouched (xs : List SPt) (acc : Table src) (d : SPt) (absent : d ∉ xs) :
+/-- Points added later leave the lookup of another as it was. -/
+theorem untouched (xs : List SPt) (acc : Table src) (d : SPt) (absent : d ∉ xs) :
     (xs.foldl (add c derives) acc).lookup d = acc.lookup d := by
   induction xs generalizing acc with
   | nil => rfl

@@ -106,17 +106,13 @@ COMPLETION_HARNESS_DEFINES := \
 	-DWF_FILE_OPENAT=wf_completion_test_openat \
 	-DWF_COMPLETION_WAIT_RETURN=wf_completion_test_wait_return
 COMPLETION_HARNESS_CFLAGS := $(COMPLETION_CFLAGS) $(COMPLETION_HARNESS_DEFINES)
-COMPLETION_RUNTIME_SOURCES := \
-	src/backend/heap.c \
-	$(SCHED_SOURCES) \
-	$(COMPLETION_DIR)/runtime.c \
-	$(COMPLETION_DIR)/wait_host.c \
-	$(COMPLETION_DIR)/file_adapter.c \
-	$(COMPLETION_DIR)/file_posix.c \
-	$(COMPLETION_DIR)/bridge.c \
-	$(COMPLETION_DIR)/stop_signals.c \
-	$(COMPLETION_DIR)/linux_io_uring.c \
-	src/backend/keyed_table.c
+# The runtime units the driver links, from the inventory it reads. The harness
+# adds the floor and the ordinary library itself, beside its probes.
+include runtime-units.mk
+runtime_sources = $(addprefix src/backend/,$(foreach unit,$(sort $(filter \
+	%:all:compile %:all:heap %:$(1):compile,$(RUNTIME_UNITS))),$(word 2,$(subst :, ,$(unit)))))
+COMPLETION_RUNTIME_SOURCES := $(filter-out src/backend/wf_floor.c \
+	src/backend/ordinary_values.c src/backend/ordinary_values.ll,$(call runtime_sources,posix))
 # ordinary_values.c's map reserve release calls the keyed tables' unit.
 COMPLETION_SOURCES := $(COMPLETION_RUNTIME_SOURCES) \
 	src/backend/wf_floor.c \
@@ -633,6 +629,11 @@ concurrent-map-test-sanitized: $(CONCURRENT_MAP_SOURCES) Makefile
 		test "$$status" -ne 0 && grep -q 'AddressSanitizer: use-after-poison' "$$log" || { \
 			cat "$$log"; echo "concurrent-map-test: a read of a kept spare ($$storage) was not reported as use-after-poison (exit $$status)"; exit 1; }; \
 	done
+	@log="$(COMPLETION_TMP)/concurrent-map-returned-entry.log"; status=0; \
+	ASAN_OPTIONS=detect_leaks=0 "$(COMPLETION_TMP)/concurrent-map-test-sanitized" read-returned-entry \
+		> "$$log" 2>&1 || status=$$?; \
+	test "$$status" -ne 0 && grep -q 'AddressSanitizer: use-after-poison' "$$log" || { \
+		cat "$$log"; echo "concurrent-map-test: returned entry read was not reported as use-after-poison (exit $$status)"; exit 1; }
 concurrent-map-test-tsan: $(CONCURRENT_MAP_SOURCES) Makefile
 	@mkdir -p "$(COMPLETION_TMP)"
 	$(CC) $(COMPLETION_BASE_CFLAGS) -fsanitize=thread \
@@ -981,29 +982,16 @@ map-sanitizers:
 	$(CHECK_RUN) map-tsan $(MAKE) --no-print-directory concurrent-map-test-tsan || failed="$$failed map-tsan"; \
 	if [ -n "$$failed" ]; then echo "Failed stages:$$failed" >&2; exit 1; fi
 
-# The Windows link set, in the same three groups the driver stages: the
-# scheduler core with its Windows leaf, the completion runtime with its Windows
-# wait, host leaf and ring, and the Windows host runtime beside them. It is the
-# same list as the POSIX one with the leaves swapped, which is the whole point
-# of step (iv).
-WINDOWS_LINK_SOURCES := \
-	src/backend/heap.c \
-	$(SCHED_DIR)/core.c \
-	$(SCHED_DIR)/prim_windows.c \
-	$(SCHED_DIR)/entry.c \
-	$(COMPLETION_DIR)/runtime.c \
-	$(COMPLETION_DIR)/wait_windows.c \
-	$(COMPLETION_DIR)/file_adapter.c \
-	$(COMPLETION_DIR)/file_windows.c \
-	$(COMPLETION_DIR)/bridge.c \
-	$(COMPLETION_DIR)/stop_signals.c \
-	$(COMPLETION_DIR)/windows_iocp.c \
-	src/backend/windows_runtime.c
+# The Windows link set: the driver's Windows units from the same inventory.
+# The targets that link the ordinary library add it, the keyed tables' unit and
+# the floor themselves.
+WINDOWS_LINK_SOURCES := $(filter-out src/backend/wf_floor_windows.c src/backend/keyed_table.c \
+	src/backend/ordinary_values.c src/backend/ordinary_values.ll,$(call runtime_sources,windows))
 WINDOWS_CFLAGS := -std=c11 -O2 -g -Wall -Wextra -Werror -Wpedantic \
 	-I$(COMPLETION_DIR) -Isrc/backend
 # Winsock is the one facility this target does not get from the import
 # libraries a link takes by default, so a link that carries the TCP routes
-# names it (`src/bin/whitefootc.rs`, TARGET_LINK_LIBRARIES, says the same for
+# names it (HOST_LINK_LIBRARIES in `src/backend/runtime.rs` says the same for
 # the driver's own links).
 WINDOWS_LINK_LIBRARIES := -lws2_32 -lshell32
 

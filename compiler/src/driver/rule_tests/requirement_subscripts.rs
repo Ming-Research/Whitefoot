@@ -20,7 +20,9 @@ struct Table {
 /// `probe` with `contract` and `body`, `head` being its generics and
 /// parameters.
 fn probe(head: &str, row: &str, contract: &str, body: &str) -> String {
-    format!("{TYPES}fn probe{head} -> result: u64 {row} contract {{\n{contract}}} {{\n{body}  return 0_u64;\n}}\n{MAIN}")
+    format!(
+        "{TYPES}fn probe{head} -> result: u64 {row} contract {{\n{contract}}} {{\n{body}  return 0_u64;\n}}\n{MAIN}"
+    )
 }
 
 /// The specification's verdict on `source`, the checker having decided every instance of `probe`.
@@ -37,10 +39,13 @@ pub(super) fn decided_of(source: &str, name: &str) -> Result<(), CompilationFail
         .map(|(_, decision)| decision)
         .collect::<Vec<_>>();
     let accepted = verdict.is_ok();
-    let said = verdict.as_ref().map_or_else(ToString::to_string, |()| String::new());
+    let said = verdict
+        .as_ref()
+        .map_or_else(ToString::to_string, |()| String::new());
     assert!(!made.is_empty(), "{source}\n{said}");
     assert!(
-        made.iter().all(|decision| **decision == Decision::Decided { accepted }),
+        made.iter()
+            .all(|decision| **decision == Decision::Decided { accepted }),
         "{source}\n{made:?}\n{said}"
     );
     verdict
@@ -48,7 +53,11 @@ pub(super) fn decided_of(source: &str, name: &str) -> Result<(), CompilationFail
 
 /// The value of `field` in a printed rejection.
 pub(super) fn field<'t>(text: &'t str, field: &str) -> &'t str {
-    let start = text.find(&format!("\n  {field}: ")).unwrap_or_else(|| panic!("no {field}: {text}")) + field.len() + 5;
+    let start = text
+        .find(&format!("\n  {field}: "))
+        .unwrap_or_else(|| panic!("no {field}: {text}"))
+        + field.len()
+        + 5;
     text[start..].lines().next().unwrap_or_default()
 }
 
@@ -61,16 +70,37 @@ fn a_requirement_s_subscript_is_bounded_by_its_own_base_s_length() {
     let fixed = "(rows: &Array<Slots<u8, 8>, 4>, at: u64)";
     let generic = "<const n: u64>(rows: &Array<Slots<u8, 8>, n>, at: u64)";
     for (head, contract) in [
-        (ROWS, "  requires rows^.len >= 3_u64;\n  requires rows^[2_u64].len >= 1_u64;\n"),
-        (ROWS, "  requires second < rows^.len;\n  requires rows^[second].len >= 1_u64;\n"),
+        (
+            ROWS,
+            "  requires rows^.len >= 3_u64;\n  requires rows^[2_u64].len >= 1_u64;\n",
+        ),
+        (
+            ROWS,
+            "  requires second < rows^.len;\n  requires rows^[second].len >= 1_u64;\n",
+        ),
         // [STATE-1] every goal is derived in a contradictory entry state.
-        (ROWS, "  requires rows^.len < at;\n  requires at < rows^.len;\n  requires rows^[at].len >= 1_u64;\n"),
+        (
+            ROWS,
+            "  requires rows^.len < at;\n  requires at < rows^.len;\n  requires rows^[at].len >= 1_u64;\n",
+        ),
         // An array's length is its type's, so the last slot needs no fact.
         (fixed, "  requires rows^[3_u64].len >= 1_u64;\n"),
-        (fixed, "  requires at < 4_u64;\n  requires rows^[at].len >= 1_u64;\n"),
-        (generic, "  requires at < n;\n  requires rows^[at].len >= 1_u64;\n"),
-        ("(rows: Slots<Slots<u8, 8>, 4>, at: u64)", "  requires at < rows.len;\n  requires rows[at].len >= 1_u64;\n"),
-        ("(rows: &Ring<Slots<u8, 8>, 4>, at: u64)", "  requires at < rows^.len;\n  requires rows^[at].len >= 1_u64;\n"),
+        (
+            fixed,
+            "  requires at < 4_u64;\n  requires rows^[at].len >= 1_u64;\n",
+        ),
+        (
+            generic,
+            "  requires at < n;\n  requires rows^[at].len >= 1_u64;\n",
+        ),
+        (
+            "(rows: Slots<Slots<u8, 8>, 4>, at: u64)",
+            "  requires at < rows.len;\n  requires rows[at].len >= 1_u64;\n",
+        ),
+        (
+            "(rows: &Ring<Slots<u8, 8>, 4>, at: u64)",
+            "  requires at < rows^.len;\n  requires rows^[at].len >= 1_u64;\n",
+        ),
         (
             "(rows: &Box<Slots<Slots<u8, 8>>>, at: u64)",
             "  requires at < rows^.inner.len;\n  requires rows^.inner[at].len >= 1_u64;\n",
@@ -79,7 +109,10 @@ fn a_requirement_s_subscript_is_bounded_by_its_own_base_s_length() {
             NESTED,
             "  requires i < rows^.len;\n  requires k < rows^[i].len;\n  requires rows^[i][k].len >= 1_u64;\n",
         ),
-        ("(rows: &Paged<u8>, at: u64)", "  requires at < rows^.pages.len;\n  requires rows^.pages[at].len >= 1_u64;\n"),
+        (
+            "(rows: &Paged<u8>, at: u64)",
+            "  requires at < rows^.pages.len;\n  requires rows^.pages[at].len >= 1_u64;\n",
+        ),
     ] {
         let source = probe(head, "pure", contract, "");
         assert!(decided(&source).is_ok(), "{head}\n{contract}");
@@ -98,9 +131,19 @@ fn a_requirement_s_subscript_is_bounded_by_its_own_base_s_length() {
             "[2_u64]",
             "requires rows^[2_u64].len >= 1_u64;",
         ),
-        (ROWS, "  requires rows^[second].len >= 1_u64;\n", "[second]", "requires rows^[second].len >= 1_u64;"),
+        (
+            ROWS,
+            "  requires rows^[second].len >= 1_u64;\n",
+            "[second]",
+            "requires rows^[second].len >= 1_u64;",
+        ),
         // A read the normalized relation no longer holds is still a read.
-        (ROWS, "  requires 0_u64 * rows^[at].len <= 1_u64;\n", "[at]", "requires 0_u64 * rows^[at].len <= 1_u64;"),
+        (
+            ROWS,
+            "  requires 0_u64 * rows^[at].len <= 1_u64;\n",
+            "[at]",
+            "requires 0_u64 * rows^[at].len <= 1_u64;",
+        ),
         (
             ROWS,
             "  requires rows^[at].len <= rows^[at].len;\n",
@@ -114,9 +157,24 @@ fn a_requirement_s_subscript_is_bounded_by_its_own_base_s_length() {
             "[at]",
             "requires width >= 1_u64;",
         ),
-        (fixed, "  requires rows^[4_u64].len >= 1_u64;\n", "[4_u64]", "requires rows^[4_u64].len >= 1_u64;"),
-        (fixed, "  requires at < 5_u64;\n  requires rows^[at].len >= 1_u64;\n", "[at]", "requires rows^[at].len >= 1_u64;"),
-        (generic, "  requires at <= n;\n  requires rows^[at].len >= 1_u64;\n", "[at]", "requires rows^[at].len >= 1_u64;"),
+        (
+            fixed,
+            "  requires rows^[4_u64].len >= 1_u64;\n",
+            "[4_u64]",
+            "requires rows^[4_u64].len >= 1_u64;",
+        ),
+        (
+            fixed,
+            "  requires at < 5_u64;\n  requires rows^[at].len >= 1_u64;\n",
+            "[at]",
+            "requires rows^[at].len >= 1_u64;",
+        ),
+        (
+            generic,
+            "  requires at <= n;\n  requires rows^[at].len >= 1_u64;\n",
+            "[at]",
+            "requires rows^[at].len >= 1_u64;",
+        ),
         // The capacity is no bound of a subscript [OP-4].
         (
             "(rows: Slots<Slots<u8, 8>, 4>, at: u64)",
@@ -124,7 +182,12 @@ fn a_requirement_s_subscript_is_bounded_by_its_own_base_s_length() {
             "[at]",
             "requires rows[at].len >= 1_u64;",
         ),
-        ("(rows: &Ring<Slots<u8, 8>, 4>, at: u64)", READ, "[at]", "requires rows^[at].len >= 1_u64;"),
+        (
+            "(rows: &Ring<Slots<u8, 8>, 4>, at: u64)",
+            READ,
+            "[at]",
+            "requires rows^[at].len >= 1_u64;",
+        ),
         (
             "(rows: &Box<Slots<Slots<u8, 8>>>, at: u64)",
             "  requires rows^.inner[at].len >= 1_u64;\n",
@@ -162,7 +225,10 @@ fn a_requirement_s_subscript_is_bounded_by_its_own_base_s_length() {
         assert_eq!(failure.rule_id(), Some("REL-6"), "{text}");
         assert_eq!(&source[cited], subscript, "{text}");
         assert_eq!(field(&text, "place"), "Requirement", "{text}");
-        assert!(field(&text, "clause").ends_with(&format!(" \"{clause}\"")), "{text}");
+        assert!(
+            field(&text, "clause").ends_with(&format!(" \"{clause}\"")),
+            "{text}"
+        );
     }
 }
 
@@ -171,20 +237,42 @@ fn a_requirement_s_subscript_is_bounded_by_its_own_base_s_length() {
 /// ahead of the one the rejection names.
 fn repaired(contract: &str, text: &str) -> String {
     let fix = field(text, "mechanical_fix");
-    let clause = field(text, "clause").split_once(" \"").expect("the clause is quoted").1;
-    let owner = format!("  {}", clause.strip_suffix('"').expect("the clause is quoted"));
-    let (act, rest) = fix.split_once(" `").expect("the repair quotes a requirement");
-    let written = format!("  {}", rest.split_once('`').expect("the repair quotes a requirement").0);
+    let clause = field(text, "clause")
+        .split_once(" \"")
+        .expect("the clause is quoted")
+        .1;
+    let owner = format!(
+        "  {}",
+        clause.strip_suffix('"').expect("the clause is quoted")
+    );
+    let (act, rest) = fix
+        .split_once(" `")
+        .expect("the repair quotes a requirement");
+    let written = format!(
+        "  {}",
+        rest.split_once('`')
+            .expect("the repair quotes a requirement")
+            .0
+    );
     let mut lines = contract.lines().map(str::to_owned).collect::<Vec<_>>();
     match act {
-        "add" => assert!(!lines.contains(&written), "it adds a written requirement again: {text}"),
+        "add" => assert!(
+            !lines.contains(&written),
+            "it adds a written requirement again: {text}"
+        ),
         "move" => {
-            let from = lines.iter().position(|line| *line == written).expect("the moved requirement is written");
+            let from = lines
+                .iter()
+                .position(|line| *line == written)
+                .expect("the moved requirement is written");
             lines.remove(from);
         }
         _ => panic!("neither adds nor moves a requirement: {text}"),
     }
-    let at = lines.iter().position(|line| *line == owner).expect("the failed clause is written");
+    let at = lines
+        .iter()
+        .position(|line| *line == owner)
+        .expect("the failed clause is written");
     lines.insert(at, written);
     lines.iter().map(|line| format!("{line}\n")).collect()
 }
@@ -198,18 +286,42 @@ fn a_requirement_s_subscript_is_accepted_once_its_repairs_are_carried_out() {
     for (head, contract, acts) in [
         (ROWS, "  requires rows^[2_u64].len >= 1_u64;\n", "add"),
         (ROWS, "  requires rows^[second].len >= 1_u64;\n", "add"),
-        (ROWS, "  requires rows^[2_u64].len >= 1_u64;\n  requires 2_u64 < rows^.len;\n", "move"),
-        (ROWS, "  requires rows^[at].len >= 1_u64;\n  requires rows^.len > at;\n", "move"),
+        (
+            ROWS,
+            "  requires rows^[2_u64].len >= 1_u64;\n  requires 2_u64 < rows^.len;\n",
+            "move",
+        ),
+        (
+            ROWS,
+            "  requires rows^[at].len >= 1_u64;\n  requires rows^.len > at;\n",
+            "move",
+        ),
         // A stronger bound does not state the goal itself.
-        (ROWS, "  requires rows^[at].len >= 1_u64;\n  requires at + 1_u64 < rows^.len;\n", "add"),
+        (
+            ROWS,
+            "  requires rows^[at].len >= 1_u64;\n  requires at + 1_u64 < rows^.len;\n",
+            "add",
+        ),
         (
             ROWS,
             "  define many = rows^.len >= 5_u64;\n  define inside = at < rows^.len;\n  requires rows^[at].len >= 1_u64;\n  requires band(many, inside);\n",
             "move",
         ),
-        ("<const n: u64>(rows: &[Slots<u8, 8>])", "  requires rows^[n].len >= 1_u64;\n", "add"),
-        ("(rows: Slots<Slots<u8, 8>, 4>, at: u64)", "  requires rows[at].len >= 1_u64;\n", "add"),
-        ("(rows: &Box<Slots<Slots<u8, 8>>>, at: u64)", "  requires rows^.inner[at].len >= 1_u64;\n", "add"),
+        (
+            "<const n: u64>(rows: &[Slots<u8, 8>])",
+            "  requires rows^[n].len >= 1_u64;\n",
+            "add",
+        ),
+        (
+            "(rows: Slots<Slots<u8, 8>, 4>, at: u64)",
+            "  requires rows[at].len >= 1_u64;\n",
+            "add",
+        ),
+        (
+            "(rows: &Box<Slots<Slots<u8, 8>>>, at: u64)",
+            "  requires rows^.inner[at].len >= 1_u64;\n",
+            "add",
+        ),
         (NESTED, "  requires rows^[i][k].len >= 1_u64;\n", "add add"),
         (
             NESTED,
@@ -228,7 +340,10 @@ fn a_requirement_s_subscript_is_accepted_once_its_repairs_are_carried_out() {
             let (failure, _) = rejected(&source);
             let text = failure.to_string();
             assert_eq!(failure.rule_id(), Some("REL-6"), "{contract}{text}");
-            assert!(field(&text, "mechanical_fix").starts_with(act), "{contract}{text}");
+            assert!(
+                field(&text, "mechanical_fix").starts_with(act),
+                "{contract}{text}"
+            );
             contract = repaired(&contract, &text);
         }
         let source = probe(head, "pure", &contract, "");
@@ -250,8 +365,16 @@ fn a_requirement_over_an_element_reaches_only_that_element_in_the_body() {
             true,
         ),
         ("reads(rows)", "  let x = rows^[at][1_u64];\n", false),
-        ("reads(rows)", "  set at = 0_u64;\n  let x = rows^[at][0_u64];\n", false),
-        ("writes(rows)", "  set rows^[at] = slots_new::<u8, 8>();\n  let x = rows^[at][0_u64];\n", false),
+        (
+            "reads(rows)",
+            "  set at = 0_u64;\n  let x = rows^[at][0_u64];\n",
+            false,
+        ),
+        (
+            "writes(rows)",
+            "  set rows^[at] = slots_new::<u8, 8>();\n  let x = rows^[at][0_u64];\n",
+            false,
+        ),
     ] {
         let source = probe(ROWS, row, &bounded, body);
         let verdict = decided(&source);
@@ -273,7 +396,11 @@ fn a_definition_s_unbounded_subscript_names_the_relation_that_reads_it() {
             "Requirement",
             "requires width >= 1_u64;",
         ),
-        (format!("{width}  ensures result <= width;\n"), "Postcondition", "ensures result <= width;"),
+        (
+            format!("{width}  ensures result <= width;\n"),
+            "Postcondition",
+            "ensures result <= width;",
+        ),
     ] {
         let source = probe(ROWS, "pure", &contract, "");
         let (failure, cited) = rejected(&source);
@@ -281,8 +408,20 @@ fn a_definition_s_unbounded_subscript_names_the_relation_that_reads_it() {
         assert_eq!(failure.rule_id(), Some("REL-6"), "{text}");
         assert_eq!(cited, "[at]", "{text}");
         assert_eq!(field(&text, "place"), place, "{text}");
-        assert!(field(&text, "clause").ends_with(&format!(" \"{clause}\"")), "{text}");
-        let bounded = probe(ROWS, "pure", &contract.replacen("  requires width", "  requires at < rows^.len;\n  requires width", 1), "");
+        assert!(
+            field(&text, "clause").ends_with(&format!(" \"{clause}\"")),
+            "{text}"
+        );
+        let bounded = probe(
+            ROWS,
+            "pure",
+            &contract.replacen(
+                "  requires width",
+                "  requires at < rows^.len;\n  requires width",
+                1,
+            ),
+            "",
+        );
         if contract.contains("requires width") {
             assert!(judge(&bounded).is_ok(), "{bounded}");
         }
@@ -340,7 +479,12 @@ fn probe(rows: &[Slots<u8, 8>], {parameter}, x: {ty}) -> result: unit pure contr
 fn a_requirement_s_subscript_by_a_parameter_s_field_is_owed_and_dies_with_the_field() {
     for (parameter, offset, reads, writes) in [
         ("c: Cursor", "c.index", "reads(rows)", "reads(rows)"),
-        ("c: &Cursor", "c^.index", "reads(rows), reads(c)", "reads(rows), writes(c)"),
+        (
+            "c: &Cursor",
+            "c^.index",
+            "reads(rows), reads(c)",
+            "reads(rows), writes(c)",
+        ),
     ] {
         let probe = |row: &str, bound: &str, body: &str| {
             format!(
@@ -349,12 +493,18 @@ fn a_requirement_s_subscript_by_a_parameter_s_field_is_owed_and_dies_with_the_fi
         };
         let bound = format!("  requires {offset} < rows^.len;\n");
         let read = format!("  let x = rows^[{offset}][0_u64];\n");
-        let write = format!("  if 1_u64 < rows^.len {{\n    set {offset} = 1_u64;\n    let x = rows^[{offset}][0_u64];\n  }}\n");
+        let write = format!(
+            "  if 1_u64 < rows^.len {{\n    set {offset} = 1_u64;\n    let x = rows^[{offset}][0_u64];\n  }}\n"
+        );
         for (source, rule, cited) in [
             (probe("pure", &bound, ""), None, String::new()),
             (probe("pure", "", ""), Some("REL-6"), format!("[{offset}]")),
             (probe(reads, &bound, &read), None, String::new()),
-            (probe(writes, &bound, &write), Some("OP-4"), "[0_u64]".to_owned()),
+            (
+                probe(writes, &bound, &write),
+                Some("OP-4"),
+                "[0_u64]".to_owned(),
+            ),
         ] {
             match (decided(&source), rule) {
                 (Ok(()), None) => {}

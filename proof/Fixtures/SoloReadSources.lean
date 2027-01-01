@@ -129,11 +129,12 @@ theorem launch :
     firstAmong (after.members.drop before.members.length) child = true :=
   ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-theorem different (w : RefFlow) (r : String) :
-    (Ledger.stepIn (fun _ => some w) before (.strand []) after {}).refs child r ≠
-    (Ledger.stepIn (fun _ => some w) before (.strand launcher.act.1) after {}).refs child r := by
+theorem different (c : SiteCode) (w : RefFlow) (r : String) :
+    (Ledger.stepIn c (fun _ => some w) before (.strand []) after {}).refs child r ≠
+    (Ledger.stepIn c (fun _ => some w) before (.strand launcher.act.1) after {}).refs child r := by
   have fresh : child ∉ before.store.acts := by decide +kernel
-  simp only [Ledger.stepIn, Ledger.stepFrame, launch.2.2.1, launch.2.2.2.1, fresh, ↓reduceIte,
+  have live : after.ended = none := rfl
+  simp only [Ledger.stepIn, live, launch.2.2.1, launch.2.2.2.1, fresh, ↓reduceIte,
     launch.2.2.2.2, Ledger.leave]
   simp
 
@@ -142,22 +143,20 @@ end SoloReadSources.OrderedOuter
 namespace SoloReadSources.OrderedOuter
 open Kernel
 
-example (w : RefFlow) (L : Ledger) :
-    L.stepFrame (fun _ => some w) before launcher after =
-      L.stepIn (fun _ => some w) before (.strand []) after :=
-  Ledger.stepFrame_eq launch.2.2.1
+/-- The frame's origin is not the strand that runs it. -/
+theorem runner : before.runner launcher = [] := rfl
 
-example (w : RefFlow) (L : Ledger) (holder key : String) (e : LastBound)
+example (c : SiteCode) (w : RefFlow) (L : Ledger) (holder key : String) (e : LastBound)
     (saved : (L.leave w launcher).headers launcher.act key = some e)
     (offset : e.values[0]? = some (some 7)) :
-    let next := L.stepFrame (fun _ => some w) before launcher after
+    let next := L.stepIn c (fun _ => some w) before (.strand (before.runner launcher)) after
     next.refs child holder = (L.leave w launcher).refs launcher.act holder ∧
       ((next.headers child key).bind fun record => record.values[0]?.join) = some 7 := by
-  have inherited := Ledger.inherited (L := L) (flow := fun _ => some w)
-    (f := launcher) (w := w) (act := child) (m := before) (n := after)
-    rfl (by decide +kernel) launch.2.2.2.2
-  refine ⟨inherited.1 holder, ?_⟩
-  rw [inherited.2 key, saved]
+  have fresh : child ∉ before.store.acts := by decide +kernel
+  have live : after.ended = none := rfl
+  dsimp only
+  rw [runner]
+  simp only [Ledger.stepIn, live, launch.2.2.1, fresh, ↓reduceIte, launch.2.2.2.2, saved, true_and]
   exact congrArg Option.join offset
 
 end SoloReadSources.OrderedOuter
@@ -168,7 +167,7 @@ open Kernel CallProof
 example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     {n j : Nat} {st f es cs next y k} (L : MemberLaunch c env ms n j st f es cs next y k)
     (h : Ledger) {w : RefFlow} (flow : flowOf c.code.base.params c.code.base.source f.point = some w) :
-    let post := h.step c.code.base.params c.code.base.source (ms j) (.strand st.id) (ms (j+1))
+    let post := h.step c.code (ms j) (.strand st.id) (ms (j+1))
     post.refs (y, 0) = (h.leave w f).refs f.act ∧
       post.headers (y, 0) = (h.leave w f).headers f.act := by
   dsimp only
@@ -187,7 +186,7 @@ example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     (right : MemberLaunch c env ms (j+1) j st f es cs next b.strand kb)
     (chosen : ss j = .strand st.id) (first : a.first = ms (j+1)) (second : b.first = ms (j+1))
     (records : Nat → Ledger) (before : h = records j)
-    (extend : records (j+1) = (records j).step c.code.base.params c.code.base.source
+    (extend : records (j+1) = (records j).step c.code
       (ms j) (ss j) (ms (j+1))) :
     OffsetsSeen c env a.strand p.fn p.offsets a.first (records (j+1)) a.last a.seen a.ledger ∧
     OffsetsSeen c env b.strand q.fn q.offsets b.first (records (j+1)) b.last b.seen b.ledger :=
@@ -227,14 +226,16 @@ end SoloReadSources
 namespace SoloReadSources
 open Kernel
 
-/-- A nested group on the solo path cannot install the observing
-member again, even if it executes on the same strand. -/
-example {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
-    {y : StrandId} {f : Frame SourcePt} (valid : Launch.Valid m)
-    (step : stepBy c env.solo m y = some n) (frame : rowFrame? m (.strand y) = some f)
-    (duplicate : firstAmong (n.members.drop m.members.length) (y, 0) = true) : False := by
-  rw [OffsetsSeen.not_reinstalled valid step frame] at duplicate
-  cases duplicate
+/-- A nested group on the solo path runs on the member's strand. Its frames
+have origins below the member's, never a sibling's. -/
+example {c : Started SiteCode} {env : Env} {fn : String} {os : List SiteOffset}
+    {start last : Machine SourcePt} {initial final : Ledger} {seen : List (Option Nat)}
+    {f : Frame SourcePt} {o : StrandId} {i j : Nat} (born : OffsetsSeen.Born start (o ++ [i]))
+    (path : OffsetsSeen c env (o ++ [i]) fn os start initial last seen final)
+    (frame : rowFrame? last (.strand (o ++ [i])) = some f) (sibling : f.act.1 = o ++ [j]) : i = j := by
+  have under := (path.born_at born).under frame
+  rw [sibling] at under
+  simpa using under.eq_of_length (by simp)
 
 end SoloReadSources
 
@@ -244,13 +245,13 @@ open Kernel
 example {c : Started SiteCode} {env : Env} {y : StrandId} {fn : String} {os : List SiteOffset}
     {start last : Machine SourcePt} {initial final : Ledger} {seen : List (Option Nat)}
     {key : String} {e : LastBound} {i z : Nat}
-    (valid : Launch.Valid start) (path : OffsetsSeen c env y fn os start initial last seen final)
+    (born : OffsetsSeen.Born start y) (path : OffsetsSeen c env y fn os start initial last seen final)
     (lookup : final.headers (y, 0) key = some e) (value : e.values[i]?.join = some z)
-    (missing : initial.headers (y, 0) key = none) :
+    (missing : ∀ b : ActId, y <+: b.1 → initial.headers b key = none) :
     ∃ u prior l, OffsetsSeen c env y fn os start initial u prior l ∧
-      ∃ f r, rowFrame? u (.strand y) = some f ∧ f.act = (y, 0) ∧ l.refs f.act r = some e := by
-  rcases path.header_origin valid lookup value with inherited | fresh
-  · rw [missing] at inherited
+      ∃ f r, rowFrame? u (.strand y) = some f ∧ y <+: f.act.1 ∧ l.refs f.act r = some e := by
+  rcases path.header_origin born (List.prefix_refl _) lookup value with ⟨b, under, inherited⟩ | fresh
+  · rw [missing b under] at inherited
     cases inherited
   obtain ⟨u, prior, l, cut, f, w, loop, rs, r, frame, own, _, _, _, binding, _⟩ := fresh
   exact ⟨u, prior, l, cut, f, r, frame, own, binding⟩
@@ -283,16 +284,16 @@ open Kernel
 example {c : Started SiteCode} {env : Env} {y : StrandId} {fn : String} {os : List SiteOffset}
     {start last : Machine SourcePt} {initial final : Ledger} {seen : List (Option Nat)}
     {r : String} {e : LastBound} {i z : Nat}
-    (valid : Launch.Valid start) (path : OffsetsSeen c env y fn os start initial last seen final)
+    (born : OffsetsSeen.Born start y) (path : OffsetsSeen c env y fn os start initial last seen final)
     (lookup : final.refs (y, 0) r = some e) (value : e.values[i]?.join = some z)
-    (empty : ∀ x old, initial.refs (y, 0) x = some old → old.values[i]?.join ≠ some z)
+    (empty : ∀ (b : ActId) x old, y <+: b.1 → initial.refs b x = some old → old.values[i]?.join ≠ some z)
     (absent : ∀ u prior l, OffsetsSeen c env y fn os start initial u prior l →
       ∀ f, rowFrame? u (.strand y) = some f → ∀ w x,
         flowOf c.code.base.params c.code.base.source f.point = some w →
           ¬ w.EvaluatedOffset l f u.store x i z) : False := by
-  rcases path.reference_origin valid lookup value with ⟨x, old, found, hit⟩ |
+  rcases path.reference_origin born (List.prefix_refl _) lookup value with ⟨b, x, old, under, found, hit⟩ |
     ⟨u, prior, l, cut, f, w, x, frame, _, flow, made⟩
-  · exact empty x old found hit
+  · exact empty b x old under found hit
   · exact absent u prior l cut f frame w x flow made
 
 end SoloReadSources
@@ -313,8 +314,8 @@ example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
       (targetName loop holder) = none)
     (absent : ∀ r e, h.refs f.act r = some e → e.values[pos]?.join ≠ some v) :
     ∃ u prior l, OffsetsSeen c env a.strand p.fn p.offsets a.first
-      (h.handoff c.code.base.params c.code.base.source (ms j) f a.first) u prior l ∧
-      ∃ g w x, rowFrame? u (.strand a.strand) = some g ∧ g.act = (a.strand, 0) ∧
+      (h.handoff c.code (ms j) f a.first) u prior l ∧
+      ∃ g w x, rowFrame? u (.strand a.strand) = some g ∧ a.strand <+: g.act.1 ∧
         flowOf c.code.base.params c.code.base.source g.point = some w ∧
         w.EvaluatedOffset l g u.store x pos v := by
   rcases a.header_number L first inside read with ⟨e, found, _⟩ | ⟨r, e, old, value⟩ | made
@@ -344,7 +345,7 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
       (∀ i ≤ j, path i = ms i) ∧ (∀ i < j, choices i = ss i) ∧
       ∃ later : Machine SourcePt → Ledger,
         (∀ i ≤ j, later (path i) = history (ms i)) ∧
-        later (path (j+1)) = (history (ms j)).step c.code.base.params c.code.base.source
+        later (path (j+1)) = (history (ms j)).step c.code
           (ms j) (choices j) (path (j+1)) ∧
         OffsetsSeen c env a.strand p.fn p.offsets a.first (later (path (j+1))) a.last a.seen a.ledger ∧
         OffsetsSeen c env b.strand q.fn q.offsets b.first (later (path (j+1))) b.last b.seen b.ledger := by
@@ -365,12 +366,12 @@ example {c : Started SiteCode} {ms path : Nat → Machine SourcePt}
     (old : ∀ i ≤ j, path i = ms i) (selected : ∀ i < j, choices i = ss i)
     (initial : history (ms 0) = {})
     (prior : ∀ i < j, history (ms (i+1)) = (history (ms i)).step
-      c.code.base.params c.code.base.source (ms i) (ss i) (ms (i+1)))
+      c.code (ms i) (ss i) (ms (i+1)))
     (kept : ∀ i ≤ j, later (path i) = history (ms i))
-    (added : later (path (j+1)) = (history (ms j)).step c.code.base.params c.code.base.source
+    (added : later (path (j+1)) = (history (ms j)).step c.code
       (ms j) (choices j) (path (j+1)))
     (records : Nat → Ledger) (zero : records 0 = {})
-    (step : ∀ i < j+1, records (i+1) = (records i).step c.code.base.params c.code.base.source
+    (step : ∀ i < j+1, records (i+1) = (records i).step c.code
       (path i) (choices i) (path (i+1))) :
     ∀ i ≤ j+1, later (path i) = records i :=
   SoloOffset.Visit.records_agree (c := c) old selected initial prior kept added records zero step
@@ -393,10 +394,10 @@ example {w : RefFlow} {n : FlowNode} {now : String → LastBound} {r x : String}
 example {c : Started SiteCode} {env : Env} {y : StrandId} {fn : String} {os : List SiteOffset}
     {start last : Machine SourcePt} {initial final : Ledger} {seen : List (Option Nat)}
     {r : String} {e : LastBound} {i z : Nat}
-    (valid : Launch.Valid start) (path : OffsetsSeen c env y fn os start initial last seen final)
+    (born : OffsetsSeen.Born start y) (path : OffsetsSeen c env y fn os start initial last seen final)
     (lookup : final.refs (y, 0) r = some e) (value : e.values[i]?.join = some z) :
-    OffsetsSeen.ReferenceTrace c env y fn os start initial i z last final r e :=
-  path.reference_trace valid lookup value
+    OffsetsSeen.ReferenceTrace c env y fn os start initial i z last final (y, 0) r e :=
+  path.reference_trace born (List.prefix_refl _) lookup value
 
 end SoloReadSources
 
@@ -409,7 +410,7 @@ example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     {n j : Nat} {st f es cs next y k} (L : MemberLaunch c env ms n j st f es cs next y k)
     (h : Ledger) {w : RefFlow} (flow : flowOf c.code.base.params c.code.base.source f.point = some w)
     {r : String} {p : Place} (saved : (r, p) ∈ h.opened f.act) :
-    (r, p) ∈ (h.step c.code.base.params c.code.base.source (ms j) (.strand st.id)
+    (r, p) ∈ (h.step c.code (ms j) (.strand st.id)
       (ms (j+1))).opened (y, 0) := by
   rw [← L.handoff_eq h, L.inheritsOpened h flow]
   exact saved

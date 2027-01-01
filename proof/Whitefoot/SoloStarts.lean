@@ -381,7 +381,7 @@ theorem compared_from_installation {R : Reader} {src : SourceProgram}
   · rw [DescribeProof.InPlaceCalls.accesses_none given]
     rfl
   · unfold comparedApart at checked ⊢
-    rw [DescribeProof.Returns.declared_comparison reads hg entry clauses given callee entered,
+    rw [DescribeProof.Returns.source_comparison reads hg entry clauses given callee entered,
       DescribeProof.Returns.comparison_same sig held constants]
     exact checked
 

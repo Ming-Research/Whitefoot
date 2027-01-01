@@ -177,7 +177,7 @@ theorem read_apart {σ : StateSetting} {sig : EntrySig σ} {tyOf : T → σ.Ty}
     (typed rt val) lawful formed regions positions captures operands
   unfold comparedApart
   rcases how with rfl | ⟨agree, cuts, inside⟩
-  · exact direct_apart (σ := σ) (sig := sig) (params := params) judged paths parts
+  · exact direct_apart (σ := σ) (sig := sig) (params := params) judged.toComparedPathsApart paths parts
   obtain ⟨ps, eq, origins⟩ := parts
   rw [eq]
   show ComparedPart.separated (ps ++ []) = true

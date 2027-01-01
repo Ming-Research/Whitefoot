@@ -71,35 +71,46 @@ structure VisitReads (row : List RowEntry) (alive : String → Prop) (derive : S
   tracked : ClauseSelections (headerValues _ derive enter info) (HeaderInvariants.clauseNames info)
     (info.stated.flatMap Stated.readUses) (TracksSelection row alive (headerValues _ derive enter info))
 
-/-- A run over the code of a member, in the states of its own table. -/
-inductive SiteRun (c : SrcCode (siteStateSetting src)) (derive : SiteState src → Obligation → Bool)
-    (row : List RowEntry) (alive : String → Prop) (id : ActId) :
+/-- Where a member begins: the point it enters, the state there, its first
+arrival and a valuation that covers it. -/
+structure Entered (src : Source) where
+  point : SPt
+  state : SiteState src
+  at_ : ArrivalAt (siteStateSetting src)
+  prior : SValuation → Prop
+  value : SValuation
+
+/-- A run over the code of a member, in the states of its own table. With no
+`base` it begins at the function's entry, and else where the member does. -/
+inductive RunFrom (c : SrcCode (siteStateSetting src)) (derive : SiteState src → Obligation → Bool)
+    (row : List RowEntry) (alive : String → Prop) (id : ActId) (base : Option (Entered src)) :
     SPt → ArrivalAt (siteStateSetting src) → (SValuation → Prop) → List (OpenLoop src) → Prop
   | entry (q sig a) : q ∈ c.order → SymCode.into c q = .entry sig → EntryArrival _ sig a →
-      SiteRun c derive row alive id q a (fun _ => True) []
+      (whole : base = none := by rfl) → RunFrom c derive row alive id base q a (fun _ => True) []
+  | member (m) : base = some m → RunFrom c derive row alive id base m.point m.at_ m.prior []
   | step (p q acts st a b prior out loops) : q ∈ c.order → SymCode.into c q = .step p acts →
-      siteAt c derive p = some st → SiteRun c derive row alive id p a prior loops →
-      SiteEdge row id st acts a b prior out → SiteRun c derive row alive id q b out loops
+      siteAt c derive p = some st → RunFrom c derive row alive id base p a prior loops →
+      SiteEdge row id st acts a b prior out → RunFrom c derive row alive id base q b out loops
   | join (q j fork fs inputs sts i p acts st a b prior out loops) : q ∈ c.order →
       SymCode.into c q = .join j fork inputs → siteAt c derive fork = some fs →
       edgeStates c derive inputs = some sts → joinFormed j fs sts = true →
       (∀ s ∈ sts, s.WellFormed = true) → (∀ s ∈ sts, s.knownRooted = true) →
       inputs[i]? = some (p, acts) → siteAt c derive p = some st → (siteActs st acts).namesJoin j = false →
-      SiteRun c derive row alive id p a prior loops → SiteEdge row id st acts a b prior out →
-      SiteRun c derive row alive id q (joinArrival b j i)
+      RunFrom c derive row alive id base p a prior loops → SiteEdge row id st acts a b prior out →
+      RunFrom c derive row alive id base q (joinArrival b j i)
         (fun w => ∃ v, out v ∧ CoversUnder _ (siteActs st acts) b v ∧ w = v.atJoin (siteActs st acts) b j i) loops
   | invariant (p q acts inv site st a b prior out loops) : q ∈ c.order →
       SymCode.into c q = .invariant p acts inv site → siteAt c derive p = some st →
-      SiteRun c derive row alive id p a prior loops → SiteEdge row id st acts a b prior out →
+      RunFrom c derive row alive id base p a prior loops → SiteEdge row id st acts a b prior out →
       (siteActs st acts).bindingsApart (Stated.rel inv.rel).names = true →
       ReadsAvailable _ (siteActs st acts) b [.rel inv.rel] out →
       ReadsHeld _ (siteActs st acts) b ((siteActs st acts).readsFor [.rel inv.rel]) →
       ClauseSelections (siteActs st acts) (Stated.rel inv.rel).names (Stated.rel inv.rel).readUses
         (TracksSelection row alive (siteActs st acts)) →
-      SiteRun c derive row alive id q b (FromInput (siteActs st acts) b out) loops
+      RunFrom c derive row alive id base q b (FromInput (siteActs st acts) b out) loops
   | returned (p q before info after st a a1 a2 b prior args out params result loops) : q ∈ c.order →
       SymCode.into c q = .continuation p before info after → siteAt c derive p = some st →
-      SiteRun c derive row alive id p a prior loops → SiteEdge row id st before a a1 prior args →
+      RunFrom c derive row alive id base p a prior loops → SiteEdge row id st before a a1 prior args →
       info.formedIn (siteActs st before) = true →
       (∀ v, args v → CoversUnder _ (siteActs st before) a1 v →
         CallReturned _ (siteActs st before) info v a1 a2 params result ∧
@@ -109,19 +120,19 @@ inductive SiteRun (c : SrcCode (siteStateSetting src)) (derive : SiteState src �
       InvariantsAtReturn _ info (returnFrame _ params result a1.store a2.store a2.history) →
       SiteEdge row id (callContinuation _ (siteActs st before) info) after a2 b
         (FromCall (siteActs st before) info a1 a2 result.held args) out →
-      SiteRun c derive row alive id q b out loops
+      RunFrom c derive row alive id base q b out loops
   | enter (p q acts info st a b prior out loops) : q ∈ c.order → SymCode.into c q = .header p acts info →
-      siteAt c derive p = some st → SiteRun c derive row alive id p a prior loops →
+      siteAt c derive p = some st → RunFrom c derive row alive id base p a prior loops →
       SiteEdge row id st acts a b prior out →
       HeaderFormed derive (siteActs st acts) info (nextStates c derive q) →
       BinderHolds _ info (siteActs st acts) b false →
       ReadsHeld _ (siteActs st acts) b ((siteActs st acts).valueReads info.endpoints) →
       VisitReads row alive derive (siteActs st acts) (siteActs st acts) (baseBatchState (siteActs st acts) info) info
         (nextStates c derive q) b out ((baseBatchState (siteActs st acts) info).readsFor info.stated) →
-      SiteRun c derive row alive id q b (FromHeader (siteActs st acts) (siteActs st acts) info b out)
+      RunFrom c derive row alive id base q b (FromHeader (siteActs st acts) (siteActs st acts) info b out)
         (⟨q, siteActs st acts, info, b, FromHeader (siteActs st acts) (siteActs st acts) info b out⟩ :: loops)
   | next (p acts st a b prior out loop loops) : (p, acts) ∈ SymCode.nextInputs c loop.point →
-      siteAt c derive p = some st → SiteRun c derive row alive id p a prior (loop :: loops) →
+      siteAt c derive p = some st → RunFrom c derive row alive id base p a prior (loop :: loops) →
       SiteEdge row id st acts a b prior out →
       UnwrittenKept _ loop.enter loop.info loop.at_ b → BinderHolds _ loop.info loop.enter b true →
       NextBinder loop.enter loop.info loop.at_ b → TookKept loop.enter loop.at_ b →
@@ -129,43 +140,71 @@ inductive SiteRun (c : SrcCode (siteStateSetting src)) (derive : SiteState src �
         (nextStates c derive loop.point) b out
         ((nextBatchState (siteActs st acts) loop.info).readsFor loop.info.stated ++
           (nextBatchState (siteActs st acts) loop.info).valueReads loop.info.endpoints) →
-      SiteRun c derive row alive id loop.point b (FromHeader loop.enter (siteActs st acts) loop.info b out)
+      RunFrom c derive row alive id base loop.point b (FromHeader loop.enter (siteActs st acts) loop.info b out)
         ({ loop with at_ := b, last := FromHeader loop.enter (siteActs st acts) loop.info b out } :: loops)
-  | leave (p a prior loop loops) : SiteRun c derive row alive id p a prior (loop :: loops) →
-      SiteRun c derive row alive id p a prior loops
-  | others (p a b prior loops) : SiteRun c derive row alive id p a prior loops → b.entry = a.entry →
+  | leave (p a prior loop loops) : RunFrom c derive row alive id base p a prior (loop :: loops) →
+      RunFrom c derive row alive id base p a prior loops
+  | others (p a b prior loops) : RunFrom c derive row alive id base p a prior loops → b.entry = a.entry →
       b.place = a.place → b.took = a.took →
       (∀ st, siteAt c derive p = some st → ∀ v, prior v → CoversUnder _ st a v → Untouched _ st v a b) →
-      SiteRun c derive row alive id p b prior loops
+      RunFrom c derive row alive id base p b prior loops
+
+/-- A run from the entry of the function. -/
+abbrev SiteRun (c : SrcCode (siteStateSetting src)) (derive : SiteState src → Obligation → Bool)
+    (row : List RowEntry) (alive : String → Prop) (id : ActId) :=
+  RunFrom c derive row alive id none
 
 /-! ## The loops a run is in -/
 
 variable {c : SrcCode (siteStateSetting src)} {derive : SiteState src → Obligation → Bool}
-  {row : List RowEntry} {alive : String → Prop} {id : ActId}
+  {row : List RowEntry} {alive : String → Prop} {id : ActId} {base : Option (Entered src)}
+
+/-- A state on a member's path has the nodes of the state it began in, with
+the values the member began with. -/
+def Begun (base : Option (Entered src)) (s : SiteState src) (v : SValuation) : Prop :=
+  ∀ m, base = some m → m.state.WellFormed = true ∧ (∀ n ∈ m.state.nodes, n ∈ s.nodes) ∧
+    KeepsInputs m.state m.value v
+
+theorem Begun.onward {s t : SiteState src} {v w : SValuation} (h : Begun base s v) (ws : s.WellFormed = true)
+    (sub : ∀ n ∈ s.nodes, n ∈ t.nodes) (keeps : KeepsInputs s v w) : Begun base t w := by
+  intro m eq
+  obtain ⟨wf, inside, kept⟩ := h m eq
+  exact ⟨wf, fun n hn => sub n (inside n hn),
+    Identities.keeps_trans kept (Identities.keeps_down wf ws inside keeps)⟩
 
 /-- The last visit of each loop the run is in, each seen from the state on
 entering the loop inside it. -/
 def Visited (c : SrcCode (siteStateSetting src)) (derive : SiteState src → Obligation → Bool)
-    (row : List RowEntry) (alive : String → Prop) : List (OpenLoop src) → SiteState src → SValuation → Prop
-  | [], _, _ => True
+    (row : List RowEntry) (alive : String → Prop) (base : Option (Entered src)) :
+    List (OpenLoop src) → SiteState src → SValuation → Prop
+  | [], s, v => Begun base s v
   | loop :: loops, s, v => ∃ u first initial,
       MeasuredHeader derive loop.enter loop.info (nextStates c derive loop.point) loop.at_ loop.last u ∧
       ReferentVersions.HeaderStart row alive loop.enter u first initial ∧ RowsTyped loop.enter u ∧
       WF loop.enter ∧ HeaderFormed derive loop.enter loop.info (nextStates c derive loop.point) ∧
       siteAt c derive loop.point = some (header _ derive loop.enter loop.info).readMeasures ∧
       (∀ n ∈ loop.enter.nodes, n ∈ s.nodes) ∧ KeepsInputs loop.enter u v ∧
-      Visited c derive row alive loops loop.enter u
+      Visited c derive row alive base loops loop.enter u
 
 /-- A transfer that keeps the values of its input keeps the visits. -/
 theorem Visited.onward {loops : List (OpenLoop src)} {s t : SiteState src} {v w : SValuation}
-    (h : Visited c derive row alive loops s v) (ws : s.WellFormed = true) (sub : ∀ n ∈ s.nodes, n ∈ t.nodes)
-    (keeps : KeepsInputs s v w) : Visited c derive row alive loops t w := by
+    (h : Visited c derive row alive base loops s v) (ws : s.WellFormed = true) (sub : ∀ n ∈ s.nodes, n ∈ t.nodes)
+    (keeps : KeepsInputs s v w) : Visited c derive row alive base loops t w := by
   cases loops with
-  | nil => trivial
+  | nil => exact (show Begun base s v from h).onward ws sub keeps
   | cons loop loops =>
     obtain ⟨u, first, initial, seen, start, typed, wf, formed, look, inside, kept, rest⟩ := h
     exact ⟨u, first, initial, seen, start, typed, wf, formed, look, fun n hn => sub n (inside n hn),
       Identities.keeps_trans kept (Identities.keeps_down wf.wellFormed ws inside keeps), rest⟩
+
+/-- In a loop too, the state has what the member began with. -/
+theorem Visited.begun {loops : List (OpenLoop src)} {s : SiteState src} {v : SValuation}
+    (h : Visited c derive row alive base loops s v) : Begun base s v := by
+  induction loops generalizing s v with
+  | nil => exact h
+  | cons loop loops ih =>
+    obtain ⟨_, _, _, _, _, _, wf, _, _, inside, kept, rest⟩ := h
+    exact (ih rest).onward wf.wellFormed inside kept
 
 /-! ## The state a transfer gives -/
 
@@ -208,9 +247,9 @@ private theorem visit (rules : SiteRules src) (sound : DerivesSound (siteStateSe
     (hist : LoopInput enter info (nextStates c derive q) input b v)
     (start : ReferentVersions.HeaderStart row alive enter v first initial)
     (look : siteAt c derive q = some (header _ derive enter info).readMeasures)
-    {loops : List (OpenLoop src)} (rest : Visited c derive row alive loops enter v) :
+    {loops : List (OpenLoop src)} (rest : Visited c derive row alive base loops enter v) :
     ∃ z, SitePoint row alive (header _ derive enter info).readMeasures b (FromHeader enter input info b out) z ∧
-      Visited c derive row alive (⟨q, enter, info, b, FromHeader enter input info b out⟩ :: loops)
+      Visited c derive row alive base (⟨q, enter, info, b, FromHeader enter input info b out⟩ :: loops)
         (header _ derive enter info).readMeasures z := by
   obtain ⟨z, seen, saved, keeps, values⟩ := hist.withValues rules.laws sound wf formed.every formed.formed
     formed.apart formed.accepted here.measured.input asked.available formed.kept start here.values
@@ -226,18 +265,27 @@ private theorem visit (rules : SiteRules src) (sound : DerivesSound (siteStateSe
     rest.onward wf.wellFormed (fun _ hn => hn) keeps⟩
 
 /-- Every arrival of a run is covered by the state the table has at its
-point, under a valuation carried from the entry. Its premises are those of
-the run's own edges, the laws of the setting, and that the derivation the
-code uses is sound. -/
+point, under a valuation carried from where the run began. Its premises are
+those of the run's own edges, the laws of the setting, that the derivation the
+code uses is sound and, of a run that begins at a member, that the state there
+covers the member's first arrival. -/
 theorem run_covered (rules : SiteRules src) (ordered : SymCode.Ordered c)
     (sound : DerivesSound (siteStateSetting src) derive) {p : SPt} {a : ArrivalAt (siteStateSetting src)}
     {prior : SValuation → Prop} {loops : List (OpenLoop src)}
-    (run : SiteRun c derive row alive id p a prior loops) :
-    ∃ s v, siteAt c derive p = some s ∧ SitePoint row alive s a prior v ∧ Visited c derive row alive loops s v := by
+    (run : RunFrom c derive row alive id base p a prior loops)
+    (begun : ∀ m, base = some m → siteAt c derive m.point = some m.state ∧
+      SitePoint row alive m.state m.at_ m.prior m.value) :
+    ∃ s v, siteAt c derive p = some s ∧ SitePoint row alive s a prior v ∧
+      Visited c derive row alive base loops s v := by
   induction run with
-  | entry q sig a listed edge arr =>
+  | entry q sig a listed edge arr whole =>
     obtain ⟨v, point⟩ := SitePoint.entry (row := row) (alive := alive) rules arr
-    exact ⟨_, v, made_at ordered listed edge rfl, point, trivial⟩
+    exact ⟨_, v, made_at ordered listed edge rfl, point, fun m eq => by rw [whole] at eq; cases eq⟩
+  | member m eq =>
+    obtain ⟨look, point⟩ := begun m eq
+    refine ⟨m.state, m.value, look, point, fun k same => ?_⟩
+    obtain rfl := Option.some.inj (eq.symm.trans same)
+    exact ⟨point.measured.wf.wellFormed, fun _ hn => hn, fun _ _ => rfl⟩
   | step p q acts st a b prior out loops listed edge look _ taken ih =>
     obtain ⟨s, v, here, point, open_⟩ := ih
     obtain rfl := Option.some.inj (look.symm.trans here)

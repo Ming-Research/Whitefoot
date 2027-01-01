@@ -3,7 +3,6 @@ module
 public import Whitefoot.StateListed
 public import Whitefoot.TypeSteps
 public import Whitefoot.Interpreter
-public import Whitefoot.Realizes
 public import Whitefoot.Interface.Relations
 
 /-!
@@ -2310,6 +2309,21 @@ def ReadTyped (σ : StateSetting) (f : RelFrame σ.toRelSetting) (t : Term) (w :
   ∃ ty, σ.typed w ty = true ∧
     (typeOf σ.toRelSetting f.tyOf t = some ty ∨ ∃ b s z, t = .lit b s z ∧ w = .int b s z)
 
+/-- Every type reached without subscripts is covered by the comparison. -/
+def EqualityDomain (σ : StateSetting) (ty : σ.Ty) : Prop :=
+  ∀ (q : SPath) (u : σ.Ty), q.subscripts = [] → pathTy σ ty q = some u → σ.equalityNode u = true
+
+/-- Agreement is required at each active payload and field, starting at the root. -/
+def EqualityReads (σ : StateSetting) (ty : σ.Ty) (a b : Owned) : Prop :=
+  ∀ (q : SPath) (p : Path) (u : σ.Ty) (x y : Owned), q.subscripts = [] →
+    walkPath σ (fun _ => none) a ty q = some (p, u) → a.at? p = some x → b.at? p = some y →
+    ((σ.variants u).isSome = true → x.tag? = y.tag?) ∧
+    ((σ.range u).isSome = true → (Val.ofOwned x).asInt = (Val.ofOwned y).asInt)
+
+def EqualValues (σ : StateSetting) : Prop :=
+  ∀ (ty : σ.Ty) (a b : Owned), σ.typed a ty = true → σ.typed b ty = true →
+    EqualityDomain σ ty → EqualityReads σ ty a b → eqValue a b = true
+
 /-- What part L8 takes from the parts that define its setting, each owed by
 the part named: the theory step is sound, `theorySup` its least bound, and a
 recorded supremum holds where the relations it was computed from hold, each
@@ -2614,17 +2628,9 @@ structure StateLaws (σ : StateSetting) : Prop where
   measure's type [MSR-1, TYPE-12] (L3). -/
   measure_present : ∀ (ty : σ.Ty) (m : String) (a : Owned), σ.typed a ty = true → σ.hasMeasure ty m = true →
     ∃ z, σ.measure ty m a = some z ∧ inTypeRange σ (.owned (.int 64 false z)) (σ.int 64 false) = true
-  /-- Two values of an equality type are equal [OP-16] where, along the steps
-  into fields and payload fields, they hold the same variants and the same
-  integers, and those steps reach all they hold, no part having elements (L3).
-  An equality type has no float among its parts, and a float is not told from
-  another by what the steps compare. -/
-  equal_values : ∀ (ty : σ.Ty) (a b : Owned), σ.isEquality ty = true → σ.typed a ty = true → σ.typed b ty = true →
-    (∀ (q : SPath) (u : σ.Ty), q.subscripts = [] → pathTy σ ty q = some u → σ.element u = none) →
-    (∀ (q : SPath) (p : Path) (u : σ.Ty) (x y : Owned), q.subscripts = [] →
-      walkPath σ (fun _ => none) a ty q = some (p, u) → a.at? p = some x → b.at? p = some y →
-      x.tag? = y.tag? ∧ (Val.ofOwned x).asInt = (Val.ofOwned y).asInt) →
-    eqValue a b = true
+  /-- On a complete structural comparison, agreement at the integer and
+  variant nodes reached in the values gives value equality [OP-16]. -/
+  equal_values : EqualValues σ
   same_ty : ∀ a b : σ.Ty, σ.sameTy a b = true → a = b
   same_ty_refl : ∀ a : σ.Ty, σ.sameTy a a = true
   const_names : ∀ x, (σ.constant x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']
@@ -2830,6 +2836,16 @@ def SymCode.temporariesKept {C P : Type} {σ : StateSetting} [BEq P] [SymCode C 
       next.temporariesKept [next.canon info.result] after
     | _ => true
 
+/-- At a join, the edges into it give one name of a fact one body and route
+(`joinFactsAgree`). -/
+def SymCode.factsAgree {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] (c : C)
+    (lookup : P → Option (State σ)) (p : P) : Bool :=
+  match (SymCode.into c p : Into σ P) with
+  | .join _ _ ins =>
+    let states : Option (List (State σ)) := ins.mapM fun (q, acts) => (lookup q).map (·.applyAll acts)
+    (states.map joinFactsAgree).getD true
+  | _ => true
+
 /-- A back edge contributes its own acts before the input to a header.
 It is checked with the completed table, outside the forward order. The state at the point
 has the parameters its referents' captures are read of (`State.formalsRooted`), so what it
@@ -2838,7 +2854,7 @@ def SymCode.formedAt {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] (
     (derives : State σ → Obligation → Bool) (lookup : P → Option (State σ)) (p : P) : Bool :=
   let edges := SymCode.nextInputs c p
   ((edges.all fun (q, acts) => (lookup q).all (·.actsFormed acts)) &&
-      (SymCode.temporariesKept c lookup p && (lookup p).all (·.formalsRooted))) &&
+      (SymCode.temporariesKept c lookup p && ((lookup p).all (·.formalsRooted) && SymCode.factsAgree c lookup p))) &&
     Into.formedIn derives lookup (edges.filterMap fun (q, acts) => (lookup q).map (·.applyAll acts))
       (SymCode.into c p)
 

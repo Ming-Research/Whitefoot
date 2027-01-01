@@ -61,11 +61,11 @@ use crate::{
     IrOperation, IrOverlap, IrProgram, IrShared, IrTargetDomainObligation, IrTerminator, IrType,
     IrValueId, IrWindowShape,
 };
+#[cfg(test)]
+pub(super) use cleanup::type_collections;
 use cleanup::{
     CleanupOperand, CleanupPlan, emit_cleanup, emit_resource_drop_helpers, type_requires_cleanup,
 };
-#[cfg(test)]
-pub(super) use cleanup::type_collections;
 pub use floor::FLOOR_STACK_BYTES;
 pub(crate) use floor::floor_runtime_fallback;
 pub use floor::{FLOOR_RUNTIME_SOURCE, FLOOR_WINDOWS_RUNTIME_SOURCE};
@@ -1257,11 +1257,9 @@ impl FunctionFramePlan {
                     .get(successor.index())
                     .ok_or(BackendFailure::InvalidIr)?
                     .parameters();
-                for position in
-                    union_enums::edge_snapshot_positions(
-                        target, program, storage, parameters, arguments,
-                    )?
-                {
+                for position in union_enums::edge_snapshot_positions(
+                    target, program, storage, parameters, arguments,
+                )? {
                     let (parameter, ty) = parameters[position];
                     let key = FunctionSlot::EdgeSnapshot(parameter);
                     if !ordered.contains(&key) {
@@ -1962,9 +1960,10 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
     /// Whether an entry of the declared effects names the `index`th
     /// parameter, a reference.
     fn names_parameter(&self, index: usize) -> bool {
-        self.function.parameters().get(index).is_some_and(|(value, _)| {
-            !self.function.unnamed_reference_parameters.contains(value)
-        })
+        self.function
+            .parameters()
+            .get(index)
+            .is_some_and(|(value, _)| !self.function.unnamed_reference_parameters.contains(value))
     }
 
     fn is_overlap_join_site(&self, value: IrValueId) -> bool {
@@ -2165,10 +2164,11 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 self.entry_prelude =
                     self.frame
                         .render(self.target, self.program, &mut self.output.references)?;
-                self.entry_prelude.push_str(&contexts::context_group_prelude(
-                    self.function,
-                    &self.frame.bound_starts,
-                ));
+                self.entry_prelude
+                    .push_str(&contexts::context_group_prelude(
+                        self.function,
+                        &self.frame.bound_starts,
+                    ));
                 self.entry_prelude
                     .push_str(&shared::record_prelude(self.function));
             }
@@ -3006,17 +3006,15 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 record,
                 index,
                 object,
-                hold,
-                wrote,
-            } => self.emit_atomic_group_target(result, *record, *index, *object, *hold, *wrote),
+            } => self.emit_atomic_group_target(result, *record, *index, *object),
             IrOperation::AtomicGroupTake { record } => {
                 self.emit_atomic_group_take(result, *record, "wf__atomic_group_take")
             }
             IrOperation::AtomicGroupAcquire { record } => {
                 self.emit_atomic_group_take(result, *record, "wf__atomic_group_acquire")
             }
-            IrOperation::AtomicGroupRelease { record, nominal } => {
-                self.emit_atomic_group_release(result, *record, *nominal)
+            IrOperation::AtomicGroupRelease { record } => {
+                self.emit_atomic_group_release(result, *record)
             }
             IrOperation::TableHoldRead { record } => {
                 self.emit_table_hold_call(result, *record, "wf__table_hold_read")
@@ -3125,9 +3123,11 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             IrOperation::TableHoldTake { record, first } => {
                 self.emit_table_hold_take(result, *record, *first)
             }
-            IrOperation::TableHoldRelease { nominal, record, wrote } => {
-                self.emit_table_hold_release(result, *nominal, *record, *wrote)
-            }
+            IrOperation::TableHoldRelease {
+                nominal,
+                record,
+                wrote,
+            } => self.emit_table_hold_release(result, *nominal, *record, *wrote),
             IrOperation::KeySetNew { capacity } => self.emit_key_set_new(result, ty, *capacity),
             IrOperation::KeySetInsert { set, key } => self.emit_key_set_insert(result, *set, *key),
             IrOperation::KeySetBytes { set } => self.emit_key_set_bytes(result, *set),

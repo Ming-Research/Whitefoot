@@ -190,6 +190,70 @@ fn pick(code: u8) -> result: u8 pure {
 }
 ```
 
+## 语句的 `if` 不重复已经知晓结果的判断
+
+基本事实决定条件时，被拒。此例可直接写成立的分支。
+
+能过：
+
+```whitefoot
+fn classify(x: u64) -> result: u64 pure contract {
+  requires x < 8_u64;
+} {
+  if x < 3_u64 {
+    return 1_u64;
+  }
+  return 2_u64;
+}
+```
+
+被拒：入口已知 `x < 8_u64`，把条件换成 `x < 9_u64` 后一定走第一边。
+
+```whitefoot reject OP-5
+fn classify(x: u64) -> result: u64 pure contract {
+  requires x < 8_u64;
+} {
+  if x < 9_u64 {
+    return 1_u64;
+  }
+  return 2_u64;
+}
+```
+
+## 取值的 `if` 也要求结果未定
+
+此例的条件若已知，可直接用对应分支的值。
+
+能过：
+
+```whitefoot
+fn classify(x: u64) -> result: u64 pure contract {
+  requires x < 8_u64;
+} {
+  let got = if x < 3_u64 {
+    give 1_u64;
+  } else {
+    give 2_u64;
+  }
+  return got;
+}
+```
+
+被拒：入口已知 `x < 8_u64`，这个条件总是成立。
+
+```whitefoot reject OP-5
+fn classify(x: u64) -> result: u64 pure contract {
+  requires x < 8_u64;
+} {
+  let got = if x < 9_u64 {
+    give 1_u64;
+  } else {
+    give 2_u64;
+  }
+  return got;
+}
+```
+
 ## `for` 走半开区间，它的计数名只能由编译器改
 
 `for (i in 低..高)` 的两端是任意的 `u64` 值，元素和字段也行，各算一次，访问 `低` 到 `高 - 1`；`低` 不小于 `高` 就一圈也不跑。`i` 是 `u64`，循环体里不能 `set` 它。
@@ -450,6 +514,40 @@ fn double(x: u8) -> result: Result<u8, DivError> pure {
   let sum = x +checked x;
   let value = propagate sum;
   return Ok<u8, DivError>(value: value);
+}
+```
+
+## 整数分支的标签与被匹配的值同型
+
+整数标签不从被匹配的类型自动转换。
+
+能过：
+
+```whitefoot
+fn selected(value: u64) -> result: unit pure {
+  match value {
+    1_u64 => {
+      return unit;
+    }
+    else => {
+      return unit;
+    }
+  }
+}
+```
+
+被拒：匹配的是 `u64`，标签却是 `u8`。
+
+```whitefoot reject GRAM-12
+fn selected(value: u64) -> result: unit pure {
+  match value {
+    1_u8 => {
+      return unit;
+    }
+    else => {
+      return unit;
+    }
+  }
 }
 ```
 

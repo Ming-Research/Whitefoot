@@ -1,7 +1,8 @@
 module
 
 public import Whitefoot.SoloReadSources
-public import Whitefoot.ConcurrencyProof.ReplaySteps
+public import Whitefoot.ConcurrencyProof.ReplayControl
+public import Whitefoot.ConcurrencyProof.MemberPending
 public import Whitefoot.SafetyMachine
 
 /-! # Header records along a member's own steps [PAR-1, PAR-2] -/
@@ -11,121 +12,79 @@ public import Whitefoot.SafetyMachine
 
 namespace Kernel.OffsetsSeen
 
-variable {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
-    {y : StrandId} {f : Frame SourcePt}
-
-/-- The executing frame's origin extends the strand id. The new members
-of an ordered launch extend that origin by one more component. -/
-theorem not_reinstalled (valid : Launch.Valid m)
-    (step : stepBy c env.solo m y = some n) (frame : rowFrame? m (.strand y) = some f) :
-    firstAmong (n.members.drop m.members.length) (y, 0) = false := by
-  obtain ⟨_, _, raw⟩ := stepBy_next step
-  obtain ⟨live, ⟨st, lookup, active⟩, room⟩ := stepStrand_next_shape raw
-  have id : st.id = y := by
-    simpa using List.find?_some (show m.strands.find? (·.id == y) = some st from lookup)
-  subst y
-  cases empty : st.pending with
-  | cons => simp [rowFrame?, lookup, empty] at frame
-  | nil =>
-    have mode : st.mode = .run := by
-      cases eq : st.mode <;> first | rfl | simp [rowFrame?, lookup, empty, eq] at frame
-    have top : st.frames.head? = some f := by
-      simpa [rowFrame?, lookup, empty, mode] using frame
-    obtain ⟨fs, frames⟩ := List.head?_eq_some_iff.mp top
-    obtain ⟨store, evs, ctl, out, eff, row, control, done⟩ :=
-      ReplaySteps.rowNext step lookup empty mode frames
-    by_cases site : ∃ es cs next, ctl = .overlap es cs next
-    · obtain ⟨es, cs, next, rfl⟩ := site
-      have run : Launch.Running c env.solo m st f fs store evs (.overlap es cs next) :=
-        ⟨live, lookup, active, room, empty, mode, frames, row⟩
-      obtain ⟨_, batch, _, members, _⟩ := (Launch.orderedExact run rfl step).batch
-      have base : (Launch.prepare m st.id f.origin store evs).members = m.members :=
-        FrameSample.afterRow_members _ _ _ _
-      have below := ((valid.strands st (List.mem_of_find?_eq_some lookup)).2 f
-        (by rw [frames]; exact List.mem_cons_self)).2
-      rw [members, batch.members, base, List.drop_left]
-      apply Bool.eq_false_iff.mpr
-      intro added
-      obtain ⟨pair, mem, matchesId⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp added).2
-      obtain ⟨i, pos⟩ := List.mem_iff_getElem?.mp mem
-      have bound := (List.getElem?_eq_some_iff.mp pos).1
-      rw [Launch.recordSize] at bound
-      rw [Launch.recordAt _ _ _ _ _ _ _ bound] at pos
-      cases Option.some.inj pos
-      have size := congrArg List.length (eq_of_beq matchesId)
-      simp only [List.length_append, List.length_cons, List.length_nil] at size
-      have le := below.length_le
-      omega
-    · have same : out.members = m.members :=
-        (congrArg (·.2.1) (EndOf.applyControl_sites control site)).trans
-          (FrameSample.afterRow_members _ _ _ _)
-      rw [done]
-      change firstAmong (out.members.drop m.members.length) _ = false
-      rw [same, List.drop_length]
-      rfl
-
-end Kernel.OffsetsSeen
-
-namespace Kernel.OffsetsSeen
-
 variable {c : Started SiteCode} {env : Env} {y : StrandId} {fn : String} {os : List SiteOffset}
     {start last : Machine SourcePt} {initial final : Ledger} {seen : List (Option Nat)}
     {key : String} {e : LastBound} {i z : Nat}
 
-private theorem valid_at (path : OffsetsSeen c env y fn os start initial last seen final)
-    (valid : Launch.Valid start) : Launch.Valid last := by
-  induction path with
-  | start => exact valid
-  | step _ step ih => exact (Launch.progress ih step).valid
+/-- The strand is a member's, each of its frames an activation of an origin at
+or below the member's. A nested site its run takes in order adds such frames. -/
+def Born (m : Machine SourcePt) (y : StrandId) : Prop :=
+  ∃ t, m.strand? y = some t ∧ ReplayControl.ChildRecord y t
 
-/-- A completed step can keep this member's header or record the
-current arrival. A new ordered child only inherits its own entries. -/
-private theorem previous {u v : Machine SourcePt} {l : Ledger}
-    (valid : Launch.Valid u) (step : stepBy c env.solo u y = some v)
-    (lookup : (l.step c.code.base.params c.code.base.source u (.strand y) v).headers
-      (y, 0) key = some e) :
-    l.headers (y, 0) key = some e ∨
-    ∃ f, rowFrame? u (.strand y) = some f ∧
-      (l.atLaunch c.code.base.params c.code.base.source f).headers (y, 0) key = some e := by
-  unfold Ledger.step Ledger.stepIn at lookup
-  cases frame : rowFrame? u (.strand y) with
-  | none =>
-    rw [frame] at lookup
-    exact .inl lookup
-  | some f =>
-    have absent := not_reinstalled valid step frame
-    refine .inr ⟨f, rfl, ?_⟩
-    rw [frame] at lookup
-    cases flow : flowOf c.code.base.params c.code.base.source f.point <;>
-      by_cases live : (y, 0) ∈ u.store.acts <;>
-      simp [Ledger.atLaunch, Ledger.stepFrame, flow, absent, live] at lookup ⊢ <;>
-      exact lookup
+theorem born_at (path : OffsetsSeen c env y fn os start initial last seen final) (born : Born start y) :
+    Born last y := by
+  induction path with
+  | start => exact born
+  | step _ step ih =>
+    obtain ⟨_, look, ok⟩ := ih
+    exact ReplayControl.childStep look ok step
+
+theorem Born.under {m : Machine SourcePt} {f : Frame SourcePt} (born : Born m y)
+    (frame : rowFrame? m (.strand y) = some f) : y <+: f.act.1 := by
+  obtain ⟨t, look, ok⟩ := born
+  simp only [rowFrame?, look, Option.bind_some] at frame
+  split at frame
+  · obtain ⟨_, frames⟩ := List.head?_eq_some_iff.mp frame
+    obtain ⟨below, same⟩ := ok.origins f (by rw [frames]; exact List.mem_cons_self)
+    rw [same]
+    exact below
+  · cases frame
+
+/-- The activation a step's record comes from stays at or below the member:
+it is the one the record is of, or the one whose row the step executes. -/
+theorem Born.source {m : Machine SourcePt} {a b : ActId} (born : Born m y) (under : y <+: a.1)
+    (from_ : b = a ∨ ∃ f, rowFrame? m (.strand y) = some f ∧ b = f.act) : y <+: b.1 := by
+  rcases from_ with rfl | ⟨f, frame, rfl⟩
+  · exact under
+  · exact born.under frame
 
 /-- A saved integer has an actual incoming binding at a prefix or the
-same entry at birth. Keep the selected holder, position and flow together. -/
+same entry at birth. Keep the selected holder, position and flow together.
+A nested member of the run may have saved the entry and handed it back. -/
 theorem header_origin (path : OffsetsSeen c env y fn os start initial last seen final)
-    (valid : Launch.Valid start) (lookup : final.headers (y, 0) key = some e)
+    (born : Born start y) {a : ActId} (under : y <+: a.1) (lookup : final.headers a key = some e)
     (value : e.values[i]?.join = some z) :
-    initial.headers (y, 0) key = some e ∨
+    (∃ b : ActId, y <+: b.1 ∧ initial.headers b key = some e) ∨
     ∃ u prior l, OffsetsSeen c env y fn os start initial u prior l ∧
-      ∃ f w loop rs r, rowFrame? u (.strand y) = some f ∧ f.act = (y, 0) ∧
+      ∃ f w loop rs r, rowFrame? u (.strand y) = some f ∧ y <+: f.act.1 ∧
         flowOf c.code.base.params c.code.base.source f.point = some w ∧
         (w.reads.stepAt w.names (w.nodeAt f.point)).header = some (loop, rs) ∧
         rs.find? (fun x => targetName loop x == key) = some r ∧
         l.refs f.act r = some e ∧ e.target.loop ≠ some loop := by
-  induction path with
-  | start => exact .inl lookup
+  induction path generalizing a with
+  | start => exact .inl ⟨a, under, lookup⟩
   | @step u v prior l cut step ih =>
-    rcases previous (cut.valid_at valid) step lookup with old | ⟨f, frame, pending⟩
-    · exact ih old
-    rcases Ledger.pending_source pending value with old | ⟨w, loop, rs, r, flow, own, details⟩
-    · exact ih old
-    exact .inr ⟨u, prior, l, cut, f, w, loop, rs, r, frame, own.symm, flow, details⟩
+    have here := cut.born_at born
+    unfold Ledger.step at lookup
+    rcases Ledger.stepHeader lookup with ⟨b, source, old⟩ | ⟨f, w, frame, flow, arrived⟩
+    · exact ih (here.source under source) old
+    obtain ⟨loop, rs, r, header, found, binding, fresh⟩ := Ledger.arrival_source arrived value
+    exact .inr ⟨u, prior, l, cut, f, w, loop, rs, r, frame, here.under frame, flow, header, found, binding, fresh⟩
 
 end Kernel.OffsetsSeen
 
 namespace Kernel.SoloOffset.Visit
 open CallProof
+
+theorem born {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {f k p h}
+    (a : Visit c env m f k p h) (reach : Reaches c env (Machine.start c) m) :
+    OffsetsSeen.Born a.first a.strand := by
+  obtain ⟨launcher, _, _, step⟩ := a.begins.launch
+  obtain ⟨key, listed, fresh, taken, _⟩ := a.begins.member
+  have birth : MemberStart c env a.first a.strand key a.first :=
+    ⟨m, launcher.id, reach, step, .refl _, fresh, listed, taken⟩
+  obtain ⟨t, _, look, _⟩ := (MemberEntry.entry birth).ready
+  exact ⟨t, look, PendingStep.soloRecord birth (.refl _) look⟩
 
 /-- The pending row is part of the observation, but may not have
 executed. The inherited alternative uses the launcher's pending header
@@ -141,32 +100,24 @@ theorem header_source {c : Started SiteCode} {env : Env} {ms : Nat → Machine S
       ((h.atLaunch c.code.base.params c.code.base.source f).headers f.act
         (targetName loop holder) = some e ∨
       ∃ u prior l, OffsetsSeen c env a.strand p.fn p.offsets a.first
-        (h.handoff c.code.base.params c.code.base.source (ms j) f a.first) u prior l ∧
-        ∃ g w q rs r, rowFrame? u (.strand a.strand) = some g ∧ g.act = (a.strand, 0) ∧
+        (h.handoff c.code (ms j) f a.first) u prior l ∧
+        ∃ g w q rs r, rowFrame? u (.strand a.strand) = some g ∧ a.strand <+: g.act.1 ∧
           flowOf c.code.base.params c.code.base.source g.point = some w ∧
           (w.reads.stepAt w.names (w.nodeAt g.point)).header = some (q, rs) ∧
           rs.find? (fun x => targetName q x == targetName loop holder) = some r ∧
           l.refs g.act r = some e ∧ e.target.loop ≠ some q) := by
   obtain ⟨g, frame, e, found, target, value⟩ := a.local_header inside read
   refine ⟨e, target, value, ?_⟩
-  rcases Ledger.pending_source found value with old | ⟨w, q, rs, r, flow, own, details⟩
-  · have valid : Launch.Valid a.first := by
-      rw [first]
-      exact (Launch.progress (Launch.reachedValid L.begins.begins.running.1)
-        L.begins.begins.step).valid
-    rcases a.path.header_origin valid old value with inherited | localSource
+  have born := a.born L.begins.begins.running.1
+  rcases Ledger.pending_source found value with old | ⟨w, q, rs, r, flow, _, details⟩
+  · rcases a.path.header_origin born (List.prefix_refl _) old value with ⟨b, under, inherited⟩ | localSource
     · left
       rw [first] at inherited
-      cases flow : flowOf c.code.base.params c.code.base.source f.point with
-      | none =>
-        have fresh := L.child_record.1
-        simp [Ledger.handoff, Ledger.stepFrame, flow, fresh] at inherited
-      | some w =>
-        have kept := (L.inheritsLedger h flow).2
-        rw [kept] at inherited
-        simpa only [Ledger.atLaunch, flow] using inherited
+      obtain ⟨w, flow, kept⟩ := (L.inheritedOnly h under).2 inherited
+      simpa only [Ledger.atLaunch, flow] using kept
     · exact .inr localSource
-  · exact .inr ⟨a.last, a.seen, a.ledger, a.path, g, w, q, rs, r, frame, own.symm, flow, details⟩
+  · exact .inr ⟨a.last, a.seen, a.ledger, a.path, g, w, q, rs, r, frame,
+      (a.path.born_at born).under frame, flow, details⟩
 
 #print axioms header_source
 
@@ -275,123 +226,151 @@ variable {c : Started SiteCode} {env : Env} {y : StrandId} {fn : String} {os : L
     {start last : Machine SourcePt} {initial final : Ledger} {seen : List (Option Nat)}
     {r : String} {e : LastBound} {i z : Nat}
 
-def NoBinding (c : Started SiteCode) (u : Machine SourcePt) (y : StrandId) : Prop :=
-  ∀ f, rowFrame? u (.strand y) = some f → f.act = (y, 0) →
-    flowOf c.code.base.params c.code.base.source f.point = none
-
-private theorem reference_step {u v : Machine SourcePt} {l : Ledger}
-    (valid : Launch.Valid u) (step : stepBy c env.solo u y = some v)
-    (lookup : (l.step c.code.base.params c.code.base.source u (.strand y) v).refs (y, 0) r = some e) :
-    (NoBinding c u y ∧ l.refs (y, 0) r = some e) ∨
-    ∃ f w, rowFrame? u (.strand y) = some f ∧ f.act = (y, 0) ∧
-      flowOf c.code.base.params c.code.base.source f.point = some w ∧
-      w.binds (w.nodeAt f.point) u.store f (l.now w.reads f.act) r = e := by
-  unfold Ledger.step Ledger.stepIn at lookup
-  cases frame : rowFrame? u (.strand y) with
-  | none =>
-    rw [frame] at lookup
-    exact .inl ⟨by simp [NoBinding, frame], lookup⟩
+/-- A binding after a step is one from before it, of the same activation or
+handed back by the one whose row the step executes, or it is what that row
+leaves or binds. -/
+private theorem step_reference {code : SiteCode} {flow : SourcePt → Option RefFlow} {m n : Machine SourcePt}
+    {s : StepSource} {L : Ledger} {a : ActId} (saved : (L.stepIn code flow m s n).refs a r = some e) :
+    (∃ b, (b = a ∨ ∃ f, rowFrame? m s = some f ∧ b = f.act) ∧ L.refs b r = some e) ∨
+    ∃ f w, rowFrame? m s = some f ∧ flow f.point = some w ∧
+      (w.leaves (w.nodeAt f.point) (L.now w.reads f.act) r = e ∨
+        w.binds (w.nodeAt f.point) m.store f (L.now w.reads f.act) r = e) := by
+  unfold Ledger.stepIn at saved
+  by_cases live : n.ended = none
+  case neg => rw [ite_eq_right live] at saved; exact .inl ⟨a, .inl rfl, saved⟩
+  rw [ite_eq_left live] at saved
+  cases row : rowFrame? m s with
+  | none => rw [row] at saved; exact .inl ⟨a, .inl rfl, saved⟩
   | some f =>
-    have absent := not_reinstalled valid step frame
-    rw [frame] at lookup
-    cases flow : flowOf c.code.base.params c.code.base.source f.point with
+    rw [row] at saved
+    cases atFrame : flow f.point with
     | none =>
-      refine .inl ⟨by simp [NoBinding, frame, flow], ?_⟩
-      by_cases live : (y, 0) ∈ u.store.acts <;>
-        simp [Ledger.stepFrame, flow, live] at lookup <;> exact lookup
+      simp only [atFrame] at saved
+      split at saved
+      · exact .inl ⟨a, .inl rfl, saved⟩
+      · cases saved
     | some w =>
-      by_cases live : (y, 0) ∈ u.store.acts
-      · by_cases own : (y, 0) = f.act
-        · refine .inr ⟨f, w, rfl, own.symm, flow, ?_⟩
-          simpa only [Ledger.stepFrame, flow, ite_eq_left live, ite_eq_left own, Option.some.injEq]
-            using lookup
-        · refine .inl ⟨?_, ?_⟩
-          · intro g atRow act
-            rw [frame] at atRow
-            cases Option.some.inj atRow
-            exact False.elim (own act.symm)
-          · simpa only [Ledger.stepFrame, flow, ite_eq_left live, ite_eq_right own] using lookup
-      · simp [Ledger.stepFrame, flow, live, absent] at lookup
+      simp only [atFrame] at saved
+      split at saved
+      · have result := Ledger.rowResult L code w f m.store
+        generalize L.row code w f m.store = K at saved result
+        cases result with
+        | same => exact .inl ⟨a, .inl rfl, saved⟩
+        | crossed =>
+          dsimp only [Ledger.leave] at saved
+          split at saved
+          · exact .inr ⟨f, w, rfl, atFrame, .inl (Option.some.inj saved)⟩
+          · exact .inl ⟨a, .inl rfl, saved⟩
+        | delivered v =>
+          dsimp only [Ledger.deliver] at saved
+          split at saved
+          · exact .inl ⟨f.act, .inr ⟨f, rfl, rfl⟩, saved⟩
+          · exact .inl ⟨a, .inl rfl, saved⟩
+        | bound =>
+          dsimp only [Ledger.ordinary] at saved
+          split at saved
+          · exact .inr ⟨f, w, rfl, atFrame, .inr (Option.some.inj saved)⟩
+          · exact .inl ⟨a, .inl rfl, saved⟩
+      · split at saved
+        · simp only [Ledger.leave, ite_true] at saved
+          exact .inr ⟨f, w, rfl, atFrame, .inl (Option.some.inj saved)⟩
+        · cases saved
 
-/-- Each link records the full incoming and outgoing bindings. A fresh
-suffix ends the backwards walk at the row that evaluated it. -/
+/-- Each link records the full incoming and outgoing bindings, with the
+activation each is of. A nested member the run takes in order starts with its
+launcher's bindings and may hand its own back. A fresh suffix ends the
+backwards walk at the row that evaluated it. -/
 inductive ReferenceTrace (c : Started SiteCode) (env : Env) (y : StrandId) (fn : String)
     (os : List SiteOffset) (start : Machine SourcePt) (initial : Ledger) (i z : Nat) :
-    Machine SourcePt → Ledger → String → LastBound → Prop where
-  | saved {r : String} {e : LastBound} : initial.refs (y, 0) r = some e → e.values[i]?.join = some z →
-      ReferenceTrace c env y fn os start initial i z start initial r e
-  | unchanged {u v l} {r : String} {e : LastBound} :
-      ReferenceTrace c env y fn os start initial i z u l r e →
-      NoBinding c u y →
+    Machine SourcePt → Ledger → ActId → String → LastBound → Prop where
+  | saved {a : ActId} {r : String} {e : LastBound} : y <+: a.1 → initial.refs a r = some e →
+      e.values[i]?.join = some z → ReferenceTrace c env y fn os start initial i z start initial a r e
+  | passed {u v l} {a b : ActId} {r : String} {e : LastBound} :
+      ReferenceTrace c env y fn os start initial i z u l b r e →
+      (b = a ∨ ∃ f, rowFrame? u (.strand y) = some f ∧ b = f.act) →
       stepBy c env.solo u y = some v →
-      (l.step c.code.base.params c.code.base.source u (.strand y) v).refs (y, 0) r = some e →
-      ReferenceTrace c env y fn os start initial i z v
-        (l.step c.code.base.params c.code.base.source u (.strand y) v) r e
-  | retained {x old u v prior l f w} {r : String} {e : LastBound} :
+      (l.step c.code u (.strand y) v).refs a r = some e →
+      ReferenceTrace c env y fn os start initial i z v (l.step c.code u (.strand y) v) a r e
+  | left {old u v l f w} {a : ActId} {r : String} {e : LastBound} :
+      stepBy c env.solo u y = some v →
+      rowFrame? u (.strand y) = some f →
+      flowOf c.code.base.params c.code.base.source f.point = some w →
+      w.leaves (w.nodeAt f.point) (l.now w.reads f.act) r = e →
+      (l.step c.code u (.strand y) v).refs a r = some e →
+      l.refs f.act r = some old →
+      ReferenceTrace c env y fn os start initial i z u l f.act r old →
+      ReferenceTrace c env y fn os start initial i z v (l.step c.code u (.strand y) v) a r e
+  | retained {x old u v prior l f w} {a : ActId} {r : String} {e : LastBound} :
       OffsetsSeen c env y fn os start initial u prior l →
       stepBy c env.solo u y = some v →
-      rowFrame? u (.strand y) = some f → f.act = (y, 0) →
+      rowFrame? u (.strand y) = some f →
       flowOf c.code.base.params c.code.base.source f.point = some w →
       w.binds (w.nodeAt f.point) u.store f (l.now w.reads f.act) r = e →
-      (l.step c.code.base.params c.code.base.source u (.strand y) v).refs (y, 0) r = some e →
+      (l.step c.code u (.strand y) v).refs a r = some e →
       w.Retains (w.nodeAt f.point) (l.now w.reads f.act) r i z x →
-      l.refs (y, 0) x = some old →
-      ReferenceTrace c env y fn os start initial i z u l x old →
-      ReferenceTrace c env y fn os start initial i z v
-        (l.step c.code.base.params c.code.base.source u (.strand y) v) r e
-  | formed {u v prior l f w} {r : String} {e : LastBound} :
+      l.refs f.act x = some old →
+      ReferenceTrace c env y fn os start initial i z u l f.act x old →
+      ReferenceTrace c env y fn os start initial i z v (l.step c.code u (.strand y) v) a r e
+  | formed {u v prior l f w} {a : ActId} {r : String} {e : LastBound} :
       OffsetsSeen c env y fn os start initial u prior l →
       stepBy c env.solo u y = some v →
-      rowFrame? u (.strand y) = some f → f.act = (y, 0) →
+      rowFrame? u (.strand y) = some f → y <+: f.act.1 →
       flowOf c.code.base.params c.code.base.source f.point = some w →
       w.binds (w.nodeAt f.point) u.store f (l.now w.reads f.act) r = e →
-      (l.step c.code.base.params c.code.base.source u (.strand y) v).refs (y, 0) r = some e →
+      (l.step c.code u (.strand y) v).refs a r = some e →
       w.EvaluatedOffset l f u.store r i z →
-      ReferenceTrace c env y fn os start initial i z v
-        (l.step c.code.base.params c.code.base.source u (.strand y) v) r e
+      ReferenceTrace c env y fn os start initial i z v (l.step c.code u (.strand y) v) a r e
 
 theorem reference_trace (path : OffsetsSeen c env y fn os start initial last seen final)
-    (valid : Launch.Valid start) (lookup : final.refs (y, 0) r = some e)
+    (born : Born start y) {a : ActId} (under : y <+: a.1) (lookup : final.refs a r = some e)
     (value : e.values[i]?.join = some z) :
-    ReferenceTrace c env y fn os start initial i z last final r e := by
-  induction path generalizing r e with
-  | start => exact .saved lookup value
+    ReferenceTrace c env y fn os start initial i z last final a r e := by
+  induction path generalizing a r e with
+  | start => exact .saved under lookup value
   | @step u v prior l cut step ih =>
-    rcases reference_step (cut.valid_at valid) step lookup with old | ⟨f, w, frame, own, flow, eq⟩
-    · exact .unchanged (ih old.2 value) old.1 step lookup
-    rw [← eq] at value
-    rcases w.binding_source value with ⟨x, kept, old, found, hit⟩ | made
-    · rw [own] at found
-      exact .retained cut step frame own flow eq lookup kept found (ih found hit)
-    · exact .formed cut step frame own flow eq lookup made
+    have here := cut.born_at born
+    have stepped := lookup
+    unfold Ledger.step at stepped
+    rcases step_reference stepped with ⟨b, source, old⟩ | ⟨f, w, frame, flow, eq | eq⟩
+    · exact .passed (ih (here.source under source) old value) source step lookup
+    · rw [← eq] at value
+      obtain ⟨old, found, hit⟩ := w.leaves_source value
+      exact .left step frame flow eq lookup found (ih (here.under frame) found hit)
+    · rw [← eq] at value
+      rcases w.binding_source value with ⟨x, kept, old, found, hit⟩ | made
+      · exact .retained cut step frame flow eq lookup kept found (ih (here.under frame) found hit)
+      · exact .formed cut step frame (here.under frame) flow eq lookup made
 
 #print axioms reference_trace
 
-theorem ReferenceTrace.origin
-    (trace : ReferenceTrace c env y fn os start initial i z last final r e) :
-    (∃ x old, initial.refs (y, 0) x = some old ∧ old.values[i]?.join = some z) ∨
+theorem ReferenceTrace.origin {a : ActId}
+    (trace : ReferenceTrace c env y fn os start initial i z last final a r e) :
+    (∃ (b : ActId) (x : String) (old : LastBound), y <+: b.1 ∧ initial.refs b x = some old ∧
+      old.values[i]?.join = some z) ∨
     ∃ u prior l, OffsetsSeen c env y fn os start initial u prior l ∧
-      ∃ f w x, rowFrame? u (.strand y) = some f ∧ f.act = (y, 0) ∧
+      ∃ f w x, rowFrame? u (.strand y) = some f ∧ y <+: f.act.1 ∧
         flowOf c.code.base.params c.code.base.source f.point = some w ∧
         w.EvaluatedOffset l f u.store x i z := by
   induction trace with
-  | saved old hit => exact .inl ⟨_, _, old, hit⟩
-  | unchanged _ _ _ _ ih => exact ih
-  | retained _ _ _ _ _ _ _ _ _ _ ih => exact ih
-  | formed cut _ frame own flow _ _ made =>
-    exact .inr ⟨_, _, _, cut, _, _, _, frame, own, flow, made⟩
+  | saved under old hit => exact .inl ⟨_, _, _, under, old, hit⟩
+  | passed _ _ _ _ ih => exact ih
+  | left _ _ _ _ _ _ _ ih => exact ih
+  | retained _ _ _ _ _ _ _ _ _ ih => exact ih
+  | formed cut _ frame under flow _ _ made =>
+    exact .inr ⟨_, _, _, cut, _, _, _, frame, under, flow, made⟩
 
-/-- Copying through another holder may change the name but cannot
-change the index of a retained number. Only a formation can add it. -/
+/-- Copying through another holder or activation may change the name but
+cannot change the index of a retained number. Only a formation can add it. -/
 theorem reference_origin (path : OffsetsSeen c env y fn os start initial last seen final)
-    (valid : Launch.Valid start) (lookup : final.refs (y, 0) r = some e)
+    (born : Born start y) {a : ActId} (under : y <+: a.1) (lookup : final.refs a r = some e)
     (value : e.values[i]?.join = some z) :
-    (∃ x old, initial.refs (y, 0) x = some old ∧ old.values[i]?.join = some z) ∨
+    (∃ (b : ActId) (x : String) (old : LastBound), y <+: b.1 ∧ initial.refs b x = some old ∧
+      old.values[i]?.join = some z) ∨
     ∃ u prior l, OffsetsSeen c env y fn os start initial u prior l ∧
-      ∃ f w x, rowFrame? u (.strand y) = some f ∧ f.act = (y, 0) ∧
+      ∃ f w x, rowFrame? u (.strand y) = some f ∧ y <+: f.act.1 ∧
         flowOf c.code.base.params c.code.base.source f.point = some w ∧
-        w.EvaluatedOffset l f u.store x i z := by
-  exact (path.reference_trace valid lookup value).origin
+        w.EvaluatedOffset l f u.store x i z :=
+  (path.reference_trace born under lookup value).origin
 
 #print axioms reference_origin
 
@@ -413,26 +392,21 @@ theorem header_trace {c : Started SiteCode} {env : Env} {ms : Nat → Machine So
       ((h.atLaunch c.code.base.params c.code.base.source f).headers f.act
         (targetName loop holder) = some e ∨
       ∃ u prior l, OffsetsSeen c env a.strand p.fn p.offsets a.first
-        (h.handoff c.code.base.params c.code.base.source (ms j) f a.first) u prior l ∧
-        ∃ g w q rs r, rowFrame? u (.strand a.strand) = some g ∧ g.act = (a.strand, 0) ∧
+        (h.handoff c.code (ms j) f a.first) u prior l ∧
+        ∃ g w q rs r, rowFrame? u (.strand a.strand) = some g ∧ a.strand <+: g.act.1 ∧
           flowOf c.code.base.params c.code.base.source g.point = some w ∧
           (w.reads.stepAt w.names (w.nodeAt g.point)).header = some (q, rs) ∧
           rs.find? (fun x => targetName q x == targetName loop holder) = some r ∧
           l.refs g.act r = some e ∧ e.target.loop ≠ some q ∧
           OffsetsSeen.ReferenceTrace c env a.strand p.fn p.offsets a.first
-            (h.handoff c.code.base.params c.code.base.source (ms j) f a.first) pos v u l r e) := by
+            (h.handoff c.code (ms j) f a.first) pos v u l g.act r e) := by
   obtain ⟨e, target, value, source⟩ := a.header_source L first inside read
   refine ⟨e, target, value, ?_⟩
   rcases source with inherited |
     ⟨u, prior, l, cut, g, w, q, rs, r, frame, own, flow, head, found, binding, fresh⟩
   · exact .inl inherited
   refine .inr ⟨u, prior, l, cut, g, w, q, rs, r, frame, own, flow, head, found, binding, fresh, ?_⟩
-  rw [own] at binding
-  have valid : Launch.Valid a.first := by
-    rw [first]
-    exact (Launch.progress (Launch.reachedValid L.begins.begins.running.1)
-      L.begins.begins.step).valid
-  exact cut.reference_trace valid binding value
+  exact cut.reference_trace (a.born L.begins.begins.running.1) own binding value
 
 #print axioms header_trace
 
@@ -451,8 +425,8 @@ theorem header_number {c : Started SiteCode} {env : Env} {ms : Nat → Machine S
       e.values[pos]?.join = some v) ∨
     (∃ r e, h.refs f.act r = some e ∧ e.values[pos]?.join = some v) ∨
     ∃ u prior l, OffsetsSeen c env a.strand p.fn p.offsets a.first
-      (h.handoff c.code.base.params c.code.base.source (ms j) f a.first) u prior l ∧
-      ∃ g w x, rowFrame? u (.strand a.strand) = some g ∧ g.act = (a.strand, 0) ∧
+      (h.handoff c.code (ms j) f a.first) u prior l ∧
+      ∃ g w x, rowFrame? u (.strand a.strand) = some g ∧ a.strand <+: g.act.1 ∧
         flowOf c.code.base.params c.code.base.source g.point = some w ∧
         w.EvaluatedOffset l g u.store x pos v := by
   obtain ⟨e, target, value, source⟩ := a.header_trace L first inside read
@@ -460,20 +434,14 @@ theorem header_number {c : Started SiteCode} {env : Env} {ms : Nat → Machine S
     ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, trace⟩
   · exact .inl ⟨e, inherited, target, value⟩
   right
-  rcases trace.origin with ⟨x, saved, old, hit⟩ | made
+  rcases trace.origin with ⟨b, x, saved, under, old, hit⟩ | made
   · left
     rw [first] at old
-    cases flow : flowOf c.code.base.params c.code.base.source f.point with
-    | none =>
-      have fresh := L.child_record.1
-      simp [Ledger.handoff, Ledger.stepFrame, flow, fresh] at old
-    | some w =>
-      have refs := (L.inheritsLedger h flow).1
-      rw [refs] at old
-      have eq : w.leaves (w.nodeAt f.point) (h.now w.reads f.act) x = saved := by
-        simpa only [Ledger.leave, ite_true, Option.some.injEq] using old
-      rw [← eq] at hit
-      exact ⟨x, w.leaves_source hit⟩
+    obtain ⟨w, _, kept⟩ := (L.inheritedOnly h under).1 old
+    have eq : w.leaves (w.nodeAt f.point) (h.now w.reads f.act) x = saved := by
+      simpa only [Ledger.leave, ite_true, Option.some.injEq] using kept
+    rw [← eq] at hit
+    exact ⟨x, w.leaves_source hit⟩
   · exact .inr made
 
 #print axioms header_number

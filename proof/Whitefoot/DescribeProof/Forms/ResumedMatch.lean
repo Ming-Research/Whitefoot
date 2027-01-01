@@ -162,19 +162,22 @@ theorem arm_binds {s : Tree} (self : s.stmt = s) (loops : s.prod ≠ "for_stmt")
   dsimp only
   rw [ite_eq_right fun is => loops (eq_of_beq is), ite_eq_right fun is => holds (eq_of_beq is)]
 
+/-- A declared call supplies the value, never a path through a reference. -/
+theorem call_not_through {c : Tree} {dc : DeclaredCall σ} {name : String}
+    (called : declaredCall? prm sp src name c = some dc) : scrutineeThrough? c = none := by
+  obtain ⟨_, kids, _⟩ := declared_decl called
+  unfold scrutineeThrough?
+  rw [kids]
+  split
+  · next e => simp at e
+  · next e => simp at e
+  · rfl
+
 /-- A call is dispatched on as it stands. -/
 theorem call_dispatched {c : Tree} {dc : DeclaredCall σ} {name : String}
     (called : declaredCall? prm sp src name c = some dc) : dispatchedExpr c = c := by
-  obtain ⟨ck, kids, _⟩ := declared_decl called
-  have none_ : scrutineeThrough? c = none := by
-    unfold scrutineeThrough?
-    rw [kids]
-    split
-    · next e => simp at e
-    · next e => simp at e
-    · rfl
   unfold dispatchedExpr
-  rw [none_]
+  rw [call_not_through called]
 
 end Trees
 
@@ -200,7 +203,7 @@ theorem Here.scrutinee_returned (h : Here R src m prior s f strand fn s0 st0 inp
     map entry (entry_formed P entry) counts
   have state := h.state
   rw [SPt.of_plain h.caller] at state
-  have at_ := (base_all laws P.states entry walk _ st0 state h.named).1 (.inl Formed.tagClass_empty) st0 state
+  have at_ := (base_all laws (P.states laws entry) entry walk _ st0 state h.named).1 (.inl Formed.tagClass_empty) st0 state
   have dispatch : (testKind? (RootTypes.rowStmt fn f.point.pos s0)).getD (RootTypes.rowStmt fn f.point.pos s0).prod =
       "match_stmt" := by rw [test]; rfl
   obtain ⟨c, dc, found, called, type⟩ := (at_.res.result one s0 h.stands (.inr dispatch)).scrutinee dispatch

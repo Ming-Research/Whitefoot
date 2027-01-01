@@ -1,6 +1,6 @@
 # Compiler releases for the projects outside this repository that are
 # written in Whitefoot, such as Firn-wf, Halo-wf and Snowghost-wf
-# (design/compiler/downstream-releases.md). A downstream pins one release by
+# (design/decisions/development/releases.md). A downstream pins one release by
 # name, `wf-` and the first 12 hex digits of a main commit, and its CI
 # downloads that release's compiler instead of building Whitefoot. A release
 # is made by hand when a downstream needs a main commit:
@@ -74,8 +74,8 @@
 #   whitefoot-language.tar.gz       the commit's spec/kernel-spec.md,
 #                                   spec/kernel-appendix.md where the
 #                                   commit has it,
-#                                   lib/std/modules.wfg and every
-#                                   lib/std/**/module.wfm at their
+#                                   lib/std/modules.wfg and every standard
+#                                   library interface and implementation at their
 #                                   repository paths, and docs/manual/**
 #                                   where the commit has it, which the
 #                                   writers of a project pinning this
@@ -361,11 +361,12 @@ jobs:
           fi
           test -x /usr/bin/clang
           /usr/bin/clang --version
-          rustup default stable
-          cargo --version
 
       - name: Build the compiler
-        run: cargo build --manifest-path compiler/Cargo.toml --locked --profile gate --bin whitefootc
+        run: |
+          source .bundle-recipe/.github/toolchain/candidate-rust.sh
+          candidate_rust . rustc -vV
+          candidate_rust . cargo build --locked --profile gate --bin whitefootc
 
       # The compiler stages its runtime and drives clang itself, so a binary
       # that builds and runs a program carries everything a downstream needs
@@ -554,9 +555,9 @@ jobs:
         env:
           RUSTFLAGS: -C target-feature=+crt-static
         run: |
-          rustup default stable
-          cargo --version
-          cargo build --manifest-path compiler/Cargo.toml --locked --profile gate --bin whitefootc
+          source .bundle-recipe/.github/toolchain/candidate-rust.sh
+          candidate_rust . rustc -vV
+          candidate_rust . cargo build --locked --profile gate --bin whitefootc
 
       - name: Require the compiler to import only Windows system libraries
         run: |
@@ -642,10 +643,10 @@ jobs:
           merge-multiple: true
           path: release
 
-      - name: Pack the specification and the standard library interfaces
+      - name: Pack the specification and the standard library sources
         run: |
           set -euo pipefail
-          wanted=$(git ls-files spec/kernel-spec.md spec/kernel-appendix.md lib/std/modules.wfg 'lib/std/**/module.wfm' 'docs/manual/**' | LC_ALL=C sort)
+          wanted=$(git ls-files spec/kernel-spec.md spec/kernel-appendix.md lib/std/modules.wfg 'lib/std/**/module.wfm' 'lib/std/**/*.wf' 'docs/manual/**' | LC_ALL=C sort)
           tr '\n' '\0' <<< "$wanted" |
             tar --null --files-from=- --owner=0 --group=0 --numeric-owner --mtime='1970-01-01' \
               --mode='a+r,u+w,go-w' -cf - |

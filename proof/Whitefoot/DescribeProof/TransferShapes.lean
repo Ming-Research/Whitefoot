@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.Forms.ReadPath
 public import Whitefoot.ArgumentPaths
 public import Whitefoot.DescribeProof.Runs
 public import Whitefoot.DescribeProof.TransfersFormed
@@ -144,6 +145,11 @@ theorem at_header {part : HeaderPart σ} {q : SPos} (h : fnHeaderPart prm sp src
     exact (on_chain (named := True) (List.mem_filter.mp mem).1).2
   · cases h
 
+theorem distinct_batch {x : EdgeChain σ} (mem : x ∈ fnDistinct prm sp src f) : Batch x.2.2.1.2 := by
+  obtain ⟨e, he, _, rfl⟩ := distinct_origin prm sp src f mem
+  exact (on_chain (named := True) (prm := prm) (sp := sp) (src := src) (f := f)
+    (x := chainOf f (sp.localInvariant f) e) (List.mem_map.mpr ⟨e, he, rfl⟩)).2
+
 theorem joined {x} (hx : x ∈ fnJoined prm sp src f) :
     TransferActs Shaped x.1.2 ∧ (named → TransferNamed x.1.2) := by
   obtain ⟨q,_,h⟩ := List.mem_filterMap.mp hx
@@ -152,16 +158,17 @@ theorem joined {x} (hx : x ∈ fnJoined prm sp src f) :
   split at h
   · cases h
   · rename_i e vs last hdr eq
-    have mem : (e,vs,last,hdr) ∈ (fnChains prm sp src f).filter
+    have mem : (e,vs,last,hdr) ∈ (fnDistinct prm sp src f).filter
         (fun (a,_,_,pass) => a.dst == q && pass.isNone) := by rw [eq]; exact List.mem_cons_self
     cases h
-    exact unnamed (on_chain (named := True) (List.mem_filter.mp mem).1).2 trivial
+    exact unnamed (distinct_batch (List.mem_filter.mp mem).1) trivial
   · split at h
     · cases h
-      refine ⟨?_, fun _ => (((pointed_position q.pos).unlike.after "J").append ".").append (toString q.phase)⟩
+      refine ⟨?_, fun _ => ⟨(((pointed_position q.pos).unlike.after "J").append ".").append (toString q.phase),
+        (((Worded.append ⟨'J', [], by decide, by decide⟩ (toString q.pos)).append ".").append (toString q.phase))⟩⟩
       intro pair hp
       obtain ⟨⟨_,_,_,_⟩,mem,rfl⟩ := List.mem_map.mp hp
-      exact (on_chain (named := True) (List.mem_filter.mp mem).1).2
+      exact distinct_batch (List.mem_filter.mp mem).1
     · cases h
 
 theorem ending {x} (hx : x ∈ (exitEdges prm sp src f).filterMap SymEdge.exitPoints) : Table named x.1 := by
@@ -186,8 +193,32 @@ theorem built {sig : EntrySig σ} (entry : sp.entry f = some sig) :
   refine table_append (table_append (table_append (table_append
     (table_cons (unnamed trivial trivial) (table_append first (table_cons (unnamed last trivial) table_nil))) ?_) ?_) ?_) ?_
   · intro y hy
-    obtain ⟨⟨_,_,_,_⟩,mem,hy⟩ := List.mem_flatMap.mp hy
-    exact (on_chain mem).1 y hy
+    have raw : ∀ e ∈ liveEdges prm sp src f,
+        Table (SettledNamed settled) (chainOf f (sp.localInvariant f) e).2.1 :=
+      fun e he => (on_chain (prm := prm) (sp := sp) (src := src) (f := f)
+        (x := chainOf f (sp.localInvariant f) e) (List.mem_map.mpr ⟨e, he, rfl⟩)).1
+    have staged : ∀ a ∈ fnReads prm sp src f, Batch (EdgeLayout.readInput (fnReads prm sp src f) a).2 := by
+      intro a ha
+      obtain ⟨e, he, _, _, _, row⟩ := read_origin prm sp src f ha
+      exact (raw e he _ row).1
+    rcases assigned_stage entry hy with ⟨e, he, row, _⟩ | ⟨a, ha, _, _, _, made, row⟩
+    · exact raw e he _ row
+    obtain ⟨_, _, direct | joined⟩ := stage_slot entry ha made
+    · rw [direct] at row
+      rw [List.mem_singleton.mp row]
+      exact unnamed (staged a ha) trivial
+    obtain ⟨p, _, _, _, _, shape, _, name, inputs⟩ := joined
+    rw [shape] at row
+    rcases List.mem_cons.mp row with eq | row
+    · rw [eq]
+      refine ⟨fun x hx => ?_, fun _ => ?_⟩
+      · obtain ⟨b, hb, rfl⟩ := inputs x hx
+        exact staged b hb
+      · rw [name]
+        exact ⟨(((pointed_position (p.phase :: p.pos)).unlike.after "I").append ".").append p.tag,
+          ((Worded.append ⟨'I', [], by decide, by decide⟩ (toString (p.phase :: p.pos))).append ".").append p.tag⟩
+    · rw [List.mem_singleton.mp row]
+      exact unnamed batch_nil trivial
   · intro y hy
     obtain ⟨part,mem,hy⟩ := List.mem_flatMap.mp hy
     obtain ⟨_,_,h⟩ := List.mem_filterMap.mp mem
@@ -233,8 +264,13 @@ theorem source_call_and_next (R : Reader) (src : SourceProgram) (reads : R.Reads
       obtain ⟨part,there,eq⟩ := List.mem_map.mp mem
       obtain ⟨_,_,h⟩ := List.mem_filterMap.mp there
       have ok := (at_header h).2
-      rw [eq] at ok
-      exact fun pair there act mem => (ok pair there act mem).edge
+      intro pair hp
+      change pair ∈ xs at hp
+      have inputs : (EdgeLayout.nexts (fnReads (R.params src) (R.stateParams src) (R.source src) f) part.2.1).2 = xs :=
+        congrArg Prod.snd eq
+      rw [← inputs] at hp
+      obtain ⟨y, hy, rfl⟩ := back_origin _ [] part.2.1.2 pair hp
+      exact fun act mem => (ok y hy act mem).edge
   · intro p before info after edge
     have good := source_transfer_shape R src reads q
     rw [edge] at good

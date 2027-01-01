@@ -2,6 +2,17 @@ use crate::semantic::check::CheckContext;
 use crate::semantic::check::{DeclarationInventory, TypeContext};
 use std::collections::{HashMap, HashSet};
 
+use crate::semantic::order_key::OrderKey;
+use std::cell::RefCell;
+use std::sync::Arc;
+
+#[derive(Default)]
+pub(super) struct TypeIdentities {
+    concrete: RefCell<HashMap<NominalId, bool>>,
+    stable: RefCell<HashMap<NominalId, String>>,
+    order: RefCell<HashMap<NominalId, Arc<OrderKey<u8>>>>,
+}
+
 mod expansion_limit;
 mod finiteness;
 mod operands;
@@ -20,12 +31,9 @@ use crate::{
 };
 
 use super::super::model::{
-    CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, IntegerType,
-    NominalId,
+    CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, IntegerType, NominalId,
 };
-use super::{
-    CheckStop, Checker, FunctionSignature, FunctionTemplate, PreludeType,
-};
+use super::{CheckStop, Checker, FunctionSignature, FunctionTemplate, PreludeType};
 
 /// [FN-2, PROV-6] the at most one bound a type parameter carries.
 ///
@@ -1146,10 +1154,15 @@ impl<'unit> Checker<'_, 'unit> {
         // call graph by the ordinary effect walk.
         declared_effects.allocates |=
             HEAP_ALLOCATING_PRELUDE_FUNCTIONS.contains(&template.name.as_str());
-        let waits = self.types.declarations.tree.direct_token_with(
-            template.node,
-            crate::TerminalPredicate::Fixed(crate::FixedTerminal::Waits),
-        )?.is_some();
+        let waits = self
+            .types
+            .declarations
+            .tree
+            .direct_token_with(
+                template.node,
+                crate::TerminalPredicate::Fixed(crate::FixedTerminal::Waits),
+            )?
+            .is_some();
         // [MOD-3] functions of different modules may share a name, so a
         // module other than the root prefixes its path; a source bundle's
         // root-module symbols keep their plain names.
@@ -1336,11 +1349,8 @@ impl<'unit> Checker<'_, 'unit> {
         self.install_call_requirements(&mut phase_a)?;
         self.types.form_obligation_records(&mut phase_a)?;
         let callees = self.types.entailment_callees()?;
-        let range_stop = self.judge_symbolic(
-            &mut phase_a,
-            &canonical_generic_signatures,
-            &callees,
-        )?;
+        let range_stop =
+            self.judge_symbolic(&mut phase_a, &canonical_generic_signatures, &callees)?;
         self.analysis.symbolic_functions = phase_a;
         self.types.select_view(concrete_view);
         for (id, allocates) in concrete_allocations {
@@ -1489,9 +1499,7 @@ impl<'unit> Checker<'_, 'unit> {
         let written_list = self.types.declarations.tree.argument_list(node)?;
         // [FN-2] condition 4 refuses the written list itself at
         // the callee, whatever number of arguments it expands to.
-        if template.generic_parameters.is_empty()
-            && written_list.is_some()
-        {
+        if template.generic_parameters.is_empty() && written_list.is_some() {
             let callee = self
                 .types
                 .declarations
@@ -1721,14 +1729,14 @@ impl<'unit> Checker<'_, 'unit> {
                         self.check_const_argument(check_context, written, value, ty)?;
                         GenericArgument::Const(value)
                     }
-                    GenericParameter::Function { .. } => GenericArgument::Function(
-                        self.parse_function_argument(
+                    GenericParameter::Function { .. } => {
+                        GenericArgument::Function(self.parse_function_argument(
                             check_context,
                             source,
                             (argument_rule, site),
                             caller,
-                        )?,
-                    ),
+                        )?)
+                    }
                 },
             };
             match (parameter, value) {
@@ -1776,22 +1784,18 @@ impl<'unit> Checker<'_, 'unit> {
                     }
                     if let GenericBound::Class(required) = bound {
                         let spelling = self.types.declarations.declaration_spelling(declaration)?;
-                        let bound_site = if self.types.declarations.tree.production(node)?
-                            == Production::Call
-                        {
-                            node
-                        } else {
-                            site
-                        };
+                        let bound_site =
+                            if self.types.declarations.tree.production(node)? == Production::Call {
+                                node
+                            } else {
+                                site
+                            };
                         self.types.check_linearity_bound(
                             check_context,
                             &spelling,
                             required,
                             ty,
-                            (
-                                SemanticRule::Fn2,
-                                bound_site,
-                            ),
+                            (SemanticRule::Fn2, bound_site),
                         )?;
                     }
                 }
@@ -1980,10 +1984,37 @@ impl<'unit> TypeContext<'unit> {
         self.function_templates.push(template);
         Ok(())
     }
+    // [SHARE-2] The element of Entries<V> is the prelude Option<V>.
+    pub(super) fn entries_value(
+        &self,
+        element: super::super::model::CheckedElement,
+    ) -> Result<CheckedType, CheckStop> {
+        if let CheckedType::Nominal(id) = self.element_type(element)?
+            && let Some(PreludeType::Option(value)) = self.prelude_type(id)
+        {
+            return Ok(value);
+        }
+        Err(SemanticCompilerFailure::InvalidResolution.into())
+    }
+
     /// Whether every argument of this type has a concrete identity. Source
     /// nominal identity follows its arguments, not its potentially cyclic
     /// fields; structural element handles are expanded through the inventory.
     fn concrete_type_identity(&self, ty: CheckedType) -> Result<bool, CheckStop> {
+        let CheckedType::Nominal(id) = ty else {
+            return self.compute_concrete_type(ty);
+        };
+        if let Some(&known) = self.identities.concrete.borrow().get(&id) {
+            return Ok(known);
+        }
+        let concrete = self.compute_concrete_type(ty)?;
+        self.identities.concrete.borrow_mut().insert(id, concrete);
+        Ok(concrete)
+    }
+
+    fn compute_concrete_type(&self, ty: CheckedType) -> Result<bool, CheckStop> {
+        #[cfg(test)]
+        super::instance_work::add(|c| c.concrete += 1);
         Ok(match ty {
             CheckedType::Generic(_) | CheckedType::GenericInt(_) | CheckedType::GenericFloat(_) => {
                 false
@@ -2018,6 +2049,9 @@ impl<'unit> TypeContext<'unit> {
                         }
                     }
                 }
+            }
+            CheckedType::Entries { element } => {
+                self.concrete_type_identity(self.entries_value(element)?)?
             }
             CheckedType::Array { element, length } => {
                 length.is_concrete() && self.concrete_type_identity(self.element_type(element)?)?
@@ -2058,37 +2092,21 @@ impl<'unit> TypeContext<'unit> {
     fn substitution_order_key(
         &self,
         substitution: &GenericSubstitution,
-    ) -> Result<String, CheckStop> {
-        let mut out = String::new();
+    ) -> Result<OrderKey<u8>, CheckStop> {
+        let mut out = OrderKey::default();
         self.write_substitution_identity(substitution, &mut out, true, &mut HashSet::new())?;
+        #[cfg(test)]
+        super::instance_work::add(|c| c.ordered += out.local.len());
         Ok(out)
     }
 
-    /// Constant and function-kind arguments in a runtime type order must use
-    /// source identities, never this compilation's dense instance numbers.
-    pub(super) fn stable_argument_spelling(
-        &self,
-        key: GenericParameterKey,
-        argument: GenericArgument,
-    ) -> Result<String, CheckStop> {
-        if matches!(
-            argument,
-            GenericArgument::Function(super::behavior::FunctionArgument::Parameter(_))
-        ) {
-            // Symbolic bodies are checked but are not lowered to runtime groups.
-            return Ok(format!("{argument:?}"));
-        }
-        let substitution = GenericSubstitution::from_bindings(vec![(key, argument)])?;
-        let mut spelling = String::new();
-        self.write_substitution_identity(&substitution, &mut spelling, false, &mut HashSet::new())?;
-        Ok(spelling)
-    }
-
     pub(super) fn stable_type_spelling(&self, ty: CheckedType) -> Option<String> {
-        let mut out = String::new();
+        let mut out = OrderKey::default();
         self.write_type_identity(ty, &mut out, false, &mut HashSet::new())
             .ok()?;
-        Some(out)
+        #[cfg(test)]
+        super::instance_work::add(|c| c.written += out.local.len());
+        Some(out.into_string())
     }
 
     fn stable_instance_suffix(&self, substitution: &GenericSubstitution) -> Option<String> {
@@ -2096,12 +2114,12 @@ impl<'unit> TypeContext<'unit> {
         if !self.concrete_substitution_identity(substitution).ok()? {
             return None;
         }
-        let mut spelling = String::new();
+        let mut spelling = OrderKey::default();
         self.write_substitution_identity(substitution, &mut spelling, false, &mut HashSet::new())
             .ok()?;
         #[cfg(test)]
-        super::behavior::counted::add(|counts| counts.identity_bytes += spelling.len());
-        let digest = crate::spec::sha256::digest(spelling.as_bytes());
+        super::behavior::counted::add(|counts| counts.identity_bytes += spelling.local.len());
+        let digest = crate::spec::sha256::digest(&spelling.local);
         let mut suffix = String::with_capacity(16);
         for byte in &digest[..8] {
             let _ = write!(suffix, "{byte:02x}");
@@ -2112,7 +2130,7 @@ impl<'unit> TypeContext<'unit> {
     fn write_substitution_identity(
         &self,
         substitution: &GenericSubstitution,
-        out: &mut String,
+        out: &mut OrderKey<u8>,
         ordering: bool,
         visiting: &mut HashSet<NominalId>,
     ) -> Result<(), CheckStop> {
@@ -2173,7 +2191,7 @@ impl<'unit> TypeContext<'unit> {
                     // A digest stands for the function's own arguments, so the
                     // text does not grow with how often they are named below.
                     if !reference.substitution.entries().is_empty() {
-                        let mut below = String::new();
+                        let mut below = OrderKey::default();
                         self.write_substitution_identity(
                             &reference.substitution,
                             &mut below,
@@ -2181,12 +2199,17 @@ impl<'unit> TypeContext<'unit> {
                             visiting,
                         )?;
                         text.push('#');
-                        for byte in crate::spec::sha256::digest(below.as_bytes()) {
+                        for byte in crate::spec::sha256::digest(&below.local) {
                             let _ = write!(text, "{byte:02x}");
                         }
                         #[cfg(test)]
-                        super::behavior::counted::add(|counts| counts.identity_bytes += below.len());
-                        self.behavior.identities.borrow_mut().insert(id, text.clone());
+                        super::behavior::counted::add(|counts| {
+                            counts.identity_bytes += below.local.len()
+                        });
+                        self.behavior
+                            .identities
+                            .borrow_mut()
+                            .insert(id, text.clone());
                     }
                     out.push_str(&text);
                 }
@@ -2209,102 +2232,60 @@ impl<'unit> TypeContext<'unit> {
     fn write_type_identity(
         &self,
         ty: CheckedType,
-        out: &mut String,
+        out: &mut OrderKey<u8>,
         ordering: bool,
         visiting: &mut HashSet<NominalId>,
     ) -> Result<(), CheckStop> {
         use std::fmt::Write as _;
         match ty {
             CheckedType::Nominal(id) => {
+                if ordering {
+                    if let Some(child) = self.identities.order.borrow().get(&id) {
+                        out.append(child.clone());
+                        return Ok(());
+                    }
+                } else if let Some(child) = self.identities.stable.borrow().get(&id) {
+                    out.push_str(child);
+                    return Ok(());
+                }
                 if !visiting.insert(id) {
                     return Err(SemanticCompilerFailure::InvalidResolution.into());
                 }
-                if let Some((template_index, substitution)) =
-                    self.source_nominal_instance_entry(id)?
-                {
-                    if ordering {
-                        let _ = write!(
-                            out,
-                            "SourceNominal {{ template: {template_index}, substitution: "
-                        );
-                    } else {
-                        let template = self
-                            .nominal_templates
-                            .get(template_index)
-                            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                        out.push_str(
-                            &self
-                                .declarations
-                                .module_symbol_base(template.declaration, &template.name),
-                        );
-                    }
-                    self.write_substitution_identity(substitution, out, ordering, visiting)?;
-                    if ordering {
-                        out.push_str(" }");
-                    }
-                } else if let Some(prelude) = self.prelude_type(id) {
-                    if ordering {
-                        out.push_str("Prelude(");
-                    }
-                    match prelude {
-                        PreludeType::Option(value) => {
-                            out.push_str(if ordering { "Option(" } else { "Option<" });
-                            self.write_type_identity(value, out, ordering, visiting)?;
-                            out.push(if ordering { ')' } else { '>' });
-                        }
-                        PreludeType::Result(ok, error) => {
-                            out.push_str(if ordering { "Result(" } else { "Result<" });
-                            self.write_type_identity(ok, out, ordering, visiting)?;
-                            out.push_str(if ordering { ", " } else { "," });
-                            self.write_type_identity(error, out, ordering, visiting)?;
-                            out.push(if ordering { ')' } else { '>' });
-                        }
-                        PreludeType::Overflow => out.push_str("Overflow"),
-                        PreludeType::DivError => out.push_str("DivError"),
-                        PreludeType::NarrowError => out.push_str("NarrowError"),
-                        PreludeType::ScanStep => out.push_str("ScanStep"),
-                        PreludeType::DecisionState => out.push_str("DecisionState"),
-                    }
-                    if ordering {
-                        out.push(')');
-                    }
-                } else if let Some((results, _)) = self
-                    .result_list_nominals
-                    .iter()
-                    .find(|(_, candidate)| **candidate == id)
-                {
-                    out.push_str(if ordering { "ResultList([" } else { "(" });
-                    for (index, (name, ty)) in results.iter().enumerate() {
-                        if index > 0 {
-                            out.push_str(if ordering { ", " } else { "," });
-                        }
-                        if ordering {
-                            let _ = write!(out, "({name:?}, ");
-                        } else {
-                            out.push_str(name);
-                            out.push(':');
-                        }
-                        self.write_type_identity(*ty, out, ordering, visiting)?;
-                        if ordering {
-                            out.push(')');
-                        }
-                    }
-                    out.push_str(if ordering { "])" } else { ")" });
-                } else if let CheckedNominalKind::Box {
-                    content, region, ..
-                } = self.nominal(id)?.kind
-                {
-                    if ordering {
-                        let _ = write!(out, "Boxed {{ region: {region:?}, referent: ");
-                    } else {
-                        out.push_str("Box<");
-                    }
-                    self.write_type_identity(content.read(), out, ordering, visiting)?;
-                    out.push_str(if ordering { " }" } else { ">" });
-                } else {
-                    return Err(SemanticCompilerFailure::InvalidResolution.into());
-                }
+                let mut child = OrderKey::default();
+                self.write_nominal_identity(id, &mut child, ordering, visiting)?;
                 visiting.remove(&id);
+                if ordering {
+                    #[cfg(test)]
+                    super::instance_work::add(|c| c.ordered += child.local.len());
+                    let child = Arc::new(child);
+                    self.identities.order.borrow_mut().insert(id, child.clone());
+                    out.append(child);
+                } else {
+                    // Keep small names and module-qualified declarations readable.
+                    // Never substitute a local inventory number into a stable key.
+                    let mut text = child.into_string();
+                    if text.len() > 64
+                        && let Some(start) = text.find('<')
+                    {
+                        #[cfg(test)]
+                        super::instance_work::add(|c| c.identity_bytes += text.len());
+                        let digest = crate::spec::sha256::digest(text.as_bytes());
+                        text.truncate(start);
+                        text.push('#');
+                        for byte in digest {
+                            let _ = write!(text, "{byte:02x}");
+                        }
+                    }
+                    out.push_str(&text);
+                    self.identities.stable.borrow_mut().insert(id, text);
+                }
+            }
+            // Preserve the former Scalar key for schema discovery. Stable
+            // names instead retain the value's module and structural identity.
+            CheckedType::Entries { element } if !ordering => {
+                out.push_str("Entries<");
+                self.write_type_identity(self.entries_value(element)?, out, false, visiting)?;
+                out.push('>');
             }
             CheckedType::Array { element, length } => {
                 out.push_str(if ordering {
@@ -2371,6 +2352,100 @@ impl<'unit> TypeContext<'unit> {
         }
         Ok(())
     }
+    fn write_nominal_identity(
+        &self,
+        id: NominalId,
+        out: &mut OrderKey<u8>,
+        ordering: bool,
+        visiting: &mut HashSet<NominalId>,
+    ) -> Result<(), CheckStop> {
+        use std::fmt::Write as _;
+        if let Some((template_index, substitution)) = self.source_nominal_instance_entry(id)? {
+            if ordering {
+                let _ = write!(
+                    out,
+                    "SourceNominal {{ template: {template_index}, substitution: "
+                );
+            } else {
+                let template = self
+                    .nominal_templates
+                    .get(template_index)
+                    .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+                out.push_str(
+                    &self
+                        .declarations
+                        .module_symbol_base(template.declaration, &template.name),
+                );
+            }
+            self.write_substitution_identity(substitution, out, ordering, visiting)?;
+            if ordering {
+                out.push_str(" }");
+            }
+        } else if let Some(prelude) = self.prelude_type(id) {
+            if ordering {
+                out.push_str("Prelude(");
+            }
+            match prelude {
+                PreludeType::Option(value) => {
+                    out.push_str(if ordering { "Option(" } else { "Option<" });
+                    self.write_type_identity(value, out, ordering, visiting)?;
+                    out.push(if ordering { ')' } else { '>' });
+                }
+                PreludeType::Result(ok, error) => {
+                    out.push_str(if ordering { "Result(" } else { "Result<" });
+                    self.write_type_identity(ok, out, ordering, visiting)?;
+                    out.push_str(if ordering { ", " } else { "," });
+                    self.write_type_identity(error, out, ordering, visiting)?;
+                    out.push(if ordering { ')' } else { '>' });
+                }
+                PreludeType::Overflow => out.push_str("Overflow"),
+                PreludeType::DivError => out.push_str("DivError"),
+                PreludeType::NarrowError => out.push_str("NarrowError"),
+                PreludeType::ScanStep => out.push_str("ScanStep"),
+                PreludeType::DecisionState => out.push_str("DecisionState"),
+            }
+            if ordering {
+                out.push(')');
+            }
+        } else if let Some((results, _)) = self
+            .result_list_nominals
+            .iter()
+            .find(|(_, candidate)| **candidate == id)
+        {
+            out.push_str(if ordering { "ResultList([" } else { "(" });
+            for (index, (name, ty)) in results.iter().enumerate() {
+                if index > 0 {
+                    out.push_str(if ordering { ", " } else { "," });
+                }
+                if ordering {
+                    let _ = write!(out, "({name:?}, ");
+                } else {
+                    out.push_str(name);
+                    out.push(':');
+                }
+                self.write_type_identity(*ty, out, ordering, visiting)?;
+                if ordering {
+                    out.push(')');
+                }
+            }
+            out.push_str(if ordering { "])" } else { ")" });
+        } else if let CheckedNominalKind::Box {
+            content, region, ..
+        } = self.nominal(id)?.kind
+        {
+            if ordering {
+                let _ = write!(out, "Boxed {{ region: {region:?}, referent: ");
+            } else {
+                out.push_str("Box<");
+            }
+            self.write_type_identity(content.read(), out, ordering, visiting)?;
+            out.push_str(if ordering { " }" } else { ">" });
+        } else {
+            return Err(SemanticCompilerFailure::InvalidResolution.into());
+        }
+        Ok(())
+    }
+
     pub(super) fn parse_generic_parameters(
         &self,
         check_context: &CheckContext<'_>,
@@ -2617,32 +2692,77 @@ impl Checker<'_, '_> {
     /// A linked generic boundary can own an aggregate whose representation
     /// is fixed independently of its symbolic parameters. Pointer slots
     /// remain fixed; inline generic payloads do not.
-    pub(super) fn fixed_host_abi_type(&self, mode: CheckedMode, ty: CheckedType) -> Result<bool, CheckStop> {
-        if generic_host_abi_type(mode, ty) { return Ok(true); }
-        if mode != CheckedMode::Own { return Ok(false); }
+    pub(super) fn fixed_host_abi_type(
+        &self,
+        mode: CheckedMode,
+        ty: CheckedType,
+    ) -> Result<bool, CheckStop> {
+        if generic_host_abi_type(mode, ty) {
+            return Ok(true);
+        }
+        if mode != CheckedMode::Own {
+            return Ok(false);
+        }
         self.fixed_host_layout(ty, &mut HashSet::new())
     }
 
-    fn fixed_host_layout(&self, ty: CheckedType, seen: &mut HashSet<CheckedType>) -> Result<bool, CheckStop> {
-        if !seen.insert(ty) { return Ok(true); }
+    fn fixed_host_layout(
+        &self,
+        ty: CheckedType,
+        seen: &mut HashSet<CheckedType>,
+    ) -> Result<bool, CheckStop> {
+        if !seen.insert(ty) {
+            return Ok(true);
+        }
         Ok(match ty {
-            CheckedType::Generic(_) | CheckedType::GenericInt(_) | CheckedType::GenericFloat(_) => false,
+            CheckedType::Generic(_) | CheckedType::GenericInt(_) | CheckedType::GenericFloat(_) => {
+                false
+            }
             CheckedType::Nominal(id) => match &self.types.nominal(id)?.kind {
                 CheckedNominalKind::Struct { fields } => {
-                    for field in fields { if !self.fixed_host_layout(field.ty, seen)? { return Ok(false); } }
+                    for field in fields {
+                        if !self.fixed_host_layout(field.ty, seen)? {
+                            return Ok(false);
+                        }
+                    }
                     true
                 }
                 CheckedNominalKind::Enum { variants } => {
-                    for variant in variants { for field in &variant.fields { if !self.fixed_host_layout(field.ty, seen)? { return Ok(false); } } }
+                    for variant in variants {
+                        for field in &variant.fields {
+                            if !self.fixed_host_layout(field.ty, seen)? {
+                                return Ok(false);
+                            }
+                        }
+                    }
                     true
                 }
-                CheckedNominalKind::Box { .. } | CheckedNominalKind::Shared { .. } | CheckedNominalKind::Opaque => true,
+                CheckedNominalKind::Box { .. }
+                | CheckedNominalKind::Shared { .. }
+                | CheckedNominalKind::Opaque => true,
             },
-            CheckedType::Array { element, length } => length.is_concrete() && self.fixed_host_layout(self.types.element_type(element)?, seen)?,
-            CheckedType::Window { element, capacity: Some(capacity), .. } => capacity.is_concrete() && self.fixed_host_layout(self.types.element_type(element)?, seen)?,
+            CheckedType::Array { element, length } => {
+                length.is_concrete()
+                    && self.fixed_host_layout(self.types.element_type(element)?, seen)?
+            }
+            CheckedType::Window {
+                element,
+                capacity: Some(capacity),
+                ..
+            } => {
+                capacity.is_concrete()
+                    && self.fixed_host_layout(self.types.element_type(element)?, seen)?
+            }
             // Runtime storage owns descriptors, independently of slot layout.
-            CheckedType::Buffer { .. } | CheckedType::Window { capacity: None, .. } | CheckedType::Segments { .. } | CheckedType::Entries { .. } | CheckedType::KeySet => true,
-            CheckedType::Unit | CheckedType::Bool | CheckedType::Integer(_) | CheckedType::Float(_) => true,
+            CheckedType::Buffer { .. }
+            | CheckedType::Window { capacity: None, .. }
+            | CheckedType::Segments { .. }
+            | CheckedType::Entries { .. }
+            | CheckedType::KeySet => true,
+            CheckedType::Unit
+            | CheckedType::Bool
+            | CheckedType::Integer(_)
+            | CheckedType::Float(_) => true,
         })
     }
 }
@@ -2669,4 +2789,50 @@ mod host_abi_tests {
             CheckedType::Integer(IntegerType::U64)
         ));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn entries_follow_the_value_identity_through_the_option_element() {
+    crate::semantic::tests::with_resolved_semantics(
+        b"fn sample() -> result: unit pure {\n  return unit;\n}\n",
+        |resolved, _| {
+            let declarations = DeclarationInventory::new(resolved)
+                .ok()
+                .expect("declarations");
+            let mut types = TypeContext::new(&declarations, crate::VerdictScope::Bundle);
+            let symbolic = CheckedType::Generic(crate::DeclarationId::from_index(0).unwrap());
+            for seed in [CheckedType::Bool, symbolic] {
+                let mut value = seed;
+                for _ in 0..20 {
+                    let option = types
+                        .intern_prelude_nominal(PreludeType::Option(value))
+                        .ok()
+                        .expect("Option");
+                    value = CheckedType::Nominal(option);
+                }
+                let entry = types
+                    .intern_prelude_nominal(PreludeType::Option(value))
+                    .ok()
+                    .expect("entry");
+                let element = types
+                    .intern_element(CheckedType::Nominal(entry))
+                    .ok()
+                    .expect("element");
+                let entries = CheckedType::Entries { element };
+                assert_eq!(
+                    types.concrete_type_identity(entries).ok(),
+                    Some(seed != symbolic)
+                );
+                if seed != symbolic {
+                    let stable = types.stable_type_spelling(value).unwrap();
+                    assert_ne!(stable, types.checked_type_name(value).ok().unwrap());
+                    assert_eq!(
+                        types.stable_type_spelling(entries).unwrap(),
+                        format!("Entries<{stable}>")
+                    );
+                }
+            }
+        },
+    );
 }

@@ -10,7 +10,8 @@ A member is judged on the function's code with the headers around it set aside
 (`soloCode`). Each entry of that code is the function's own, a header of it that
 asks for less, or the first point of a statement that takes the state of another
 statement's (`Entered`). A point on the way of an edge keeps its entry
-(`EnteredCode.way`), for no such point is a statement's first (`onWay_tagged`).
+(`EnteredCode.tagged`, `EnteredCode.way`), for no such point is a statement's first
+(`edge_points_tagged`, `onWay_tagged`).
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the symbolic code.
@@ -26,6 +27,33 @@ open _root_.Kernel.DescribeProof.Formed
 variable {σ : StateSetting}
 
 /-! ## The points on the way of an edge -/
+
+theorem edge_points_tagged {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
+    {x : SPt × Into σ SPt} (hx : x ∈ fnPointsOnEdges prm sp src f) : tagClass x.1.tag ≠ 0 := by
+  obtain ⟨e, _, t, eq, tag⟩ := point_slot prm sp src f hx
+  rw [eq]
+  change tagClass t ≠ 0
+  rcases chainTag_class tag with h | h <;> (rw [h]; decide)
+
+/-- None of them is a loop's header. -/
+theorem edge_points_plain {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
+    {sig : EntrySig σ} (entry : sp.entry f = some sig) {x : SPt × Into σ SPt}
+    (hx : x ∈ fnPointsOnEdges prm sp src f) (e : SPt) (acts : List (Act σ)) (h : HeaderInfo) :
+    x.2 ≠ .header e acts h := by
+  intro eq
+  rcases assigned_stage entry hx with ⟨_, _, _, _, _, _, cont⟩ | ⟨a, ha, _, s, _, made, row⟩
+  · rw [cont] at eq
+    cases eq
+  · obtain ⟨_, _, direct | ⟨_, _, _, _, _, shape, _⟩⟩ := stage_slot entry ha made
+    · rw [direct] at row
+      rw [List.mem_singleton.1 row] at eq
+      cases eq
+    · rw [shape] at row
+      rcases List.mem_cons.1 row with one | row
+      · rw [one] at eq
+        cases eq
+      · rw [List.mem_singleton.1 row] at eq
+        cases eq
 
 theorem onWay_tagged {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
     {settled : List (SPt × HeaderInfo)} {sig : EntrySig σ} (entry : sp.entry f = some sig) :
@@ -56,12 +84,7 @@ theorem onWay_tagged {prm : RowParams} {sp : SourceStateParams σ} {src : Source
       subst eq
       exact (way : False).elim
   · -- The points of the chains.
-    obtain ⟨ch, hc, hx⟩ := List.mem_flatMap.1 hx
-    obtain ⟨e, he, rfl⟩ := List.mem_map.1 hc
-    obtain ⟨t, eq, tag⟩ := (chain_facts f (sp.localInvariant f) e).1 _ hx
-    rw [eq]
-    change tagClass t ≠ 0
-    rcases chainTag_class tag with h | h <;> (rw [h]; decide)
+    exact edge_points_tagged hx
   · -- A header's points.
     obtain ⟨part, hp, hx⟩ := List.mem_flatMap.1 hx
     obtain ⟨q, hq, found⟩ := List.mem_filterMap.1 hp
@@ -215,9 +238,9 @@ theorem EnteredCode.into (h : EnteredCode T N A fn c) (ordered : SymCode.Ordered
     rw [into_some found, ← at_]
     exact each
 
-/-- A point on the way of an edge has the entry the function's own code gives. -/
-theorem EnteredCode.way (h : EnteredCode T N A fn c) (nodup : (T.map (·.1)).Nodup)
-    (tagged : ∀ x ∈ T, OnWay x.2 → tagClass x.1.tag ≠ 0) {x : SPt × Into σ SPt} (hx : x ∈ T) (way : OnWay x.2) :
+/-- A point with a tag that is no header has the entry the function's own code gives. -/
+theorem EnteredCode.tagged (h : EnteredCode T N A fn c) (nodup : (T.map (·.1)).Nodup) {x : SPt × Into σ SPt}
+    (hx : x ∈ T) (tag : tagClass x.1.tag ≠ 0) (plain : ∀ e acts info, x.2 ≠ .header e acts info) :
     SymCode.into c x.1 = x.2 := by
   have key : x.1 ∈ c.table.map (·.1) := by
     rw [h.keys]
@@ -233,12 +256,19 @@ theorem EnteredCode.way (h : EnteredCode T N A fn c) (nodup : (T.map (·.1)).Nod
     | same mem => rw [same_of_nodup_map nodup z mem x hx at_]
     | header mem _ =>
       have eq := same_of_nodup_map nodup _ mem x hx at_
-      rw [← eq] at way
-      exact (way : False).elim
+      exact absurd (congrArg Prod.snd eq).symm (plain _ _ _)
     | redirect here first =>
-      refine absurd ?_ (tagged x hx way)
+      refine absurd ?_ tag
       rw [← at_]
       exact tagClass_empty
+
+/-- A point on the way of an edge has the entry the function's own code gives. -/
+theorem EnteredCode.way (h : EnteredCode T N A fn c) (nodup : (T.map (·.1)).Nodup)
+    (tagged : ∀ x ∈ T, OnWay x.2 → tagClass x.1.tag ≠ 0) {x : SPt × Into σ SPt} (hx : x ∈ T) (way : OnWay x.2) :
+    SymCode.into c x.1 = x.2 :=
+  h.tagged nodup hx (tagged x hx way) fun _ _ _ eq => by
+    rw [eq] at way
+    exact (way : False).elim
 
 /-- The code a member is judged on is the function's code so entered. -/
 theorem solo_entered {src : Source} {prm : RowParams} {f : SourceFn} {T : List (SPt × Into (siteStateSetting src) SPt)}
