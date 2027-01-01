@@ -151,7 +151,8 @@ theorem place_order {p : Tree} (good : Good p) (kind : p.prod = "place") :
     rhs_of (n := "place") (by decide +kernel) hp
   rw [rhs] at shape
   obtain ⟨ks, ss, kids, _⟩ := seq_ref shape
-  have empty := base_empty (ks := ks) (good.kid (by rw [kids]; exact List.mem_cons_self) (by decide))
+  have empty := base_empty (ks := ks) (good.kid (by rw [kids]; exact List.mem_cons_self)
+    (by change "pbase" ≠ ""; decide))
   rw [kids, List.drop_succ_cons, List.drop_zero] at all
   have keep : ss.filter (·.prod == "psuffix") = ss :=
     List.filter_eq_self.mpr fun k hk => beq_iff_eq.mpr (all k hk)
@@ -193,17 +194,21 @@ private theorem outer_steps {p : Tree} {w : Where} {fuel : Nat}
     (placeAt (fuel + 1) w p).1.steps = (gather (stepAt fuel w) (children p "psuffix")).1 := by
   rw [placeAt] at clean ⊢
   dsimp only at clean ⊢
-  split <;> try rfl
-  split <;> try rfl
-  split
-  · rename_i b base x ident entry
+  cases base : child? p "pbase" with
+  | none => rfl
+  | some b =>
     rw [base] at clean
-    dsimp only at clean
-    rw [ident] at clean
-    dsimp only at clean
-    rw [ite_eq_left entry] at clean
-    cases clean
-  · rfl
+    dsimp only at clean ⊢
+    cases ident : leaf? b .ident with
+    | none => rfl
+    | some x =>
+      rw [ident] at clean
+      dsimp only at clean ⊢
+      split
+      · rename_i entry
+        rw [ite_eq_left entry] at clean
+        cases clean
+      · rfl
 
 theorem place_atoms_at {p : Tree} {w : Where} {fuel : Nat}
     (good : Good p) (kind : p.prod = "place") (small : p.size ≤ fuel + 2)
@@ -216,5 +221,52 @@ theorem place_atoms_at {p : Tree} {w : Where} {fuel : Nat}
   have found := good.childIn hs
   have := found.size
   exact ⟨found.good, found.prod, by omega⟩
+
+/-- Only an explicit borrow contributes offsets here. Reading a
+reference variable does not replay the offsets of its formation. -/
+def borrowAtoms : AtomW → List AtomW
+  | .borrow p => p.steps.flatMap recordedAtoms
+  | _ => []
+
+theorem borrow_atoms_at {a : Tree} {w : Where} {fuel : Nat} {actual : AtomW}
+    (good : Good a) (kind : a.prod = "atom") (small : a.size ≤ fuel + 3)
+    (clean : (atomAt (fuel + 3) w a).2.unread = [])
+    (read : (atomAt (fuel + 3) w a).1 = some actual) :
+    (offsetsOf a).mapM (fun t => (atomAt fuel w t).1) = some (borrowAtoms actual) := by
+  obtain ⟨ks, rfl⟩ := DescribeProof.RootTypes.node_of kind (by decide)
+  have plain : ∀ t : Tree, child? t "borrow_expr" = none →
+      (atomAt (fuel + 3) w t).1 = some actual → borrowAtoms actual = [] := by
+    intro t absent found
+    rw [atomAt, absent] at found
+    cases lit : leaf? t .literal with
+    | some tok =>
+      rw [lit] at found
+      cases found
+      rfl
+    | none =>
+      rw [lit] at found
+      cases place : child? t "place" with
+      | none => rw [place] at found; cases found
+      | some p =>
+        rw [place] at found
+        dsimp only at found
+        split at found <;> cases found <;> rfl
+  rcases DescribeProof.atom_kids (ak := ks) good.derived with
+    ⟨tok, rfl⟩ | ⟨op, p, rfl⟩ | ⟨p, rfl⟩ | ⟨b, rfl⟩
+  · rw [plain _ (by rfl) read]; rfl
+  · rw [plain _ (by rfl) read]; rfl
+  · rw [plain _ (by rfl) read]; rfl
+  have outer := good.child (p := "borrow_expr") (k := .node "borrow_expr" b) rfl
+  obtain ⟨tok, ps, rfl⟩ := DescribeProof.borrow_kids (bk := b) outer.good.derived
+  have inner := outer.good.child (p := "place") (k := .node "place" ps) rfl
+  have room : (Tree.node "place" ps).size ≤ fuel + 2 := by
+    have := outer.size
+    have := inner.size
+    omega
+  change some (AtomW.borrow (placeAt (fuel + 2) w (.node "place" ps)).1) = some actual at read
+  cases read
+  have steps := place_atoms_at (w := w) inner.good inner.prod room clean
+  rw [← (place_order inner.good inner.prod).2.1] at steps
+  cases ps <;> exact steps
 
 end Kernel.ReadRecords
