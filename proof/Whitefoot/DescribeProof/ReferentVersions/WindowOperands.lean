@@ -200,6 +200,29 @@ theorem FnRow.windowCuts {s : StrandId} {id : ActId} {ms : List (Machine SourceP
       WindowCuts body.row (st.applyAll before) info v a1 :=
   row.run_windowCuts h hg (traced_run trace) name into state taken
 
+/-- The safety application supplies universal version facts separately
+from the trace. Apply both at the same function row and valuation. -/
+theorem FnRow.windows_agree {s : StrandId} {id : ActId} {ms : List (Machine SourcePt)}
+    (row : FnRow R w src g body) (h : StaticPremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) (trace : R.Traced src s id ms p a inputs) (name : p.fn = g.name)
+    (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
+    (state : R.stateAt src p = some st) (taken : ActsTaken (R.setting src) st before a a1 inputs args)
+    (values : ValuesAt body.row (fun _ => False) (R.symbolic src) (R.derives src) p a inputs)
+    (support : ActsSupport body.row id st before a inputs) :
+    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ∀ op, (R.setting src).rowOp info.callee = some op →
+      ∀ t ∈ (tableCall (st.applyAll before) info op).targets, ∀ z path,
+        t.place v (evalAll (R.setting src) v (st.applyAll before)) = some (z, path) →
+        (contentValue (evalAll (R.setting src) v (st.applyAll before)) t.before).bind (·.at? path) =
+          ownedAt a1.store z := by
+  obtain ⟨_, formed, call⟩ := call_transfer h.accepts h.reads into state
+  have wf := Formed.accepted_wellFormed R src h.accepts h.reads h.laws _ _ state
+  have held := support.apply h.laws wf formed taken (values st state)
+  intro v given cover op table
+  have cuts := row.windowCuts h hg trace name into state taken v given cover
+  exact windows_before h.laws (CallWrites.call_rooted call) cover (held v given cover)
+    (fun _ _ _ _ _ value => value.agrees) cuts table
+
 #print axioms FnRow.run_windowCuts
 #print axioms FnRow.windowCuts
 

@@ -131,15 +131,14 @@ variable [DecidableEq T] [TypeSys T] [ContractReads K] {own : Boundary T K}
 omit [TypeSys T] [ContractReads K] in
 /-- A written entry of the boundary whose path the region goes the way of is
 one of the body's cut entries. -/
-theorem row_cut {eval : Term → Option Int} {row : RowRegion} {store : Store} {p : Place}
+theorem row_cut_static {eval : Term → Option Int} {row : RowRegion}
     (same : o.sameRow own.row body.row = true) {e : Entry} (he : e ∈ own.row)
     (write : (e.cat == .writes) = true) {ts : List (StepR T)}
     (resolved : o.resolve ⟨.refParam e.root, e.steps⟩ = some (.path ⟨.refParam d.parameter, ts⟩))
-    (goes : RegionReads.Goes σ tc d (fun x => eval (.name x)) val ty t (row.region eval) ts)
-    (held : captureTyped σ ty d.mode store p h = true) :
+    (goes : RegionReads.Goes σ tc d (fun x => eval (.name x)) val ty t (row.region eval) ts) :
     ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
       (e.path.place (Ty := T)).steps <+: ts ∧
-      CutSelects σ ty h (row.region eval) e.path ∧ CutSelects σ ty h (row.reached.region eval) e.path := by
+      (d.mode.isSome = true → e.path.steps = [] ∨ ∃ m rest, row.region eval = .measure m :: rest) := by
   unfold OverlapAt.sameRow at same
   have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp same).1 e he
   obtain ⟨found, stepped⟩ := Bool.and_eq_true_iff.mp one
@@ -162,8 +161,28 @@ theorem row_cut {eval : Term → Option Int} {row : RowRegion} {store : Store} {
     change x.path.steps.map (RowStep.toStepR (Ty := T)) <+: ts
     rw [stepsEq]
     exact List.take_prefix _ _
+  refine ⟨x, hx, eq_of_beq (cats.trans write), param.trans rootEq.symm, pre, ?_⟩
+  intro mode
+  obtain ⟨_, eq⟩ := Option.isSome_iff_exists.mp mode
+  unfold RegionReads.Goes at goes
+  rw [eq] at goes
+  apply run_static (tc := tc) (idx := fun x => eval (.name x)) (val := val) (ty := ty)
+  rw [stepsEq]
+  exact TypedPath.run_take goes.1 _
+
+omit [TypeSys T] [ContractReads K] in
+theorem row_cut {eval : Term → Option Int} {row : RowRegion} {store : Store} {p : Place}
+    (same : o.sameRow own.row body.row = true) {e : Entry} (he : e ∈ own.row)
+    (write : (e.cat == .writes) = true) {ts : List (StepR T)}
+    (resolved : o.resolve ⟨.refParam e.root, e.steps⟩ = some (.path ⟨.refParam d.parameter, ts⟩))
+    (goes : RegionReads.Goes σ tc d (fun x => eval (.name x)) val ty t (row.region eval) ts)
+    (held : captureTyped σ ty d.mode store p h = true) :
+    ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
+      (e.path.place (Ty := T)).steps <+: ts ∧
+      CutSelects σ ty h (row.region eval) e.path ∧ CutSelects σ ty h (row.reached.region eval) e.path := by
+  obtain ⟨x, hx, cat, param, pre, _⟩ := row_cut_static (eval := eval) same he write resolved goes
   have selected := cut_of_prefix goes held pre
-  exact ⟨x, hx, eq_of_beq (cats.trans write), param.trans rootEq.symm, pre, selected, selected.reached⟩
+  exact ⟨x, hx, cat, param, pre, selected, selected.reached⟩
 
 /-! ## The offsets do not matter
 
@@ -345,6 +364,28 @@ theorem constant_read : CoversRead own o (positionTerms σ d) (fun _ => some 0) 
   show 0 = k
   omega
 
+/-- Select the entry before a capture is available. This also covers
+source writes at positions with no symbolic transfer. -/
+theorem signature_written {row : RowRegion}
+    (same : o.sameRow own.row body.row = true) (listed : EntryListed σ tc own o d ty t)
+    (member : row ∈ d.writes) :
+    ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
+      (d.mode.isSome = true → e.path.steps = [] ∨ ∃ m rest, row.region (fun _ => some 0) = .measure m :: rest) ∧
+      ∀ store p h, captureTyped σ ty d.mode store p h = true → ∀ eval,
+        CutSelects σ ty h (row.region eval) e.path ∧ CutSelects σ ty h (row.reached.region eval) e.path := by
+  obtain ⟨c, hc, root, write, _, ts, resolved, goes, _⟩ :=
+    listed.rows _ _ constant_read row (List.mem_append_right _ member)
+  have resolved : o.resolve ⟨.refParam c.root, c.steps⟩ = some (.path ⟨.refParam d.parameter, ts⟩) := by
+    rw [root]
+    exact resolved
+  obtain ⟨e, mem, cat, param, pre, projected⟩ :=
+    row_cut_static (eval := fun _ => some 0) same hc (write member) resolved goes
+  refine ⟨e, mem, cat, param, projected, ?_⟩
+  intro store p h held eval
+  have direct := cut_of_prefix goes held pre
+  have reached := direct.reached
+  exact ⟨direct.offsets eval, reached.offsets eval⟩
+
 /-- The regions read from the function's declaration select the same entries,
 so the row of one node of the function serves all its states. -/
 theorem signature_route {row : RowRegion} {store : Store} {p : Place}
@@ -352,9 +393,10 @@ theorem signature_route {row : RowRegion} {store : Store} {p : Place}
     (held : captureTyped σ ty d.mode store p h = true) (member : row ∈ d.writes) (eval : Term → Option Int) :
     ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
       CutSelects σ ty h (row.region eval) e.path ∧ CutSelects σ ty h (row.reached.region eval) e.path ∧
-      (d.mode = none → row.measured = false →
+      (d.mode = none →
         Seen σ tc (Shaped tc) (fun _ => some 0) (fun _ => 0) ty (row.region eval) (e.path.place (Ty := T)).steps ∧
-        ∃ ts, PathTyped tc t ts ∧ (e.path.place (Ty := T)).steps <+: ts ∧ ∀ i, StepR.measure i ∉ ts) := by
+        ∃ ts, PathTyped tc t ts ∧ (e.path.place (Ty := T)).steps <+: ts ∧
+          (row.measured = false → ∀ i, StepR.measure i ∉ ts)) := by
   obtain ⟨c, hc, root, write, _, ts, resolved, goes, counted⟩ :=
     listed.rows _ _ constant_read row (List.mem_append_right _ member)
   have resolved : o.resolve ⟨.refParam c.root, c.steps⟩ = some (.path ⟨.refParam d.parameter, ts⟩) := by
@@ -363,11 +405,10 @@ theorem signature_route {row : RowRegion} {store : Store} {p : Place}
   obtain ⟨e, mem, cat, param, pre, direct, reached⟩ :=
     row_cut (eval := fun _ => some 0) same hc (write member) resolved goes held
   refine ⟨e, mem, cat, param, direct.offsets eval, reached.offsets eval, ?_⟩
-  intro mode plain
-  have whole := (counted member).2.1 plain
+  intro mode
   unfold RegionReads.Goes at goes
   rw [mode] at goes
-  refine ⟨?_, ts, goes.2, pre, whole.2.1⟩
+  refine ⟨?_, ts, goes.2, pre, fun plain => ((counted member).2.1 plain).2.1⟩
   refine seen_alike (steps := e.path.steps) ?_ (region_alike row (fun _ => some 0) eval)
   have eq : e.path.steps.map (RowStep.toStepR (Ty := T)) =
       ts.take (e.path.place (Ty := T)).steps.length := List.prefix_iff_eq_take.mp pre

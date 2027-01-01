@@ -2978,11 +2978,14 @@ declares, so the header has no root an arrival comes without. A whole value
 a root has as the loop is entered is its version's own (`State.wholeValues`),
 which a further iteration does not show again. The header
 lists every write an input's versions show (`HeaderInfo.unlisted`) so it
-can keep the entering content elsewhere. Each input counts one further
+can keep the entering content elsewhere, and each part it lists of a
+parameter's referent is one the function's row declares to write
+(`HeaderInfo.partsDeclared`) [EFF-2]. Each input counts one further
 (`HeaderInfo.countsIn`). -/
 def HeaderInfo.keptByNexts {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (nexts : List (State σ)) :
     Bool :=
-  entering.knownRooted && (h.counted.all (fun b => (entering.rootVer b.root).isSome) && entering.wholeValues) &&
+  entering.knownRooted && (h.counted.all (fun b => (entering.rootVer b.root).isSome) &&
+      (entering.wholeValues && h.partsDeclared entering)) &&
     nexts.all fun s =>
     h.countsIn entering s &&
       entering.roots.all (fun x => h.overlayRoots.contains x.1 || !(entering.known.any (·.1 == x.1)) ||

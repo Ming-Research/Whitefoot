@@ -121,6 +121,7 @@ theorem for_reading (H : Known w permits src env start received m prior)
     OperandPremises env start received m prior s f K fn rd f.point.pos written where
   premises := ⟨w, permits, H.base.static⟩
   so := H.so
+  storeCounts := H.runs.toLandsAt.countedAt
   covered := H.covered
   formed := H.formed
   typed := H.typed

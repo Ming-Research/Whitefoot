@@ -1,0 +1,16 @@
+fn f(w: &Slots<u64, 4>, lo: u64, hi: u64) -> result: unit writes(w[lo..hi]) contract {
+  requires lo <= hi;
+  requires hi <= w^.len;
+} {
+  for (i in 0_u64..2_u64) {
+    let run = &w^[lo..hi];
+    if 0_u64 < run^.len {
+      set run^[0_u64] = i;
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

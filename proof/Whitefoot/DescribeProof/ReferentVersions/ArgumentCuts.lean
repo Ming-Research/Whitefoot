@@ -130,6 +130,26 @@ theorem table_capture {op : String} {t : TableTarget}
 
 variable {T K : Type}
 
+/-- The contributing node can differ from the entry node. Keep the
+entire declared prefix, including positions, until the caller projects it. -/
+theorem contribution_entry {prog : Prog T K} {self : Boundary T K} {b : BodyView T}
+    {n : Nat} {path : CodePath} {x : String}
+    (eff : eff2Check prog self b = none) (bound : n < b.nodes.length)
+    (contributed : (⟨true, path⟩ : PathAccess) ∈ nodeContributes prog b n)
+    (rooted : path.root = .refParam x) :
+    ∃ w ∈ self.row, w.cat = .writes ∧ w.root = x ∧ w.steps <+: b.rowSteps n ⟨true, path⟩ := by
+  obtain ⟨y, hy, same, cuts⟩ := ViewsProof.exhibited_cut (self := self) bound contributed rooted
+  obtain ⟨w, hw, cat, len, place⟩ := ViewsProof.entry_states eff hy
+  obtain ⟨_, cut⟩ := cuts w.steps.length len
+  let access : PathAccess := ⟨true, path⟩
+  have eq : (⟨.refParam w.root, w.steps⟩ : CodePath) =
+      ⟨path.root, (b.rowSteps n access).take w.steps.length⟩ := place.symm.trans cut
+  have root := congrArg CodePath.root eq
+  have pre : w.steps <+: b.rowSteps n access := by
+    rw [List.prefix_iff_eq_take]
+    exact congrArg CodePath.steps eq
+  exact ⟨w, hw, cat same, SRoot.refParam.inj (root.trans rooted), pre⟩
+
 /-- EFF-2 projects the write of this operand even if no slot is selected.
 A whole or part entry adds no field to the static steps of the argument. -/
 theorem argument_entry {prog : Prog T K} {self callee : Boundary T K} {b : BodyView T}
@@ -152,24 +172,13 @@ theorem argument_entry {prog : Prog T K} {self callee : Boundary T K} {b : BodyV
     refine List.mem_flatMap.mpr ⟨e, entry, ?_⟩
     simp only [pos, arg, write, beq_self_eq_true]
     exact List.mem_map.mpr ⟨path, member, rfl⟩
-  obtain ⟨y, hy, same, cuts⟩ := ViewsProof.exhibited_cut (self := self) bound contributed aligned.1
-  obtain ⟨w, hw, cat, len, place⟩ := ViewsProof.entry_states eff hy
-  obtain ⟨_, cut⟩ := cuts w.steps.length len
-  let access : PathAccess := ⟨true, substituted⟩
-  have eq : (⟨.refParam w.root, w.steps⟩ : CodePath) =
-      ⟨path.root, (b.rowSteps n access).take w.steps.length⟩ := place.symm.trans cut
-  have root := congrArg CodePath.root eq
-  have pre : w.steps <+: b.rowSteps n access := by
-    rw [List.prefix_iff_eq_take]
-    exact congrArg CodePath.steps eq
-  have kept : staticSteps w.steps <+: staticSteps access.path.steps := by
-    rw [← ViewsProof.row_static b n access]
-    exact ViewsProof.takeWhile_prefix RStep.isStatic pre
+  obtain ⟨w, hw, cat, root, pre⟩ := contribution_entry eff bound contributed aligned.1
+  have kept := ViewsProof.takeWhile_prefix RStep.isStatic pre
+  change staticSteps w.steps <+: staticSteps (b.rowSteps n ⟨true, substituted⟩) at kept
+  rw [ViewsProof.row_static] at kept
   change staticSteps w.steps <+: staticSteps (path.steps ++ e.steps.map (substStep callee site.args)) at kept
   rw [ViewsProof.static_append, shape, List.append_nil] at kept
-  refine ⟨w, hw, cat same, ?_, kept.trans aligned.2⟩
-  have r : SRoot.refParam w.root = SRoot.refParam d.parameter := root.trans aligned.1
-  exact SRoot.refParam.inj r
+  exact ⟨w, hw, cat, root, kept.trans aligned.2⟩
 
 /-- Follow the parameter ordinal back to the caller's declaration. The
 entry and call nodes can have different overlap states but must be in the
@@ -220,6 +229,34 @@ theorem continuation_listed
   refine List.mem_filterMap.mpr ⟨_, HeaderCounters.into_mem into (by intro eq; cases eq), ?_⟩
   simp only [found, Option.map_some]
 
+/-- Translate a write of the caller's boundary to the region the setting
+lists for it. No symbolic transfer at the contributing node is required. -/
+theorem region_of_boundary (H : StaticPremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) {caller : Fn R.BodyTy R.Clause}
+    (boundary : boundaryOf (R.functions src) g.name = some caller.boundary)
+    {e : Entry} (mem : e ∈ caller.boundary.row) (write : e.cat = .writes) :
+    ∃ region, (e.root, region) ∈ (R.setting src).rowWrites g.name ∧ writtenAs region e.steps = true := by
+  letI := R.bodyTypes src
+  obtain ⟨_, reading⟩ := H.callsRead
+  obtain ⟨_, _, agree, _⟩ := stateCallsAgree H.reads reading hg boundary
+  have listed : (e.root, e.steps) ∈ caller.boundary.entriesOf .writes :=
+    List.mem_map.mpr ⟨e, List.mem_filter.mpr ⟨mem, by simp [write]⟩, rfl⟩
+  exact regionsWritten_right (Bool.and_eq_true_iff.mp agree.regions).2 listed
+
+/-- The boundary at a node of the function's entry. -/
+theorem boundary_region (H : StaticPremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) {fn j n : Nat} {caller b o} {e : Entry}
+    (node : w.nodeOf.node (entryOf g) = some (fn, j))
+    (view : viewAt (R.functions src) (R.nodeStates src) w.views fn j = some (caller, b, n, o))
+    (mem : e ∈ caller.boundary.row) (write : e.cat = .writes) :
+    ∃ region, (e.root, region) ∈ (R.setting src).rowWrites g.name ∧ writtenAs region e.steps = true := by
+  letI := R.bodyTypes src
+  have key := (H.callees.functions (entryOf g) fn j node).source g hg (Formed.entry_point g).1
+  have boundary : boundaryOf (R.functions src) g.name = some caller.boundary := by
+    rw [key, boundaryOf, (ViewsProof.viewAt_some view).1]
+    rfl
+  exact region_of_boundary H hg boundary mem write
+
 /-- Translate an exhibited caller write back to the formal's declared
 region. This direction needs no selected element of the actual argument. -/
 theorem region_of_entry (H : StaticPremises w permits src env start received)
@@ -232,14 +269,8 @@ theorem region_of_entry (H : StaticPremises w permits src env start received)
     {e : Entry} (mem : e ∈ caller.boundary.row) (write : e.cat = .writes) (root : e.root = d.parameter) :
     ∃ region ∈ d.writes, writtenAs region e.steps = true := by
   letI := R.bodyTypes src
-  obtain ⟨_, reading⟩ := H.callsRead
-  obtain ⟨sig, atSig, agree, _⟩ := stateCallsAgree H.reads reading hg boundary
-  obtain ⟨otherSig, atSig', fnName, _⟩ := H.reads.entry g hg
-  have sameSig : otherSig = sig := Option.some.inj (atSig'.symm.trans atSig)
-  subst otherSig
-  have listed : (e.root, e.steps) ∈ caller.boundary.entriesOf .writes :=
-    List.mem_map.mpr ⟨e, List.mem_filter.mpr ⟨mem, by simp [write]⟩, rfl⟩
-  obtain ⟨region, rowMem, written⟩ := regionsWritten_right (Bool.and_eq_true_iff.mp agree.regions).2 listed
+  obtain ⟨region, rowMem, written⟩ := region_of_boundary H hg boundary mem write
+  obtain ⟨sig, atSig, fnName, _⟩ := H.reads.entry g hg
   have transfer := (CallWriteApart.call_formed H.accepts H.reads into state).2
   obtain ⟨wf, known⟩ := known_along_static H hg (pre := before) (post := []) (by simpa using transfer) name
   rw [KnownReferents.formal_known wf, known] at formal

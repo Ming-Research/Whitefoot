@@ -3,6 +3,7 @@ import Fixtures.CallValues
 import Fixtures.LedAlike
 import Fixtures.SelectedReferences
 import Whitefoot.StateTypesProof
+import Whitefoot.StateProof.CallWrites.Fold
 
 /-!
 # What the version of a parameter's referent holds along real runs (#2199)
@@ -111,6 +112,8 @@ structure Seen where
   each with whether its parameter holds a valid reference and whether its version
   has content of its type. -/
   aimed : List (String × Bool × Bool) := []
+  /-- Current versions equal to the entry snapshot at this cut. -/
+  snapshots : List String
   /-- Whether each selected range element needed for a further step is present. -/
   selected : List Bool
   /-- Those whose version is not the store where the row writes. -/
@@ -121,6 +124,8 @@ structure Seen where
   /-- The call's resolved writes, the formals whose complete contents
   differ before it, and agreement on the parts seen after it. -/
   returnedWrites : Option (List (String × Path) × List String × Bool) := none
+  /-- The physical path and the corresponding path in the original range. -/
+  projectedWrites : List (String × Path × Option Path) := []
   /-- The holders read by the remaining acts to reach a place through a reference. -/
   through : List String
   /-- At a read of a holder just before forming a reference to a whole
@@ -150,6 +155,9 @@ def seenOf (st : State σ) (v : SValuation) (a : ArrivalAt σ) (later : List (Ac
       let ty ← st.tyOf (← st.rootVer r)
       return (r, (ownedAt a.store p).map (σ.typed · ty))
     holding := formals.filter fun r => formalValid st a r
+    snapshots := formals.filter fun r => (st.rootVer r).any fun ver =>
+      let memo := evalAll σ v st
+      (contentValue memo (entryVerName r)).any fun old => contentValue memo ver == some old
     aimed := (later.flatMap fun act => match act.place? with
       | some ⟨.through ref, _⟩ =>
         ((st.targetsOf st.nodes.length ref).filter fun t =>
@@ -242,7 +250,13 @@ def seen (fn text : String) : Except String (List (String × List Seen)) := do
         return root
       let checked := shownAlike (tracedOf r.d) before w b atReturn writes
       let paths := writes.map fun (root, p) => (root, p.path)
+      let projected := (callWrites (tracedOf r.d) c.info before.canon).flatMap fun entry =>
+        (StateProof.CallWrites.chosenTargets before w entry).flatMap fun t =>
+          if (before.projectionOf t.root).isNone then [] else
+            ((rowPlaces (tracedOf r.d) before w b.store entry.1 t entry.2).getD []).map fun z =>
+              (t.root, z.path, StateProof.CallWrites.pathOf before w t.root entry.1 z)
       let returned := { first with
+        projectedWrites := projected
         beforeWriteback := raw.unlike
         returnedWrites := some (paths, differ, checked) }
       return (edge, passed ++ (returned :: more))
@@ -331,7 +345,8 @@ private def projectedCall := calling bumpDecl "x: &[u64], i: u64"
   let bad := report "nested call beside a write" "f" besideCall fun ss =>
     held ss && (ss.flatMap fun e => e.2.filterMap (·.returnedWrites)) == [([("q^", [0, 1])], ["q^"], true)]
   let projected := report "nested call through a range" "f" projectedCall fun ss =>
-    held ss && (ss.flatMap fun e => e.2.filterMap (·.returnedWrites)) == [([("x^", [Layout.slots, 2])], [], true)]
+    held ss && (ss.flatMap fun e => e.2.filterMap (·.returnedWrites)) == [([("x^", [Layout.slots, 2])], [], true)] &&
+      (ss.flatMap fun e => e.2.flatMap (·.projectedWrites)) == [("x^", [Layout.slots, 2], some [1])]
   unless (bad ++ projected).isEmpty do throw (IO.userError ("nested call:\n" ++ "\n".intercalate (bad ++ projected)))
 
 /-- The referent's part passed to a call, and used after it. -/
@@ -410,7 +425,8 @@ def copiedThenAssigned := calling pairDecl "p: &Pair, q: &Pair" "reads(p), reads
       held ss && (ss.flatMap fun edge => edge.2.flatMap (·.beforeWriteback)) == ["p^"]) ++
     report "copied" "f" (copied "&p^") ++ report "copied by name" "f" (copied "p") ++
     report "copied twice" "f" copiedTwice wholeBorrow ++
-    report "copied part" "f" copiedPart ++ report "copied element" "f" copiedElement
+    report "copied part" "f" copiedPart ++ report "copied element" "f" copiedElement (fun ss =>
+      held ss && ss.any (·.2.any fun s => s.aimed.any (·.1 == "x^") && !s.snapshots.contains "x^"))
   unless bad.isEmpty do throw (IO.userError ("parameters' referents:\n" ++ "\n".intercalate bad))
 
 /-! ## A copy of a parameter that is assigned another reference
@@ -422,7 +438,8 @@ valid itself. -/
 
 #eval show IO Unit from do
   let bad := report "copied, then assigned" "f" copiedThenAssigned fun ss =>
-    (ss.flatMap fun edge => edge.2.flatMap (·.through)).count (binderName "a" [0]) == 2 &&
+    ss.any (·.2.any fun s => s.aimed.any (·.1 == "p^") && s.snapshots.contains "p^") &&
+      (ss.flatMap fun edge => edge.2.flatMap (·.through)).count (binderName "a" [0]) == 2 &&
       ss.all (·.2.all fun s => s.named.isEmpty && s.unheld.isEmpty && s.selected.all id && s.unlike.isEmpty)
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
@@ -479,9 +496,11 @@ def copiedMeasure := calling ("struct Row {\n  used: u64;\n  cells: Array<u64, 3
   ["  let c = array_filled::<u64, 3>(value: 1_u64);", "  let s = Row(used: 2_u64, cells: c);"] "p: &s"
 
 #eval show IO Unit from do
-  let through := fun (ss : List (String × List Seen)) => ss.any (·.2.any fun s => s.aimed == [("p^", false, true)])
+  let aims := fun (ss : List (String × List Seen)) => ss.any (·.2.any fun s => s.aimed == [("p^", false, true)])
+  let through := fun (ss : List (String × List Seen)) => ss.any (·.2.any fun s =>
+    s.aimed == [("p^", false, true)] && s.snapshots.contains "p^")
   let afterWrite := fun (ss : List (String × List Seen)) =>
-    through ss && ss.all (·.2.all fun s => s.unlike.isEmpty)
+    aims ss && ss.all (·.2.all fun s => s.unlike.isEmpty)
   let bad := report "write old copy" "f" (writeOldCopy "set a^.left = 9_u64;") afterWrite ++
     report "pass old copy" "f" (writeOldCopy "let c = bump(slot: &a^.left);") (fun ss =>
       afterWrite ss && (ss.flatMap fun e => e.2.filterMap (·.returnedWrites)) == [([("p^", [0])], [], true)]) ++
@@ -585,6 +604,24 @@ private def removalReads (p : SuppliedCallStates.Prog) : List String := Id.run d
 local instance (p : SuppliedCallStates.Prog) : DecidableEq p.setting.Ty :=
   inferInstanceAs (DecidableEq MT)
 
+/-- Both declarations must select the original one-element window.
+Check the argument valuation before inspecting the supplied return. -/
+private def removalTarget {σ : StateSetting} (st : State σ) (info : CallInfo σ)
+    (v : SValuation) (a b : ArrivalAt σ) (root : String) : Bool := Id.run do
+  let some d := st.formal? root | return false
+  let some (.ref base _) := a.capture d | return false
+  let some ref := info.refs.lookup "window" | return false
+  let memo := evalAll σ v st
+  let selected := (tableCall st info "take_back").targets.filter fun t => (t.place v memo).isSome
+  let [t] := selected | return false
+  let len := base.below [Layout.len]
+  let last := base.below [Layout.slots, 0]
+  let writes := callPlaces σ st info v a.store
+  return d.parameter == "p" && t.src.root == root && t.src.ref == st.canon ref &&
+    t.place v memo == some (base, []) && writes.contains (root, len) && writes.contains (root, last) &&
+    ownedAt a.store len == some (.int 64 false 1) && ownedAt b.store len == some (.int 64 false 0) &&
+    ownedAt a.store last == some (.int 64 false 7) && (ownedAt b.store last).isNone
+
 private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) (expected : Nat := 1)
     (sourceCall : Bool := false) (readBack : Bool := false) : Except String Unit := do
   let some l := p.linked | throw "missing link"
@@ -650,13 +687,28 @@ private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) (expected 
         | throw s!"{op} did not distinguish the old version"
       unless contentB next values root && ownWritesB next values returned root do
         throw s!"{op} left an absent, mistyped or stale version of {root}"
-      if readBack then pending := (f.act, root) :: pending
+      if op == "take_back" then
+        unless removalTarget before call.info w b returned root do
+          throw "take_back selected the wrong window, length or slot"
+      if readBack then
+        -- Both calls in growing change length. Neither can use the
+        -- unchanged-path alternative for the length word.
+        let some d := before.formal? root | throw "missing window formal"
+        let some h := b.capture d | throw "missing window capture"
+        let some old := before.rootVer root | throw "missing window version"
+        let some x := contentValue (evalAll p.setting w before) old | throw "missing old window"
+        let some y := captureContents returned.store h | throw "missing returned window"
+        unless (x.at? [Layout.len]).isSome && (y.at? [Layout.len]).isSome &&
+            x.at? [Layout.len] != y.at? [Layout.len] do throw "expected a different length"
+        pending := (f.act, root) :: pending
       changed := changed + 1
   unless pending.isEmpty do throw s!"missing length read after {op}"
   unless changed == expected do throw s!"{changed} changes by {op}, expected {expected}"
   if expected > 1 && headers ≤ expected then throw s!"only {headers} header visits"
 
 #eval show IO Unit from do
+  FirstCaseCorners.expectNone takingWhole.what <|
+    CallForms.checkEnd takingWhole.text takingWhole.picks 7 (typed := takingWhole.typed)
   for p in [takingStates, takingWhole] do
     if let .error why := linkedCuts p "f" "take_back" then throw (IO.userError s!"{p.what}: {why}")
 

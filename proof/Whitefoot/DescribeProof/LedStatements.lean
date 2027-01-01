@@ -94,7 +94,7 @@ theorem statement_sources (reads : StateReading src prm sp consts) (laws : State
       intro a mem r path place
       obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
       cases place
-      rfl
+      exact ⟨rfl, rfl⟩
     · exact .nil
   have hReturning : ∀ (k : Nat) acts, PathSources f acts → EdgesSources f (returning k acts) := by
     intro k acts w
@@ -160,7 +160,7 @@ theorem statement_sources (reads : StateReading src prm sp consts) (laws : State
           · cases hes; exact .nil
           · split at hes
             · split at hes
-              · cases hes; exact .short (fun _ _ h => by cases h; rfl)
+              · cases hes; exact .short (fun _ _ h => by cases h; exact ⟨rfl, rfl⟩)
               · cases hes
             · cases hes
         · exact .nil
@@ -361,15 +361,19 @@ theorem statement_sources (reads : StateReading src prm sp consts) (laws : State
       · exact .nil
     · exact .nil
   · split
-    · exact hEdge _ _ _ _ (.prepend (fun _ _ h => by cases h; rfl)
-        (.prepend (fun _ _ h => by cases h) (.prepend (fun _ _ h => by cases h) (.short (fun _ _ h => by cases h; rfl)))))
+    · exact hEdge _ _ _ _ (PathSources.append (as := [_]) (PathSources.local_read _ _ _ _)
+        (.prepend (fun _ _ h => by cases h) (.prepend (fun _ _ h => by cases h) (.short (fun _ _ h => by cases h; exact ⟨rfl, rfl⟩)))))
     · exact .nil
   · have is := RootTypes.kind_plain dispatched (by decide) (by decide)
     have original := row.prod.symm.trans is
     rcases row.direct with ⟨rfl, rfl⟩ | ⟨e, mem, _⟩
     · split
       · next b bs handles binds gs dest bound read made given _ =>
-        refine hEdge _ _ _ _ (((handle_sources source _ _ read).append (state_sources _ _ made)).append ?_)
+        have states := state_sources (f := f) _ _ made (by
+          rintro ⟨t, i⟩ ht y param eq
+          have binding := RootTypes.bound_target (zipped_mem ht)
+          exact RootTypes.param_binder reads hf param _ _ (eq.symm.trans binding.2))
+        refine hEdge _ _ _ _ (((handle_sources source _ _ read).append states).append ?_)
         simp only [guard] at given
         split at given
         · obtain ⟨⟨_, _⟩, expr, eq⟩ := Option.map_eq_some_iff.1 given

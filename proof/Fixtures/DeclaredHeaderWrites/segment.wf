@@ -1,0 +1,19 @@
+fn first(run: &[u64], value: u64) -> result: unit writes(run) {
+  if 0_u64 < run^.len {
+    set run^[0_u64] = value;
+  }
+  return unit;
+}
+
+fn f(w: &Segments<u64>, k: u64) -> result: unit writes(w[k]) contract {
+  requires k < w^.len;
+} {
+  for (i in 0_u64..2_u64) {
+    first(run: &w^[k], value: i);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

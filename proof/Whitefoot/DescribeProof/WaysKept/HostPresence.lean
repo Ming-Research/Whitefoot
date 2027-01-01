@@ -41,6 +41,47 @@ private theorem puts_present {pairs : List (Place × Held)} {a b : Store} {z : P
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {w : Witness R} {permits : HostPermits}
 
+/-- The store a host call's values are put into holds at each declared target what the
+row left there, and no binding of the caller was made between the two. -/
+theorem host_produced (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {ms prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    {now : Machine SourcePt} (within : (now :: prior) <:+ ms)
+    {s : StrandId} {act : ActId} {made last : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {fn : HostFn} {args : List Owned} {waits : Bool}
+    {dest : Place} {writes : List Place} {next : SourcePt} {v : Held} {values : List Held}
+    (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next))
+    (ok : HostWrote (now :: prior) s made earlier g strand store events fn args waits dest writes next v values last) :
+    ∃ before : Machine SourcePt,
+      (∀ p ∈ writes, before.store.get? p = store.get? p) ∧
+      SerialRowStore.Wrote before last ((writes.map strand.reached).zip values) ∧
+      ∀ x, lastBind before.trace (.binding act x) = lastBind made.trace (.binding act x) := by
+  have sub := (List.suffix_cons now prior).trans within
+  have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
+  have reached := ((h.runsAt free reach).owned).1
+  have inv := FrameStep.inv_start (P := SourcePt) (R.started src start received)
+  obtain ⟨before, timing, wrote⟩ := host_writes (ms := now :: prior)
+    (FrameStep.inv_reaches reach inv).record
+    (fun b l suffix => (FrameStep.inv_reaches (newest_reached (execution_suffix ms b l ex
+      (((List.suffix_cons last (b :: l)).trans suffix).trans sub))) inv).record) ok
+  have calls : (Control.host fn args waits dest writes next).Calls := trivial
+  have binds : ∀ x, lastBind before.trace (.binding act x) = lastBind made.trace (.binding act x) := by
+    intro x
+    rcases timing with rfl | ⟨later, _, suffix, lt, _⟩
+    · exact row_unbound (R := (w.realized src env start received).run) (u := store) reached s
+        (calls_bind_none calls row.row) act x
+    · exact (called_quiet h free ex sub calls row
+        ((List.suffix_cons last (before :: later)).trans suffix) lt).1 x
+  refine ⟨before, ?_, wrote, binds⟩
+  rcases timing with rfl | ⟨later, st, suffix, lt, delayed, running, mode, _⟩
+  · rw [Machine.afterRow_store]
+    exact fun _ _ => rfl
+  subst waits
+  obtain ⟨⟨_, step⟩, _⟩ := execution_tail (execution_suffix ms last (before :: later) ex (suffix.trans sub))
+  exact host_wait_store h free ex sub row ((List.suffix_cons last (before :: later)).trans suffix)
+    lt (running_of_stepAt step) running mode
+
 /-- Compare the store at production with the one at the call on all
 declared targets. Only the actual writes appear in the trace. -/
 theorem host_production (h : DescribePremises w permits src env start received)
@@ -65,30 +106,11 @@ theorem host_production (h : DescribePremises w permits src env start received)
         ∀ pair ∈ (writes.map strand.reached).zip values, pair.1.covers d ≠ true := by
   have sub := (List.suffix_cons now prior).trans within
   have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
-  have reached := ((h.runsAt free reach).owned).1
-  obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAt reached _ _ _ root targets
+  obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAt ((h.runsAt free reach).owned).1 _ _ _ root targets
   have quiet := host_quiet h free ex sub row given ok
-  have inv := FrameStep.inv_start (P := SourcePt) (R.started src start received)
-  obtain ⟨before, timing, wrote⟩ := host_writes (ms := now :: prior)
-    (FrameStep.inv_reaches reach inv).record
-    (fun b l suffix => (FrameStep.inv_reaches (newest_reached (execution_suffix ms b l ex
-      (((List.suffix_cons last (b :: l)).trans suffix).trans sub))) inv).record) ok
-  have calls : (Control.host fn args waits dest writes next).Calls := trivial
-  have priorBound : lastBind before.trace (.binding act x) = some (i, heldPlaces held, held.support) := by
-    rcases timing with rfl | ⟨later, _, suffix, lt, _⟩
-    · exact (row_unbound (R := (w.realized src env start received).run) (u := store) reached s
-        (calls_bind_none calls row.row) act x).trans bound
-    · exact ((called_quiet h free ex sub calls row
-        ((List.suffix_cons last (before :: later)).trans suffix) lt).1 x).trans bound
-  refine ⟨before, ?_, wrote, fun _ _ above hz =>
-    host_spares (h := held) wrote valid ((quiet x).trans bound) (OtherSteps.last_below priorBound) above hz⟩
-  rcases timing with rfl | ⟨later, st, suffix, lt, delayed, running, mode, _⟩
-  · rw [Machine.afterRow_store]
-    exact fun _ _ => rfl
-  subst waits
-  obtain ⟨⟨_, step⟩, _⟩ := execution_tail (execution_suffix ms last (before :: later) ex (suffix.trans sub))
-  exact host_wait_store h free ex sub row ((List.suffix_cons last (before :: later)).trans suffix)
-    lt (running_of_stepAt step) running mode
+  obtain ⟨before, same, wrote, binds⟩ := host_produced h free ex within row ok
+  exact ⟨before, same, wrote, fun _ _ above hz =>
+    host_spares (h := held) wrote valid ((quiet x).trans bound) (OtherSteps.last_below ((binds x).trans bound)) above hz⟩
 
 /-- A target below a declared host write stays occupied through both
 the wait and production, even if the answer omits that write. -/

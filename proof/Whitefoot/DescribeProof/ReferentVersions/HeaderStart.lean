@@ -21,6 +21,32 @@ open StateProof StateProof.Growing StateProof.Iterations FormsProof
 variable {σ : StateSetting} {row : List RowEntry} {alive : String → Prop} {st : State σ}
   {a : ArrivalAt σ} {v u : SValuation}
 
+/-- The parameter's capture in the entering valuation fixes the size
+of a projection even when it is no longer observed as a whole. -/
+theorem entering_count {entering : State σ} {prior : ArrivalAt σ} {initial : SValuation}
+    (laws : StateLaws σ) (wf : entering.WellFormed = true)
+    (entry : CoversUnder σ entering prior initial) (keeps : KeepsInputs entering initial v)
+    {r ev : String} {d : FormalReads} {c : Held} {o : Owned}
+    (formal : entering.formal? r = some d) (first : entering.rootVer r = some ev)
+    (cap : contentIn (evalAll σ v entering) d.capture = some c)
+    (old : contentValue (evalAll σ v entering) ev = some o)
+    (base : RunBase) (es ks : List Place) (eq : c = .range base es ks) : o.partCount = es.length := by
+  have mem : (r, ev) ∈ entering.roots := mem_of_lookup _ first
+  obtain ⟨_, _, agree⟩ := entry.2.2.2.1 (r, ev) mem
+  unfold RootAgreement at agree
+  dsimp only at agree
+  rw [formal] at agree
+  obtain ⟨saved, _, F⟩ := formalParts_of laws agree
+  have kept : ∀ z, entering.has z = true →
+      contentIn (evalAll σ v entering) z = contentIn (evalAll σ initial entering) z :=
+    fun _ has => content_carried wf wf (fun _ h => h) keeps has
+  rw [kept _ (has_of_isVal (wf_known wf (r, d) (known_of_formal formal)).2)] at cap
+  obtain ⟨w, value, size⟩ := F.count base es ks ((Option.some.inj (F.capture.symm.trans cap)).trans eq)
+  unfold contentValue at old
+  rw [kept _ (has_of_isVer (wf_rootVer wf (r, ev) mem))] at old
+  cases value.symm.trans old
+  exact size
+
 structure HeaderStart (row : List RowEntry) (alive : String → Prop) (st : State σ) (v : SValuation)
     (a : ArrivalAt σ) (u : SValuation) : Prop where
   cover : CoversUnder σ st a u

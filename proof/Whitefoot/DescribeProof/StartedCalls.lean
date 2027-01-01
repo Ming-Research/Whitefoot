@@ -137,11 +137,13 @@ theorem transfer_congr {derives : State σ → Obligation → Bool} {l l' : SPt 
   | continuation p before info after => simp only [transferRule, same p List.mem_cons_self]
   | invariant p acts inv site => simp only [transferRule, same p List.mem_cons_self]
 
-/-- The state at a point is what its rule gives of the states before it. -/
-theorem state_made {c : SrcCode σ} {derives : State σ → Obligation → Bool} (ordered : SymCode.Ordered c) {p : SPt}
+/-- For a single computed state, only its own dependencies need to
+precede the point. This also applies to a partial topological order. -/
+theorem state_made_at {c : SrcCode σ} {derives : State σ → Obligation → Bool} {p : SPt}
+    (nodup : (SymCode.order c).Nodup)
+    (before : ∀ pre post, SymCode.order c = pre ++ p :: post → ∀ d ∈ (SymCode.into c p).deps, d ∈ pre)
     {st : State σ} (state : stateAt c derives p = some st) :
     transfer σ derives (stateAt c derives) (SymCode.into c p) = some st := by
-  obtain ⟨nodup, before, _⟩ := ordered
   have mem : p ∈ SymCode.order c := (DescribeProof.Formed.states_fed c derives p st state).1
   let next := fun (acc : List (SPt × State σ)) (p : SPt) =>
     match transfer σ derives (fun q => acc.lookup q) (SymCode.into c p) with
@@ -179,7 +181,7 @@ theorem state_made {c : SrcCode σ} {derives : State σ → Obligation → Bool}
     rw [whole p, List.foldl_cons, keeps _ _ p (List.nodup_cons.1 apart.2.1).1] at state
     exact state
   rw [transfer_congr (l' := fun q => (pre.foldl next []).lookup q)
-    fun d hd => (early d (before pre p post split_ d hd)).symm]
+    fun d hd => (early d (before pre post split_ d hd)).symm]
   generalize pre.foldl next [] = states at off last ⊢
   simp only [next] at last
   cases got : transfer σ derives (fun q => states.lookup q) (SymCode.into c p) with
@@ -191,6 +193,12 @@ theorem state_made {c : SrcCode σ} {derives : State σ → Obligation → Bool}
     rw [got] at last
     simp only [List.lookup, beq_self_eq_true] at last
     exact last
+
+/-- The state at a point is what its rule gives of the states before it. -/
+theorem state_made {c : SrcCode σ} {derives : State σ → Obligation → Bool} (ordered : SymCode.Ordered c) {p : SPt}
+    {st : State σ} (state : stateAt c derives p = some st) :
+    transfer σ derives (stateAt c derives) (SymCode.into c p) = some st := by
+  exact state_made_at ordered.1 (fun pre post => ordered.2.1 pre p post) state
 
 /-- The transfer into a point that has a state is formed in the states of the
 whole table, and so are the acts of each edge back to it. -/

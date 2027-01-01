@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.ReferentVersions.Replacements
 public import Whitefoot.DescribeProof.ReferentVersions.Values
+public import Whitefoot.DescribeProof.Returns.ObservationOverlay
 public import Whitefoot.StateProof.Header.Written
 
 /-!
@@ -344,6 +345,36 @@ theorem ComparedAt.header (before : ComparedAt s e h (some incoming))
     have same := before.above r z path y pre ne
     rw [actual] at same ⊢
     exact overlay_shape closed change laid takes room mix (left.above pre) (right.above pre) same
+
+/-- Along the one path of an ordinary reference the comparison follows the
+overlay by itself, also where the path leads to no part. The slots of a range
+are reached in both contents. -/
+theorem ComparedAt.overlay (before : ComparedAt s e h (some incoming))
+    (actual : captureContents s h = some input)
+    (closed : ∀ r u, N r → N (r ++ u))
+    (change : DiffersAt N R old incoming) (laid : DiffersAt N R old final)
+    (takes : TakesAt N final input) (room : Roomy R final input) (mix : Mix old input final)
+    (slots : ∀ base es ks, h = .range base es ks → ∀ r z, CutPath e h r z →
+      StateProof.Reaches final r ∧ StateProof.Reaches input r) :
+    ComparedAt s e h (some final) := by
+  cases h with
+  | owned => cases actual
+  | range base es ks => exact before.header actual closed change laid takes room mix (slots base es ks rfl)
+  | ref base ks =>
+    have path : CutPath e (.ref base ks) e.path.below (base.below e.path.below) := ⟨rfl, rfl⟩
+    have along : ReadAlong (some incoming) (some input) e.path.below := by
+      rw [← actual]
+      exact ⟨before.values.below path (List.prefix_refl _),
+        before.values.shapes path (before.above _ _ path) (List.prefix_refl _)⟩
+    have result := along.overlay change laid takes room mix
+    rw [← actual] at result
+    constructor
+    · intro q z atCut
+      obtain ⟨rfl, rfl⟩ := atCut
+      exact result.1.trans (agrees_entry _ e _ _ _ path)
+    · intro q z atCut y pre _
+      obtain ⟨rfl, rfl⟩ := atCut
+      exact result.2 y pre
 
 /-- On the first edge the overlay chooses between operands already
 equal at the cut and of the same shape above it. -/

@@ -1,0 +1,21 @@
+enum Slot {
+  Held(count: u64, other: u64);
+  Wide(count: u64, other: u64);
+}
+
+fn f(w: &Slot) -> result: unit reads(w), writes(w.Held.count) {
+  for (i in 0_u64..2_u64) {
+    match w^ {
+      Held(count: seen, ..) => {
+        set seen^ = i;
+      }
+      Wide(..) => {
+      }
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

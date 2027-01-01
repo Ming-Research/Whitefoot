@@ -36,7 +36,7 @@ structure ReturnCuts (row : List RowEntry) (alive : String → Prop) (st : State
     contentIn (evalAll σ (v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
       (callWritten σ st info)) new ≠ contentIn (evalAll σ v st) old → ReferentThere σ b.store ty h ∧
     ∀ w, contentValue (evalAll σ v st) old = some w → ∀ p, PathAt st info v a.store r p →
-      ∃ q, TypedCut σ row d ty h w b.store q ∧ q <+: p
+      ReturnedPath row st info v a b r d ty h w p
   window : WindowCuts row st info v a
 
 theorem call_written_bases (laws : StateLaws σ) (wf : st.WellFormed = true)

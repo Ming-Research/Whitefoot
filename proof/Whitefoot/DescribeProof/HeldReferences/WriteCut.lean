@@ -26,7 +26,7 @@ the version at the end of the prefix. The next act need not run. -/
 theorem edge_selected_values (h : DescribePremises w permits src env start received)
     (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (filled : EveryDescribed ThroughWritesFilled)
+    (filled : FilledAtSource R src env start received)
     (cuts : ∀ g ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src g body →
       RunCuts R src s f.readAct g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior))
     {acts : List (Act (R.setting src))} (edge : OnEdge R src m prior s f acts S a held) :
@@ -315,7 +315,8 @@ theorem capture_from_whole_write {σ : StateSetting} {row : List RowEntry} {aliv
     (value : ReferentVersions.ValueAt σ row alive now root d ty c x)
     {e : RowEntry} (mem : e ∈ row) (cat : e.cat = .writes) (param : e.path.param = d.parameter)
     (whole : e.path.steps = []) : ReferentThere σ now ty c := by
-  have tracked : ReferentVersions.Tracked row alive root d := ReferentVersions.tracked_row mem cat param
+  have tracked : ReferentVersions.Tracked row alive root d :=
+    ReferentVersions.tracked_row mem cat param
   have base := value.base tracked
   have agrees := value.agrees e mem cat param
   cases c with
@@ -448,7 +449,7 @@ theorem ProjectedPaths.on_edge {t : RefTarget} {g : Held} {ty : (R.setting src).
     (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (filled : EveryDescribed ThroughWritesFilled)
+    (filled : FilledAtSource R src env start received)
     (cuts : ∀ g ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src g body →
       RunCuts R src s f.readAct g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior))
     {acts : List (Act (R.setting src))} (edge : OnEdge R src m prior s f acts S a held)

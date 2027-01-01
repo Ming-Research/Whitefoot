@@ -42,6 +42,7 @@ theorem at_reading (covered : RunsCovered) (formed : AcceptedCodeFormed) (typed 
     OperandPremises env start received m prior s f K fn rd q written where
   premises := ⟨w, permits, h.static⟩
   so := so
+  storeCounts := (h.lands free so.execution).countedAt
   covered := covered
   formed := formed
   typed := typed

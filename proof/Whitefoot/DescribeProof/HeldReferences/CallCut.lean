@@ -355,7 +355,7 @@ theorem ProjectedPaths.at_arguments {R : Reader} {src : SourceProgram} {env : En
     (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (filled : EveryDescribed ThroughWritesFilled)
+    (filled : FilledAtSource R src env start received)
     (cuts : ∀ g ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src g body →
       RunCuts R src s f.readAct g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior))
     {q : SPt} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}

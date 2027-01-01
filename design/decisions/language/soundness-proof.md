@@ -93,6 +93,10 @@ L8's act formation asks the truth type of each truth row operand, as a well-form
 A loop header whose counted binder has a known formal's referent root is refused by L8's formation check `HeaderInfo.formedIn`.
 - rejected: an agent proposed taking the condition as a premise of `TransfersExtend`; the architect rejected it for the owner, because every piece that uses the theorem would have to prove it, and the header's statement would be reopened.
 
+### decision lean-header-formation-checks-that-listed-parts-are-declared
+The Lean model checks at formation that each part of a parameter's referent a loop header lists, short of the whole, is at or below a place the function declares to write.
+- rejected: an agent proposed proving it from the source instead; the architect rejected it for the owner, because the proof would wait for the reading of the source and give no stronger conclusion.
+
 ### decision lean-join-premises-are-asked-at-the-join
 The Lean model's join formation asks more of its inputs than that they are well formed, such as free bound and entry version names, `u64` measures, and no alias in the fork.
 - rejected: an agent proposed putting the conditions on inputs in the state's well-formedness, which every transfer must keep; the architect rejected it for the owner, because asked at the join they leave the other pieces nothing to prove again.
@@ -1095,9 +1099,10 @@ The Lean model's ownership check judges what an invariant or a separation certif
 The Lean proof for paths below a reference parameter assumes the row or contract observes what selects a slot or payload when the type and bound alone do not determine it.
 - rejected: an agent proposed a second check at acceptance that the row names the element or enum; the architect rejected it for the owner, because a row can name just a field of the element and a requirement alone can establish a variant [EFF-2, REF-1].
 
-### decision lean-parameter-contents-are-claimed-while-the-parameter-is-valid
-The Lean proof claims typed content for the version of a parameter's referent only while the parameter is valid and never assigned, and for what a used reference selects.
-- rejected: an agent proposed that every parameter's version has content of its type at every point; the architect rejected it for the owner, because a parameter the row does not name can end in the function's own write, and a loop then takes a version with nothing there, or a value of another type.
+### decision lean-unwritten-parameters-keep-their-entry-contents
+In the Lean proof a parameter's version keeps its entry contents where the row writes nothing of it, and has content of its type where the row does, even after the parameter ended or was assigned.
+- replaced: claiming typed content only while the parameter is valid and never assigned, and for what a used reference selects, was on main; the architect changed it for the owner, because a loop no longer takes an unwritten parameter's version from the store.
+- rejected: an agent proposed that a loop's list keep every referent in scope and that a proof show an accepted loop lists no unwritten one; the architect rejected it for the owner, because it needs three more links between the list and the row.
 
 ### decision lean-a-read-names-a-value-of-its-type
 In the Lean model a taken read, direct or through a reference, names a value of its node's type, also where it names an older value again.

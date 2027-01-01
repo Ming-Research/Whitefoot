@@ -153,12 +153,6 @@ theorem headerCutsB_sound {row : List RowEntry} {enter input : State σ} {h : He
       obtain ⟨w, at_, typed⟩ := any_some held
       exact ⟨w, at_, typed⟩
     | _ => cases held
-  · intro r d formal listed _
-    have one := each r d formal listed
-    simp only [Bool.and_eq_true] at one
-    obtain ⟨e, he, ok⟩ := List.any_eq_true.1 one.1.1.1
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at ok
-    exact ⟨e, he, ok.1, ok.2.1⟩
   · intro r d formal listed _ ver ty x o w root type content _ now
     have one := each r d formal listed
     simp only [Bool.and_eq_true] at one
@@ -176,17 +170,11 @@ theorem headerCutsB_sound {row : List RowEntry} {enter input : State σ} {h : He
         unfold RowPath.below
         rw [none_]
         rfl
-      refine .inr ⟨fun _ _ => ⟨[], ⟨⟨e, he, cat, name, p.below [], (below e steps).symm, rfl⟩, fun _ =>
-        ⟨unmapped_nil o, w, ?_, held⟩⟩, List.nil_prefix⟩, fun _ f hf cat' name' cut z path => ?_⟩
-      · change (ownedAt a.store p).bind _ = _
-        rw [now, Option.bind_some]
-        simp [Owned.at?]
-      · have only := List.all_eq_true.1 whole f hf
-        rw [decide_eq_true cat', decide_eq_true name', Bool.not_true, Bool.false_or, Bool.false_or] at only
-        obtain ⟨eq, _⟩ := path
-        rw [below f (List.isEmpty_iff.1 only)] at eq
-        subst eq
-        exact ⟨.nil _, .nil _⟩
+      refine .inr fun _ _ => ⟨[], ⟨⟨e, he, cat, name, p.below [], (below e steps).symm, rfl⟩, fun _ =>
+        ⟨unmapped_nil o, w, ?_, held⟩⟩, List.nil_prefix⟩
+      change (ownedAt a.store p).bind _ = _
+      rw [now, Option.bind_some]
+      simp [Owned.at?]
     | _ => cases held
 
 /-- What the header of a loop without invariants and summaries reads on the

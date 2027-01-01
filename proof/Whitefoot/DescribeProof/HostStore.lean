@@ -142,7 +142,7 @@ theorem host_version_inputs (covered : RunsCovered) (roots : SourceRootsTyped)
     (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next)) :
     HostVersionInputs w src made earlier s g where
   filled := written covered acceptedCodeFormed roots ways selects refs
-  cuts := run_cuts covered roots ways selects refs entries headers calls ended h free
+  cuts := run_cuts covered roots ways selects refs entries headers calls ended written h free
     (soFar_before so row.before) s g.readAct
 
 /-- Facts at the caller's reading, before later moves clear temporary names. -/
@@ -226,8 +226,8 @@ theorem host_sources_of (h : DescribePremises w permits src env start received)
   have chosen : t ∈ chosenTargets (st.applyAll pre) v x := by rw [only]; exact List.mem_cons_self
   obtain ⟨empty, field, whole⟩ := host_writer h covered free (soFar_before so row.before) row.ready at_ write
     (List.mem_filter.mp chosen).1 formal
-  refine formal_source_at_host (ref := x.1) h covered free so row.before row.ready frames reach versions.filled
-    versions.cuts edge
+  refine formal_source_at_host (ref := x.1) h covered free so row.before row.ready frames reach
+    (versions.filled R w permits src env start received h free) versions.cuts edge
     (CallWriteApart.formed_roots formed) (unplaced_kept at_.taken ⟨v, hv⟩).2.1 hv cov formal (fun _ => empty) ?_
   by_cases forced : RootWrite state t x.2
   · exact Or.inl (whole forced)

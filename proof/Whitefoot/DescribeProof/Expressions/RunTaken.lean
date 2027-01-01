@@ -28,6 +28,136 @@ open FormsProof StateProof StateProof.Growing StateProof.ValueActs
 
 variable {σ : StateSetting}
 
+/-! ## Counts of completed formations -/
+
+/-- A produced value node and its actual count, even before there is a holder. -/
+def CountedValue (st : State σ) (v : SValuation) (name : String) : Prop :=
+  st.isVal name = true ∧ ∃ h, contentIn (evalAll σ v st) name = some h ∧ h.counted
+
+/-- The new extent node counts the elements of this particular capture.
+This uses only the act already taken, before any read of its length. -/
+theorem counted_of_extent (laws : StateLaws σ) {st : State σ} {act : Act σ} {v : SValuation}
+    {name len : String} {ts : List RefTarget} {ty : σ.Ty} {e : Term}
+    (well : (st.perform act).WellFormed = true)
+    (refFresh : st.fresh name = true) (fresh : st.fresh len = true) (ne : name ≠ len)
+    (shape : st.perform act = ((st.addValue name (.ref ts) ty).addValue len (.extent name)
+      (σ.int 64 false)).addFact s!"{name}:formation" [] (.rel (.cmp .eq (.name len) e)) .formation)
+    (taken : NewNodesTaken σ st v act) : CountedValue (st.perform act) v name := by
+  have new : (st.addValue name (.ref ts) ty).has len = false := by
+    cases found : (st.addValue name (.ref ts) ty).has len with
+    | false => rfl
+    | true =>
+      rcases addValue_has found with eq | old
+      · exact absurd eq.symm ne
+      · rw [(fresh_parts fresh).1] at old
+        cases old
+  have mem : (⟨len, .val (.extent name), σ.int 64 false⟩ : SNode σ) ∈ (st.perform act).nodes := by
+    rw [shape, addFact_nodes, addValue_new_nodes _ _ _ _ new]
+    exact List.mem_cons_self
+  obtain ⟨present, typed⟩ := taken _ mem (fresh_parts fresh).1
+  obtain ⟨word, content⟩ := Option.isSome_iff_exists.1 present
+  obtain ⟨other, k, found, length, rfl⟩ := extent_content well mem content
+  have ref : (⟨name, .val (.ref ts), ty⟩ : SNode σ) ∈ (st.perform act).nodes := by
+    rw [shape, addFact_nodes, addValue_new_nodes _ _ _ _ new,
+      addValue_new_nodes _ _ _ _ (fresh_parts refFresh).1]
+    exact List.mem_cons_of_mem _ List.mem_cons_self
+  refine ⟨isVal_of_node (wf_parts well).1 ref rfl, other, found, ?_⟩
+  have bound := laws.count_range _ (Bool.and_eq_true_iff.1 (typed _ content)).1
+  cases other with
+  | owned => trivial
+  | ref => trivial
+  | range b es ks =>
+    change some (Sum.inr es.length : Place ⊕ Nat) = some (.inr k) at length
+    cases length
+    have limit : 0 ≤ Int.ofNat es.length ∧ Int.ofNat es.length < (2 : Int) ^ 64 := of_decide_eq_true bound
+    change es.length < 2 ^ 64
+    apply Int.ofNat_lt.mp
+    change (es.length : Int) < ((2 ^ 64 : Nat) : Int)
+    rw [Int.natCast_pow]
+    exact limit.2
+
+theorem counted_slice (laws : StateLaws σ) {st : State σ} {a b : ArrivalAt σ} {v : SValuation}
+    {name len ref lo hi : String} {mode : RangeMode} {ty : σ.Ty} {e : Term}
+    (formed : (Act.slice name len ref mode lo hi ty e).formedIn st = true)
+    (taken : ActTaken σ st v a b (.slice name len ref mode lo hi ty e))
+    (well : (st.perform (.slice name len ref mode lo hi ty e)).WellFormed = true)
+    : CountedValue (st.perform (.slice name len ref mode lo hi ty e)) v name := by
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨refFresh, fresh⟩, ne⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := formed
+  exact counted_of_extent (ts := (st.targetsOf st.nodes.length ref).filterMap
+    (st.sliceTarget (st.canon ref) mode (st.canon lo) (st.canon hi))) (ty := ty) (e := st.canonTerm e)
+    (name := name) laws well refFresh fresh (bne_iff_ne.1 ne) rfl taken.2.1
+
+theorem counted_entries (laws : StateLaws σ) {st : State σ} {a b : ArrivalAt σ} {v : SValuation}
+    {name len map set : String} {ty : σ.Ty} {e : Term}
+    (formed : (Act.entries name len map set ty e).formedIn st = true)
+    (taken : ActTaken σ st v a b (.entries name len map set ty e))
+    (well : (st.perform (.entries name len map set ty e)).WellFormed = true)
+    : CountedValue (st.perform (.entries name len map set ty e)) v name := by
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨refFresh, fresh⟩, ne⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := formed
+  exact counted_of_extent (ts := (st.targetsOf st.nodes.length map).filterMap
+    (st.entriesTarget (st.canon map) (st.canon set))) (ty := ty) (e := st.canonTerm e)
+    (name := name) laws well refFresh fresh (bne_iff_ne.1 ne) rfl taken.2.1
+
+theorem counted_formRange (laws : StateLaws σ) {st : State σ} {a b : ArrivalAt σ} {v : SValuation}
+    {name len root : String} {path : SPath} {sel : Capture} {ty : σ.Ty} {e : Term}
+    (formed : (Act.formRange name len root path ty sel e).formedIn st = true)
+    (taken : ActTaken σ st v a b (.formRange name len root path ty sel e))
+    (well : (st.perform (.formRange name len root path ty sel e)).WellFormed = true)
+    : CountedValue (st.perform (.formRange name len root path ty sel e)) v name := by
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  cases hv : st.rootVer root with
+  | none =>
+    have valid := formed.1.1.1.2
+    cases cells : σ.rangeCells <;> simp [State.referenceRange, State.versionType, hv, cells] at valid
+  | some ver =>
+    refine counted_of_extent (ts := [⟨[], root, ver, path.canonical st.canon, sel.canonical st.canon,
+      st.projectionOf root, none, false, false⟩]) (ty := ty) (e := st.canonTerm e) (name := name)
+      laws well formed.1.1.1.1.1.1 formed.1.1.1.1.1.2 (bne_iff_ne.1 formed.1.1.1.1.2) ?_ taken.2.1
+    show st.formRange name len root path ty sel (st.canonTerm e) = _
+    unfold State.formRange
+    rw [hv]
+
+/-- Both ways of taking a single act retain its value nodes. -/
+theorem counted_output {st : State σ} {act : Act σ} {a b : ArrivalAt σ}
+    {prior out : SValuation → Prop} {name : String}
+    (taken : ActsTaken σ st [act] a b prior out)
+    (produced : ∀ v, ActTaken σ st v a b act → CountedValue (st.perform act) v name)
+    {w : SValuation} (holds : out w) : CountedValue (st.perform act) w name := by
+  obtain ⟨v, batch, _, _, _, step, output⟩ := from_one taken w holds
+  obtain ⟨val, h, content, count⟩ := produced (v.supply batch) step
+  exact ⟨val, h, (output.2 name val).symm.trans content, count⟩
+
+/-- Subsequent acts can consume a holder. The original value node still
+denotes the same capture under every valuation admitted at the later cut. -/
+theorem counted_later (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)}
+    {a b : ArrivalAt σ} {prior out : SValuation → Prop} {name : String}
+    (well : st.WellFormed = true) (formed : st.actsFormed acts = true)
+    (taken : ActsTaken σ st acts a b prior out)
+    (atStart : ∀ v, prior v → CountedValue st v name)
+    {w : SValuation} (holds : out w) : CountedValue (st.applyAll acts) w name := by
+  induction acts generalizing st a prior with
+  | nil =>
+    cases taken
+    exact atStart w holds
+  | cons act acts ih =>
+    obtain ⟨mid, inputs, head, rest⟩ := taken_split [act] taken
+    change ActsTaken σ (st.perform act) acts mid b inputs out at rest
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    obtain ⟨extends_, next⟩ := (transfersExtend σ (fun _ _ => false) laws).2.1 st act well formed.1
+    refine ih next formed.2 rest ?_
+    intro u hu
+    obtain ⟨v, hv, _, keeps⟩ := fromAct_keeps (from_one head u hu)
+    obtain ⟨val, h, content, count⟩ := atStart v hv
+    obtain ⟨n, mem, eq, sv, kind⟩ := isVal_mem val
+    subst name
+    refine ⟨isVal_of_node (wf_parts next).1 (extends_.1.1 n mem) kind, h, ?_, count⟩
+    rw [content_sub u well next extends_.1.1 n mem, ← keeps n mem]
+    exact content
+
+/-! ## Naming a formation -/
+
 /-- The names of a run's endpoints stand for the offsets the row found. -/
 structure EndsHold (st : State σ) (v : SValuation) (lo hi : String) (z u : Int) : Prop where
   lower : contentIn (evalAll σ v st) (st.canon lo) = some (.owned (.int 64 false z))

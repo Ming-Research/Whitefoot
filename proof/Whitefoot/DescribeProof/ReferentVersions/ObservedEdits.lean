@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.ReferencesSelect.Leads
+public import Whitefoot.DescribeProof.ReferentVersions.TagWays
 public import Whitefoot.DescribeProof.ReferentVersions.Writes
 
 /-!
@@ -26,9 +27,6 @@ variable {σ : StateSetting}
 
 /-! ## A terminal part before and after a write -/
 
-/-- The tag of the value at each path of a content. -/
-def tagsOf (w : Option Owned) : Path → Option Nat := fun p => (w.bind fun a => a.at? p).bind Owned.tag?
-
 /-- What a content holds at a path has the type `t`, or there is nothing there. -/
 def PartTyped (σ : StateSetting) (w : Option Owned) (r : Path) (t : σ.Ty) : Prop :=
   (w.bind fun a => a.at? r).all (fun z => typedHeld σ (.owned z) t) = true
@@ -39,11 +37,8 @@ theorem partAt_step {a : Owned} {ty el : σ.Ty} {t : Path} (h : PartAt σ a ty t
   | step h => exact typeStep_of_part h
   | slot he _ _ => exact .slot _ _ he
 
-theorem tags_below (a : Owned) (t : Path) : (fun r => tagsOf (some a) (t ++ r)) = tagsOf (a.at? t) := by
-  funext r
-  show (a.at? (t ++ r)).bind Owned.tag? = _
-  rw [rel_at?_append]
-  rfl
+theorem tags_below (a : Owned) (t : Path) : (fun r => tagsOf (some a) (t ++ r)) = tagsOf (a.at? t) :=
+  tagsOf_below (some a) t
 
 theorem partAt_layout (laws : StateLaws σ) {a a' : Owned} {ty el : σ.Ty} {t : Path} (h : PartAt σ a ty t el)
     (K : Keeps σ ty t a a') (q : LayoutQuery) : SameLayout σ ty a a' q :=

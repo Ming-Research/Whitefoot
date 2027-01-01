@@ -65,7 +65,7 @@ theorem Paths.keysAt (D : Paths R src (sourceFixes (R.stateParams src)))
     | some d => exact absurd (formal _ (mem_of_lookup _ lookup)).2 (RootTypes.binder_no_referent _ _ _)
   obtain ⟨z, hv⟩ := Option.isSome_iff_exists.1 present
   rw [plain_keys (plain pre post eq)]
-  apply binds.noKeys D.laws wf plain eq formed taken z hv v admit h
+  refine (binds.noKeys D.laws wf plain eq formed taken z hv v admit h ?_).1
   rw [stored_at cover localName hv, there]
   exact get
 

@@ -86,6 +86,35 @@ def ChangedPlace.everyValue (c : ChangedPlace) : Bool := c.above.isSome && c.pat
 def placesListed (listed places : List ChangedPlace) : Bool :=
   places.all fun d => listed.any (·.takesIn d)
 
+/-- The places a write entry of a function's row declares, below its
+parameter's referent. An entry that goes on with a subscript below a run names
+one element of it, and the element's place has no step for the run
+(`shapeStorage`): both spellings of the place count, and a page's also below
+the window's `pages`. A list may have either, for the entry covers the same
+write [EFF-2]. The parts `last` and `next` select one slot, so a subscript
+below them goes into what the slot holds and has one spelling. -/
+def RowRegion.declaredPlaces (row : RowRegion) : List ChangedPlace :=
+  let run := fun (base : SPath) => { path := base ++ (SStep.index "*" :: row.suffix) } :: match row.suffix with
+    | .index _ :: rest => [{ path := base ++ (SStep.index "*" :: rest) }]
+    | _ => []
+  match row.selection with
+  | .whole | .measure _ => (row.changed []).toList
+  | .page _ => run row.path ++ run (row.path ++ [.field "pages"])
+  | .window part =>
+    if part == "last" || part == "next" then [{ path := row.path ++ (SStep.index "*" :: row.suffix) }]
+    else run row.path
+  | .interval .. | .segment _ | .all => run row.path
+
+/-- Whether each part of a parameter's referent the header lists is at or below
+a place the function's row declares to write. This leaves out a header with a
+part no write entry covers, which no body of the function writes: each write a
+body has, on a path taken or not, lies under an entry [EFF-2], and a subscript
+or a range is compared as any offset. A root the header lists whole, one that
+is no parameter's referent, and a value of the function's own are not asked. -/
+def HeaderInfo.partsDeclared {σ : StateSetting} (h : HeaderInfo) (entering : State σ) : Bool :=
+  h.writes.all fun (r, c) => c.whole ||
+    (entering.formal? r).all fun d => placesListed (d.writes.flatMap (·.declaredPlaces)) [c]
+
 /-- The places of the root that an entry writes through a source, by each
 location of its reference below the root (`HeaderLoc.changed`). The reference a
 formal's root is read by names the root itself and has no locations. -/

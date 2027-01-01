@@ -121,23 +121,22 @@ theorem whole_listed (row : List RowEntry) (alive : String → Prop) (a : Arriva
     change some capture = some c at cap
     cases cap
     exact there tracked
-  partly := by
-    intro r d found _ part
-    obtain ⟨rfl, rfl⟩ := only rfl found
-    cases part
   cuts := by
     intro r d found _ part
     obtain ⟨rfl, rfl⟩ := only rfl found
     cases part
 
-example : HeaderCuts [] (fun _ => True) projected projected listing [] atRead (valuation filled) := by
-  refine whole_listed _ _ _ fun _ => ⟨filled, rfl, by simp, ?_, T.pair, rfl, ?_⟩
+theorem there : ReferentThere stSetting atRead.store (T.projection .pair) capture := by
+  refine ⟨filled, rfl, by simp, ?_, T.pair, rfl, ?_⟩
   · intro p mem
     obtain rfl := List.mem_singleton.mp mem
     rfl
   · intro p mem
     obtain rfl := List.mem_singleton.mp mem
     exact ⟨pairV 1 2 3, rfl, rfl⟩
+
+example : HeaderCuts [] (fun _ => True) projected projected listing [] atRead (valuation filled) :=
+  whole_listed _ _ _ fun _ => there
 
 theorem not_followed : ¬ Tracked [] (fun _ => False) "s" formal := by
   rintro (no | ⟨_, mem, _⟩)
@@ -169,16 +168,48 @@ example : ¬ HeaderCuts [] (fun _ => True) projected projected listing [] mistyp
   cases at_
   exact absurd typed (by decide)
 
--- A header that lists a part needs an entry of the row that writes the parameter.
-example : ¬ HeaderCuts [] (fun _ => True) projected projected
-    { listing with writes := [("s", { path := [.index "i"] })] } [] atRead (valuation filled) := by
-  intro cuts
-  obtain ⟨_, mem, _⟩ := cuts.partly "s" formal rfl (by decide) rfl
-  cases mem
+/-- The header lists the elements of the range. -/
+def partly : HeaderInfo := { listing with writes := [("s", { path := [.index "i"] })] }
+
+/-- What the element holds before the loop, which the store does not hold. -/
+def older : Owned := .agg false 0 (.full (pairV 4 5 6) .nil)
+
+-- The listed elements differ from the version before the loop, and no entry of the
+-- row writes the parameter.
+example : ¬ HeaderCuts [] (fun _ => True) projected projected partly [] atRead (valuation older) := by
+  intro facts
+  have changed : HeaderChange (StateProof.HeaderPlaces.namedAt stSetting (partly.placesOf "s") true (T.projection .pair))
+      (StateProof.HeaderPlaces.roomsAt stSetting (partly.placesOf "s") true (T.projection .pair)) older
+      (headerOverlay stSetting true older filled (T.projection .pair) (partly.placesOf "s")) [] := by
+    refine Or.inl ⟨⟨{ path := [.index "i"] }, List.mem_cons_self, [], [], rfl, ?_⟩, by decide +kernel⟩
+    exact StateProof.HeaderPlaces.TagNames.slots (s := []) (b := []) (x := "i") rfl rfl (.here _ _) rfl rfl
+  rcases facts.cuts "s" formal rfl (by decide) rfl "now" (T.projection .pair) capture older filled
+    rfl rfl rfl rfl rfl with ⟨_, _, mem, _⟩ | all
+  · cases mem
+  · obtain ⟨_, ⟨⟨_, mem, _⟩, _⟩, _⟩ := all [] changed
+    cases mem
+
+-- With an entry that writes the parameter the same header meets what is asked.
+example : HeaderCuts [⟨.writes, ⟨"p", []⟩⟩] (fun _ => True) projected projected partly [] atRead
+    (valuation older) where
+  stored := by
+    intro r d found _ ty c type cap _
+    obtain ⟨rfl, rfl⟩ := only rfl found
+    change some (T.projection .pair) = some ty at type
+    cases type
+    change some capture = some c at cap
+    cases cap
+    exact there
+  cuts := by
+    intro r d found _ _ _ _ _ _ _ _ _ _ _ _
+    obtain ⟨rfl, rfl⟩ := only rfl found
+    exact Or.inl ⟨rfl, ⟨.writes, ⟨"p", []⟩⟩, List.mem_cons_self, rfl, rfl, rfl⟩
 
 /-! ## What a call wrote is under a cut of the row (`CallWritesUnderCuts`) -/
 
 namespace Call
+
+open Kernel.StateProof.CallWrites
 
 def plain : FormalReads := { formal with mode := none, requirements := [] }
 
@@ -235,8 +266,17 @@ example : ReturnWrites row (fun _ => True) st info values before after where
     cases root
     change some T.pair = some ty at type
     cases type
-    refine ⟨⟨pairV 4 5 6, rfl, rfl⟩, fun w _ p _ => ⟨[], ⟨⟨⟨.writes, ⟨"p", []⟩⟩, List.mem_cons_self, rfl, rfl,
+    refine ⟨⟨pairV 4 5 6, rfl, rfl⟩, ?_⟩
+    intro w _ p written
+    refine ⟨?_, Or.inr ⟨[], ⟨⟨⟨.writes, ⟨"p", []⟩⟩, List.mem_cons_self, rfl, rfl,
       pl "w", rfl, rfl⟩, fun _ => ⟨rfl, pairV 4 5 6, rfl, rfl⟩⟩, List.nil_prefix⟩⟩
+    obtain ⟨e, listed, t, ps, one, places, rootEq, z, member, path⟩ := written
+    have mem : ("s", z) ∈ callPlaces stSetting st info values before.store := mem_callPlaces.mpr
+      ⟨e, listed, t, by rw [one]; exact List.mem_cons_self, rootEq, by rw [places]; exact member⟩
+    have physical : placeOf held_ p = some z :=
+      path_plain (src := st.rangeSource "s" e.1) (b := pl "w") (ks := []) (parent := none) rfl path
+    exact ⟨z, mem, physical, ⟨.writes, ⟨"p", []⟩⟩, List.mem_cons_self, rfl, rfl, [], pl "w", p,
+      ⟨rfl, rfl⟩, rfl, (Option.some.inj physical).symm⟩
   window := by
     intro op table
     cases table
@@ -267,7 +307,7 @@ example (new : String) (root : (callWritten stSetting st info).rootVer "s" = som
     ¬ ReturnWrites [] (fun _ => True) st info values before after := by
   intro writes
   obtain ⟨_, cuts⟩ := writes.changed "s" plain held_ "now" new T.pair rfl (.inl trivial) rfl rfl rfl root changed
-  obtain ⟨_, ⟨⟨_, mem, _⟩, _⟩, _⟩ := cuts (pairV 1 2 3) rfl p written
+  obtain ⟨_, _, _, _, mem, _⟩ := (cuts (pairV 1 2 3) rfl p written).physical
   cases mem
 
 -- A window an operation of the table updates is under a cut whole.

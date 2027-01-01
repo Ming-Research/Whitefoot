@@ -58,11 +58,16 @@ private theorem observed_initial (r : RowRegion) :
   rw [← path r.path, ← path r.suffix]
   cases r.selection <;> rfl
 
+/-- The region read from a declared path begins with the path's static steps. -/
+theorem region_steps {r : RowRegion} {steps : List RStep} (written : writtenAs r steps = true) :
+    initialSteps ((r.region (fun _ => none)).map observedStep) = staticSteps steps := by
+  rw [observed_initial, ← (show steps.map declaredStep = r.declared.map some from of_decide_eq_true written),
+    declared_initial]
+
 private theorem declared_prefix {r : RowRegion} {steps : List RStep} {target : SPath}
     (written : writtenAs r steps = true) (pre : staticSteps steps <+: target.map SStep.code) :
     initialSteps ((r.region (fun _ => none)).map observedStep) <+: target.map SStep.code := by
-  rw [observed_initial, ← (show steps.map declaredStep = r.declared.map some from of_decide_eq_true written),
-    declared_initial]
+  rw [region_steps written]
   exact pre
 
 /-- The initial fields of the symbolic path select a prefix of the

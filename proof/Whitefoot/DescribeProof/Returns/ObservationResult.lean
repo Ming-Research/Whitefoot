@@ -88,15 +88,14 @@ theorem shown_of_targets (h : DescribePremises w permits src env start received)
         exact List.mem_cons_self
       exact types.mutableRoot (base.below writer.path.below) write
     refine .inr (.inr ⟨base, ks, pre, j, rfl, auxPath, ⟨⟨d.parameter, t, ⟨ks, saved⟩, decl,
-      ⟨writer, hw, named, cat⟩, fixed, below, ?_, ⟨e, member, i, measured, f, hf, different, y, under, hit⟩,
-      slot, len⟩⟩⟩)
+      ⟨writer, hw, named, cat⟩, fixed, below, ?_, safe, slot⟩⟩⟩)
     refine support_address (R := R) (src := src) (e := e) typed support path ?_
     intro u before
     unfold shapeAt
     rw [← ownedAt_suffix]
     exact atEnd r d (S.formal formal) base ks saved _ (ov_covers_below base u)
       (ov_covers_iff.mpr ⟨rfl, (List.prefix_append_right_inj _).mpr before⟩)
-  obtain ⟨value, shapes⟩ := agree (tracked_row hw cat named) aux use rfl
+  obtain ⟨value, shapes⟩ := agree ⟨writer, hw, cat, named⟩ aux use rfl
   have cut : CutPath aux (.ref base ks) aux.path.below (base.below aux.path.below) := ⟨rfl, rfl⟩
   rw [← auxPath]
   exact ⟨value.below cut (List.prefix_refl _), value.shapes cut (shapes base ks rfl) (List.prefix_refl _)⟩

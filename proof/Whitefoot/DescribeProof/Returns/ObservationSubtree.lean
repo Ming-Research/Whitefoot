@@ -137,10 +137,10 @@ theorem typed_spares_support (addr : RowEdit.addressTy tc s rt c = some b) (elem
 
 private theorem support_step [DecidableEq T] {k : Limits} (step : Step k tc rt s p t)
     (kept : k.kept (c.below [j])) (addr : RowEdit.addressTy tc s rt c = some b)
-    (elem : tc.elem b = some u) (slot : j ≠ Layout.slots) (len : j ≠ Layout.len) :
+    (elem : tc.elem b = some u) (slot : j ≠ Layout.slots) :
     p.overlaps (c.below [j]) = false := by
   have off := not_covers (step.protect _ kept) (ov_covers_below c [j]) below_lt
-  rcases step.form with root | ⟨_, typed⟩ | ⟨base, ty, eq, storage, _⟩
+  rcases step.form with root | ⟨_, typed⟩ | ⟨base, ty, eq, storage, protectedBase⟩
   · apply ov_overlaps_false
     intro same
     have cover : p.covers c = true := ov_covers_iff.mpr ⟨same.symm, by rw [root]; exact List.nil_prefix⟩
@@ -149,19 +149,23 @@ private theorem support_step [DecidableEq T] {k : Limits} (step : Step k tc rt s
   · exact typed_spares_support addr elem slot off typed
   · obtain ⟨atBase, _, _, has⟩ := RowEdit.storage_facts storage
     rw [eq]
-    exact Bool.eq_false_iff.mpr fun hit =>
-      len (UnderRow.words_meet addr elem atBase has slot (by decide) hit).2.symm
+    refine Bool.eq_false_iff.mpr fun hit => ?_
+    have same := (UnderRow.words_meet addr elem atBase has slot (by decide) hit).1
+    have outside := not_covers (protectedBase _ kept) (ov_covers_below c [j]) below_lt
+    rw [same, ov_covers_refl] at outside
+    cases outside
 
 /-- Compare the two addresses in the same intermediate store of the
-chain. A backed length write cannot be the auxiliary word. -/
+chain. A length edit protects the base of the kept word, so even the
+length itself is preserved when the window is protected. -/
 theorem support_chain [DecidableEq T] {k : Limits} (chain : Chain k tc rt s t)
     (kept : k.kept (c.below [j])) (addr : RowEdit.addressTy tc s rt c = some b)
-    (elem : tc.elem b = some u) (slot : j ≠ Layout.slots) (len : j ≠ Layout.len) :
+    (elem : tc.elem b = some u) (slot : j ≠ Layout.slots) :
     RowEdit.addressTy tc t rt c = some b ∧ ownedAt t (c.below [j]) = ownedAt s (c.below [j]) := by
   induction chain with
   | refl => exact ⟨addr, rfl⟩
   | @step mid last dest _ step ih =>
-    have miss := support_step step kept ih.1 elem slot len
+    have miss := support_step step kept ih.1 elem slot
     refine ⟨(step.part kept).trans ih.1, Eq.trans ?_ ih.2⟩
     rcases step.edit with rfl | ⟨value, put⟩
     · rfl
@@ -174,7 +178,7 @@ theorem support_row {C P : Type} [Code C P] [DecidableEq T] (d : RowDone C P T)
     (outside : RowEdits.Outside d c.root)
     (off : ∀ y, RowEdits.Entry d y → (∀ n, y.root ≠ .constant n) → y.covers c = false)
     (addr : RowEdit.addressTy d.R.tc d.m.store (RowKept.startTy d.toRowContext.toInput) c = some b)
-    (elem : d.R.tc.elem b = some u) (slot : j ≠ Layout.slots) (len : j ≠ Layout.len) :
+    (elem : d.R.tc.elem b = some u) (slot : j ≠ Layout.slots) :
     RowEdit.addressTy d.R.tc d.store (RowKept.startTy d.toRowContext.toInput) c = some b ∧
       ownedAt d.store (c.below [j]) = ownedAt d.m.store (c.below [j]) ∧
       ∀ x : RowAccess d.toRowRun, x.access.kind ≠ .read → x.access.place.overlaps (c.below [j]) = false := by
@@ -187,11 +191,11 @@ theorem support_row {C P : Type} [Code C P] [DecidableEq T] (d : RowDone C P T)
     · rw [off y entry nc] at above
       cases above
     · exact Nat.le_refl _
-  obtain ⟨next, same⟩ := support_chain (WaitingKept.chain d) kept addr elem slot len
+  obtain ⟨next, same⟩ := support_chain (WaitingKept.chain d) kept addr elem slot
   refine ⟨next, same, ?_⟩
   intro x write
   obtain ⟨prior, edit⟩ := RowEdits.access_step (WaitingKept.respects d) x write
-  exact support_step edit kept (support_chain prior kept addr elem slot len).1 elem slot len
+  exact support_step edit kept (support_chain prior kept addr elem slot).1 elem slot
 
 end Edits
 

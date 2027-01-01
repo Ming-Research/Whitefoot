@@ -25,7 +25,7 @@ variable {σ : StateSetting} {f : SourceFn} {as bs pre after steps : List (Act �
 theorem PathSources.insert (old : PathSources f as) (kept : ∀ a ∈ as, a ∈ bs)
     (extra : ∀ a ∈ bs, a ∈ as ∨ UsesPath f as a) : PathSources f bs := by
   intro a mem r path place y param eq
-  have src : (path ≠ [] → ∃ x, Points f x r) ∧
+  have src : (path ≠ [] ∨ a.writes = false → ∃ x, Points f x r) ∧
       ∀ i ∈ path.subscripts, Supplied as i ∧ OffsetName i := by
     rcases extra a mem with h | h
     · exact old a h r path place y param eq

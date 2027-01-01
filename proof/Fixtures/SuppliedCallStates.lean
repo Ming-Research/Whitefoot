@@ -212,7 +212,14 @@ def Prog.atomTy (p : Prog) (a : Tree) : Option MT :=
     match literalValue t with
     | .ok v => firstCaseLitTy v
     | .error _ => none
-  | [.node "borrow_expr" [_, q]] => (p.placeTy q).bind firstCaseRefOf
+  | [.node "borrow_expr" [_, q]] =>
+    match runBorrow? q with
+    | none => (p.placeTy q).bind firstCaseRefOf
+    | some run => do
+      let some (.owned base) := p.placeTy run.base | none
+      let some .contiguous := p.input.cells.rangeKind base | none
+      let some (.owned elem) := p.input.element (.owned base) | none
+      return .ref (.run false elem)
   | [.leaf _, q] => p.placeTy q
   | [q] => p.placeTy q
   | _ => none

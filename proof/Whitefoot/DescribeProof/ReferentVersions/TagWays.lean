@@ -1,0 +1,126 @@
+module
+
+public import Whitefoot.DescribeProof.ReferencesSelect.Leads
+public import Whitefoot.StateProof.Header.Written
+
+/-!
+# The steps a location names are steps of types (#2263)
+
+A location names a path of a version by steps that each carry the tag of the
+value they pass (`TagSteps`). Those are steps of the version's type (`TypeLeads`)
+in a value with those tags (`steps_lead`), or, in the version of a range formal,
+an element and steps below it (`steps_projected`).
+-/
+
+@[expose] public section
+
+
+namespace Kernel.ReferentVersions
+
+open StateProof StateProof.HeaderPlaces StateProof.Writes DescribeProof.ReferencesSelect
+
+variable {σ : StateSetting}
+
+/-- The tag of the value at each path of a content that may be absent. -/
+def tagsOf (o : Option Owned) : Path → Option Nat := fun p => (o.bind fun a => a.at? p).bind Owned.tag?
+
+theorem tagsOf_nil (o : Option Owned) : tagsOf o [] = o.bind Owned.tag? := by
+  cases o with
+  | none => rfl
+  | some a => simp only [tagsOf, Option.bind_some, at_nil]
+
+theorem tagsOf_below (o : Option Owned) (t : Path) :
+    (fun r => tagsOf o (t ++ r)) = tagsOf (o.bind fun a => a.at? t) := by
+  funext r
+  cases o with
+  | none => rfl
+  | some a => simp only [tagsOf, Option.bind_some, rel_at?_append]
+
+theorem steps_lead {projected : Bool} {ty t : σ.Ty} {P : SPath} {s : Tagged} (h : TagSteps σ projected ty P s t) :
+    projected = false → ∀ {o : Option Owned} {q : Path}, s = tagsTo o q → TypeLeads σ (tagsOf o) ty q t := by
+  induction h with
+  | here =>
+    intro _ o q eq
+    cases q with
+    | nil => exact .nil _ _
+    | cons => cases eq
+  | field hf _ ih =>
+    intro _ o q eq
+    cases q with
+    | nil => cases eq
+    | cons j q =>
+      obtain ⟨head, rest⟩ := List.cons.inj (eq.trans (tagsTo_cons o j q))
+      obtain ⟨_, rfl⟩ := Prod.mk.inj head
+      have way := ih rfl rest
+      rw [← tagsOf_below o [_]] at way
+      exact .cons [_] q _ _ (.field _ _ _ hf) way
+  | payload hv hf hn _ ih =>
+    intro _ o q eq
+    cases q with
+    | nil => cases eq
+    | cons j q =>
+      obtain ⟨head, rest⟩ := List.cons.inj (eq.trans (tagsTo_cons o j q))
+      obtain ⟨tag, rfl⟩ := Prod.mk.inj head
+      have tag := (tagsOf_nil o).trans tag.symm
+      have way := ih rfl rest
+      rw [← tagsOf_below o [_]] at way
+      exact .cons [_] q _ _ (.payload _ _ _ _ _ hv hf (by rw [tag]; rfl) (hn.trans tag.symm)) way
+  | @index projected ty el t x b e rest s he hb _ ih =>
+    intro flat o q eq
+    subst flat
+    have numbers := (congrArg (List.map Prod.snd) eq).trans (tagsTo_numbers q o)
+    rw [List.map_append, hb, List.map_cons] at numbers
+    have path : q = σ.toRelSetting.slotPath ty e.2 ++ s.map Prod.snd := by
+      rw [← numbers]
+      simp [slotsBelow, RelSetting.slotPath]
+    subst path
+    rw [tagsTo_append, show b ++ e :: s = (b ++ [e]) ++ s by simp] at eq
+    have long : (b ++ [e]).length = (tagsTo o (σ.toRelSetting.slotPath ty e.2)).length := by
+      have one := congrArg List.length (tagsTo_numbers (σ.toRelSetting.slotPath ty e.2) o)
+      have two := congrArg List.length hb
+      rw [List.length_map] at one two
+      rw [one]
+      simp [slotsBelow, RelSetting.slotPath, two]
+    have way := ih rfl (List.append_inj eq long).2
+    rw [← tagsOf_below] at way
+    exact .cons _ _ _ _ (.slot e.2 _ he) way
+
+/-- The version of a range formal holds the elements of its run. -/
+theorem steps_projected (laws : StateLaws σ) {o : Option Owned} {ty t : σ.Ty} {P : SPath} {q : Path}
+    (h : TagSteps σ true ty P (tagsTo o q) t) (run : (σ.element ty).isSome = true) :
+    (q = [] ∧ ty = t) ∨ ∃ k r el, q = k :: r ∧ σ.element ty = some el ∧
+      TypeLeads σ (tagsOf (o.bind fun a => a.at? [k])) el r t := by
+  generalize eq : tagsTo o q = s at h
+  cases h with
+  | here =>
+    cases q with
+    | nil => exact .inl ⟨rfl, rfl⟩
+    | cons => cases eq
+  | @field _ _ el _ f g i _ _ hf _ =>
+    obtain ⟨_, no⟩ := (StateProof.Writes.step_apart laws (a := .int 0 false 0) (s := .field f) (t := [i]) (el := el)
+      (by simp [ObservationStep.part, hf])).2.2 run
+    cases no
+  | @payload _ _ el _ vn f vs n i _ _ hv hf hn _ =>
+    obtain ⟨_, no⟩ := (StateProof.Writes.step_apart laws (a := .agg false n .nil) (s := .payload vn f) (t := [i]) (el := el)
+      (by simp [ObservationStep.part, hv, hf, Owned.tag?, hn])).2.2 run
+    cases no
+  | @index _ _ el _ x b e _ s he hb rest =>
+    obtain rfl := List.map_eq_nil_iff.1 (show b.map Prod.snd = [] from hb)
+    cases q with
+    | nil => cases eq
+    | cons k q =>
+      obtain ⟨_, tail⟩ := List.cons.inj ((tagsTo_cons o k q).symm.trans eq)
+      exact .inr ⟨k, q, el, rfl, he, steps_lead rest rfl tail.symm⟩
+
+/-- A path a location names is reached by one way of tagged steps. -/
+theorem named_way (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool} {w : Owned} {ty at_ : σ.Ty} {q : Path}
+    (h : l.names σ projected w ty at_ q = true) : ∃ P, TagSteps σ projected ty P (tagsTo (some w) q) at_ := by
+  have steps := names_steps laws h
+  unfold LocSteps at steps
+  split at steps
+  · obtain ⟨T, s1, s2, t, eq, one, two⟩ := steps
+    rw [eq]
+    exact ⟨_, one.append two⟩
+  · exact ⟨_, steps⟩
+
+end Kernel.ReferentVersions
