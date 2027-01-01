@@ -3,7 +3,7 @@ module
 public import Whitefoot.OwnProofs.ExitRoots
 public import Whitefoot.OwnProofs.ExitTrace
 public import Whitefoot.OwnProofs.RowKeySets
-public import Whitefoot.OwnProofs.UpdateEvents
+public import Whitefoot.OwnProofs.EventAccesses
 
 /-!
 # A reference an operand goes through is valid in the trace (part L8, #2033)
@@ -218,12 +218,25 @@ theorem apart_from {c : Ctx Ty} {a b : AState Ty} {gone : List String} (O : Oper
   ⟨fun l hl root => (O.dead y hy).2 (O.inv.targets g mem valid l hl y root),
     fun k hk root => (O.dead y hy).2 (live g mem valid k hk y root)⟩
 
+/-- Either the place or one of its written selectors uses this holder. -/
+def UsesHolder (c : Ctx Ty) (p : RPlace Ty) (x : String) : Prop :=
+  ∃ q ∈ p :: p.innerPlaces c.body, Through c q x
+
+theorem UsesHolder.valid {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} {x : String}
+    (h : UsesHolder c p x) (holder : ∀ y, holderOf c p = some y → FirstEvent.Valid a.holders y)
+    (ok : keyRejection c a p = none) : FirstEvent.Valid a.holders x := by
+  obtain ⟨q, hq, through⟩ := h
+  rcases List.mem_cons.mp hq with rfl | inner
+  · exact through.elim (holder x) (keys_valid ok x)
+  obtain ⟨ready, keys, _⟩ := OffsetReads.checked_source (a := a) (kw := oneRead) ok inner
+  exact through.elim (ready.1 x) (keys x)
+
 /-- Each reference that an operand after others goes through is one the state
 before them holds valid, and nothing of it lies in the bindings they take. -/
 theorem later_valid {c : Ctx Ty} {a : AState Ty} (inv : RowOwners.RInv c a) (nodup : a.live.Nodup)
     (live : LiveSelectors.SelectorsLive a) {l r : List (Arg Ty)} {x : Arg Ty} (rooted : ∀ y ∈ l, Rooted y)
     (clean : (RowEditEvents.argsFrom c (l ++ x :: r) a []).2 = []) {p : RPlace Ty}
-    (hp : FirstEvent.argPlace x = some p) {y : String} (through : Through c p y) :
+    (hp : FirstEvent.argPlace x = some p) {y : String} (through : UsesHolder c p y) :
     ∃ g ∈ a.holders, g.name = y ∧ g.invalid = none ∧ ApartFrom g (l.flatMap (takes c)) := by
   rw [argsFrom_append] at clean
   have accepted := first_accepted clean
@@ -232,9 +245,7 @@ theorem later_valid {c : Ctx Ty} {a : AState Ty} (inv : RowOwners.RInv c a) (nod
   obtain ⟨keys, same⟩ := args_keep (c := c) l a [] live
   have ready := (operand_ready accepted hp).1
   have valid : FirstEvent.Valid (RowEditEvents.argsFrom c l a []).1.holders y := by
-    rcases through with holder | key
-    · exact ready.1 y holder
-    · exact operand_keys accepted hp y key
+    exact through.valid ready.1 (Option.or_eq_none_iff.mp (operand_check accepted hp)).2
   obtain ⟨g, found, ok⟩ := valid
   have mem := List.mem_of_find?_eq_some found
   exact ⟨g, same g mem ok, by simpa using List.find?_some found, ok, apart_from O keys mem ok⟩
@@ -412,7 +423,7 @@ theorem operand_valid (I : Inside d pre post e) {xs : List (Arg Ty)}
     {x : Arg Ty} (hx : xs = l ++ x :: r) {left' : List (SAccess Ty)}
     (before : left = l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left')
     (reads : ∀ s ∈ left', s.kind = .read) {p : RPlace Ty} (hp : FirstEvent.argPlace x = some p) {y : String}
-    (through : Through d.context p y) :
+    (through : UsesHolder d.context p y) :
     refValid (logged d d.events) (.binding d.f.act y) = true := by
   have strikes := operands_strike I clean places eq count hx before reads
   have rooted : ∀ y ∈ xs, Rooted y := by

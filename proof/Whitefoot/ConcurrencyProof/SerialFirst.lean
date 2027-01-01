@@ -65,9 +65,10 @@ def LeavesFirst (c : C) (u : Machine P) (x : Strand P) : Prop :=
 
 /-- A member's own step completes it, keeps its bottom frame's activation, or
 is a self-tail transfer from that frame. -/
-theorem own (step : stepBy c env u s = some u') (look : u.strand? s = some x) (member : x.member = true)
+theorem ownReturn (step : stepBy c env u s = some u') (look : u.strand? s = some x) (member : x.member = true)
     (now : u'.strand? s = some X) :
-    X.completed = true ∨ bottom X.frames = bottom x.frames ∨ LeavesFirst c u x := by
+    (X.completed = true ∧ (bottom x.frames = some (s, 0) → u'.store.acts = u.store.acts)) ∨
+      bottom X.frames = bottom x.frames ∨ LeavesFirst c u x := by
   have hid : x.id = s := ReplaySteps.foundId look
   obtain ⟨m₂, e, raw⟩ := stepBy_next step
   have done := ReplaySteps.commitOf step raw
@@ -87,7 +88,8 @@ theorem own (step : stepBy c env u s = some u') (look : u.strand? s = some x) (m
     exact Option.some.inj (now'.symm.trans h)
   have quiet : ∀ (L : List (Strand P)) (Y : Strand P), m₂.strands = setL L Y → strandAt L s = some x →
       Y.id = s → bottom Y.frames = bottom x.frames →
-        X.completed = true ∨ bottom X.frames = bottom x.frames ∨ LeavesFirst c u x := by
+        (X.completed = true ∧ (bottom x.frames = some (s, 0) → u'.store.acts = u.store.acts)) ∨
+      bottom X.frames = bottom x.frames ∨ LeavesFirst c u x := by
     intro L Y hs hL hY same
     rw [sets L Y hs hL hY]
     exact .inr (.inl same)
@@ -134,15 +136,17 @@ theorem own (step : stepBy c env u s = some u') (look : u.strand? s = some x) (m
         split at raw
         · cases raw
         · rename_i store evs ctl row
-          obtain ⟨M, accs, eff, hMs, raw⟩ : ∃ (M : Machine P) (accs : List Access)
-              (eff : List Effect), M.strands = u.strands ∧
+          obtain ⟨M, accs, eff, hMs, hStore, raw⟩ : ∃ (M : Machine P) (accs : List Access)
+              (eff : List Effect), M.strands = u.strands ∧ M.store = store ∧
               applyControl env M { x with steps := x.steps + 1 } f fs ctl accs eff = .next m₂ e :=
-            ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands], raw⟩
+            ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
+              by simp only [Machine.noteClaims_store, Machine.emit_store], raw⟩
           have here : strandAt M.strands s = some x := by
             rw [hMs]
             exact look
           have stay : m₂.strands = M.strands →
-              X.completed = true ∨ bottom X.frames = bottom x.frames ∨ LeavesFirst c u x := by
+              (X.completed = true ∧ (bottom x.frames = some (s, 0) → u'.store.acts = u.store.acts)) ∨
+      bottom X.frames = bottom x.frames ∨ LeavesFirst c u x := by
             intro hs
             have h : strandAt m₂.strands s = some x := by
               rw [hs]
@@ -159,10 +163,19 @@ theorem own (step : stepBy c env u s = some u') (look : u.strand? s = some x) (m
             exact quiet _ _ (Strands.call_strands raw) here hid (goto { f with point := resume } rfl)
           | ret results =>
             rcases ReplaySteps.ret_member (st := { x with steps := x.steps + 1 }) member raw with
-              hs | ⟨_, _, hs⟩ | ⟨g, rest, below, hs⟩
+              hs | ⟨empty, _, hs⟩ | ⟨g, rest, below, hs⟩
             · exact stay hs
             · rw [sets _ _ hs here hid]
-              exact .inl rfl
+              refine .inl ⟨rfl, fun bottomEq => ?_⟩
+              subst fs
+              rw [frames] at bottomEq
+              have first : f.act = (x.id, 0) := by rw [hid]; exact Option.some.inj bottomEq
+              rw [done]
+              change m₂.store.acts = _
+              rw [← (PlaceFrame.rowFrame row).1, ← hStore]
+              simp only [applyControl, member, Machine.lastReturn_first first] at raw
+              repeat' split at raw
+              all_goals first | contradiction | (cases raw; simp [Machine.emit_store, Machine.setStrand])
             · refine quiet _ _ hs here hid ?_
               rw [frames, below]
               rfl
@@ -216,17 +229,26 @@ theorem own (step : stepBy c env u s = some u') (look : u.strand? s = some x) (m
           | endExecution fn args status dest =>
             simp [applyControl, member] at raw
 
+/-- A member's own step completes it, keeps its bottom frame's activation, or
+is a self-tail transfer from that frame. -/
+theorem own (step : stepBy c env u s = some u') (look : u.strand? s = some x) (member : x.member = true)
+    (now : u'.strand? s = some X) :
+    X.completed = true ∨ bottom X.frames = bottom x.frames ∨ LeavesFirst c u x :=
+  (ownReturn step look member now).imp_left And.left
+
 end own
 
 /-- The bottom frame of a member that has not completed is of its first
 activation. -/
-theorem first {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-    {den : Denotes Q} {T : CellDomain} {n : Machine P} (facts : MemberFacts c env J V den T n)
+theorem firstAt {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
+    {den : Denotes Q} {n : Machine P}
+    (reached : Reaches c env (Machine.start c) n) (faithful : StepsFaithful c env J V den n)
+    (permitted : PermittedChoice J V env)
     (unended : n.ended = none) : ∀ t y, n.strand? t = some y → y.member = true → y.completed = false →
       bottom y.frames = some (t, 0) := by
-  have steps := SerialJoins.preserves facts unended
+  have steps := Lineage.ofPrefix faithful.stayLocal faithful.sites permitted unended
   refine SerialJoins.along (last := n) (I := fun m => ∀ t y, m.strand? t = some y → y.member = true →
-    y.completed = false → bottom y.frames = some (t, 0)) ?_ facts.reached (.refl _) ?_ (.refl _)
+    y.completed = false → bottom y.frames = some (t, 0)) ?_ reached (.refl _) ?_ (.refl _)
   · intro m m' src before step after old t y look member live
     have onward : Reaches c env m n := .step _ _ _ src step after
     have state := steps.state ⟨before, onward⟩
@@ -258,10 +280,10 @@ theorem first {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : 
           have at' := Lineage.lookupSelf look'
           obtain ⟨key, tk⟩ := state.marked x at' memberX
           obtain ⟨b, occurs, starts, _⟩ := state.launch x at' liveX key tk
-          have leaves := facts.faithful.firstFrame m x f [] store evs ctl x.id key ⟨before, onward⟩
+          have leaves := faithful.firstFrame m x f [] store evs ctl x.id key ⟨before, onward⟩
             (List.mem_of_find?_eq_some look') mode pending frames row tail tk.1 act
           obtain ⟨origin, site, _, index, _⟩ := starts
-          have ok := MemberSite.unbarred occurs facts.faithful.sites facts.permitted index
+          have ok := MemberSite.unbarred occurs faithful.sites permitted index
           rw [site, origin] at leaves
           simp [Member.barred, leaves] at ok
       | host s =>
@@ -280,6 +302,12 @@ theorem first {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : 
     have mem := List.mem_singleton.mp (List.mem_of_find?_eq_some look)
     rw [mem] at member
     cases member
+
+theorem first {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
+    {den : Denotes Q} {T : CellDomain} {n : Machine P} (facts : MemberFacts c env J V den T n)
+    (unended : n.ended = none) : ∀ t y, n.strand? t = some y → y.member = true → y.completed = false →
+      bottom y.frames = some (t, 0) :=
+  firstAt facts.reached facts.faithful facts.permitted unended
 
 /-- The first activation of a member that has not completed exists. -/
 theorem first_live {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}

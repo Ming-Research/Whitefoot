@@ -89,7 +89,7 @@ theorem call_passes {entry resume : P} {args : List (String × Held)} {dests : L
       resolveFormation (ctxAt R.tc (R.pr fn) b j) (R.val m f) u f.act [] p = some sel ∧ h.selects sel = true := by
   have hargs : (args.take cb.params.length)[k]? = some (x, h) := by
     simp [lt, hk]
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
+  obtain ⟨fn, j, point, hz⟩ := source_of_control reach.1 run res rfl
   unfold Realized.result at res
   rw [res] at hz
   obtain ⟨c, st0, node, hat, hacts, hleaves⟩ := stepRealizes_ok hz
@@ -193,7 +193,7 @@ theorem tail_refs {entry : P} {args : List (String × Held)} {rel : List (Place 
       cb.boundNames.Nodup ∧
       ∀ x h, (x, h) ∈ args → h.targets.isSome = true →
         (∃ t, (x, t, BindMode.ref) ∈ cb.params) ∨ ∃ y, x = entryName y := by
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
+  obtain ⟨fn, j, point, hz⟩ := source_of_control reach.1 run res rfl
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz
@@ -241,6 +241,21 @@ theorem tail_refs {entry : P} {args : List (String × Held)} {rel : List (Place 
 
 /-! ## One row -/
 
+/-- A reference a row records is bound to a reference variable. -/
+theorem recorded_declared (d : RowWhole C P Ty) (w : RowAccess d.toRowRun) {r : Root} {ts : List Place}
+    {base : RefSupport} (record : RowEvent.refBind r ts base ∈ w.added) :
+    ∃ y t, r = .binding d.f.act y ∧ d.b.decl? y = some (t, .ref) := by
+  rcases d.source_records.2 w _ _ _ record with atomic |
+      ⟨pre, e, post, i, y, split, binder, eq, _⟩
+  · obtain ⟨y, e, last, begun, eq⟩ := atomicBindMatches_root atomic
+    have binder : y ∈ d.b.atomicBinders :=
+      Body.mem_atomicBinders.mpr ⟨d.node, List.mem_of_getElem? d.atNode, e, Ev.mem_of_getLast? last, begun⟩
+    obtain ⟨t, decl⟩ := RowEditEvents.atomic_ref d.toRowRun binder
+    exact ⟨y, t, eq, decl⟩
+  · obtain ⟨t, decl⟩ :=
+      RowBinding.binding_declared (d := d.toRowRun) (e := e) (by simp [split]) (List.mem_of_getElem? binder)
+    exact ⟨y, t, eq, decl⟩
+
 /-- An ordinary row keeps the names of its activation's references. -/
 theorem ordinary_names (d : RowWhole C P Ty) (input : Names d.m.store d.f.act d.b) :
     Names d.store d.f.act d.b := by
@@ -262,22 +277,19 @@ theorem ordinary_names (d : RowWhole C P Ty) (input : Names d.m.store d.f.act d.
     exact check.1
   rcases step.reference_origin claims hv ht with prior | record
   · exact ih name r ⟨held, ts, prior, ht, sel⟩
-  rcases d.source_records.2 w _ _ _ record with atomic |
-      ⟨pre, e, post, i, y, split, binder, eq, _⟩
-  · obtain ⟨y, e, last, begun, eq⟩ := atomicBindMatches_root atomic
-    rw [(Root.binding.inj eq).2]
-    have binder : y ∈ d.b.atomicBinders :=
-      Body.mem_atomicBinders.mpr ⟨d.node, List.mem_of_getElem? d.atNode, e, Ev.mem_of_getLast? last, begun⟩
-    exact .inl (RowEditEvents.atomic_ref d.toRowRun binder)
-  · rw [(Root.binding.inj eq).2]
-    exact .inl (RowBinding.binding_declared (d := d.toRowRun) (e := e) (by simp [split]) (List.mem_of_getElem? binder))
+  obtain ⟨y, t, eq, decl⟩ := recorded_declared d w record
+  rw [(Root.binding.inj eq).2]
+  exact .inl ⟨t, decl⟩
 
-/-- A row keeps the names of its activation's references, and goes on in the
-same function. -/
+/-- A row of a source node keeps the names of its activation's references, and
+goes on in the same function. -/
 theorem row_names {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) (input : NamesAt R m.store f) :
-    ∃ fn, ∃ (b : Body Ty) (node : Node Ty), R.prog[fn]? = some b ∧ Names u f.act b ∧ Strands.ControlStays R.nodeOf fn node ctl := by
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
+    (∃ fn, ∃ (b : Body Ty) (node : Node Ty), R.prog[fn]? = some b ∧ Names u f.act b ∧
+      Strands.ControlStays R.nodeOf fn node ctl) ∨ R.SuppliedRow m st f := by
+  rcases running_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
+  rotate_left
+  · exact .inr library
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz
@@ -287,7 +299,7 @@ theorem row_names {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedW
   simp only [stepActs, Bool.and_eq_true] at control
   have stays : Strands.ControlStays R.nodeOf fn node ctl :=
     Strands.controlMatches_stays (cx := ctxAt R.tc (R.pr fn) b j) hn control.2
-  refine ⟨fn, b, node, body, ?_, stays⟩
+  refine .inl ⟨fn, b, node, body, ?_, stays⟩
   obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
   have lt := (List.getElem?_eq_some_iff.mp hn).1
   let d : RowWhole C P Ty := StepRow.whole
@@ -452,8 +464,11 @@ def nameTracking {K : Machine P → Prop} (R : SeqRun C P Ty) : FrameSteps.Track
       exact .inl ⟨t, by rw [Body.decl?, look]; rfl⟩
     · exact .inr ⟨y, rfl⟩
   landing reach run _ res _ input := by
-    obtain ⟨_, _, _, body, names, stays⟩ := row_names reach run res input
-    exact lands_of body names stays
+    rcases row_names reach run res input with ⟨_, _, _, body, names, stays⟩ | library
+    · exact lands_of body names stays
+    · refine FrameSteps.Lands.library (library.control res) fun n mem => ?_
+      intro fn j b pt _
+      exact nomatch (library.stays _ _ _ res n mem).1.symm.trans pt
   call reach run _ res _ _ hN _ _ := by
     rw [hN]
     exact call_names reach run res
@@ -466,7 +481,9 @@ def nameTracking {K : Machine P → Prop} (R : SeqRun C P Ty) : FrameSteps.Track
   Gone u _ a g := NamesAt R u { g with act := a }
   keepGone hk k := fun fn j b pt hb x r p => k fn j b pt hb x r (hk.1 x r p)
   replaced reach run _ res input := by
-    obtain ⟨fn, b, node, body, names, stays⟩ := row_names reach run res input
+    rcases row_names reach run res input with ⟨fn, b, node, body, names, stays⟩ | library
+    rotate_left
+    · exact (Bool.false_ne_true (library.control res)).elim
     intro fn' j' b' pt hb
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj ((show R.nodeOf _ = some (fn, 0) from stays).symm.trans pt))
     obtain rfl : b = b' := Option.some.inj (body.symm.trans hb)

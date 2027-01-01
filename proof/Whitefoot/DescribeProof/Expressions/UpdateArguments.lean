@@ -274,10 +274,11 @@ the values named by its acts and leaves the destination as its only possible
 difference. `ends`, `agrees` and `present` are what the continuation after
 the last operand does with them. -/
 theorem update_evaluated (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (ordinary : (R.code src).preparationNames f.point = none)
     (found : m.strand? s = some strand) {param : String} {place : Tree} {moves : Bool}
     {others : List (String × Tree)} (at_ : At R src f.point fn tree rd fuel written)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {a : Tree} {dc : DeclaredCall (R.setting src)} (args : dc.args = (param, a) :: others)
@@ -323,7 +324,7 @@ theorem update_evaluated (H : Known w permits src env start received m prior) (r
   have transfer := EntryRows.listed_transfer H.base.reads listed state
   have on : FormsProof.OnEdge R src f st (head.2.1 ++ ps.flatMap (·.2.1)) := ⟨[], by simpa using transfer⟩
   have edge : EdgeOf R src m prior s f (head.2.1 ++ ps.flatMap (·.2.1)) st (R.reading src m prior s f) inputs :=
-    ⟨⟨st, _, [], [], inputs, by simpa using transfer, rfl, .point _ _ state stands, .nil _ _ _⟩,
+    ⟨⟨st, _, [], [], inputs, by simpa using transfer, rfl, .point _ _ state stands.standing, .nil _ _ _⟩,
       fun _ _ _ _ => .inl rfl⟩
   have placed : NamesPlaced rd.names f.readAct st (R.reading src m prior s f) inputs := fun _ _ _ x r scope =>
     FormsProof.reading_place (edge.on.named H.base.accepts H.base.reads H.base.laws at_.found at_.listed scope).2
@@ -332,7 +333,7 @@ theorem update_evaluated (H : Known w permits src env start received m prior) (r
     rw [← actual]
     exact ⟨⟨m.store, .entry, FormsProof.keepsComplete_refl _, fun _ => rfl⟩,
       (FormsProof.Stood.start (R := R) (src := src) (m := m) (s := s) (f := f) (st0 := st) (strand := strand)
-        (prior := prior) H.base.validity).valid.validWith⟩
+        (prior := prior) H.base.validity).valid.validWith, ordinary⟩
   have given := H.for_walk (s := s) at_
     (takingWalk H.runs H.tries ready found (H.straight ready found) H.writes)
     ready (fun e => e) (fun stands => stands.valid) (fun no => absurd trivial no)

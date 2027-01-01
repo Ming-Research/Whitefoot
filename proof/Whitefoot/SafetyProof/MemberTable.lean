@@ -1,8 +1,8 @@
 module
 
-public import Whitefoot.SafetyProof.SourceValues
 public import Whitefoot.SiteViewsFormed
 public import Whitefoot.StateProof.JudgedViews
+public import Whitefoot.SafetyProof.LaunchPositions
 
 /-! The member selected by a numbered launch and its independent judgment. -/
 

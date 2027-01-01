@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.KnownReferents.SourceFixes
+public import Whitefoot.DescribeProof.RootTypes.Edges
 
 /-!
 # An atomic statement's bindings (part L8, #2193)

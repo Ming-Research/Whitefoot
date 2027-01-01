@@ -171,10 +171,7 @@ theorem guarded (d : RowInput C P Ty) (noBegin : d.node.beginsAtomic = false) {q
     · have stack := (atomicStackHolds C P Ty d.R d.m d.strand d.st d.reached d.running.2.1
         d.running.2.2.1).1
       rw [frames] at stack
-      obtain ⟨fn', j', b', pt, hb, cases3⟩ := HoldingChanges.stackHolding_cons stack
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (pt.symm.trans d.point))
-      obtain rfl := Option.some.inj (hb.symm.trans d.body)
-      rcases cases3 with ⟨no, _⟩ | ⟨_, closed, _⟩ | ⟨x', _, label', names, _⟩
+      rcases HoldingChanges.stackHolding_node stack d.point d.body with ⟨no, _⟩ | ⟨_, closed, _⟩ | ⟨x', _, label', names, _⟩
       · exact absurd label (StateRuns.label_closed no _ x)
       · have bad : some (none : Option String) = some (some x) := closed.symm.trans label
         cases bad

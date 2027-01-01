@@ -56,11 +56,18 @@ structure SuppliedRuns (m₀ : Machine SourcePt) (s₀ : StrandId) (st₀ : Stra
   first : (R.layout src).supplied f₀.point = some fn
   since : Reaches (R.code src) env m₀ m
   runs : RunningFrom (R.code src) env (R.startOf src start) m s st f
-  act : f.act = f₀.act
+  invocation : Invocation (R.code src) env (R.startOf src start) m₀ m s₀ s st₀ st f₀ f
   point : (R.layout src).supplied f.point = some fn
   declared : R.declaration src fn = some (sig, ty, written)
   meets : EntryMeets (R.setting src) sig
     (arrivalRead (R.setting src) (R.history src) referentBinding none s₀ f₀ m₀)
+
+theorem SuppliedRuns.act {src : SourceProgram} {env : Env} {start : EntryStart}
+    {m₀ m : Machine SourcePt} {s₀ s : StrandId} {st₀ st : Strand SourcePt} {f₀ f : Frame SourcePt}
+    {fn : String} {sig : EntrySig (R.setting src)} {ty : (R.setting src).Ty} {written : List (R.setting src).Ty}
+    (run : SuppliedRuns src env start m₀ s₀ st₀ f₀ m s st f fn sig ty written) : f.act = f₀.act := by
+  obtain ⟨_, _, _, same⟩ := run.invocation
+  exact same.number
 
 /-- What the calls of the source give the definitions the build supplies, in
 one machine of an execution that overlaps no members. No state describes a
@@ -87,8 +94,7 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
 
 - `laws`: the operation table, the theory step and the type properties meet
   the laws the states read (parts L3 and L5). `ChapterInput.stateLaws` gives
-  them of the chapters' setting, from the laws of rows (#2085) and of types and
-  parts (#2084) still open. `theoryFieldsSound`
+  them of the chapters' setting for every lawful input. `theoryFieldsSound`
   gives the theory's laws of a setting whose theory step and least bound are
   `ObligationProblem.contra` and `ObligationProblem.sup`.
 - `sound`: the one derivation is sound. `stateDerivationSound` gives it from

@@ -272,7 +272,7 @@ theorem slice_version {p : SPt} {st : State (R.setting src)} {a b : ArrivalAt (R
   have know := runsKnown covered acceptedCodeFormed h.static
   have cases_ : OriginCases R src m prior s act p.fn body.row (knownOf R src g) (UsedIn R src g.name) := by
     rw [name]
-    exact row_cases h covered free so filled row hg cuts
+    exact cases_for_row h covered free so filled hg row cuts
   rcases slice_version_cases cases_ know h.accepts origin listed taken given cover formal with
     done | ⟨untracked, x, root, differs⟩
   · exact done

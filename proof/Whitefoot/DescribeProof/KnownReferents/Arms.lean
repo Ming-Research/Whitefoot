@@ -208,11 +208,15 @@ theorem arm_locals {est : List String} (h : est = [] ∨ ∃ k, est = (boundIn s
   · exact fun _ h => by cases h
   · exact bound_locals _ _ _
 
+theorem Walks.calm_of_not_declare (h : Walks F as) {act : Act σ} (mem : act ∈ as)
+    (other : ∀ x r v ver, act ≠ .declare x r v ver) : Calm F act := by
+  rcases h.kinds _ mem with c | ⟨x, r, v, ver, eq⟩
+  · exact c
+  · exact absurd eq (other x r v ver)
+
 theorem Walks.writes (h : Walks F as) {r path what ver} (mem : .write r path what ver ∈ as) :
     Calm F (Act.write (σ := σ) r path what ver) := by
-  rcases h.kinds _ mem with c | ⟨_, _, _, _, bad⟩
-  · exact c
-  · cases bad
+  exact h.calm_of_not_declare mem fun _ _ _ _ eq => by cases eq
 
 theorem Walks.after (h : Walks F as) :
     Walks F ((as.drop (as.length - 1)).filter fun | .write .. => true | _ => false) := by

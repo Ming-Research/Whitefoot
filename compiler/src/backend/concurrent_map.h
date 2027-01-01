@@ -126,8 +126,8 @@ void wf_cmap_key_set_drop_spare(void);
 
 /* A hold of several entries of one map, which a statement keeps in its own
  * frame from wf_cmap_hold_begin to wf_cmap_hold_release, so that one
- * statement may hold entries of several maps, and of several header
- * bindings of one map, at once. Each key added has a position, counted from
+ * statement may hold entries of several maps of one state at once.
+ * Each key added has a position, counted from
  * zero in the order of addition; repeated keys share one entry.
  *
  * One added key: its bytes, which stay as they are until the hold is taken;
@@ -172,9 +172,6 @@ typedef struct wf_cmap_holding {
     uint8_t whole;
     /* The map was held whole before it was taken. */
     uint8_t held;
-    /* A merged target forwards its positions into the primary hold. */
-    struct wf_cmap_holding *primary;
-    uint64_t first;
     uint32_t read;
     /* How far its take has come, zero before and after. */
     uint32_t stage;

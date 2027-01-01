@@ -46,12 +46,16 @@ macro_rules! replay_source {
 }
 
 const UNPROVED_SCANNER: &[u8] = scanner_source!("  loop {\n");
-const PROVED_SCANNER: &[u8] = scanner_source!("  loop (\n    invariant bounded: end <= budget^.popped\n  ) {\n");
+const PROVED_SCANNER: &[u8] =
+    scanner_source!("  loop (\n    invariant bounded: end <= budget^.popped\n  ) {\n");
 
 /// Compiles `caller` with `scanner`, which comes after it.
 fn unit(name: &str, caller: &[u8], scanner: &[u8]) -> Result<(), CompilationFailure> {
     compile(
-        &[SourceInput::new(name, caller), SourceInput::new("z-scanner.wf", scanner)],
+        &[
+            SourceInput::new(name, caller),
+            SourceInput::new("z-scanner.wf", scanner),
+        ],
         CompilerLimits::default(),
     )
     .map(drop)
@@ -59,8 +63,14 @@ fn unit(name: &str, caller: &[u8], scanner: &[u8]) -> Result<(), CompilationFail
 
 /// The line a failure cites, in which file, and under which rule.
 fn cited(failure: &CompilationFailure) -> (Option<&str>, String, u64) {
-    let location = failure.location().expect("a source rejection has a location");
-    (failure.rule_id(), location.path().to_owned(), location.line())
+    let location = failure
+        .location()
+        .expect("a source rejection has a location");
+    (
+        failure.rule_id(),
+        location.path().to_owned(),
+        location.line(),
+    )
 }
 
 #[test]
@@ -97,7 +107,11 @@ fn a_failed_proof_is_reported_in_the_callee_and_not_where_its_contract_is_used()
     ];
     for (name, caller) in callers {
         let failure = unit(name, caller, UNPROVED_SCANNER).expect_err(name);
-        assert_eq!(cited(&failure), (Some("REL-6"), "z-scanner.wf".to_owned(), 17), "{name}: {failure}");
+        assert_eq!(
+            cited(&failure),
+            (Some("REL-6"), "z-scanner.wf".to_owned(), 17),
+            "{name}: {failure}"
+        );
         if let Err(failure) = unit(name, caller, PROVED_SCANNER) {
             panic!("{name}: the repaired callee repairs the unit: {failure}");
         }

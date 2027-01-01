@@ -85,24 +85,24 @@ theorem record_left {ms : List (Machine SourcePt)} {act : ActId} (ex : Execution
 
 /-! ## The run at the row -/
 
-/-- A run that stands at the reading of a machine at which the strand executes a
-row next or waits at a guard reads the execution up to there. -/
-theorem traced_at {n : Machine SourcePt} {later : List (Machine SourcePt)} {g : Frame SourcePt}
+/-- A walk that stands at the reading of a machine at which the strand executes a
+row next or waits at a guard reaches that reading. -/
+theorem walked_at {n : Machine SourcePt} {later : List (Machine SourcePt)} {g : Frame SourcePt}
     {inputs : SValuation → Prop}
-    (h : R.Standing src n later s g.readAct (SPt.of g.point) (R.reading src n later s g) inputs)
+    (h : R.StandingWalk src n later s g.readAct (SPt.of g.point) (R.reading src n later s g) inputs)
     (there : Ready n s g ∨ Reader.WaitsAtGuard n s g) :
-    R.Traced src s g.readAct (n :: later) (SPt.of g.point) (R.reading src n later s g) inputs := by
-  obtain ⟨a0, traced, same | ⟨_, _, _, _, took, settles, valid⟩⟩ := h
+    R.Walked src s g.readAct (n :: later) (SPt.of g.point) (R.reading src n later s g) inputs := by
+  obtain ⟨a0, walked, same | ⟨_, _, _, _, took, settles, valid⟩⟩ := h
   · rw [same]
-    exact traced
-  · exact .settles n later g a0 inputs traced there rfl settles valid took
+    exact walked
+  · exact .settles n later g a0 inputs walked there rfl settles valid took
 
 /-- The first acts of an edge are formed in the state they are taken from. -/
 theorem legs_formed (laws : StateLaws (R.setting src))
     (formed : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     (wf : ∀ p st, R.stateAt src p = some st → st.WellFormed = true)
     (stays : ∀ q, (∃ T, R.stateAt src q = some T) ∨ SymCode.into (R.symbolic src) q = .step q []) {H : Prop}
-    {End : Option (String × Nat) → Prop} {p d : SPt} {made gone : List (Act (R.setting src))}
+    {End : List (String × Nat) → Prop} {p d : SPt} {made gone : List (Act (R.setting src))}
     (legs : Legs (R.symbolic src) H End p made gone d) {st : State (R.setting src)}
     (state : R.stateAt src p = some st) : st.actsFormed made = true := by
   have one : ∀ {q : SPt} {now : List (Act (R.setting src))}, TransfersInto (R.symbolic src) p (made ++ now) q →
@@ -114,7 +114,7 @@ theorem legs_formed (laws : StateLaws (R.setting src))
     exact all.1
   cases legs with
   | last _ _ _ _ _ enters _ _ _ => exact one enters
-  | via _ _ _ _ _ _ enters _ _ _ _ _ => exact one enters
+  | via _ _ _ _ _ _ _ enters _ _ _ _ _ => exact one enters
 
 /-- Only a row beginning an atomic statement can open roots. -/
 theorem closed_row {w : Witness R} {permits : HostPermits} (h : StaticPremises w permits src env start received)
@@ -140,7 +140,7 @@ theorem closed_row {w : Witness R} {permits : HostPermits} (h : StaticPremises w
 
 /-! ## The way of an edge to the next arrival -/
 
-/-- The entry, opened states and join input recorded on arriving from a
+/-- The entry, opened states and ordered join inputs recorded on arriving from a
 statement, whether its row called a function or went on directly. -/
 theorem record_step {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior)) {f : Frame SourcePt}
@@ -149,9 +149,7 @@ theorem record_step {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (statementG : PointReading.statement p = p) (statementF : PointReading.statement f.point = f.point) :
     ∃ r', recordOf R src (m :: prior) s f.readAct = some r' ∧ r'.entry = r.entry ∧
       r'.opened = openedAfter m.store f.readAct ((R.symbolic src).opens p) r.opened ∧
-      r'.took = match (R.symbolic src).joinOf f.point with
-        | some j => setTook r.took j (((R.symbolic src).preds f.point).findIdx? (· == p))
-        | none => r.took := by
+      r'.took = (R.symbolic src).joinOf.record (R.symbolic src).preds p f.point r.took := by
   obtain ⟨r', record', entry', opened'⟩ := record_after ex (arrives_any arrives) record
   obtain ⟨r'', record'', took'⟩ := SiteSteps.member_record ex arrives record (by
     unfold joinPoint
@@ -168,10 +166,12 @@ the row of the frame `g`, or the one that tested the guard at which the strand
 waited since. `m1` is the machine after the step, whose strand `st1` goes on by
 the frame `g1`, and `m` the one at the arrival, whose store has what that of
 `m1` has at each root the strand can read (`kept`). An edge opening roots arrives immediately (`begun`). -/
-theorem reached_of_edge {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m) (covered : StepStaysCovered) (known : CodeKnown R src)
+theorem reached_of_edge {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : StaticPremises w permits src env start received) (covered : StepStaysCovered) (known : CodeKnown R src)
     (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q) {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior))
     {f : Frame SourcePt} (ready : Ready m s f) (plainF : f.point.caller = none) (arrives : Reader.Arrives (m :: prior) s f) {made : Machine SourcePt}
     {earlier : List (Machine SourcePt)} {g : Frame SourcePt} (left : LeftFrom prior s f.readAct made earlier g)
+    (actF : f.readAct = f.act) (mine : f.readAct.1 = s) (plainG : g.point.caller = none)
+    (within : ∀ u ∈ m :: prior, HoldsWithin u.store)
     {n : Machine SourcePt} {later : List (Machine SourcePt)} (sub : (n :: later) <:+ prior)
     (since : (made :: earlier) <:+ (n :: later)) (there : Ready n s g ∨ Reader.WaitsAtGuard n s g)
     {g1 : Frame SourcePt} {m1 : Machine SourcePt} {st1 : Strand SourcePt} {t : MomentView} {ends : List Root}
@@ -186,14 +186,9 @@ theorem reached_of_edge {w : Witness R} {permits : HostPermits} {m : Machine Sou
   obtain ⟨fn, e, st0, first, gone, a, out, found, among, dst, call, exit_, state, standing, started, gives, split,
     taken, scopes, _, holds, leaves, endsKept, placeKept, opened, same, after⟩ := edge
   have own : g.readAct = f.readAct := left.2.2.1
-  have actF := read_ready h ready
   have exn := execution_suffix (m :: prior) n later ex (sub.trans (List.suffix_cons _ _))
-  have plainG : g.point.caller = none := ready_plain (h.earlier ex left.1) left.2.1
   have statementF : PointReading.statement f.point = f.point := (SourcePt.reading_plain plainF).2.1
   have statementG : PointReading.statement g.point = g.point := (SourcePt.reading_plain plainG).2.1
-  have mine : f.readAct.1 = s := by
-    rw [actF]
-    exact ready_own h ready
   -- The way of the edge, by its transfers.
   obtain ⟨hf, source, live⟩ := edge_live h.accepts h.reads plainG state found among exit_
   have named : g.point.fn = fn.name := by
@@ -206,9 +201,9 @@ theorem reached_of_edge {w : Witness R} {permits : HostPermits} {m : Machine Sou
   rw [readAct] at leftIn
   have all := leavesIn_all leftIn
   have stays := stated_or_stays h.accepts h.reads
-  have traced := traced_at standing there
+  have walked := walked_at standing there
   obtain ⟨wf, fold, v0, hv0, cv0⟩ := taken_covers covered R src h.accepts h.reads h.laws h.sound
-    (legs_formed known.laws known.formed known.states stays legs state) state (traced_run traced) taken
+    (legs_formed known.laws known.formed known.states stays legs state) state (traced_run walked.traced) taken
   have whole : st0.applyAll e.acts = (st0.applyAll first).applyAll gone' := by
     rw [split, State.applyAll_append]
     exact (leaves_perm perm all _).symm
@@ -298,7 +293,7 @@ theorem reached_of_edge {w : Witness R} {permits : HostPermits} {m : Machine Sou
     · rintro x (⟨k, rfl⟩ | ⟨y, mem, p, at_, root⟩)
       · exact True.intro
       · rw [← root]
-        exact placed_readable (stores_within h ex) mine (fun o no => apart o no T stateT) y mem p
+        exact placed_readable within mine (fun o no => apart o no T stateT) y mem p
           ((placeM y.1).trans at_)
   have constants : ConstantsKept (R.setting src).toRelSetting a.store m.store := fun x _ _ _ =>
     (keptT.root (.constant x) (.inl ⟨x, rfl⟩)).symm
@@ -317,7 +312,7 @@ theorem reached_of_edge {w : Witness R} {permits : HostPermits} {m : Machine Sou
     carried.way, ?_⟩, settles, follows carried.versions, ?_⟩
   · obtain ⟨more, eq⟩ := sub.trans (List.suffix_cons m prior)
     rw [← own, ← eq]
-    exact traced_later traced more
+    exact walked_later walked more
   · -- The arguments of the calls the activation started.
     intro n' later' g' args acts info start reach
     have sub' := start_before start
@@ -383,22 +378,51 @@ theorem reached_of_edge {w : Witness R} {permits : HostPermits} {m : Machine Sou
 
 /-! ## Every arrival after a row -/
 
-/-- **The arrivals of a landed machine follow the rows executed before it.** Each
-row's edge is asked at its own machine (`steps`). A strand that has just read a
-run's references does not arrive (`Reader.Prepares`); of the others nothing is
-asked. -/
-theorem arrivals_reached (covered : StepStaysCovered) (known : CodeKnown R src)
-    (parts' : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q) {w : Witness R} {permits : HostPermits}
+/-- Evidence about the row or guard and the interval up to the arrival.
+The symbolic way and the valuation at its destination are derived below. -/
+def ArrivalEdges (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f, Ready m s f → R.InSource src f.point → Reader.Arrives (m :: prior) s f →
+    ∀ made earlier g, LeftFrom prior s f.readAct made earlier g →
+      R.lastPoint src prior s f = some g.point → g.point.returnsMember = false → ¬ PassesCall (R.symbolic src) (SPt.of g.point) →
+    ∀ st, m.strand? s = some st →
+      ∃ n later m1 st1 t ends inputs, (n :: later) <:+ prior ∧ (made :: earlier) <:+ (n :: later) ∧
+        (m1 :: n :: later) <:+ (m :: prior) ∧ (Ready n s g ∨ Reader.WaitsAtGuard n s g) ∧
+        R.EdgeTakenBy src n later s g f m1 st1 t ends inputs ∧ R.Moment src m prior s f t ends ∧
+        R.Begins src m prior s f (SPt.of g.point) (R.reading src n later s g) inputs ∧
+        st.holding = st1.holding ∧
+        SameOn (Readable ActOrder.machine.home s st1.holding) (m1.store.emptied st1.owedPlaces) m.store ∧
+        ((R.symbolic src).opens g.point = [] ∨ m1 = m)
+
+theorem arrivals_of_edges {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (h : StaticPremises w permits src env start received)
+    (covered : StepStaysCovered) (known : CodeKnown R src)
+    (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (within : ∀ u ∈ m :: prior, HoldsWithin u.store)
+    (current : ∀ s f, Ready m s f → (Reader.Arrives (m :: prior) s f → f.point.caller = none) ∧ f.readAct = f.act ∧ f.act.1 = s)
+    (previous : ∀ u ys, (u :: ys) <:+ prior → ∀ s g, Ready u s g → g.point.caller = none)
+    (keep : OthersKeep R src env m prior) (edges : ArrivalEdges R src m prior) :
+    ArrivalsReached R src env start m prior := by
+  intro s f ready source arrives p last ordinary nocall
+  obtain ⟨made, earlier, g, left, rfl⟩ := last_left ex last
+  obtain ⟨plain, act, own⟩ := current s f ready
+  obtain ⟨_, st, found, _, _, _, rest, frames⟩ := id ready
+  obtain ⟨n, later, m1, st1, t, ends, inputs, sub, since, _, there, edge, moment, begins, holds, kept, begun⟩ :=
+    edges s f ready source arrives made earlier g left last ordinary nocall st found
+  refine reached_of_edge h covered known parts ex ready (plain arrives) arrives left act (by rw [act]; exact own)
+    (previous made earlier left.1 s g left.2.1) within sub since there rfl rfl rfl edge moment begins ?_ kept begun
+  rw [← holds]
+  exact fun o no => keep.apart s f st rest o found frames no
+
+theorem arrival_edges (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
     {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
-    (keep : OthersKeep R src env m prior)
     (steps : ∀ n later, (n :: later) <:+ prior → StepsTakeEdges R src env start n later) :
-    ArrivalsReached R src env start m prior := by
-  intro s f ready _ arrives p last _ nocall
+    ArrivalEdges R src m prior := by
+  intro s f ready _ arrives made earlier g left _ _ nocall st found
   have ex := so.execution
   have plain := arrives_plain h ready arrives
-  obtain ⟨made, earlier, g, left, here⟩ := last_left ex last
-  subst here
   have coming : ∀ (n : Machine SourcePt) (rest : List (Machine SourcePt)), (n :: rest) <:+ prior → ∀ k : Frame SourcePt,
       Ready n s k → k.readAct = k.act := fun n rest sub k there =>
     read_ready (h.earlier ex sub).toLandsAt there
@@ -411,7 +435,6 @@ theorem arrivals_reached (covered : StepStaysCovered) (known : CodeKnown R src)
       ((coming n rest sub k there).trans (same.trans own)) there
   obtain ⟨n1, strand, store, events, ctl, sub1, step, live1, running, row, goes⟩ := next_point h ex ready arrives
     left
-  have soMade := soFar_before so left.1
   have describedMade := so.before _ left.1
   have stepsMade := steps made earlier left.1
   have stepC : stepBy (R.code src) env made s = some n1 :=
@@ -433,9 +456,8 @@ theorem arrivals_reached (covered : StepStaysCovered) (known : CodeKnown R src)
     intro st none_
     rw [owedPlaces_eq, none_]
     rfl
-  have apart : ∀ o, o ∉ stm.holding → ∀ state, R.stateAt src (SPt.of f.point) = some state →
-      storeRootApart state (R.reading src m prior s f) (.state o) = true := fun o no state at_ =>
-    keep.apart s f stm callersM o foundM framesM no state at_
+  have sameStrand : st = stm := Option.some.inj (found.symm.trans foundM)
+  subst st
   by_cases once : GoesAtOnce ctl
   · -- The strand goes on in the activation, and makes the releases it owes.
     obtain ⟨st1, g1, callers, found1, mode1, frames1, act1, cleans⟩ := runs_after left.2.1 running row step once
@@ -454,16 +476,15 @@ theorem arrivals_reached (covered : StepStaysCovered) (known : CodeKnown R src)
     have shut := closed (by
       rintro o hd next rfl
       exact once.elim)
-    have apart1 := holds ▸ apart
     by_cases exits : ∃ names rel next, ctl = .scopeExit names rel next
     · obtain ⟨names, rel, next, rfl⟩ := exits
       have edge : R.EdgeTaken src made earlier s g f n1 st1 (R.leftView src made s f strand.reach store events
           (names.map (Root.binding g.act)) rel) (names.map (Root.binding g.act)) := edge
       rw [own] at edge
       obtain ⟨inputs, edge⟩ := edge
-      exact reached_of_edge h covered known parts' ex ready plain arrives left left.1 (List.suffix_refl _)
-        (.inl left.2.1) rfl rfl rfl edge (.inr ⟨made, earlier, g, strand, store, events, _, callRow, rfl, rfl⟩)
-        (.row made earlier g strand store events _ inputs callRow) apart1 kept (.inl shut)
+      exact ⟨made, earlier, n1, st1, _, _, inputs, left.1, List.suffix_refl _, sub1,
+        .inl left.2.1, edge, .inr ⟨made, earlier, g, strand, store, events, _, callRow, rfl, rfl⟩,
+        (.row made earlier g strand store events _ inputs callRow), holds, kept, .inl shut⟩
     · have edge : R.EdgeTaken src made earlier s g f n1 st1 n1.view [] := by
         split at edge
         · exact absurd ⟨_, _, _, rfl⟩ exits
@@ -476,9 +497,9 @@ theorem arrivals_reached (covered : StepStaysCovered) (known : CodeKnown R src)
         · exact once.elim
         · exact ⟨rfl, n1, made :: earlier, sub1, Nat.lt_succ_self _, ⟨st1, f, callers, found1, mode1, frames1, rfl⟩,
             fun _ _ _ gt lt => absurd (Nat.lt_succ_iff.mp lt) (Nat.not_le_of_lt gt), rfl⟩
-      exact reached_of_edge h covered known parts' ex ready plain arrives left left.1 (List.suffix_refl _)
-        (.inl left.2.1) rfl rfl rfl edge moment (.row made earlier g strand store events _ inputs callRow) apart1 kept
-        (.inl shut)
+      exact ⟨made, earlier, n1, st1, _, _, inputs, left.1, List.suffix_refl _, sub1,
+        .inl left.2.1, edge, moment, (.row made earlier g strand store events _ inputs callRow), holds, kept,
+        .inl shut⟩
   · cases ctl with
     | goto => exact absurd True.intro once
     | scopeExit => exact absurd True.intro once
@@ -522,11 +543,11 @@ theorem arrivals_reached (covered : StepStaysCovered) (known : CodeKnown R src)
       obtain ⟨inputs, edge⟩ : R.EdgeTaken src made earlier s g f n1 st1 n1.view [] :=
         stepsMade.goes describedMade s g left.2.1 sourceG nocall n1 st1 f stepC live1 none1 found1 goesOn (by rw [frame]) strand store
           events _ running row
-      refine reached_of_edge h covered known parts' ex ready plain arrives left left.1 (List.suffix_refl _)
-        (.inl left.2.1) rfl rfl rfl edge
-        (.inr ⟨made, earlier, g, strand, store, events, _, callRow, rfl, n1, sub1, rfl⟩)
-        (.row made earlier g strand store events _ inputs callRow) (holds ▸ apart) ?_
-        (.inl (closed (fun _ _ _ eq => by cases eq)))
+      refine ⟨made, earlier, n1, st1, _, _, inputs, left.1, List.suffix_refl _, sub1,
+        .inl left.2.1, edge,
+        (.inr ⟨made, earlier, g, strand, store, events, _, callRow, rfl, n1, sub1, rfl⟩),
+        (.row made earlier g strand store events _ inputs callRow), holds, ?_,
+        .inl (closed (fun _ _ _ eq => by cases eq))⟩
       rw [owesNone st1 pend1]
       exact same
     | atomicBegin o hd next =>
@@ -570,11 +591,28 @@ theorem arrivals_reached (covered : StepStaysCovered) (known : CodeKnown R src)
           · cases modeX.symm.trans waits'
           · exact quiet x between before gt { g with point := next } rfl
               ⟨RootsLive.runs_before ex live subX, stx, foundX, going', pend', run, _, stack⟩
-      refine reached_of_edge h covered known parts' ex ready plain arrives left (List.suffix_refl _)
-        ((List.suffix_cons _ _).trans subZ) (.inr waits) rfl rfl rfl edge moment
-        (.guarded made earlier g strand store events _ z rest inputs callRow rfl waits) apart ?_ (.inr rfl)
+      refine ⟨z, rest, m, stm, _, _, inputs, List.suffix_refl _,
+        (List.suffix_cons _ _).trans subZ, List.suffix_refl _, .inr waits, edge, moment,
+        (.guarded made earlier g strand store events _ z rest inputs callRow rfl waits), rfl, ?_, .inr rfl⟩
       rw [owesNone stm pendM]
       exact .refl _
+
+/-- **The arrivals of a landed machine follow the rows executed before it.** Each
+row's edge is asked at its own machine (`steps`). A strand that has just read a
+run's references does not arrive (`Reader.Prepares`); of the others nothing is
+asked. -/
+theorem arrivals_reached (covered : StepStaysCovered) (known : CodeKnown R src)
+    (parts' : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q) {w : Witness R} {permits : HostPermits}
+    {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
+    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
+    (keep : OthersKeep R src env m prior)
+    (steps : ∀ n later, (n :: later) <:+ prior → StepsTakeEdges R src env start n later) :
+    ArrivalsReached R src env start m prior := by
+  refine arrivals_of_edges h.static covered known parts' so.execution (stores_within h so.execution)
+    ?_ (fun _ _ sub _ _ ready => ready_plain (h.earlier so.execution sub) ready)
+    keep (arrival_edges covered h so steps)
+  intro s f ready
+  exact ⟨fun arrives => arrives_plain h ready arrives, read_ready h ready, ready_own h ready⟩
 
 /-- The same under the premises of a whole run. -/
 theorem edgesReachArrivals : EdgesReachArrivals := by

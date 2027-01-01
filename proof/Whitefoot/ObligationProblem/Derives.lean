@@ -53,18 +53,6 @@ def statedShapedB : Stated → Bool
   | .rel r => relShapedB [] r
   | .range c => bindersShapedB [] c.binders && (c.guards ++ c.concl).all (relShapedB (c.binders.map (·.var)))
 
-/-- A root's version at the function's entry, where the state has it at the
-type of the root's version now. -/
-def entryVersion (st : State σ) (r : String) : Option String :=
-  let e := entryVerName r
-  if st.isVer e && match st.rootVer r with
-      | some cur =>
-        match st.tyOf e, st.tyOf cur with
-        | some a, some b => σ.sameTy a b
-        | _, _ => false
-      | none => true
-  then some e else none
-
 /-- The names a map gives that are known to hold values of their types: each
 name's own value whose type is no reference's, and the referent of a reference
 that is no range, where it is no formal's. -/
@@ -93,18 +81,6 @@ def derivesStated (st : State σ) (hs ps : List Stated) (g : Stated) : Bool :=
         g.checkedValues σ m [] with
     | some hs', some ps', some g' => derivesValues t (mappedTyped st t m us) ps' g' hs' (mappedMade m us)
     | _, _, _ => false
-
-/-- Whether a read is the whole of a range the state resolves a reference to.
-A range is no value, so no comparison states that one is defined: the
-reference is valid wherever the obligation is asked (`frameReads`). -/
-def rangeReferent (st : State σ) (t : Term) : Bool :=
-  let made (x : String) (pick : ReadMap → String → Option String) : Bool :=
-    let (_, m) := st.valuesFor [x] (entryVersion st) (some (t.readUses []))
-    (m.length x).isSome && (pick m x).isSome
-  match t with
-  | .deref (.name x) => made x ReadMap.deref
-  | .deref (.entry (.name x)) => made x ReadMap.entryDeref
-  | _ => false
 
 /-! ## Reads through a reference parameter
 
@@ -315,17 +291,27 @@ def derivesHeld (st : State σ) (ps : List Stated) (g : Stated) : Bool :=
         (heldReferent true st us u.root a).isSome) &&
       derivesFrom st us ps ((ps ++ [g]).foldl (heldIn st us fun hs ks => asks st us ps (hs ++ ks)) []) g
 
-/-- The one derivation of an obligation in a state. A read is defined where it
-has a value, which the comparison of it with itself asks, or which the
-reference parameter it goes through gives (`heldValue`), and a range where
-its reference is one (`rangeReferent`). -/
+/-- What asks that a read is defined under binders. A read is defined where it
+has a value, which the comparison of it with itself asks. A range's referent
+selection has none: it is defined where its reference is valid [REL-4], so where
+the state resolves the reference (`rangeReferent`), and no binder hides its
+name, only the binders are left to ask, each that its ends have values. -/
+def definedQuestion (st : State σ) (bs : List Binder) (t : Term) : Stated :=
+  if (t.throughParameter?.any fun p => bs.all (·.var != p.1)) && rangeReferent st t then
+    .range { name := "", binders := bs, guards := [], concl := [] }
+  else .range { name := "", binders := bs, guards := [], concl := [.paired t t] }
+
+/-- The one derivation of an obligation in a state. A read outside every range
+is defined where it has a value, which the comparison of it with itself asks, or
+which the reference parameter it goes through gives (`heldValue`), and a range
+where its reference is one (`rangeReferent`). One under binders is asked as
+`definedQuestion` says. -/
 def derives (st : State σ) : Obligation → Bool
   | .holds _ _ s _ | .routed _ _ s => derivesHeld st [] s
   | .entails ps g => derivesHeld st ps g
   | .defined _ _ t =>
     !t.hasStep || rangeReferent st t || derivesStated st [] [] (.rel (.paired t t)) ||
       heldValue st (t.readUses []) (asks st (t.readUses []) []) [] [] t
-  | .scopedDefined _ _ bs t =>
-    derivesHeld st [] (.range { name := "", binders := bs, guards := [], concl := [.paired t t] })
+  | .scopedDefined _ _ bs t => derivesHeld st [] (definedQuestion st bs t)
 
 end Kernel.ObligationProblem

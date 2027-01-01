@@ -25,7 +25,9 @@ use super::super::model::{
 };
 use super::references::{REF3_RETURN_AN_INDEX, ReferenceInfo};
 use super::{CheckStop, Checker, EffectSet, LocalBinding};
-pub(super) use atomic::SHARE2_WAIT_OUTSIDE_THE_BLOCK;
+pub(super) use atomic::{
+    SHARE2_WAIT_FOR_THE_TIME_OUTSIDE_THE_GUARD, SHARE2_WAIT_OUTSIDE_THE_BLOCK,
+};
 pub(super) use commit::CommitReadOut;
 use loops::{LoopContext, LoopTransferState};
 pub(super) use refused_references::RefusedReferences;
@@ -257,9 +259,7 @@ impl<'unit> Checker<'_, 'unit> {
                 };
                 Ok(Checker::continuing_statement(statement, value.effects))
             }
-            Production::InvariantStmt => {
-                self.check_local_invariant(context, node, bindings)
-            }
+            Production::InvariantStmt => self.check_local_invariant(context, node, bindings),
             // [FN-1, GRAM-4] a `return` writes exactly as many expressions as
             // the enclosing declaration writes results, and expression i
             // produces result ordinal i. A count mismatch is the ordinary
@@ -634,7 +634,7 @@ impl<'unit> Checker<'_, 'unit> {
                             live: true,
                             loop_depth: scope.loops.len(),
                             compiler_updated: false,
-                            read_only_state: false,
+                            read_only_state: None,
                             reference,
                             refinement_witnesses: Vec::new(),
                             handle_watch: None,
@@ -728,7 +728,7 @@ impl<'unit> Checker<'_, 'unit> {
             live: true,
             loop_depth: scope.loops.len(),
             compiler_updated: false,
-            read_only_state: false,
+            read_only_state: None,
             reference,
             refinement_witnesses: Vec::new(),
             handle_watch: None,

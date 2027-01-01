@@ -24,7 +24,7 @@ open _root_.Kernel.DescribeProof.Formed
 /-- No atomic statement of the body holds another. -/
 def Flat (body : List Tree) : Prop := ∀ a b, AtomicAt body a → AtomicAt body b → ¬ Around body a b
 
-private theorem nested_refused {T : TypeTable} {a : AtomicStmt} (h : atomicRejection T a = none) : a.nested = false := by
+private theorem nested_refused {a : AtomicStmt} (h : atomicRejection a = none) : a.nested = false := by
   unfold atomicRejection at h
   cases first : atomicInWaitingFunction a with
   | some r =>
@@ -32,7 +32,7 @@ private theorem nested_refused {T : TypeTable} {a : AtomicStmt} (h : atomicRejec
     cases h
   | none =>
     rw [first] at h
-    have share : atomicStatement T a = none := h
+    have share : atomicStatement a = none := h
     cases deep : a.nested with
     | false => rfl
     | true =>

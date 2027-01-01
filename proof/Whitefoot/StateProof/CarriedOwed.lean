@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.StateProof.Call
 public import Whitefoot.StateProof.ReadMap.Source
 public import Whitefoot.StateProof.Entry
 public import Whitefoot.StateProof.Exit
@@ -19,7 +20,8 @@ parameters and the constants (`StatedOver`). Formation gives that form of the
 clause over its binder, where its type declares it, and the first substitution
 keeps it (`statedOver_subst`), whatever the size of the clause it makes. An
 exit owes a type invariant as it owes an unrouted postcondition, in the exit's
-view, which describes the frame of the return (`exitView_modelsUnder`).
+view, which describes the frame of the return (`exitView_modelsUnder`), with the
+counts its arguments kept.
 -/
 
 @[expose] public section
@@ -220,23 +222,35 @@ theorem callDerivedGivesInvariants : CallDerivedGivesInvariants := by
     exact ⟨trivial, fun w hw => Or.inr (by rw [List.mem_singleton.1 hw]; exact Or.resolve_left hy hyb)⟩
 
 theorem exitDerivedGivesInvariants : ExitDerivedGivesInvariants := by
-  intro σ derives sig info st r a v params result hsound hl hw hrv hcp hnd hder hreads hsrc hfold hcov hkept hret s hs
+  intro σ derives sig info st r a v params result hsound hl hw hrv hinfo hformed hcp hnd hder hsrc hfold hcov hkept hret
   have hnd' : (sig.contract.result :: sig.params.map (·.1)).Nodup := by
     rw [← hcp]
     exact hnd
   obtain ⟨V0, R0, hshape⟩ := exitView_shape sig st r hret.2.2.2.2.2.1 hnd'
   have hmod := exitView_modelsUnder hl hw hrv hcov hkept hret hshape
   have hkeep := view_keepsExit hw (view_inv hl hw hrv hshape "") v
-  obtain ⟨i, hi⟩ := mem_zipIdx _ 0 _ hs
-  have ho : Obligation.holds .typeInvariant i s none ∈ invariantsOwedAtExit info :=
-    List.mem_map.2 ⟨_, hi, rfl⟩
-  have hd := hder _ ho
-  have hrd := hreads _ ho
-  have hes : exitState sig st r (.holds .typeInvariant i s none) = exitView sig st r := rfl
-  have hso := hsrc _ ho
-  unfold ExitSources at hso
-  rw [hes] at hd hso
-  exact hsound _ _ _ _ hd hmod hrd (hso _ _ hkeep.1 hkeep.2.1 hkeep.2.2 hmod (Or.inl ⟨rfl, rfl⟩))
-    (constantsInStore_stores hfold rfl rfl)
+  have sources : ∀ i s, Obligation.holds .typeInvariant i s none ∈ invariantsOwedAtExit info →
+      ExitFrameSources σ sig.contract (exitView sig st r) (viewValuation st (exitView sig st r) v)
+        (returnFrame σ params result a.entry a.store a.history) s.readUses := fun i s ho =>
+    hsrc _ ho _ _ hkeep.1 hkeep.2.1 hkeep.2.2 hmod (Or.inl ⟨rfl, rfl⟩)
+  -- Each clause holds under a history that has the counted arguments valid.
+  have holds : ∀ h, CountHistory σ sig.contract (returnFrame σ params result a.entry a.store a.history) h →
+      ∀ i s, Obligation.holds .typeInvariant i s none ∈ invariantsOwedAtExit info →
+        Holds σ.toRelSetting { returnFrame σ params result a.entry a.store a.history with history := h } s :=
+    fun h revalidated i s ho => hsound (exitView sig st r) _ _ _ (hder _ ho)
+      (exitView_modelsUnder (a := { a with history := h }) hl hw hrv (covers_history hw hcov h) hkept hret hshape)
+      (sources_counted hl revalidated (sources i s ho)) (constantsInStore_stores hfold rfl rfl)
+  refine ⟨fun s hs => ?_, fun h revalidated o ho => ?_⟩
+  · obtain ⟨i, hi⟩ := mem_zipIdx _ 0 _ hs
+    have ho : Obligation.holds .typeInvariant i s none ∈ invariantsOwedAtExit info :=
+      List.mem_map.2 ⟨_, hi, rfl⟩
+    obtain ⟨h, revalidated⟩ := countHistory_exists hl sig.contract
+      (returnFrame σ params result a.entry a.store a.history)
+    rw [hinfo]
+    have shaped := ReadMapProof.shaped_source hl (mapSource_of_mem_carriedPosts hformed hs)
+    exact (ReadMapProof.contract_holds hl shaped revalidated
+      fun u hu => ⟨_, _, ((sources i s ho).2 u hu).1⟩).2 (holds h revalidated i s ho)
+  · obtain ⟨⟨s, i⟩, _, rfl⟩ := List.mem_map.1 ho
+    exact holds h revalidated i s ho
 
 end Kernel

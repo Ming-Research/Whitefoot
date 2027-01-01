@@ -1,4 +1,4 @@
-import Fixtures.MemberProbe
+import Fixtures.MemberProbe.Programs
 import Fixtures.SiteViews
 import Fixtures.EntryStartTesting
 import Whitefoot.RowPlaceParts

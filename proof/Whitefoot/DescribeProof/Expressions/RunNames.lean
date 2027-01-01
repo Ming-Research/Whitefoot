@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Expressions.RunParts
 public import Whitefoot.DescribeProof.Forms.NamesKept
 public import Whitefoot.DescribeProof.RootTypes.Values
+public import Whitefoot.DescribeProof.Expressions.PlaceRows
 
 /-!
 # The names a run's place is read by (part L8, #2200)

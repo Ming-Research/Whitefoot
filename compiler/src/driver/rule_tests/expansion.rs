@@ -211,8 +211,7 @@ fn work_does_not_grow_with_a_terms_written_size() {
         };
         let source = doubled(&parameter, &twice, [&wrap[0], &wrap[1]]);
         take_expansion_work();
-        let failure =
-            judge(&source).expect_err("the last nine levels pass the limit");
+        let failure = judge(&source).expect_err("the last nine levels pass the limit");
         assert_eq!(failure.rule_id(), Some("FN-12"), "{failure}");
         // The first 97 declarations each meet one list at each doubling
         // level and under 1,024 below them, over arguments of at most five
@@ -304,7 +303,13 @@ impl Modules {
     /// One module's own verdict, or its interface's.
     fn module(&self, module: &str, interface_only: bool) -> Result<(), CompilationFailure> {
         self.with(|graph, inputs| {
-            crate::check_module(graph, inputs, module, interface_only, CompilerLimits::default())
+            crate::check_module(
+                graph,
+                inputs,
+                module,
+                interface_only,
+                CompilerLimits::default(),
+            )
         })
     }
 }
@@ -544,8 +549,8 @@ fn the_limit_keeps_the_cycles_order_beside_a_delayed_name() {
         .to_owned();
     let nine = levels(9).join("\n");
     for (items, rule) in [(deepen, "FN-6"), (nine, "FN-12")] {
-        let failure = judge(&format!("{items}{delayed}{MAIN}"))
-            .expect_err("each program has two faults");
+        let failure =
+            judge(&format!("{items}{delayed}{MAIN}")).expect_err("each program has two faults");
         assert_eq!(failure.rule_id(), Some(rule), "{failure}");
     }
 }
@@ -605,3 +610,128 @@ fn every_foreign_declaration_a_judgment_reaches_is_read() {
     });
 }
 
+#[test]
+fn nominal_work_within_the_limit() {
+    let counts = [6, 7, 8].map(|depth| {
+        let interface = structs(depth).trim_end().to_owned() + "\n";
+        let modules = Modules::new(
+            GRAPH,
+            &[
+                ("data/module.wfm", &interface),
+                ("main.wf", MAIN.trim_start()),
+            ],
+        );
+        take_expansion_work();
+        crate::semantic::instance_work::take();
+        modules.module("pkg", false).expect("within FN-12");
+        let work = take_expansion_work();
+        let counts = crate::semantic::instance_work::take();
+        assert!(work.instances > 0);
+        counts
+    });
+    for pair in counts.windows(2) {
+        let (small, large) = (pair[0], pair[1]);
+        assert!(
+            small.buckets > 0
+                && large.buckets <= 3 * small.buckets
+                && large.shapes <= 3 * small.shapes
+                && large.pairs <= 3 * small.pairs
+                && large.probes <= 3 * small.probes
+                && large.objects <= 3 * small.objects
+                && large.layout_slots <= 3 * small.layout_slots
+                && large.layout_roots <= 3 * small.layout_roots
+                && large.layout_nodes <= 3 * small.layout_nodes
+                && large.layout_edges <= 3 * small.layout_edges,
+            "{counts:?}"
+        );
+    }
+}
+
+/// The concrete leaf checks frozen content or takes a lock over the same
+/// repeated type. No repeated type is written out in the generated input.
+fn repeated_leaf(depth: usize, seed: &str, body: &str) -> String {
+    let mut source = "struct Pair<A: drop, B: drop> {\n  left: A;\n  right: B;\n}\n\nstruct State<T: drop> {\n  byte: u8;\n}\n\n".to_owned();
+    for level in 0..depth {
+        source.push_str(&format!(
+            "fn level{level}<T: drop>() -> result: u8 pure waits {{\n  return level{}::<Pair<T, T>>();\n}}\n\n",
+            level + 1
+        ));
+    }
+    source.push_str(&format!(
+        "fn level{depth}<T: drop>() -> result: u8 pure waits {{\n{body}  return 7_u8;\n}}\n\nfn main() -> status: std::process::ExitStatus pure waits {{\n  let value = level0::<{seed}>();\n  return std::process::exit_status(code: value);\n}}\n"
+    ));
+    source
+}
+
+#[test]
+fn repeated_state_order_ledger_and_receipts_stay_shared() {
+    use crate::semantic::instance_work;
+    let body = "  let initial = State<T>(byte: 0_u8);\n  let cell = shared_new::<State<T>>(value: initial);\n  atomic s = &cell {\n    set s^.byte = 1_u8;\n  }\n";
+    let [small, large] = [5, 10].map(|depth| {
+        let source = repeated_leaf(depth, "u8", body);
+        let kept = super::nested_subscripts::Kept::default();
+        instance_work::take();
+        kept.check(&source).0.expect("the state checks");
+        let work = instance_work::take();
+        let (again, reused) = kept.check(&source);
+        again.expect("the repeated check accepts");
+        assert!(reused > 0 && kept.missed.lock().unwrap().is_empty());
+        let changed = repeated_leaf(depth, "u16", body);
+        kept.check(&changed).0.expect("the changed state checks");
+        assert!(
+            !kept.missed.lock().unwrap().is_empty(),
+            "the changed instance needs a new analysis"
+        );
+        work
+    });
+    for (before, after) in [
+        (small.atomic_nodes, large.atomic_nodes),
+        (small.atomic_bytes, large.atomic_bytes),
+        (small.ledger_nodes, large.ledger_nodes),
+        (small.ledger_intermediate, large.ledger_intermediate),
+        (small.ledger_bytes, large.ledger_bytes),
+        (small.receipt_bytes, large.receipt_bytes),
+    ] {
+        assert!(
+            before > 0 && after > 0 && after <= 3 * before,
+            "{small:?} {large:?}"
+        );
+    }
+}
+
+#[test]
+fn repeated_frozen_content_reports_only_the_first_forbidden_path() {
+    use crate::semantic::instance_work;
+    let body = "  let empty = None<Frozen<T>>();\n";
+    let [small, large] = [5, 10].map(|depth| {
+        instance_work::take();
+        judge(&repeated_leaf(depth, "u8", body)).expect("immutable content");
+        let accepted = instance_work::take();
+        assert!(accepted.frozen_visits > 0 && accepted.path_bytes == 0);
+        let source = repeated_leaf(depth, "Shared<u8>", body);
+        let (failure, cited) = rejected(&source);
+        let refused = instance_work::take();
+        assert_eq!(failure.rule_id(), Some("SHARE-1"), "{failure}");
+        assert_eq!(cited, "T");
+        let text = failure.to_string();
+        assert!(
+            text.contains("Pair<") && text.contains(&".left".repeat(depth)),
+            "{text}"
+        );
+        assert_eq!(accepted.path_intermediate, 0);
+        [
+            accepted.frozen_visits,
+            refused.frozen_visits,
+            refused.path_bytes,
+            refused.path_nodes,
+            refused.path_intermediate,
+            text.len(),
+        ]
+    });
+    for (before, after) in small.into_iter().zip(large) {
+        assert!(
+            before > 0 && after > 0 && after <= 3 * before,
+            "{small:?} {large:?}"
+        );
+    }
+}

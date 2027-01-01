@@ -3,6 +3,7 @@ module
 public import Whitefoot.OwnProofs.Interface
 public import Whitefoot.OwnProofs.RowCreate
 public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.OwnProofs.RowSteps
 
 /-!
 # What a strand's frames read of the store (#1586)
@@ -784,10 +785,10 @@ theorem waitingRefs_congr (h : SameOn Z s s') {a : AState Ty} {act : ActId}
   unfold waitingRefs
   simp only [hb]
 
-theorem waitsHeld_congr (h : SameOn Z s s') {tc : TypeCells Ty} {prog : OwnProgram Ty}
+theorem waitsHeld_congr {edge : Option WaitEdge} (h : SameOn Z s s') {tc : TypeCells Ty} {prog : OwnProgram Ty}
     {pr : Nat → Nat → Query Ty → Bool} {fn r fa : Nat} {actg acta : ActId} {dests : List Place}
     (hg : ∀ n, Z (.binding actg n)) (ha : ∀ n, Z (.binding acta n)) :
-    waitsHeld tc prog pr s' fn r actg fa acta dests = waitsHeld tc prog pr s fn r actg fa acta dests := by
+    waitsHeld tc prog pr s' fn r actg fa acta dests edge = waitsHeld tc prog pr s fn r actg fa acta dests edge := by
   unfold waitsHeld
   simp only [writeEntryPlaces_congr h (fun _ => hg _), writeEntryPlaces_congr h (fun _ => ha _),
     waitingRefs_congr h hg]

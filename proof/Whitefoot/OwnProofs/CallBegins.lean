@@ -110,7 +110,9 @@ theorem holding_opened {o : ObjId} : ∀ (gs : List (Frame P)) (objs : List ObjI
     rw [none] at mem
     cases mem
   | g :: rest, objs, holds, mem => by
-    obtain ⟨fn, j, b, point, body, cases'⟩ := HoldingChanges.stackHolding_cons holds
+    rcases HoldingChanges.stackHolding_cons holds with ⟨_, below⟩ | ⟨fn, j, b, point, body, cases'⟩
+    · obtain ⟨x, hx, opened⟩ := holding_opened rest objs below mem
+      exact ⟨x, List.mem_cons_of_mem _ hx, opened⟩
     rcases cases' with ⟨_, below⟩ | ⟨_, _, below⟩ | ⟨x, _, label, _⟩
     · obtain ⟨x, hx, opened⟩ := holding_opened rest objs below mem
       exact ⟨x, List.mem_cons_of_mem _ hx, opened⟩
@@ -250,7 +252,7 @@ theorem call_begins (h : R.StepFrom m s st m') (reach' : R.Reached m') (hp : st.
   have ended := h.callEnded hp hm hs hr
   have history := h.2.2.2.2.2.1
   -- The row, its node and its call.
-  obtain ⟨fn₁, j₁, b₁, node, i, o₁, here⟩ := SharesKept.at_of reach run hr
+  obtain ⟨fn₁, j₁, b₁, node, i, o₁, here⟩ := SharesKept.at_of_outside reach run hr
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (here.point.symm.trans point))
   obtain rfl := Option.some.inj (here.body.symm.trans body)
   obtain rfl := Option.some.inj (here.left.symm.trans out)
@@ -302,7 +304,7 @@ theorem call_begins (h : R.StepFrom m s st m') (reach' : R.Reached m') (hp : st.
       chosen := fun c => c ∈ writeEntryPlaces m'.store cb act, held := st.holding, below := caller :: callers }
   let S : Place → Prop := fun c => c ∈ writeEntryPlaces m'.store (cb.structuralRow R.tc) act
   have writes : ∀ c, w.chosen c → WaitingWrites.Writes R m' id
-      { point := entry, act, dests, origin := f.origin } c := fun c hc => ⟨fa, 0, cb, enter, callee, hc⟩
+      { point := entry, act, dests, origin := f.origin } c := fun c hc => ⟨fa, cb, (by change R.nodeOf.functionAt entry = some fa; simp [NodeMap.functionAt, enter]), callee, hc⟩
   have dead : ∀ c, w.chosen c → ∀ g ∈ w.below, ∀ x, NotLive R g x → c.root ≠ .binding g.act x := fun c hc =>
     writes_dead reach' _ _ _ waiting order.tail (.inl ⟨c, writes c hc, ov_covers_refl c⟩)
   have during : w.At m' := by
@@ -446,7 +448,7 @@ theorem call_begins (h : R.StepFrom m s st m') (reach' : R.Reached m') (hp : st.
     exact List.suffix_refl _
   have saved : ∀ d ∈ dests, d.root ≠ .binding f.act z.name ∧ ∀ q, Names v q → Protected d q := by
     intro d hd
-    obtain ⟨_, _, _, t, _, _, _, position⟩ := pending.ready d hd
+    obtain ⟨_, _, t, _, _, _, position⟩ := pending.ready d hd
     unfold pendingPosition at position
     have typed := (Bool.and_eq_true_iff.mp position).1
     have foot := WaitingWrites.dest_foot_at reach' ended found going whole hd typed

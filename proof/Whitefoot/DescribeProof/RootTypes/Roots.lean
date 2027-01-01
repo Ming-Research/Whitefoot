@@ -2,9 +2,9 @@ module
 
 import all Init.Data.ToString.Extra
 public import Whitefoot.DescribeProof.RootTypes.Restored
-public import Whitefoot.DescribeProof.Forms.Simple
 public import Whitefoot.SyntaxProof.ReferentOperand
 public import Whitefoot.TypeProof.BoundaryDecode
+public import Whitefoot.DescribeProof.Forms.Edges
 
 /-!
 # The kinds of roots a function's states have (#2031)
@@ -42,14 +42,15 @@ theorem list_chars : ∀ (l : List Nat) (s : String), ∀ c ∈ (l.foldl (fun l 
       · exact .inr (.inr (.inr (digits_toList x c h)))
     · exact .inr h
 
-/-- A position's text has no `@`. -/
-theorem position_free (pos : SPos) : '@' ∉ (toString pos).toList := by
-  show '@' ∉ (List.toString pos).toList
-  intro h
+/-- Only punctuation and decimal digits occur in a printed position. -/
+theorem position_chars (pos : SPos) (z : Char) (h : z ∈ (toString pos).toList) :
+    z = '[' ∨ z = ']' ∨ z = ',' ∨ z = ' ' ∨ z.isDigit = true := by
+  change z ∈ (List.toString pos).toList at h
   match pos with
   | [] =>
     rw [show List.toString ([] : SPos) = "[]" from rfl, show "[]".toList = ['[', ']'] by decide] at h
-    exact absurd h (by decide)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+    exact h.imp_right Or.inl
   | x :: rest =>
     have all : ∀ c ∈ (List.toString (x :: rest)).toList, c = '[' ∨ c = ']' ∨ c = ',' ∨ c = ' ' ∨ c.isDigit = true := by
       have first : ∀ c ∈ ("[" ++ toString x).toList, c = '[' ∨ c.isDigit = true := by
@@ -80,7 +81,12 @@ theorem position_free (pos : SPos) : '@' ∉ (toString pos).toList := by
           · exact .inr (.inr (.inr (.inl h)))
           · exact .inr (.inr (.inr (.inr h)))
         · exact .inr (.inl hc)
-    rcases all '@' h with h | h | h | h | h <;> exact absurd h (by decide)
+    exact all z h
+
+/-- A position's text has no `@`. -/
+theorem position_free (pos : SPos) : '@' ∉ (toString pos).toList := by
+  intro h
+  rcases position_chars pos '@' h with h | h | h | h | h <;> exact absurd h (by decide)
 
 /-- Where a character is in neither rest, what stands before its last place is
 the same. -/
@@ -604,8 +610,10 @@ theorem in_word (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {s 
 /-- The names a counted loop's captures have. -/
 def captureWords : List String := ["#lower", "#upper"]
 
-theorem binding_root (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {r : String} (h : r ∈ bindingRoots f) :
-    r ∈ f.params ∨ ∃ x q, r = binderName x q ∧ (Word x ∨ x ∈ captureWords) := by
+theorem binding_root_by {P : String → Prop}
+    (word : ∀ {s x}, Wrote s x → Each Derived s → P x)
+    (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {r : String} (h : r ∈ bindingRoots f) :
+    r ∈ f.params ∨ ∃ x q, r = binderName x q ∧ (P x ∨ x ∈ captureWords) := by
   unfold bindingRoots at h
   rcases List.mem_append.1 h with h | h
   · exact .inl h
@@ -615,10 +623,10 @@ theorem binding_root (reads : StateReading src prm sp bound) (hf : f ∈ src.fns
       rcases List.mem_append.1 h with h | h
       · rcases List.mem_append.1 h with h | h
         · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
-          exact .inr ⟨x, _, rfl, .inl (after_word reads hf hs x hx)⟩
+          exact .inr ⟨x, _, rfl, .inl (word (after_wrote x hx) (stmt_derived reads hf hs))⟩
         · obtain ⟨k, _, h⟩ := List.mem_flatMap.1 h
           obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
-          exact .inr ⟨x, _, rfl, .inl (in_word reads hf hs x hx)⟩
+          exact .inr ⟨x, _, rfl, .inl (word (in_wrote x hx) (stmt_derived reads hf hs))⟩
       · split at h
         · unfold countedCaptures at h
           simp only [List.mem_cons, List.not_mem_nil, or_false] at h
@@ -627,6 +635,10 @@ theorem binding_root (reads : StateReading src prm sp bound) (hf : f ∈ src.fns
           · exact .inr ⟨"#lower", _, rfl, .inr (by decide)⟩
         · cases h
     · cases h
+
+theorem binding_root (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {r : String} (h : r ∈ bindingRoots f) :
+    r ∈ f.params ∨ ∃ x q, r = binderName x q ∧ (Word x ∨ x ∈ captureWords) :=
+  binding_root_by (P := Word) (fun wrote d => wrote.free d) reads hf h
 
 theorem param_char (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {p : String} (hp : p ∈ f.params) {c : Char}
     (no : isLowerCont c.toNat = false) : c ∉ p.toList := fun hc => by

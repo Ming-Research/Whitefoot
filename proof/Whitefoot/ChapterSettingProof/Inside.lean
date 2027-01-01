@@ -221,7 +221,7 @@ theorem plain_tags (L : I.Lawful) (ty el : MT) (a : Owned) (typed : I.chapterSet
         have typed' : I.typed (.agg hp tag ps) (.owned (.named id ts cs fs)) = true := typed
         have fit := proper_of_typed typed'
         unfold proper at fit
-        simp only [elem_none fields, struct_variants L.structs hd no, List.isEmpty_nil, ↓reduceIte,
+        simp only [elem_none fields, struct_variants L.plain hd no, List.isEmpty_nil, ↓reduceIte,
           Bool.and_eq_true] at fit
         exact congrArg some (eq_of_beq fit.1.1.2)
       | _ => cases hd
@@ -326,6 +326,8 @@ theorem linked_measures (ty : MT) (m : String) (x y : Term) (f : RelFrame I.chap
     intro r hr
     simp only [measureNat] at hn
     simp only [measureLink] at hr
+    split at hr
+    case isFalse => cases hr
     cases cell : I.measureCell (.owned t) m with
     | none => rw [cell] at hn; cases hn
     | some a =>

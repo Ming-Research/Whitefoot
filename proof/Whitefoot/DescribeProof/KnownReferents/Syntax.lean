@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.KnownReferents.Expressions
 public import Whitefoot.DescribeProof.KnownReferents.Operands
+public import Whitefoot.DescribeProof.RootTypes.Slots
 
 /-!
 # Where the source checks a row's arguments (part L8, #2193)

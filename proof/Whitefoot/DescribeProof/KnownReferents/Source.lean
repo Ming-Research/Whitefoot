@@ -2,7 +2,9 @@ module
 
 public import Whitefoot.BodyPositions
 public import Whitefoot.DescribeProof.KnownReferents.Transfers
-public import Whitefoot.DescribeProof.RootTypes.Proved
+public import Whitefoot.DescribeProof.RootTypes.Backed
+public import Whitefoot.DescribeProof.RootTypes.Placed
+public import Whitefoot.DescribeProof.RootTypes.Roots
 
 /-!
 # Which bindings hold one reference, from the source (part L8, #2193)

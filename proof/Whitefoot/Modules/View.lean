@@ -261,13 +261,14 @@ structure Param where
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- A function signature that a generic list or an interface writes, `fn_sig`
-[GRAM-2]: its parameters, results, effect row, whether it waits, and its
-contract. It has no generic list of its own. -/
+[GRAM-2]: its parameters, results, effect row, whether it waits, whether it
+is repeatable [REP-1], and its contract. It has no generic list of its own. -/
 structure FnSigW where
   params : List Param := []
   results : List Param := []
   row : List STok := []
   waits : Bool := false
+  repeatable : Bool := false
   clauses : List Clause := []
   deriving Repr, BEq, DecidableEq, Inhabited
 
@@ -307,6 +308,7 @@ structure Sig where
   generics : List Generic := []
   row : List STok := []
   waits : Bool := false
+  repeatable : Bool := false
   clauses : List Clause := []
   deriving Repr, BEq, DecidableEq, Inhabited
 
@@ -494,9 +496,9 @@ position selects; the field forms name the struct or enum whose fields they
 select, which typing gives (TYPE-2, part L3), and the fields they name. -/
 inductive UseKind where
   | path (domain : Domain) (p : Path)
-  | field (owner : DeclRef) (name : String)
-  | construct (owner : DeclRef) (named : List String)
-  | destructure (owner : DeclRef) (named : List String) (rest : Bool)
+  | field (owner : DeclRef) (variant : Option String) (name : String)
+  | construct (owner : DeclRef) (variant : Option String) (named : List String)
+  | destructure (owner : DeclRef) (variant : Option String) (named : List String) (rest : Bool)
   deriving Repr, BEq, DecidableEq, Inhabited
 
 structure Use where
@@ -633,6 +635,8 @@ after the callee's `::`, the type arguments written after `::` (`f::<u8>(...)`),
 its arguments, each with its field or parameter name (empty in an atom
 list), and its site. An operation's callee is its spelling. -/
 structure CallW where
+  /-- The starting marker alone, wherever the call occurs [WAIT-3]. -/
+  spawnSite : Option Site := none
   callee : Path
   bare : List TyW := []
   member : Option String := none
@@ -669,6 +673,14 @@ structure ArmW where
   site : Site
   deriving Repr, BEq, DecidableEq, Inhabited
 
+/-- One handle in written order. Its initializer is outside the scope of
+all the state bindings, including the ones written earlier [SHARE-2]. -/
+structure HandleW where
+  name : String
+  site : Site
+  source : PlaceW
+  deriving Repr, BEq, DecidableEq, Inhabited
+
 /-- A statement [GRAM-4], as chapter 6's rules read it. A statement that opens
 blocks names each by `inner`, so the block's statements are those whose scope
 is the statement's scope followed by `inner`.
@@ -702,6 +714,9 @@ inductive StmtKind where
   | brk (label : Option String)
   | cont (label : Option String)
   | ifS (e : ExprW) (inner other : Nat)
+  | atomicS (handles : List HandleW) (inner : Nat)
+  /-- The optional guard has its own point at the start of the inner scope. -/
+  | guardS (e : ExprW)
   | matchS (e : ExprW) (arms : List ArmW)
   deriving Repr, BEq, DecidableEq, Inhabited
 
@@ -735,6 +750,33 @@ structure DeclTyping where
   uses : List Use := []
   deriving Repr, BEq, DecidableEq, Inhabited
 
+/-- A proof or row root at its written occurrence. Locals refer to their
+declaring statement and block, even in a proof at the end of that block. -/
+inductive SelectionBase where
+  | parameter (p : Param)
+  /-- The result a route selects by its variant alone, among all the results
+  [REL-5]. The type of each decides which one it is. -/
+  | routed (results : List Param) (variant : String)
+  | localAt (i : Nat) (scope : List Nat)
+  | invariantSelf
+  | constant
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+inductive SelectionStep where
+  | field (variant : Option String) (name : String) (site : Site)
+  | deref
+  | index
+  | range
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+structure SelectionW where
+  role : Role
+  base : SelectionBase
+  name : String
+  site : Site
+  steps : List SelectionStep
+  deriving Repr, BEq, DecidableEq, Inhabited
+
 /-- A top-level declaration other than an alias. -/
 structure DeclView where
   kind : DeclKind
@@ -747,11 +789,13 @@ structure DeclView where
   variants : List String := []
   fields : List FieldView := []
   header : Sig := {}
-  /-- What MOD-14 reads: the names and field selections that the parameter
+  /-- The written names MOD-14 reads alongside typed selections from clauses
+  and rows. These include the names that the parameter
   and result types, bounds, effect row, contract clauses and function-kind
   formals of a function, the type of a field or the type of a const write,
   each with the field it belongs to when it is a field's type. -/
-  clientNames : List (Use × Option String) := []
+  clientNames : List (Use × Option (Option String × String)) := []
+  selections : List SelectionW := []
   typing : List (ModId × DeclTyping) := []
   /-- A struct's or enum's capability modifier, and whether a struct is
   `opaque` [TYPE-2]. -/
@@ -807,6 +851,7 @@ inductive LocalSort where
   | contractDef
   | binding
   | armBinder
+  | atomicBinder
   | loopBinder
   | label
   deriving Repr, BEq, DecidableEq, Inhabited
@@ -909,6 +954,7 @@ def DeclView.localDecls (d : DeclView) : List LocalName :=
     | .letDestr _ _ bs _ _ _ => fields bs .binding 0 s.site
     | .forLoop l x _ _ inner => one x .loopBinder inner :: labelOf l inner
     | .loop l inner => labelOf l inner
+    | .atomicS hs inner => hs.map fun h => { (one h.name .atomicBinder inner) with site := h.site }
     | .matchS _ arms => arms.flatMap fun a =>
       match a.head with
       | .variant _ bs _ => fields bs .armBinder a.inner a.site

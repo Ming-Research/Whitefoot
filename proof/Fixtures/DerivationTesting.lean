@@ -1,4 +1,5 @@
 import Whitefoot.Derivation
+import Whitefoot.DerivationProof.Evaluate
 
 /-!
 # The one derivation checked against what its problems mean
@@ -42,6 +43,52 @@ def ax : Affine := v 0
 def ay : Affine := v 1
 
 def az : Affine := v 2
+
+/- A set evaluated by a problem that can add `x ≤ 0` and `y ≤ 0`. -/
+private def small : Ctx := {
+  strat := Strategy.canon, reads := [], bounds := [], facts := [], insts := []
+  defs := [], choices := [], pairs := [], gains := [.le ax, .le ay] }
+
+/- The literals after one source of the cases `cs`, or none where it refutes
+them. Probing drops the case `1 ≤ 0`. A trial drops every case with `y ≤ 0`
+too, unless it lies in a set known to be open. -/
+private def after (trying : Bool) (ls : List Lit) (cs : List (List Lit)) (known : List (List Lit) := []) :
+    Option (Option (List Lit)) :=
+  (small.start ls).map fun p =>
+    (small.step (fun q => if q.ls.contains (.le ay) then none else some q) (p, known)
+      (if trying then .trial cs else .cases cs)).map (·.1.ls)
+
+private def survivors (trying : Bool) : Bool :=
+  let a := [Lit.le ax]
+  let drop := if trying then [Lit.le ay] else [Lit.le (k 1)]
+  after trying [] [drop, drop] == some none &&
+    after trying [] [drop, drop, a] == some (some a) &&
+    after trying [] [a, a] == some (some []) &&
+    after trying [] [a, drop, a, drop] == some (some [])
+
+#guard survivors false && survivors true
+-- A held case leaves nothing to add, although a trial would drop them all.
+#guard after true [.le ax] [[.le ay], [.le (k 1)]] == some none
+#guard after true [.le ax] [[.le ax], [.le ay]] == some (some [.le ax])
+-- A case that a set known to be open holds is left without a trial.
+#guard after true [] [[.le ax], [.le ay]] == some (some [.le ax])
+#guard after true [] [[.le ax], [.le ay]] [[.le ax, .le ay]] == some (some [])
+
+/- Cases added one after another to a set kept with its solution: none where
+the theory step finds them contradictory together. The atom 9 is none that
+the problem names. -/
+private def added (ls : List Lit) (ws : List (List Lit)) : Option Bool :=
+  (small.start ls).map fun p => (ws.foldlM small.add p).isSome
+
+private def agrees (ls : List Lit) (ws : List (List Lit)) (isOpen : Bool) : Bool :=
+  added ls ws == some isOpen && small.clash (ls ++ ws.flatten) != isOpen
+
+#guard agrees [.eq (ax - ay)] [[.le ax], [.le (k 1 - ay)]] false
+#guard agrees [.eq (ax - ay)] [[.le ax], [.le (k 0 - ay)]] true
+#guard agrees [.eq (sc 2 ax - ay)] [[.eq (ay - az)], [.eq (az - k 3)]] false
+#guard agrees [.eq (sc 2 ax - ay)] [[.eq (ay - az)], [.eq (az - k 4)]] true
+#guard agrees [.eq (sc 2 ax - sc 3 ay)] [[.eq (v 9 - ax)], [.eq (v 9 - k 2)]] false
+#guard agrees [.eq (sc 2 ax - sc 3 ay)] [[.eq (v 9 - ax)], [.eq (v 9 - k 3)]] true
 
 /-! ## The reference -/
 

@@ -11,7 +11,7 @@ struct Outcome {
   finished: u64;
 }
 
-fn worth(slot: &Option<u64>) -> value: u64 reads(slot) {
+fn worth(slot: &Option<u64>) -> value: u64 reads(slot) repeatable {
   match slot^ {
     Some(value: seen) => {
       return seen^;
@@ -22,7 +22,7 @@ fn worth(slot: &Option<u64>) -> value: u64 reads(slot) {
   }
 }
 
-fn holds(slot: &Option<u64>, value: u64) -> answer: Bool reads(slot) {
+fn holds(slot: &Option<u64>, value: u64) -> answer: Bool reads(slot) repeatable {
   let found = worth(slot: slot);
   return found == value;
 }

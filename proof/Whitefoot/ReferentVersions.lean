@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.RowActsStatements
+public import Whitefoot.RowActsStatements.Evaluation
 
 /-!
 # A parameter's referent at a cut of an edge

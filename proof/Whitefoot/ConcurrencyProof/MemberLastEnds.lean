@@ -3,6 +3,7 @@ module
 public import Whitefoot.ConcurrencyProof.MemberSharedHandles
 public import Whitefoot.ConcurrencyProof.MemberSteps
 public import Whitefoot.ConcurrencyProof.OwedReceivers
+public import Whitefoot.ConcurrencyProof.MemberInTurn
 
 /-!
 # A member's step and a step outside it in turn (#1958)

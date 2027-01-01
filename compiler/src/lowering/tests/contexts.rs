@@ -164,7 +164,10 @@ fn main() -> status: std::process::ExitStatus pure waits {
         assert_eq!(awaits.len(), starts.len());
         for start in &starts {
             assert_eq!(
-                awaits.iter().filter(|(_, _, joined)| joined == start).count(),
+                awaits
+                    .iter()
+                    .filter(|(_, _, joined)| joined == start)
+                    .count(),
                 1,
                 "each context is awaited exactly once"
             );
@@ -198,9 +201,11 @@ fn main() -> status: std::process::ExitStatus pure waits {
                 *joined == *start && *block == body_block && *index > marker_index
             }));
         }
-        assert!(awaits.iter().any(|(block, _, joined)| {
-            *joined == starts[0] && *block != body_block
-        }));
+        assert!(
+            awaits
+                .iter()
+                .any(|(block, _, joined)| { *joined == starts[0] && *block != body_block })
+        );
     });
 }
 
@@ -253,7 +258,10 @@ fn main() -> status: std::process::ExitStatus pure waits {
         let mut starts = Vec::new();
         let mut marks = Vec::new();
         for (index, instruction) in main.blocks()[*block].instructions().iter().enumerate() {
-            if let IrInstruction::Define { operation, result, .. } = instruction {
+            if let IrInstruction::Define {
+                operation, result, ..
+            } = instruction
+            {
                 match operation {
                     IrOperation::ContextStartBound { .. } => starts.push(*result),
                     IrOperation::Call { function, .. } if *function == marker => marks.push(index),

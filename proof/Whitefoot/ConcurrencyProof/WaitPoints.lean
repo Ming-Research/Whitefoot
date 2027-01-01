@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.ConcurrencyProof.WaitSilent
-public import Whitefoot.ConcurrencyProof.WaitFrames
 
 /-! # A wait flag for each frame point
 

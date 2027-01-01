@@ -523,8 +523,8 @@ private def exitWith (line : String) : String := "fn main() -> status: std::proc
 
 /-- A call of a host function that does not wait, whose parameters are all
 values, started by `mark`. -/
-private def between (mark : String) : String := "fn between(earlier: std::time::Instant, later: std::time::Instant) -> r: u64 pure waits {
-  let n = " ++ mark ++ "std::time::nanoseconds_from(earlier: earlier, later: later);
+private def between (mark : String) : String := "fn between(earlier: std::time::Instant, span: u64) -> r: std::time::Instant pure waits {
+  let n = " ++ mark ++ "std::time::instant_after(instant: earlier, nanoseconds: span);
   return n;
 }
 

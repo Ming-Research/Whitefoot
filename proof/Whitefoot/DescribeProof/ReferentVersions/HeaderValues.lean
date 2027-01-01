@@ -64,7 +64,7 @@ theorem ValueAt.whole {p : Place} (held : captureTyped σ ty d.mode a.entry p c 
     (there : Tracked row alive r d → ReferentThere σ a.store ty c) :
     ValueAt σ row alive a.store r d ty c (captureContents a.store c) :=
   ⟨fun tracked => there_typed held (there tracked), fun tracked => Option.isSome_iff_exists.mpr ((there tracked).imp fun _ h => h.1),
-    fun tracked => filled_there (there tracked), fun e _ _ _ => agrees_entry _ e _⟩
+    fun tracked => filled_there (there tracked), fun e _ _ _ => ComparedAt.entry _ e _⟩
 
 variable {entering input : State σ} {h : HeaderInfo} {nexts : List (State σ)}
 

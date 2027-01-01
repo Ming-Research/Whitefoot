@@ -203,7 +203,7 @@ theorem entry_of (rows : rowsAgree bodies prog states vm = true) {fn j : Nat} {b
   have pre : e.steps <+: v.rowSteps n a :=
     (List.isPrefixOf_iff_prefix.mp pre).trans (staticPrefix_prefix _ _)
   obtain ⟨hf, _, rfl, rfl⟩ := viewAt_some hv
-  have here := functionsAll_at rows hb hf
+  have here := (Bool.and_eq_true_iff.mp (functionsAll_at rows hb hf)).1
   have same := List.all_eq_true.mp here j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hn).1)
   unfold OverlapAt.sameRow at same
   have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp same).1 e he
@@ -434,7 +434,7 @@ theorem under_at (va : ViewsAgree tc pr bodies prog states vm) (accepts : Accept
         | call f as w d t => exact ⟨_, _, _, rfl⟩
         | update p f as w => exact ⟨_, _, _, rfl⟩
         | _ => cases hr
-      obtain ⟨f', v', n', o', site, callee, ca⟩ := call_at arg hm
+      obtain ⟨f', v', n', o', site, callee, ca, _⟩ := call_at arg hm
       have eqv := ca.view.symm.trans hv
       simp only [Option.some.injEq, Prod.mk.injEq] at eqv
       obtain ⟨rfl, rfl, rfl, rfl⟩ := eqv
@@ -538,7 +538,7 @@ theorem under_at (va : ViewsAgree tc pr bodies prog states vm) (accepts : Accept
       dsimp only at target keptTarget
       have one := List.all_eq_true.mp target l hl
       obtain ⟨resolved, named⟩ := Bool.and_eq_true_iff.mp one
-      obtain ⟨f', v', n', o', site, callee, ca⟩ := call_at arg (g := g) (off := 1) rfl
+      obtain ⟨f', v', n', o', site, callee, ca, _⟩ := call_at arg (g := g) (off := 1) rfl
       have eqv := ca.view.symm.trans hv
       simp only [Option.some.injEq, Prod.mk.injEq] at eqv
       obtain ⟨rfl, rfl, rfl, rfl⟩ := eqv
