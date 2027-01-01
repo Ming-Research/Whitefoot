@@ -61,10 +61,15 @@ private theorem same_decl (prm : RowParams) (sp : SourceStateParams σ) (src : S
       instanceAt prm caller (.node "call" ck) := by
     unfold instanceAt
     simp only [Tree.kids, call_callee]
+  have judged : sp.judgedDecl caller (.node "expr" [.node "call" (ck.map (withArguments ops))]) =
+      sp.judgedDecl caller (.node "expr" [.node "call" ck]) := by
+    funext d
+    simp only [SourceStateParams.judgedDecl, SourceStateParams.formalOf, SourceStateParams.formalAt, Tree.kids,
+      call_callee]
   cases tail : hasLeaf ck "musttail" <;> cases spawn : hasLeaf ck "spawn"
   all_goals
     simp only [declaredCall?, callOf, instanceOf?, Tree.kids, List.any_cons, List.any_nil, call_leaf,
-      call_resolved, same]
+      call_resolved, same, judged]
     simp only [tail, spawn]
     simp
   cases resolveCall prm src (.node "call" ck) with

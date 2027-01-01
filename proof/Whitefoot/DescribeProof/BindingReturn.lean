@@ -40,20 +40,22 @@ theorem fixed_sound (sig : EntrySig σ) : (fixed sig).Sound :=
 theorem fixed_enters (sig : EntrySig σ) : DescribeProof.KnownReferents.Enters (fixed sig) sig :=
   ⟨rfl, fun _ _ _ h => False.elim h, fun _ h => False.elim h, fun _ _ _ => fun ⟨_, h⟩ => h⟩
 
-theorem acts_walk (b : BoundActual σ) : Walks (fixed b.formal) b.acts :=
+theorem acts_walk (b : BoundActual σ) : KnownReferents.Walks (fixed b.formal) b.acts :=
   walks_all fun act mem => by
     obtain ⟨⟨⟨_, _⟩, _⟩, _, rfl⟩ := List.mem_map.1 mem
     exact trivial
 
 theorem called_recorded (laws : StateLaws σ) {b : BoundActual σ} (formed : b.formal.formed = true)
     (acts : (stateAtEntry σ b.formal).actsFormed b.acts = true) :
-    Recorded (fixed b.formal) (entryRoots σ b.formal) b.called ∧ Good (fixed b.formal) b.called := by
+    KnownReferents.Recorded (fixed b.formal) (entryRoots σ b.formal) b.called ∧
+      KnownReferents.Good (fixed b.formal) b.called := by
   have first := good_entry laws formed (fixed_enters b.formal)
   exact ⟨(recorded_entry laws formed (fixed_enters b.formal) fun _ h => h).acts laws (acts_walk b).spares acts,
     ((acts_walk b).good laws (fixed_sound b.formal) first.1 first.2 acts b.acts [] (List.append_nil _).symm).2⟩
 
 theorem left_recorded (laws : StateLaws σ) {b : BoundActual σ} (read : b.unread = none) :
-    Recorded (fixed b.formal) (entryRoots σ b.formal) b.left ∧ Good (fixed b.formal) b.left := by
+    KnownReferents.Recorded (fixed b.formal) (entryRoots σ b.formal) b.left ∧
+      KnownReferents.Good (fixed b.formal) b.left := by
   obtain ⟨_, formed, acts, call, _⟩ := read_formed read
   obtain ⟨record, good⟩ := called_recorded laws formed acts
   exact ⟨record.call laws call, (good_call laws (fixed_sound b.formal) record.wf good call).2⟩
