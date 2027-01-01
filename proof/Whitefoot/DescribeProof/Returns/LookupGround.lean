@@ -62,16 +62,15 @@ private theorem entry_above_selected {x : String} {ts us : List (StepR T)} {e : 
 
 /-- The comparison on the reading side cuts before the slot. On the
 writing side it encloses even a clipped range or a widened last part. -/
-theorem lookup_not_grounded {b : Body T} {x y : String} {xs rest ts us : List (StepR T)}
+theorem slot_apart_of_ground {b : Body T} {x y : String} {xs rest ts us : List (StepR T)}
     {a : StepR T} {start selected : Sel} {p : Place}
     (slot : a.isSlot = true)
     (left : (⟨.refParam x, xs⟩ : RPlace T).Stands tc val st act (.one w))
     (nd : .deref ∉ ts) (reached : StepsReached ts us)
     (root : rootSel st act (.refParam y) = some start)
     (now : PlacesSeen.SelectsNow tc val st start us selected) (mem : p ∈ selected.places)
-    (over : p.covers (w.below [Layout.len]) = true) :
-    apartGround tc pr b val st act ⟨.refParam x, xs ++ a :: rest⟩ ⟨.refParam y, ts⟩ ≠ true := by
-  intro ground
+    (ground : apartGround tc pr b val st act ⟨.refParam x, xs ++ a :: rest⟩ ⟨.refParam y, ts⟩ = true) :
+    w.overlaps p = false := by
   simp only [apartGround, Bool.and_eq_true, List.any_eq_true] at ground
   obtain ⟨_, _, e, _, he, f, _, ⟨hf, _⟩, apart⟩ := ground
   obtain ⟨u, hu, enc⟩ := entry_encloses_window slot left he
@@ -79,8 +78,55 @@ theorem lookup_not_grounded {b : Body T} {x y : String} {xs rest ts us : List (S
   obtain ⟨r, hr, below⟩ := (enc.1 w List.mem_cons_self).reach
   obtain ⟨_, _, _, _, query, _⟩ := RowComparison.compared_places apart
   have sep := (RowComparison.query_apart query hu hv).1 r hr q hq
-  have miss := ov_apart_of_covers sep below (ov_covers_trans above over)
-  exact Bool.false_ne_true ((ov_no_prefix_of_apart miss).2.symm.trans (ov_covers_below _ _))
+  exact ov_apart_of_covers sep below above
+
+/-- The entire window above a compared slot is apart from every place
+under a different parameter's written entry. The suffix after the
+slot need not stand in the original store. -/
+theorem ArgumentsMade.slot_apart {R : Reader} {w : Witness R} {permits : HostPermits}
+    {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    (c : ArgumentsMade R src) (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received c.made c.earlier)
+    {i j : Nat} {body : Body R.BodyTy} {fn : Fn R.BodyTy R.Clause} {b : BodyView R.BodyTy}
+    {n : Nat} {o : OverlapAt R.BodyTy} {rt : Root → Option R.BodyTy}
+    (K : OwnWriteApart.RowFacts R w permits src env start received c.made c.earlier c.s c.g i j body fn b n o rt)
+    {writer reader : String} {base z : Place} {ts : List (StepR R.BodyTy)} {k : Nat} {step : StepR R.BodyTy}
+    {write : Bool} {code : CodePath}
+    (placed : letI := R.bodyTypes src
+      UnderRow.Placed fn.boundary o (w.callVal c.made c.g) c.made.store c.g.act writer z)
+    (ne : writer ≠ reader)
+    (listed : letI := R.bodyTypes src
+      (write, code) ∈ comparedCovers fn.boundary)
+    (resolved : o.resolve code = some (.path ⟨.refParam reader, ts⟩))
+    (left : (⟨.refParam reader, ts.take k⟩ : RPlace R.BodyTy).Stands (R.cells src)
+      (w.callVal c.made c.g) c.made.store c.g.act (.one base))
+    (atStep : ts[k]? = some step) (slot : step.isSlot = true) :
+    base.overlaps z = false := by
+  letI := R.bodyTypes src
+  obtain ⟨p, ⟨d, ys, us, arg, sel, member, target, nd, reached, root, now, mem⟩, over⟩ := placed
+  rw [K.node.cells] at now
+  obtain ⟨inside, found⟩ := List.getElem?_eq_some_iff.mp atStep
+  have splitPath : ts.take k ++ step :: ts.drop (k + 1) = ts := by
+    rw [← found, ← List.drop_eq_getElem_cons inside, List.take_append_drop]
+  obtain ⟨hf, _, _, rfl⟩ := ViewsProof.viewAt_some K.node.view
+  obtain ⟨live, strand, lookup, _, pending, mode, rest⟩ := c.ready
+  have ordered : OrderedFrame (R.started src start received) env c.made c.s strand c.g :=
+    ⟨⟨newest_reached so.execution, live, lookup, pending, mode, rest⟩, so.inOrder⟩
+  let L : RPlace R.BodyTy := ⟨.refParam reader, ts⟩
+  let W : RPlace R.BodyTy := ⟨.refParam writer, ys⟩
+  have views := h.ownership.views.agree
+  have answer : R.answers src i j (.apart L W) = true := by
+    rw [views.answers i fn (List.getElem?_eq_some_iff.mp K.node.code).1 hf j]
+    exact resolved_cover_answer (h.paths.resolved _ _) listed member resolved target ne.symm
+  have real := codeRealizes h.accepts h.ownership free h.unlaunched
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rows, _⟩ := real
+  obtain ⟨_, _, ground⟩ := (rows c.made trivial).2 c.s strand c.g i j ordered K.node.node L W answer
+  rw [← h.runs.values c.made c.g, Others.read_ready K.premises.toLandsAt c.ready] at ground
+  unfold L at ground
+  rw [← splitPath] at ground
+  have apart := slot_apart_of_ground (rest := ts.drop (k + 1)) slot left nd reached root now mem ground
+  exact ov_apart_of_covers apart (ov_covers_refl _) over
 
 /-- The lookup comparison follows from the ownership check at the
 calling machine alone. A length writer under a different parameter
@@ -99,31 +145,46 @@ theorem ArgumentsMade.lookup_crossings {R : Reader} {w : Witness R} {permits : H
     CallWriteApart.facts_at_arguments h frames reach covered formed free so c.ready c.at_
   refine crossings_at_arguments K outside c.at_.into c.at_.state on hv cov ?_
   intro z _ writer _ placed reader ne base ts k step idx write code word listed resolved u x _ left atStep pos
-  obtain ⟨p, ⟨d, ys, us, arg, sel, member, target, nd, reached, root, now, mem⟩, over⟩ := placed
-  rw [word] at over
-  rw [K.node.cells] at now
   have slot : step.isSlot = true := by cases step <;> first | rfl | cases pos
-  obtain ⟨inside, found⟩ := List.getElem?_eq_some_iff.mp atStep
-  have splitPath : ts.take k ++ step :: ts.drop (k + 1) = ts := by
-    rw [← found, ← List.drop_eq_getElem_cons inside, List.take_append_drop]
-  obtain ⟨hf, _, _, rfl⟩ := ViewsProof.viewAt_some K.node.view
-  obtain ⟨live, strand, lookup, _, pending, mode, rest⟩ := c.ready
-  have ordered : OrderedFrame (R.started src start received) env c.made c.s strand c.g :=
-    ⟨⟨newest_reached so.execution, live, lookup, pending, mode, rest⟩, so.inOrder⟩
-  let L : RPlace R.BodyTy := ⟨.refParam reader.parameter, ts⟩
-  let W : RPlace R.BodyTy := ⟨.refParam writer.parameter, ys⟩
-  have views := h.ownership.views.agree
-  have answer : R.answers src i j (.apart L W) = true := by
-    rw [views.answers i fn (List.getElem?_eq_some_iff.mp K.node.code).1 hf j]
-    exact resolved_cover_answer (h.paths.resolved _ _) listed member resolved target ne.symm
-  have real := codeRealizes h.accepts h.ownership free h.unlaunched
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rows, _⟩ := real
-  obtain ⟨_, _, ground⟩ := (rows c.made trivial).2 c.s strand c.g i j ordered K.node.node L W answer
-  rw [← h.runs.values c.made c.g] at ground
-  unfold L at ground
-  rw [← splitPath] at ground
-  exact (lookup_not_grounded (rest := ts.drop (k + 1)) slot left nd reached root now mem over ground).elim
+  have apart := c.slot_apart h free so K placed ne listed resolved left atStep slot
+  rw [word] at apart
+  exact (Bool.false_ne_true ((ov_no_prefix_of_apart apart).2.symm.trans (ov_covers_below _ _))).elim
 
 #print axioms ArgumentsMade.lookup_crossings
+
+open StateProof.CallWrites
+
+/-- Both a physical return and a restored transfer use the argument turn for
+the initial comparison. No later turn or result is needed for an empty list. -/
+theorem ArgumentsMade.apart_replayed {R : Reader} {w : Witness R} {permits : HostPermits}
+    {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    (c : ArgumentsMade R src) (h : DescribePremises w permits src env start received)
+    (frames : FramesAgree) (reach : ParametersReachStorage) (covered : RunsCovered)
+    (formed : AcceptedCodeFormed) (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received c.made c.earlier)
+    {v : SValuation} (given : c.args v) (cov : CoversUnder (R.setting src) c.state c.a1 v)
+    {a2 : ArrivalAt (R.setting src)} {finish : Store} :
+    let writes := callPlaces (R.setting src) c.state c.info v c.a1.store
+    ReplayedWrites writes c.a1 a2 finish →
+    (writes ≠ [] → WrittenObservations c.state c.a1 a2 writes) →
+    (writes ≠ [] → (∀ x ∈ writes, ∀ y ∈ writes, y.2.covers x.2 = true → y.1 = x.1) →
+      (∀ x ∈ writes, PhysicalApart c.state a2 x.1 x.2) → lookupsKept c.state c.a1 a2 writes = true →
+      StoreTyped (R.setting src) c.state a2) →
+    (∀ x ∈ writes, PlaceApart c.state a2 x.1 x.2 true) ∧ lookupsKept c.state c.a1 a2 writes = true := by
+  intro writes replay written typed
+  have rooted := CallWriteApart.formed_roots (CallWriteApart.call_formed h.accepts h.reads c.at_.into c.at_.state).1
+  by_cases empty : writes = []
+  · rw [empty] at replay ⊢
+    exact ⟨by simp, empty_lookups h.laws cov rooted replay.same (fun p => replay.outside p (by simp))⟩
+  have before := CallWriteApart.apart_at_arguments h frames reach covered formed free so c.ready c.at_ given cov
+  obtain ⟨outside, on, _, _, _, _, _, _, _, _, K⟩ :=
+    CallWriteApart.facts_at_arguments h frames reach covered formed free so c.ready c.at_
+  have separate := covering_root K outside c.at_.into c.at_.state on
+    (fun r => .inl (congrFun c.at_.place r)) given cov rooted (fun z hz => (before z hz).1)
+  obtain ⟨apart, lookups⟩ := after_reads h.laws cov rooted replay.same
+    (changed_at_return replay.outside replay.around) (fun x hx => PhysicalApart.of_place (before x hx).2)
+    (c.lookup_crossings h frames reach covered formed free so given cov a2) separate (written empty)
+  have store := typed empty separate apart lookups
+  exact ⟨fun x hx => (apart x hx).place store, lookups⟩
 
 end Kernel.DescribeProof.Returns

@@ -5,7 +5,7 @@ public import Whitefoot.DescribeProof.HostCuts
 public import Whitefoot.DescribeProof.HostDelivery
 public import Whitefoot.DescribeProof.HostTargets
 public import Whitefoot.DescribeProof.ReferentVersions.Remaining
-public import Whitefoot.DescribeProof.Returns.AfterReads
+public import Whitefoot.DescribeProof.Returns.LookupGround
 public import Whitefoot.DescribeProof.Returns.LiveNames
 public import Whitefoot.DescribeProof.Returns.NamedWrites
 public import Whitefoot.DescribeProof.Returns.WholeWrites
@@ -388,13 +388,12 @@ theorem host_apart_after (h : DescribePremises w permits src env start received)
     let ws := callPlaces (R.setting src) state info v a1.store
     TakenAfter R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
       ws a1 a2 ending atEnd →
-    (ws ≠ [] → Returns.LookupCrossings state a1 a2 ws) →
     (ws ≠ [] → Returns.WrittenObservations state a1 a2 ws) →
     (∀ x ∈ ws, PlaceApart state a2 x.1 x.2 true) ∧ lookupsKept state a1 a2 ws = true := by
-  intro state ws taken crossing observations
+  intro state ws taken observations
   let call : Returns.ArgumentsMade R src := ⟨s, made, earlier, g, q, pre, info, post, st, inputs, a1, out, row.ready, at_⟩
   refine call.apart_replayed h frames reachRows covered acceptedCodeFormed free (soFar_before so row.before)
-    hv cov taken.toReplayedWrites crossing observations ?_
+    hv cov taken.toReplayedWrites observations ?_
   intro nonempty _ physical lookups
   have writtenRow : (R.setting src).rowWrites info.callee ≠ [] := by
     intro empty

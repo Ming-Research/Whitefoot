@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.Returns.AfterReads
+public import Whitefoot.DescribeProof.Returns.LookupGround
 public import Whitefoot.DescribeProof.Returns.Body
 public import Whitefoot.DescribeProof.Returns.End
 public import Whitefoot.DescribeProof.Returns.TransferHandoff
@@ -52,7 +52,7 @@ theorem TransferReturn.apart_of_observations (pr : DescribePremises w permits sr
       CoversUnder (R.setting src) t.calling.state t.calling.a1 v →
       let c := t.calling
       let ws := callPlaces (R.setting src) c.state c.info v c.a1.store
-      ws ≠ [] → LookupCrossings c.state c.a1 a2 ws ∧ WrittenObservations c.state c.a1 a2 ws) :
+      ws ≠ [] → WrittenObservations c.state c.a1 a2 ws) :
     t.WritesApart := by
   letI := R.bodyTypes src
   let c := t.calling
@@ -66,8 +66,7 @@ theorem TransferReturn.apart_of_observations (pr : DescribePremises w permits sr
   intro a2 restored v hv cov
   have taken := restored.replayed v hv cov
   refine c.apart_replayed pr frames reach covered formed free soM hv cov taken
-    (fun ne => (observations a2 restored v hv cov ne).1)
-    (fun ne => (observations a2 restored v hv cov ne).2) ?_
+    (observations a2 restored v hv cov) ?_
   intro _ separate apart lookups
   have given := t.given
   rw [← t.point] at given

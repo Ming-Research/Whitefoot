@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.EntryArguments
 public import Whitefoot.DescribeProof.PassedRows
-public import Whitefoot.DescribeProof.Returns.AfterReads
+public import Whitefoot.DescribeProof.Returns.LookupGround
 public import Whitefoot.DescribeProof.Returns.Body
 public import Whitefoot.DescribeProof.Returns.Interval
 public import Whitefoot.DescribeProof.Returns.SuppliedSteps
@@ -47,10 +47,9 @@ theorem body_replay_apart {R : Reader} {w : Witness R} {permits : HostPermits}
     let ws := callPlaces (R.setting src) state info v a1.store
     TakenAfter R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
       ws a1 a2 params atEnd →
-    (ws ≠ [] → LookupCrossings state a1 a2 ws) →
     (ws ≠ [] → WrittenObservations state a1 a2 ws) →
     (∀ x ∈ ws, PlaceApart state a2 x.1 x.2 true) ∧ lookupsKept state a1 a2 ws = true := by
-  intro state ws taken crossing observed
+  intro state ws taken observed
   letI := R.bodyTypes src
   have endsAt : ∃ k rs, CalleeEnds R src prior s g.act earlier k rs atEnd := by
     cases taken.ended with
@@ -64,7 +63,7 @@ theorem body_replay_apart {R : Reader} {w : Witness R} {permits : HostPermits}
       after, st, inputs, a1, args, k, under, rs, atEnd, ready, arrived, row, at_, given, ends, running }
   have past := soFar_before so row.before
   refine b.calling.apart_replayed h frames reach covered formed free past hv cov
-    taken.toReplayedWrites crossing observed ?_
+    taken.toReplayedWrites observed ?_
   intro _ separate physical lookups
   have passes := rowsPassArguments covered formed typed others rows R w permits src env start received
     h free b.made b.earlier past
