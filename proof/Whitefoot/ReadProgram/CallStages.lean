@@ -291,7 +291,9 @@ private theorem declaration_back {m : PartMove} (atoms : RootTypes.HeldAtoms m.h
   | true => rfl
   | false =>
     cases resolveCall prm src (.node "call" ck) with
-    | function name => cases src.fn? name <;> rfl
+    | function name =>
+      dsimp only [Bool.false_eq_true, ↓reduceIte]
+      cases src.fn? name <;> rfl
     | external _ => cases instanceAt prm caller (.node "call" ck) <;> rfl
     | _ => rfl
 
@@ -313,8 +315,9 @@ theorem live_list_operands {σ : StateSetting} {prm : RowParams} {sp : SourceSta
       original.find? (·.prod == "callee") = ck.find? (·.prod == "callee") ∧
       operandDeclaration prm src f.name written = operandDeclaration prm src f.name expr ∧
       callArgs original = (callArgs ck).map (fun p => (p.1, restore p.2)) ∧
-      (restore = id ∨ ∃ m, partMove? (scopeAt f pt.pos) (.node "return_stmt" [written]) = some m ∧
-        restore = m.written ∧ m.written expr = written) := by
+      ((restore = id ∧ partMove? (scopeAt f pt.pos) (.node "return_stmt" [written]) = none) ∨
+       ∃ m, partMove? (scopeAt f pt.pos) (.node "return_stmt" [written]) = some m ∧
+        RootTypes.Numbered m.held ∧ restore = m.written ∧ m.written expr = written) := by
   obtain ⟨e, item, found⟩ := live_list_written reads hf live source here stage listed
   unfold listedExpr at listed
   rw [item, Option.bind_some] at listed
@@ -322,7 +325,7 @@ theorem live_list_operands {σ : StateSetting} {prm : RowParams} {sp : SourceSta
   | none =>
     rw [move] at listed
     cases listed
-    exact ⟨ck, id, item, found, rfl, rfl, by simp, .inl rfl⟩
+    exact ⟨ck, id, item, found, rfl, rfl, by simp, .inl ⟨rfl, move⟩⟩
   | some m =>
     rw [move] at listed
     cases second
@@ -332,6 +335,13 @@ theorem live_list_operands {σ : StateSetting} {prm : RowParams} {sp : SourceSta
     have facts := EntryCalls.stage_facts stage
     have written := RootTypes.row_written (RootTypes.root_of (RootTypes.stmt_derived reads hf here))
       (e := e) (by rw [SourceStarts.return_rows facts.1, ← facts.2.1]; exact List.mem_of_getElem? item)
+    have numbered : RootTypes.Numbered m.held := by
+      refine (RootTypes.partMove_restored move ?_).1
+      intro a ha
+      rw [SourceStarts.return_rows rfl] at ha
+      have mem : a ∈ [e] := (List.mem_filter.mp ha).1
+      rw [List.mem_singleton.mp mem]
+      exact written
     have back := (CallPoints.moved_returned written move).2
     rw [generated] at back
     have held := RootTypes.stage_held here stage
@@ -346,6 +356,6 @@ theorem live_list_operands {σ : StateSetting} {prm : RowParams} {sp : SourceSta
       RootTypes.written_node (by decide) (by decide)] at original
     rw [← original] at item found move back
     exact ⟨ck.map m.written, m.written, item, found, RootTypes.callee_written atoms ck,
-      declaration_back atoms prm src f.name ck, args_back atoms ck, .inr ⟨m, move, rfl, back⟩⟩
+      declaration_back atoms prm src f.name ck, args_back atoms ck, .inr ⟨m, move, numbered, rfl, back⟩⟩
 
 end Kernel
