@@ -220,9 +220,8 @@ check, which fails while one exists.
 - A change to the protocols of the concurrent map or the shared objects runs
   the model checker from a temporary workflow whose job
   `uses: ./.github/workflows/runtime-model.yml`; no check of a merge runs it.
-- List the files a Lean fixture reads during elaboration in
-  `proof/fixture-inputs`, one repository path followed by its readers under
-  `Fixtures`.
+- List in `proof/fixture-inputs` every file that a Lean module reads during
+  elaboration.
 
 The `gate` Cargo profile builds the Rust compiler with optimization, debug
 assertions and overflow checks; it does not change how WF source is compiled.
