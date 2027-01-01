@@ -9,6 +9,7 @@ public import Whitefoot.SafetyProof.MemberBinder
 public import Whitefoot.SafetyProof.MemberGuard
 public import Whitefoot.SafetyProof.MemberIteration
 public import Whitefoot.SafetyProof.MemberPoints
+public import Whitefoot.SafetyProof.PrefixInduction
 
 /-! # The states members of one launch enter with [PAR-1, PAR-2]
 
@@ -2025,5 +2026,100 @@ theorem siteBatch {R : Reader} {src : SourceProgram} {start : EntryStart} {recei
     (fun formed _ entered => launchPast inputs run L history rules entered formed store earlier entry ordinary empty)⟩
 
 #print axioms siteBatch
+
+/-- Recover the guard turn and the whole batch from the strict predecessors. -/
+theorem siteBatchFromPast {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
+    {g : Frame SourcePt} {es : Launch.Entries SourcePt} {cs : List Cell}
+    {q : SourcePt} {y : StrandId} {k : MemberKey} {witness : Witness R}
+    {run : RunTo (R.started src start received) env ms p}
+    (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
+    {ty : SourceTyping} (inputs : CalleeRows.Inputs (R.started src start received) ty)
+    {site : SourceSite} (atSite : (R.code src).siteAt g.point = some site) (loop : site.form ≠ .run)
+    {fn : SourceFn} (found : (R.code src).base.source.fn? site.fn = some fn)
+    {e : SPt} {acts : List (Act (siteStateSetting (R.code src).base.source))} {h : HeaderInfo}
+    (lookup : (siteSym (R.code src).base.params (R.code src).base.source fn).table.lookup
+      {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h))
+    {lower upper : Int} {refs inside}
+    (caller : g.point.caller = some (.launch (some (lower,upper)) refs inside))
+    {row : List RowEntry} {alive : String → Prop} {id : ActId} {prior out : SValuation → Prop} {v : SValuation}
+    {n : Counted} (counter : h.counted = some n) {bound : List (String × Owned)} {B : SPt → Prop} :
+    let source := (R.code src).base.source
+    let c := soloCode (R.code src).base.params source fn (site.outer ++ [.iteration site.first])
+    let derive := siteDerivationFor source c
+    let pt : SPt := { fn := fn.name, pos := site.first, tag := "header" }
+    SiteReads source (R.code src).base.params bound →
+    SiteEdges.LaunchFormed (R.code src).base.params source fn (site.outer ++ [.iteration site.first])
+      (.iteration site.first) B → B pt →
+    SiteRules source → SymCode.Ordered (soloCode (R.code src).base.params source fn site.outer) →
+    ∀ (s : SiteState source) (a b : ArrivalAt (siteStateSetting source)),
+    SiteSteps.siteAt c derive e = some s → SitePoint row alive s a prior v →
+    SiteSteps.SiteEdge row id s acts a b prior out →
+    PrefixInduction.Before (R.started src start received) env (fun m => ¬ Race m.trace) (ms p) →
+    ∀ history : Machine SourcePt → Ledger,
+    b.store = siteLaunchStore (R.started src start received) env (ms j) g history →
+    (∀ x ∈ [n.root, hiddenName "upper" site.first], b.place x = some (Place.binding g.act x)) →
+    ∀ t ≤ j, b.entry = (ms t).store →
+    (∀ r ∈ (siteActs s acts).roots, (siteActs s acts).formal? r.1 = none → ∀ d, b.place r.1 = some d →
+      ∀ act name, d.root = .binding act name → b.store.root? d.root = none →
+      act = g.act ∨ act = homeIn g.point.inside g.act name) →
+    (∀ r ∈ (siteActs s acts).roots, ∀ d, (siteActs s acts).formal? r.1 = some d → ∀ base keys,
+      b.capture d = some (.range base [] keys) → ∀ act name, base.root = .binding act name →
+      act ≠ g.act → act ≠ homeIn g.point.inside g.act name → b.store.root? base.root = none →
+      ∃ l ≤ t, ∃ x, ((ms l).store.root? (.binding act x)).isSome = true) →
+    ∃ i : Fin j, ∃ parent : Strand SourcePt,
+    (ms i.val).strand? st.id = some parent ∧ parent ≠ st ∧
+    stepBy (R.started src start received) env (ms i.val) st.id = some (ms (i.val+1)) ∧
+    (∀ l, i.val < l → l < j → (ms l).strand? st.id = some st) ∧
+    (∀ x v, (x,v) ∈ refs → (ms i.val).store.get?
+      (parent.reached (Place.binding (homeIn inside g.act x) x)) = some v) ∧
+    SymCode.into c pt = .header e acts (alone h) ∧
+    (∀ pi, posInfo fn site.first = some pi → n.root = loopBinder pi.stmt site.first) ∧
+    (∀ lo hi saved owner, g.point.caller = some (.launch (some (lo,hi)) saved owner) →
+      CountedRange derive (siteActs s acts) b h n lo hi) ∧
+    (∀ child key, MemberLaunch (R.started src start received) env ms p j st g es cs q child key →
+      FreshPlacement (siteActs s acts) b (.binding (child,0) n.root)) ∧
+    SymCode.nextInputs c pt = [] ∧
+    ∃ initial u, SiteSteps.siteAt c derive pt = some initial ∧
+      SitePoint row alive (siteActs s acts) b out u ∧ KeepsInputs s v u ∧
+      ∀ (child : StrandId) (key : MemberKey)
+        (birth : MemberLaunch (R.started src start received) env ms p j st g es cs q child key),
+        BirthValues witness src start received run birth →
+        let z := lower + key.index
+        let w := launchedValue u b child n z
+        (ms (j+1)).store.root? (.binding (child,0) n.root) = some (.owned (.int 64 false z)) ∧
+        SitePoint row alive initial (launchedAt b child n.root z) (FromLaunch (siteActs s acts) b out) w ∧
+        KeepsInputs (siteActs s acts) u w ∧ ∀ node ∈ s.nodes, node ∈ initial.nodes := by
+  intro source c derive pt reads launch before rules outer s a b look point edge past
+    history store placed t earlier entry ordinary empty
+  have free : ¬ Race (ms j).trace :=
+    past _ _ (.strand st.id) (run.started (Nat.le_of_lt L.begins.lt))
+      L.begins.begins.step (run.reaches L.begins.lt (Nat.le_refl _))
+  obtain ⟨i, parent, here, step, stable, _⟩ :=
+    MemberEntry.guardReads inputs run L atSite loop found lookup counter caller
+  have changed : parent ≠ st := by
+    have after : (ms (i.val+1)).strand? st.id = some st := by
+      rcases Nat.eq_or_lt_of_le (show i.val + 1 ≤ j from i.isLt) with eq | lt
+      · rw [eq]
+        obtain ⟨_, _, _, ready⟩ := L.running
+        exact ready.lookup
+      exact stable _ (Nat.lt_succ_self _) lt
+    have lt := Nat.lt_trans i.isLt L.begins.lt
+    rcases StrandSteps.ownCount (run.started (Nat.le_of_lt lt)) step here with
+      ended | ⟨other, selected, inc⟩
+    · obtain ⟨_, later⟩ := run.2 (i.val+1) (Nat.lt_of_le_of_lt i.isLt L.begins.lt)
+      rw [LateSteps.goingBefore later] at ended
+      cases ended
+    obtain rfl := Option.some.inj (selected.symm.trans after)
+    intro same
+    rw [same] at inc
+    omega
+  have kept := stableEndpoints inputs run L atSite loop found lookup counter caller here changed stable reads free
+  exact ⟨i, parent, here, changed, step, stable,
+    siteBatch (witness := witness) (run := run) L inputs atSite loop found lookup caller counter
+      reads launch before rules outer s a b look point edge i parent here changed stable history
+      store placed kept t earlier entry ordinary empty⟩
+
+#print axioms siteBatchFromPast
 
 end Kernel.MemberEntry
