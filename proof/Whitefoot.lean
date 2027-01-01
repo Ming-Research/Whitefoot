@@ -3525,6 +3525,7 @@ public import Whitefoot.ReadProgram.Calls
 public import Whitefoot.ReadProgram.Control
 public import Whitefoot.ReadProgram.Functions
 public import Whitefoot.ReadProgram.CallOrigins
+public import Whitefoot.ReadProgram.CallTokens
 public import Whitefoot.ReadProgram.Apart
 public import Whitefoot.ReadProgram.ParallelAccess
 public import Whitefoot.ReadProgram.ParallelLaws

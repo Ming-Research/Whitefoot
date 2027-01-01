@@ -1,0 +1,151 @@
+module
+
+public import Whitefoot.ReadProgram.CallOrigins
+public import Whitefoot.ReadProgram.SourceProof
+
+/-! # Callee locations in the linked source and the written records -/
+
+@[expose] public section
+
+namespace Kernel.ReadProgram
+
+open ReadRecords (child? nodeSpan)
+
+private theorem quotient {i n : Nat} (small : i < n) (q : Nat) :
+    (q * n + i) / n = q := by
+  apply Nat.div_eq_of_lt_le
+  · omega
+  · rw [Nat.add_mul, Nat.one_mul]
+    omega
+
+/-- A node can begin and end at different token ordinals. Only its first
+byte determines the declaration, even when its stop is the end of a file. -/
+theorem Spread.back_span {s : Spread} {k i j : Nat} {a z : Tok}
+    (first : i < s.grain) (last : j < s.grain) (within : a.start < s.stride) :
+    s.back (s.tok k i a).start (s.tok k j z).stop = (k, a.start, z.stop) := by
+  have rem := Nat.div_add_mod' (k * s.stride + a.start) s.stride
+  rw [quotient within] at rem
+  simp only [back, tok, quotient first, quotient last, quotient within, Prod.mk.injEq]
+  omega
+
+private theorem fold_bound {α : Type} (size : α → Nat) (xs : List α) (n : Nat) :
+    n ≤ xs.foldl (fun m x => max m (size x)) n ∧
+    ∀ x ∈ xs, size x ≤ xs.foldl (fun m x => max m (size x)) n := by
+  induction xs generalizing n with
+  | nil => simp
+  | cons y ys ih =>
+    obtain ⟨ge, bound⟩ := ih (max n (size y))
+    refine ⟨Nat.le_trans (Nat.le_max_left ..) ge, ?_⟩
+    intro x mem
+    rcases List.mem_cons.mp mem with rfl | tail
+    · exact Nat.le_trans (Nat.le_max_right ..) ge
+    · exact bound x tail
+
+theorem piece_token {src : SourceProgram} {us : List Piece} {k : Nat}
+    {u : Piece} {d : Tree} {t : Tok} (unit : us[k]? = some u)
+    (built : u.tree (spreadOf src us) k = some d) (mem : t ∈ d.tokens) :
+    ∃ i a, u.out.toks[i]? = some a ∧ i < (spreadOf src us).grain ∧
+      t = (spreadOf src us).tok k i a := by
+  unfold Piece.tree at built
+  split at built
+  · rename_i known got
+    split at built
+    · cases built
+      rw [((recognitionExact _ _).1 known d got).2] at mem
+      obtain ⟨⟨i,a⟩, atI, eq⟩ := List.mem_map.mp mem
+      have hit := L3.indexed_iff.mp atI
+      have bound := (fold_bound (fun p : Piece => p.out.toks.length) us 0).2 u
+        (List.mem_of_getElem? unit)
+      obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hit
+      exact ⟨i, a, hit, Nat.lt_succ_of_le (Nat.le_trans (Nat.le_of_lt lt) bound), eq.symm⟩
+    · cases built
+  · cases built
+
+/-- Decode a span using the record size and the actual token ordinals of
+the derived declaration. No bound on the rewritten byte offsets is needed. -/
+theorem piece_span {src : SourceProgram} {us : List Piece} {k : Nat}
+    {u : Piece} {d : Tree} {first last : Tok} (unit : us[k]? = some u)
+    (built : u.tree (spreadOf src us) k = some d) (left : first ∈ d.tokens)
+    (right : last ∈ d.tokens) :
+    ∃ i j : Nat, ∃ a z : Tok, u.out.toks[i]? = some a ∧ u.out.toks[j]? = some z ∧
+      ∀ r ∈ src.records, a.start ≤ r.2.2.length →
+        (spreadOf src us).back first.start last.stop = (k, a.start, z.stop) := by
+  obtain ⟨i, a, hi, small, rfl⟩ := piece_token unit built left
+  obtain ⟨j, z, hj, lastSmall, rfl⟩ := piece_token unit built right
+  refine ⟨i, j, a, z, hi, hj, ?_⟩
+  intro r mem le
+  have bound := (fold_bound (fun x : Modules.FileId × RecordKind × Bytes => x.2.2.length)
+    src.records 0).2 r mem
+  exact Spread.back_span small lastSmall (Nat.lt_succ_of_le (Nat.le_trans le bound))
+
+/-- The actual lookup used for each outer call. Keep the selected call
+tree as well as the head tokens, so repeated uses of a name stay distinct. -/
+def CalleeOrigin (b : Built) (u : Piece) (tree : Option Tree) (c : OuterCall) : Prop :=
+  ∃ i m f, ∃ d : Modules.DeclView, ∃ pt, ∃ w : Modules.CallW, ∃ n callee a, ∃ t : Tok, ∃ expanded : Tree,
+    u.inst = some i ∧ Modules.definitionOf b.parts.raw i.fn = some (m, f, d) ∧
+    (pt, w) ∈ d.writtenCalls ∧ c.site = w.site ∧ c.caller = u.name ∧
+    (((declarationNode b.parts.trees f d).map Tree.subtrees).getD []).find?
+      (fun x => x.prod == "call" && nodeSpan f x == w.site) = some n ∧
+    child? n "callee" = some callee ∧ callee.tokens.head? = some a ∧
+    expanded ∈ (tree.map Tree.subtrees).getD [] ∧ expanded.prod = "callee" ∧
+    expanded.tokens.head? = some t ∧ c.offset = t.start ∧
+    (b.spread.back t.start t.stop).2.1 = a.start
+
+private theorem from_offset {b : Built} {u : Piece} {tree : Option Tree} {c : OuterCall}
+    {i m f d pt} {w : Modules.CallW}
+    (inst : u.inst = some i) (defn : Modules.definitionOf b.parts.raw i.fn = some (m, f, d))
+    (written : (pt,w) ∈ d.writtenCalls) (site : c.site = w.site) (caller : c.caller = u.name)
+    (found : let nodes := ((declarationNode b.parts.trees f d).map Tree.subtrees).getD []
+             let callees := (((tree.map Tree.subtrees).getD []).filter (·.prod == "callee")).filterMap fun n =>
+               n.tokens.head?.map fun t => ((b.spread.back t.start t.stop).2.1, t.start)
+             ((nodes.find? fun n => n.prod == "call" && nodeSpan f n == w.site).bind
+               (child? · "callee")).bind (fun n => n.tokens.head?.bind fun t => callees.lookup t.start) =
+                 some c.offset) : CalleeOrigin b u tree c := by
+  dsimp only at found
+  obtain ⟨callee, call, token⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨n, picked, child⟩ := Option.bind_eq_some_iff.mp call
+  obtain ⟨a, head, hit⟩ := Option.bind_eq_some_iff.mp token
+  obtain ⟨expanded, selected, pair⟩ := List.mem_filterMap.mp (ReadRecords.mem_of_lookup hit)
+  obtain ⟨mem, prod⟩ := List.mem_filter.mp selected
+  obtain ⟨t, ht, eq⟩ := Option.map_eq_some_iff.mp pair
+  exact ⟨i, m, f, d, pt, w, n, callee, a, t, expanded, inst, defn, written, site, caller,
+    picked, child, head, mem, eq_of_beq prod, ht, (Prod.mk.inj eq).2.symm, (Prod.mk.inj eq).1⟩
+
+private theorem unit_origin {b : Built} {u : Piece} {tree : Option Tree} {c : OuterCall}
+    (mem : .inl c ∈ unitCalls b u tree) : CalleeOrigin b u tree c := by
+  unfold unitCalls at mem
+  split at mem <;> try contradiction
+  rename_i i inst
+  split at mem <;> try contradiction
+  rename_i m f d defn
+  obtain ⟨⟨pt,w⟩, written, got⟩ := List.mem_filterMap.mp mem
+  dsimp only at got
+  split at got <;> try contradiction
+  · split at got <;> cases got
+    exact from_offset inst defn written rfl rfl (by assumption)
+  · split at got <;> try contradiction
+    split at got <;> cases got
+    exact from_offset inst defn written rfl rfl (by assumption)
+  all_goals cases got
+
+/-- Trace the first linked row target to the written occurrence used to
+build its key. A skipped entry in the prefix need not have a linked name. -/
+theorem row_callee_origin {b : Built} {sel : Selected} {caller : String}
+    {offset : Nat} {target : CallTarget}
+    (hit : (rowInputs b (outerOf b) sel).target caller offset = some target) :
+    ∃ pre : List OuterCall, ∃ c post u tree,
+      (outerOf b).calls = pre ++ c :: post ∧
+      (pre.filterMap ((outerOf b).link b)).lookup (caller, offset) = none ∧
+      (u,tree) ∈ b.units ∧ CalleeOrigin b u tree c ∧
+      c.caller = caller ∧ c.offset = offset ∧
+      target.name = (match c.called with | .inl a => a.1.id | .inr h => h.name) := by
+  obtain ⟨pre, c, post, eq, absent, same⟩ := linked_call_origin hit
+  have mem : c ∈ (outerOf b).calls := by rw [eq]; simp
+  unfold outerOf at mem
+  dsimp only at mem
+  obtain ⟨r, hr, key⟩ := List.mem_filterMap.mp mem
+  obtain ⟨⟨u,tree⟩, unit, inUnit⟩ := List.mem_flatMap.mp hr
+  cases r <;> cases key
+  exact ⟨pre, _, post, u, tree, eq, absent, unit, unit_origin inUnit, same⟩
+
+end Kernel.ReadProgram
