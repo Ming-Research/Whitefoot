@@ -79,7 +79,7 @@ theorem call_bindings {d : RowDone C P Ty} {out : Machine P} {entry resume : P}
     ∃ st g fa cb, out.strand? d.strand = some st ∧ st.frames = g :: { d.f with point := resume } :: rest ∧
       g.point = entry ∧ d.R.nodeOf entry = some (fa, 0) ∧ d.R.prog[fa]? = some cb ∧
       EntriesTyped.FrameBindings d.R.tc out.store (d.R.rootTy st.frames out.store) cb g.act (entryState cb) := by
-  obtain ⟨st, g, fa, cb, found, frames, point, target, body, pos⟩ := call_positions step stack ctl
+  obtain ⟨st, g, fa, cb, found, frames, point, target, body, pos⟩ := call_positions (d := d) step stack ctl
   exact ⟨st, g, fa, cb, found, frames, point, target, body, pos.bindings⟩
 
 /-- A step that goes on at a node of the same function keeps the invariant

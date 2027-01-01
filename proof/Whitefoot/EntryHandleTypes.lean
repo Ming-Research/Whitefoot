@@ -461,7 +461,8 @@ theorem frame_positions {b : Body T} {s : Store} {rt : Root → Option T}
     (decl : ∀ x v, (x, v) ∈ start.caller → rt (.binding ([], 0) x) = some (callerTy x))
     (args : EntryInputs tc s rt b start.act start.args support) :
     EntriesTyped.FramePositions tc s rt b start.act (entryState b) := by
-  refine EntriesTyped.BindingsAt.entry (by rw [← args.names]; exact formed.args) ?_
+  refine EntriesTyped.BindingsAt.entry (b := b) (check := EntriesTyped.BindingPosition tc s rt start.act)
+    (by rw [← args.names]; exact formed.args) ?_
   intro x t param
   obtain ⟨h, z, arg, copy, sel, shape, _⟩ := inherited_selection formed typed kept roots decl args param
   have position := entry_positions formed typed kept roots decl x t param h arg z sel

@@ -954,7 +954,8 @@ theorem EntryBindings.framePositions {support : String → Held → Prop}
     (positions : ArgumentPositions tc store rt b args)
     (types : ∀ r, (∀ x, r ≠ .binding act x) → rt' r = rt r) :
     EntriesTyped.FramePositions tc (bindArgs store act args) rt' b act (entryState b) := by
-  apply EntriesTyped.BindingsAt.entry h.distinct
+  refine EntriesTyped.BindingsAt.entry
+    (check := EntriesTyped.BindingPosition tc (bindArgs store act args) rt' act) h.distinct ?_
   intro x t param
   obtain ⟨v, arg, copy, _⟩ := entry_pair h.names h.copies param
   have ref := (values.reference x t param v arg).1
