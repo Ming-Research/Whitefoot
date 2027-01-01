@@ -117,14 +117,13 @@ inductive Mode where
 
 /-- Commit only selected steps. The order of the supplied host effects
 is checked even when the interpreter itself would admit a shorter list. -/
-def execute (inv : Invocation) (entry : List (String × InputValue)) (mode : Mode)
-    (limit : Nat) (inputs : Inputs := {}) : IO Frozen := do
+def executePrepared (inv : Invocation) (c : LinkedSites) (entry : List (String × InputValue)) (mode : Mode)
+    (limit : Nat) (inputs : Inputs) : IO Frozen := do
   let id := inv.id
   let b := inv.built
   if let .replay f := mode then
     unless f.id == id && f.reading == b.parts.raw && f.arrange == inv.arrange do
       throw (IO.userError s!"{id}: invocation mismatch")
-  let c ← checked id (inv.prepare inputs)
   let base := c.sites.base
   let probe := { c with sites := { c.sites with base := { base with params := captureParams base.params } } }
   let tc := executionCells b.inv inputs
@@ -208,6 +207,11 @@ def execute (inv : Invocation) (entry : List (String × InputValue)) (mode : Mod
       throw (IO.userError s!"{id}: tracking counts")
     unless code == f.exit do throw (IO.userError s!"{id}: reported exit mismatch")
   return ⟨id, b.parts.raw, inv.arrange, entry, schedule, answers, order, obs, code, t.steps, t.repeated⟩
+
+def execute (inv : Invocation) (entry : List (String × InputValue)) (mode : Mode)
+    (limit : Nat) (inputs : Inputs := {}) : IO Frozen := do
+  let c ← checked inv.id (inv.prepare inputs)
+  executePrepared inv c entry mode limit inputs
 
 def verify (inv : Invocation) (record : Frozen) : IO Frozen :=
   execute inv record.entry (.replay record) record.steps { hostOrder := record.order }

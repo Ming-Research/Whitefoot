@@ -185,15 +185,21 @@ private def beginInvocation (inv : Invocation) (cwd executable : String)
   let ["inputs", drivers, pid] ← exchange argsLine | throw (IO.userError "missing process inputs")
   IO.ofExcept (processEntry inv (← readNat drivers) (← readNat pid))
 
-def run (executable : String) (inv : Invocation) (limit : Nat) : IO Frozen :=
+def run (executable : String) (inv : Invocation) (limit : Nat) : IO Frozen := do
+  let code ← IO.ofExcept (inv.prepare {})
   IO.FS.withTempDir fun dir => do
     let cwd ← IO.FS.realPath dir
     let child ← IO.Process.spawn {
       cmd := executable, cwd := some cwd, setsid := true, stdin := .piped, stdout := .piped }
     try
       let send : String → IO Unit := fun line => do
-        child.stdin.putStrLn line
-        child.stdin.flush
+        try
+          child.stdin.putStrLn line
+          child.stdin.flush
+        catch e =>
+          let op := (line.splitOn " ").headD "?"
+          let status ← child.tryWait
+          throw (IO.userError s!"{inv.id}: sending {op}, host status {reprStr status}: {e}")
       let exchange : String → IO (List String) := fun line => do
         send line
         let line ← child.stdout.getLine
@@ -216,7 +222,7 @@ def run (executable : String) (inv : Invocation) (limit : Nat) : IO Frozen :=
           let found := (← responses.get).find? matchesKey
           responses.modify (fun xs => xs.filter fun a => !matchesKey a)
           return found }
-      let result ← execute inv entry (.generate provider) limit
+      let result ← executePrepared inv code entry (.generate provider) limit {}
       send "end"
       let rc ← child.wait
       unless rc == 0 do throw (IO.userError s!"{inv.id}: host exited {rc}")

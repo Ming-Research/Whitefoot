@@ -11,11 +11,20 @@ def invocationOf (id : String) (program : SourceProgram) (arrange : Conformance.
   let b := builtOf given program
   let o := outerOf b
   let sel := selectedOf b
-  let prepare : Inputs → Except String LinkedSites := fun inputs => do
+  -- Select the sites once for this reading. Only the supplied rows and
+  -- their release walks depend on the execution's map inputs.
+  let apps := o.apps.map Prod.fst
+  let calls := o.names b
+  let prm := rowInputs b o sel
+  let selection : Except String SiteCode := do
     unless (unreadSource given program ++ o.unread ++ sel.unread).isEmpty do throw "unread source"
-    let some c := LinkedSites.ofSource b.inv inputs (rowInputs b o sel) b.source
-        (o.apps.map Prod.fst) (o.names b) | throw "not linked"
-    return c
+    let some c := LinkedSites.ofSource b.inv {} prm b.source apps calls | throw "not linked"
+    return c.sites
+  let prepare : Inputs → Except String LinkedSites := fun inputs => do
+    let sites ← selection
+    let some definitions := sourceDefinitions b.inv inputs apps | throw "not linked"
+    let params := linkedParams prm (executionCells b.inv inputs) apps (definitions.map (·.fn)) calls
+    return { sites := { sites with base := { sites.base with params } }, definitions }
   ⟨id, b, prepare, arrange⟩
 
 def invocation := invocationOf "run-sysarg-count-and-get" program
