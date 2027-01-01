@@ -275,7 +275,7 @@ def firstAt (phase : Nat) : Option String := do
 that borrows one stops there and gives no reference to compare. -/
 
 def constantText : String :=
-  "const limit: u64 = 2_u64;\nfn g(a: &u64, b: u64) -> result: u64 reads(a) {\n  return b;\n}\n" ++
+  "const limit: u64 = 2_u64;\nfn g(a: &u64, b: u64) -> result: u64 reads(a) {\n  return a^;\n}\n" ++
   "fn f(b: u64) -> result: u64 pure {\n  return g(a: &limit, b: b);\n}\n"
 
 #eval expectEq "a borrow of a constant"
