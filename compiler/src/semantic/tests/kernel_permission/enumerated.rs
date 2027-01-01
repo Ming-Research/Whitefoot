@@ -10,7 +10,10 @@ use super::{concrete, function, kind, report};
 enum Subscript {
     Literal(u64),
     /// A parameter nothing bounds in the state the permission reads.
-    Parameter { level: usize, second: bool },
+    Parameter {
+        level: usize,
+        second: bool,
+    },
     /// The loop's binder, another value in each iteration.
     Binder,
 }
@@ -19,7 +22,9 @@ impl Subscript {
     fn spelled(self) -> String {
         match self {
             Self::Literal(value) => format!("{value}_u64"),
-            Self::Parameter { level, second } => format!("{}{level}", if second { "y" } else { "x" }),
+            Self::Parameter { level, second } => {
+                format!("{}{level}", if second { "y" } else { "x" })
+            }
             Self::Binder => "k".to_owned(),
         }
     }
@@ -46,7 +51,9 @@ fn beside((left_root, left): &Place, (right_root, right): &Place) -> Expected {
     let mut found = Expected::Refuted;
     for pair in left.iter().zip(right) {
         match pair {
-            (Subscript::Literal(one), Subscript::Literal(other)) if one != other => return Expected::Granted,
+            (Subscript::Literal(one), Subscript::Literal(other)) if one != other => {
+                return Expected::Granted;
+            }
             (Subscript::Binder, Subscript::Binder) => return Expected::Granted,
             (one, other) if one == other => {}
             _ => found = Expected::Open,
@@ -134,7 +141,9 @@ fn program(random: &mut Random, name: &str, looped: bool) -> Program {
                     body.push_str(&format!("  let {holder} = {named};\n"));
                 } else {
                     choice += 1;
-                    body.push_str(&format!("  if n > {choice}_u64 {{\n    set {holder} = {named};\n  }}\n"));
+                    body.push_str(&format!(
+                        "  if n > {choice}_u64 {{\n    set {holder} = {named};\n  }}\n"
+                    ));
                 }
             }
             formed.push((holder, places));
@@ -145,9 +154,20 @@ fn program(random: &mut Random, name: &str, looped: bool) -> Program {
         above = formed;
     }
     let (first, second) = (&above[0].1, &above[1].1);
-    let first_statement = if looped { "set u3^ = k" } else { "set u3^ = 5_u64" };
+    let first_statement = if looped {
+        "set u3^ = k"
+    } else {
+        "set u3^ = 5_u64"
+    };
     let (statement, written) = match random.below(3) {
-        0 => (if looped { "set v3^ = k".to_owned() } else { "set v3^ = 6_u64".to_owned() }, second.clone()),
+        0 => (
+            if looped {
+                "set v3^ = k".to_owned()
+            } else {
+                "set v3^ = 6_u64".to_owned()
+            },
+            second.clone(),
+        ),
         1 => ("fill_row(row: v2)".to_owned(), rows[1].1.clone()),
         _ => {
             let at = random.subscript(3, looped);
@@ -155,7 +175,10 @@ fn program(random: &mut Random, name: &str, looped: bool) -> Program {
                 path.push(at);
                 (root, path)
             });
-            (format!("fill_cell(row: v2, m: {})", at.spelled()), places.collect())
+            (
+                format!("fill_cell(row: v2, m: {})", at.spelled()),
+                places.collect(),
+            )
         }
     };
     body.push_str(&format!("  {first_statement};\n  {statement};\n"));
@@ -177,12 +200,17 @@ fn program(random: &mut Random, name: &str, looped: bool) -> Program {
         .map(|root| format!("writes({})", ROOTS[root]))
         .collect::<Vec<_>>()
         .join(", ");
-    let parameters = (1..=3).map(|level| format!(", x{level}: u64, y{level}: u64")).collect::<String>();
+    let parameters = (1..=3)
+        .map(|level| format!(", x{level}: u64, y{level}: u64"))
+        .collect::<String>();
     let bounds = (1..=3)
         .map(|level| format!("  requires x{level} < 3_u64;\n  requires y{level} < 3_u64;\n"))
         .collect::<String>();
     let body = if looped {
-        let body = body.lines().map(|line| format!("  {line}\n")).collect::<String>();
+        let body = body
+            .lines()
+            .map(|line| format!("  {line}\n"))
+            .collect::<String>();
         format!("  for (k in 0_u64..3_u64) {{\n{body}  }}\n")
     } else {
         body
@@ -206,7 +234,12 @@ fn programs(looped: bool, each: usize) -> Vec<Program> {
             break;
         }
         let candidate = program(&mut random, &format!("judged_{}", kept.len()), looped);
-        if kept.iter().filter(|one| one.expected == candidate.expected).count() < each {
+        if kept
+            .iter()
+            .filter(|one| one.expected == candidate.expected)
+            .count()
+            < each
+        {
             kept.push(candidate);
         }
     }
@@ -218,7 +251,11 @@ const CALLEES: &str = "fn fill_row(row: &Array<u64, 3>) -> result: unit writes(r
 
 fn judges(looped: bool) {
     let programs = programs(looped, 14);
-    let items = programs.iter().map(|program| program.source.as_str()).collect::<Vec<_>>().join("\n");
+    let items = programs
+        .iter()
+        .map(|program| program.source.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
     let functions = concrete(&format!("{CALLEES}{items}"));
     let mut wrong = Vec::new();
     for (index, program) in programs.iter().enumerate() {
@@ -231,7 +268,9 @@ fn judges(looped: bool) {
                 .pairs
                 .iter()
                 .find(|pair| record.spell(&pair.first).contains(&program.first))
-                .unwrap_or_else(|| panic!("the two writes are a pair: {}", report(&functions, &name)));
+                .unwrap_or_else(|| {
+                    panic!("the two writes are a pair: {}", report(&functions, &name))
+                });
             kind(&pair.verdict)
         };
         let expected = match program.expected {
@@ -240,10 +279,20 @@ fn judges(looped: bool) {
             Expected::Refuted => "Refuted",
         };
         if verdict != expected {
-            wrong.push(format!("{verdict}, not {expected}:\n{}{}", program.source, report(&functions, &name)));
+            wrong.push(format!(
+                "{verdict}, not {expected}:\n{}{}",
+                program.source,
+                report(&functions, &name)
+            ));
         }
     }
-    assert!(wrong.is_empty(), "{} of {} programs:\n{}", wrong.len(), programs.len(), wrong.join("\n"));
+    assert!(
+        wrong.is_empty(),
+        "{} of {} programs:\n{}",
+        wrong.len(),
+        programs.len(),
+        wrong.join("\n")
+    );
 }
 
 /// [OWN-7, PAR-1] two adjacent statements that write through joined

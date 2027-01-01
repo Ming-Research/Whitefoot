@@ -49,9 +49,10 @@
 # execution that the trusted base constrains [HOST-3, SCOPE-3]: the safety
 # statement's condition takes the permitted histories (`HostPermits`), and no
 # other statement of the model depends on them, so each such line is listed
-# outside with that reason. The cancellation functions of `std::time` have
-# bodies there and are no host functions: their lines are marked at the text of
-# those bodies (`Prelude/Cancellation.lean`). Every rule or table row a chapter adds needs its
+# outside with that reason. The cancellation functions of `std::time` and
+# the two that compare instants have bodies there and are no host functions:
+# their lines are marked at the text of those bodies
+# (`Prelude/Cancellation.lean`). Every rule or table row a chapter adds needs its
 # entry here in the same change.
 # Lines starting with `#` are comments.
 
@@ -260,8 +261,8 @@ rule FN-12
 # whole content another rule owns.
 outside TYPE-12 1bbf3f4ea9563305 the table of values' header row states no behavior
 outside TYPE-12 953d76235c5d08e6 the table of values' separator row states no behavior
-outside TYPE-12 967ef9844a1bcf11 the property table's header row states no behavior; the theorems program checks the column names against the library's
-outside TYPE-12 0d450a1db1998616 the property table's separator row states no behavior
+outside TYPE-12 6039694b0c363c4a the property table's header row states no behavior; the theorems program checks the column names against the library's
+outside TYPE-12 b1b440dea4e67373 the property table's separator row states no behavior
 outside TYPE-12 53e87809fe712882 Rejection: none.
 outside TYPE-1 93abf3b6a938b514 the primitive table's header row states no behavior; the theorems program checks the table's cells against the library's
 outside TYPE-1 953d76235c5d08e6 the primitive table's separator row states no behavior
@@ -367,6 +368,7 @@ rule FN-11
 rule FN-7
 rule FN-10
 rule WAIT-1
+rule REP-1
 rule EFF-1
 rule EFF-2
 rule EFF-3
@@ -394,6 +396,8 @@ outside ERR-3 a962891312d39f0a places reached through references, dead roots and
 outside HOST-2 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside HOST-3 e1804a41397ec480 a returned handle is an ordinary owned value under OWN-1 and PROV-6 (part L4)
 outside HOST-3 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside REP-1 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside REP-1 3d2a6789a491e1c8 attribution only: changes no verdict and no run, the place, payload and repair of a rejection
 
 # Chapter 10, relations: part L7.
 rule REL-1
@@ -643,7 +647,7 @@ outside PRE-2 4225b69e7a77c0da declaration text of a host module's interface rec
 outside PRE-2 374c2e8967b6757a declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 dc1fd7b45cf2ebd7 a host module's opaque structs and their row of the type property table [TYPE-2, TYPE-12, MOD-6], part L3
 outside PRE-2 1a67ebc3f891ef8c a host module's opaque structs and their row of the type property table [TYPE-2, TYPE-12, MOD-6], part L3
-outside PRE-2 288b6fbf9e085087 a host module's opaque structs and their row of the type property table [TYPE-2, TYPE-12, MOD-6], part L3
+outside PRE-2 56e9ebdb64a261d9 a host module's opaque structs and their row of the type property table [TYPE-2, TYPE-12, MOD-6], part L3
 outside PRE-2 52426b375bd3a557 which modules are host modules and their records [MOD-10], part L13
 outside PRE-2 a8109b8d9c825f77 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 af63f04c86020e88 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
@@ -654,8 +658,8 @@ outside PRE-2 abbf23284d98bced declaration text of a host module's interface rec
 outside PRE-2 ca362fd70a479723 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 15460ffa84d01d84 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 be77bd5a3e35727c declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
-outside PRE-2 53eb7e2e505450af declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
-outside PRE-2 6aeb6f2a810e1a72 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 1b9246703655ae66 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 f2e02be90c6da88d declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 248261f7bf806468 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 1548967946fdaf12 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 1f66007686747abb declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
@@ -686,13 +690,13 @@ outside PRE-2 a526fb47856eb065 what the host produces or the histories it permit
 outside PRE-2 a0ed50b053555ae1 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 7792a74274973ea2 which structs hold a cancellation state's handles, declared in the module's record above, and their release, part L4's by the derived walk of their type [PROV-6, STOR-3]
 outside PRE-2 08706167eae2a90a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
-outside PRE-2 05ca23cb4f98ac5f the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3; and what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
-outside PRE-2 8f6ded6704cdba69 the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3
-outside PRE-2 4647ba4d4a20cf25 the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3
-outside PRE-2 0a66ec0cc6abe276 the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3
-outside PRE-2 daab5b7d7ca07dfe the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3
-outside PRE-2 dad48eff2c27b8ce the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3
-outside PRE-2 770287270daf2c6e the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3
+outside PRE-2 86c9e994d2ad0104 the Settles once cell of the type property table [TYPE-12], part L3; and what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 fb1670b54dd13064 the Settles once cell of the type property table [TYPE-12], part L3
+outside PRE-2 6ab572bcb64b3d00 the Settles once cell of the type property table [TYPE-12], part L3
+outside PRE-2 b9307e4f317a0c47 the Settles once cell of the type property table [TYPE-12], part L3
+outside PRE-2 6ab678b309e0be2f the Settles once cell of the type property table [TYPE-12], part L3
+outside PRE-2 fe1f9fe5192a08bf the Settles once cell of the type property table [TYPE-12], part L3
+outside PRE-2 5ec390d2d4196ef9 the Settles once cell of the type property table [TYPE-12], part L3
 outside PRE-2 f7e1169da2090f95 which modules are host modules and their records [MOD-10], part L13
 outside PRE-2 12fa84ac771dd26c declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 c13ef9fbe56f54dc declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
@@ -838,9 +842,9 @@ outside PRE-2 273f5f4a5f48e002 what the host produces or the histories it permit
 outside PRE-2 1fb7ae60e647ca69 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 9de98fdd8fb72761 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 1a8cd70ba2e78e6e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
-outside PRE-2 015b9d7cc00e8b8b the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3
-outside PRE-2 948e99cc10f90cc8 the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3
-outside PRE-2 a56149183d169f3d the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3
+outside PRE-2 f315d49c9b349d3a the Settles once cell of the type property table [TYPE-12], part L3
+outside PRE-2 6c5533d4bd7eee5d the Settles once cell of the type property table [TYPE-12], part L3
+outside PRE-2 d2156b9f16ed4e06 the Settles once cell of the type property table [TYPE-12], part L3
 outside PRE-2 21b0de6ed43ec0d3 which modules are host modules and their records [MOD-10], part L13
 outside PRE-2 a43885422a2fbfd0 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 11862f0eb3eef32a declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
@@ -864,8 +868,8 @@ outside PRE-2 b2890d5e06f23bfe declaration text of a host module's interface rec
 outside PRE-2 edd3c3a751626084 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 e19a21ac77078f38 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 529244d98b6503d8 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
-outside PRE-2 528fee612921ec00 the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3
-outside PRE-2 278ac7a652173d86 the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3
+outside PRE-2 2fd5119856498bd5 the Settles once cell of the type property table [TYPE-12], part L3
+outside PRE-2 e6bbbdd42229e217 the Settles once cell of the type property table [TYPE-12], part L3
 outside PRE-2 8657e717c1d333af which modules are host modules and their records [MOD-10], part L13
 outside PRE-2 4798af990dc9e5bb declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 f0049177ba4594b7 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
@@ -965,13 +969,13 @@ outside PRE-2 4be0f5e80714d173 what the host produces or the histories it permit
 outside PRE-2 15c3abbbb328efa7 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 890bac3e7db3c58a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 faa07de2105859ba what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
-outside PRE-2 7f7363b70b297452 the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3
-outside PRE-2 3323c8fdfe54a764 the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3
-outside PRE-2 eb58bc4bf0d60ca1 the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3
-outside PRE-2 b46f0bd5a95b75cd the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3
-outside PRE-2 4422683b5781e576 the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3
-outside PRE-2 e32d93c835d8018f the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3
-outside PRE-2 1b38c53e7b380217 the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3
+outside PRE-2 eac36a1255303033 the Settles once cell of the type property table [TYPE-12], part L3
+outside PRE-2 26c4082d88595989 the Settles once cell of the type property table [TYPE-12], part L3
+outside PRE-2 9550111a5376bbfa the Settles once cell of the type property table [TYPE-12], part L3
+outside PRE-2 a294eef551dd28d6 the Settles once cell of the type property table [TYPE-12], part L3
+outside PRE-2 69317581e961ed47 the Settles once cell of the type property table [TYPE-12], part L3
+outside PRE-2 b75930910a6d665c the Settles once cell of the type property table [TYPE-12], part L3
+outside PRE-2 77410837117c3e64 the Settles once cell of the type property table [TYPE-12], part L3
 outside PRE-2 41893638ade56c9d which modules are host modules and their records [MOD-10], part L13
 outside PRE-2 2ddf409915199716 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 f94596c5e794e366 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
@@ -1006,10 +1010,10 @@ outside PRE-2 7f112d03f42e9137 the constructors, fields, moves and linearity of 
 outside PRE-2 0b791dbfe53c2dc5 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 2206733fcca07935 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 b43836671e97f63a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
-outside PRE-2 ec9fae5c5639f824 the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3
-outside PRE-2 afdd2fca8a8b9324 the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3
-outside PRE-2 cd7ab511c3af6bc3 the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3
-outside PRE-2 3ac298be81073302 the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3
+outside PRE-2 d62f4b072a425349 the Settles once cell of the type property table [TYPE-12], part L3
+outside PRE-2 5938cdc1f187bc49 the Settles once cell of the type property table [TYPE-12], part L3
+outside PRE-2 21b816ecbd0e1500 the Settles once cell of the type property table [TYPE-12], part L3
+outside PRE-2 0ed49c7804ad4ca3 the Settles once cell of the type property table [TYPE-12], part L3
 outside PRE-2 763e083904fca53d which modules are host modules and their records [MOD-10], part L13
 outside PRE-2 a291a98b9e8738fb declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 9f0b6e5f103a6c61 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
@@ -1072,11 +1076,11 @@ outside PRE-2 c876f2542967dcf6 what the host produces or the histories it permit
 outside PRE-2 b0c45fe42626e082 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 31b225452ab47422 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 f129b1a98c541835 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
-outside PRE-2 24b7d3713facf2f9 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
-outside PRE-2 8308586764e1af3e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
-outside PRE-2 d9e3f4bc9861ad13 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
-outside PRE-2 04f16ad71ed359e3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
-outside PRE-2 1575c3cc04e4392e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 6b8b9e74a2060d52 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 ec0169036809696f what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 4807b48173b996d0 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 7ae9951da4ca5732 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 0da0f4be9d30f51f what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 53e87809fe712882 Rejection: none. states no behavior of the machine
 
 # Appendix B's row of the type property table, which part L3 states with the

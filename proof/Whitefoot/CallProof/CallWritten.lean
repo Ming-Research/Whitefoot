@@ -333,7 +333,7 @@ theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers
     (begun : CallWrites.Begun (calling R.run (ms j) s st g callers store resume args writes callee body pos) (ms (j + 1)) store args)
     (plain : StorePlain (ms (j + 1)).store) (after : j < e) (last : e < p)
     (deep : ∀ i, j + 1 < i → i ≤ e → FrameReach.Deep (ms i) s st.frames.length)
-    {vm : ViewMap} (agree : RunsAgree vm R.nodeOf.node r R.val)
+    {vm : ViewMap} (agree : RunsAgree vm R.nodeOf r R.val)
     (waiting : WaitsDeclared R.prog prog vm) (opens : OpensOnlyWhereWaiting prog r)
     {under : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
     (entryFrame : RunningFrame R.code R.env (ms (j + 1)) s under fr)
@@ -497,9 +497,10 @@ theorem CallTurns.write_covered (F : CallTurns w prog r ms p j a₀ e) {t n : Na
     | shared => exact MemberObjects.not_zero (held is gt le) zero
     | frozen => rw [is] at old; exact (show False from old).elim
     | word => rw [is] at old; exact (show False from old).elim
+  have refers := (F.refers d hd).1
+  rw [← root] at refers
   rcases F.premises.done F.untouched t lt n _ x a made kept j s₀ st₀ g₀ w.call.act begins ltj F.source from_ passed with
-    ⟨_, delivery⟩ |
-      ⟨e₀, _, first, q, s, st, fr, fn, i, f, b, le', rest⟩
+    (⟨_, delivery⟩ | ⟨e₀, _, first, q, s, st, fr, fn, i, f, b, le', rest⟩) | transfer | installed
   · exfalso
     -- A delivery by this access must be a delivery by the last
     -- activation. Its departure cannot be earlier than turn e.
@@ -531,6 +532,9 @@ theorem CallTurns.write_covered (F : CallTurns w prog r ms p j a₀ e) {t n : Na
     rw [writes] at rest
     exact F.standing j w.call.act e₀ F.first t n _ x a lt made from_ passed writes
       ⟨q, s, st, fr, fn, i, f, b, le', rest⟩
+  · exact ((F.premises.handBack t lt).separate n _ x a j s₀ st₀ g₀ w.call.act a₀
+      begins F.source made transfer from_ passed F.first first_ refers).elim
+  · exact (installed.not_refers F.first refers).elim
 
 /-- The roots of before the call whose places it can change. -/
 def CallTurns.Kept (_ : CallTurns w prog r ms p j a₀ e) (q : Root) : Prop :=

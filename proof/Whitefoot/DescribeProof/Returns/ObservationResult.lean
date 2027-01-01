@@ -26,8 +26,11 @@ theorem shown_of_targets (h : DescribePremises w permits src env start received)
     (so : DescribedSoFar (R := R) src env start received b.made b.earlier)
     (frames : FramesAgree) (reach : ParametersReachStorage)
     (targets : ∀ g ∈ (R.source src).fns, (SPt.of b.g.point).fn = g.name → ∀ body, FnRow R w src g body →
-      EarlierTargets R src g body) : b.ShownAlike := by
-  intro a2 finish replayed v given cover
+      EarlierTargets R src g body)
+    {v : SValuation} (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v)
+    {a2 : ArrivalAt (R.setting src)} {finish : Store}
+    (taken : ReplayedWrites (callPlaces (R.setting src) b.state b.info v b.a1.store) b.a1 a2 finish) :
+    PartialObservations b.state v b.a1 a2 (callPlaces (R.setting src) b.state b.info v b.a1.store) := by
   refine b.partial_of_support h covered free so frames reach given cover ?_ ?_
   · intro g hg name body row u hu raw
     have past := traced_auxiliary h covered free so row hg (targets g hg name body row)
@@ -73,7 +76,7 @@ theorem shown_of_targets (h : DescribePremises w permits src env start received)
       have place : base.below q = z := Option.some.inj loc
       rw [← place]
       rfl
-    have atEnd := b.restored_parents h covered free so frames reach (replayed v given cover) given cover (g := g)
+    have atEnd := b.restored_parents h covered free so frames reach taken given cover (g := g)
       S selected formal listed sameRoot below safe parents
     have fixed : ∀ x, base.root ≠ .constant x := by
       have write : base.below writer.path.below ∈ writeEntryPlaces b.a1.entry body b.g.readAct := by
@@ -95,6 +98,19 @@ theorem shown_of_targets (h : DescribePremises w permits src env start received)
   rw [← auxPath]
   exact ⟨value.below cut (List.prefix_refl _), value.shapes cut (shapes base ks rfl) (List.prefix_refl _)⟩
 
+/-- `shown_of_targets` with the cuts the run of the caller gives. -/
+theorem observations (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received b.made b.earlier)
+    (frames : FramesAgree) (reach : ParametersReachStorage)
+    {v : SValuation} (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v)
+    {a2 : ArrivalAt (R.setting src)} {finish : Store}
+    (taken : ReplayedWrites (callPlaces (R.setting src) b.state b.info v b.a1.store) b.a1 a2 finish) :
+    PartialObservations b.state v b.a1 a2 (callPlaces (R.setting src) b.state b.info v b.a1.store) :=
+  b.shown_of_targets h covered free so frames reach
+    (fun _ hg _ _ row _ _ _ run name _ _ _ _ _ _ _ into state taken =>
+      row.run_windowCuts h.static hg run name into state taken) given cover taken
+
 #print axioms shown_of_targets
 
 end Kernel.DescribeProof.Returns.ArgumentsMade
@@ -112,10 +128,9 @@ theorem shown_of_window_cuts
       StaticPremises w permits src env start received → g ∈ (R.source src).fns → FnRow R w src g body →
       EarlierTargets R src g body) : ShownPartsAlike := by
   intro frames reach _ _ _ _ _ covered _ _ _ _ _ _ R w permits src env start received h free m prior so b
-  intro D a2 restored
+  intro D a2 restored v given cover
   exact b.calling.shown_of_targets h covered free (soFar_before so b.row.before) frames reach
-    (fun _ hg _ _ row => cuts h.static hg row) a2 b.atEnd.store fun v given cover =>
-      (restored.taken v given cover).toReplayedWrites
+    (fun _ hg _ _ row => cuts h.static hg row) given cover (restored.taken v given cover).toReplayedWrites
 
 /-- Every earlier table call uses the operands selected by its own
 argument valuation, including windows under projected references. -/

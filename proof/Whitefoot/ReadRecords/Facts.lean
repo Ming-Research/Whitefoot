@@ -8,7 +8,7 @@ public import Whitefoot.ReadRecords.Types
 
 `Fine` is what holds of everything a reader met: its uses are paths of its
 own file, each name it met is one word or a use, and what it reports unread
-is one of the three forms the view has no place for. `Within` puts the uses
+is an entry former outside a postcondition. `Within` puts the uses
 in a record, where the source format looks for them.
 -/
 
@@ -25,7 +25,7 @@ open L3.SourceRecord (token covered roleCovered tokensCovered covered_of_emitted
 
 /-- The forms the view has no place for. -/
 def Reported : Form → Prop
-  | .atomicStmt | .spawnCall | .entryPlace => True
+  | .entryPlace => True
   | _ => False
 
 structure Fine (f : FileId) (m : Met) : Prop where

@@ -35,6 +35,7 @@ structure LogicalEnd (R : Reader) (src : SourceProgram) (act : ActId) (fn : Stri
     ∀ o, R.OwedAtEnd src sig o → ∀ t ∈ o.rootReads, ∀ x atEntry, t.throughParameter? = some (x, atEntry) →
     x ∈ sig.params.map (·.1) →
     (∀ i rt, exitRoute sig.contract o = some (i, rt) → ∀ b ∈ rt.binds, b.bound ≠ x) →
+    R.TargetAtEnd src sig x →
     ∀ p held, own.place x = some p → own.entry.get? p = some held → (∀ w, held ≠ .owned w) →
       (R.setting src).refValid view (.binding act (entryName x)) = true ∧
         ∀ q formed, held = .ref q formed → ((if atEntry then own.entry else finish).get? q).isSome = true

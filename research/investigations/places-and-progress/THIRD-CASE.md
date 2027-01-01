@@ -236,7 +236,7 @@ including the two specialized library calls, is a model obligation for
 #### Composition (#1420)
 
 `ThirdCaseSafe` joins Accepted, NeverStuck, FactsHold and RaceFree directly.
-A separate obligation remains. #2301 supplies linked Reader support.
+A separate obligation remains. #2452 supplies linked Reader support.
 The current Reader builds SiteCode over SourcePt while linked executions
 use CallPoint SourcePt. #1420 must instantiate the linked interface with
 this bundle, declarations, layout, bodies, rows, symbolic states, code,

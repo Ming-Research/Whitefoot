@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.SavedPlaces.Acts
+public import Whitefoot.DescribeProof.SavedPlaces.Settle
 
 /-!
 # Stored places along a traced run [STATE-3, STATE-5]

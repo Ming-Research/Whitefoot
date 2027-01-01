@@ -107,7 +107,7 @@ theorem started_serving (pr : DescribePremises w permits src env start received)
       fun mem targets => none_ mem targets⟩,
     ⟨?_, ?_, ?_, ⟨?_, fun _ _ mem => args.no_ref mem, fun _ _ mem => args.no_ref mem, fun _ _ mem => args.no_ref mem⟩,
       fun _ no => no.elim⟩,
-    fun _ _ _ _ _ _ _ _ _ _ _ mem targets => none_ mem targets, firstRun, act, args.point, ?_⟩
+    fun _ _ _ _ _ _ _ _ _ _ _ _ mem targets => none_ mem targets, firstRun, act, args.point, ?_⟩
   · refine args.bindings fun x v mem => ?_
     have none := bound.fresh x
     rw [act] at none

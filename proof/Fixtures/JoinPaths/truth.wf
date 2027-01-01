@@ -1,0 +1,18 @@
+fn same(i: Bool, b: Bool) -> r: Bool pure {
+  doc "Checks a copy after a branch.";
+  let x = b;
+  if b {
+    set x = i;
+  } else {
+    set x = i;
+  }
+  if i {
+    invariant copied: x is True;
+  }
+  return x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  doc "Ends with success.";
+  return std::process::exit_status(code: 0_u8);
+}

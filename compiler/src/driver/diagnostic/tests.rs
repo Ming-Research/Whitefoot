@@ -28,14 +28,14 @@ fn assert_no_internal_identity(rendered: &str) {
 /// A string-list reader uses quoted items, not comma splitting: the source
 /// text decoder reads each item and leaves its following delimiter intact.
 fn read_string_list(rendered: &str) -> Vec<String> {
-    let mut rest = rendered.strip_prefix('[').expect("a list opens with a bracket");
+    let mut rest = rendered
+        .strip_prefix('[')
+        .expect("a list opens with a bracket");
     let mut items = Vec::new();
     while rest != "]" {
-        let quoted = crate::syntax::text::quoted_text(
-            rest.as_bytes(),
-            crate::syntax::text::STRING_QUOTE,
-        )
-        .expect("every string item is quoted and escaped");
+        let quoted =
+            crate::syntax::text::quoted_text(rest.as_bytes(), crate::syntax::text::STRING_QUOTE)
+                .expect("every string item is quoted and escaped");
         items.push(
             quoted
                 .items
@@ -85,10 +85,7 @@ fn quoting_string_list_items_preserves_other_value_shapes() {
     ]);
     let mut rendered = String::new();
     write_text(&mut rendered, &value);
-    assert_eq!(
-        rendered,
-        r#"["IDENT", "pkg", 3, {name: bare}, ["nested"]]"#
-    );
+    assert_eq!(rendered, r#"["IDENT", "pkg", 3, {name: bare}, ["nested"]]"#);
     rendered.clear();
     write_text(&mut rendered, &Value::List(Vec::new()));
     assert_eq!(rendered, "[]");
@@ -181,10 +178,7 @@ fn propagation_payload_types_and_repair_are_rendered_in_both_formats() {
         json.contains("\"mechanical_fix\":\"`propagate` needs"),
         "{json}"
     );
-    assert!(
-        json.contains("\"kind\":\"InvalidPropagation\""),
-        "{json}"
-    );
+    assert!(json.contains("\"kind\":\"InvalidPropagation\""), "{json}");
     assert_no_internal_identity(&text);
     assert_no_internal_identity(&json);
 }
@@ -383,9 +377,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let failure = stop("premise.wf", source);
     assert!(
-        failure
-            .detail()
-            .contains("\ngoal: use (x <= middle);\n"),
+        failure.detail().contains("\ngoal: use (x <= middle);\n"),
         "{failure}"
     );
     assert!(
@@ -539,11 +531,19 @@ fn a_capability_stop_names_its_stage_and_never_cites_a_rule() {
     // No source is known to need a family the checker has not built, so the
     // stop is formed at the place an ordinary rejection cites.
     let inputs = [SourceInput::new("bounds.wf", BOUNDS)];
-    let coordinate = stop("bounds.wf", BOUNDS).coordinate.expect("the rejection cites a place");
-    let bundle = SourceBundle::with_prelude(&inputs, CompilerLimits::default().source).expect("the sources form");
+    let coordinate = stop("bounds.wf", BOUNDS)
+        .coordinate
+        .expect("the rejection cites a place");
+    let bundle = SourceBundle::with_prelude(&inputs, CompilerLimits::default().source)
+        .expect("the sources form");
     let unsupported = SemanticUnsupported {
         feature: UnsupportedSemanticFeature::OwnershipJoin,
-        node: SemanticLocation::SourceNode(NodePath { components: Vec::new() }, coordinate),
+        node: SemanticLocation::SourceNode(
+            NodePath {
+                components: Vec::new(),
+            },
+            coordinate,
+        ),
     };
     let failure = CompilationFailure::unsupported(&unsupported, &bundle);
     let rendered = failure.to_string();
@@ -557,9 +557,9 @@ fn a_capability_stop_names_its_stage_and_never_cites_a_rule() {
     assert!(!rendered.contains("error["), "{rendered}");
     assert_no_internal_identity(&rendered);
     assert!(
-        failure
-            .render(DiagnosticFormat::Json)
-            .starts_with(r#"{"kind":"OwnershipJoin","category":"Unsupported","stage":"Semantics","at":"#),
+        failure.render(DiagnosticFormat::Json).starts_with(
+            r#"{"kind":"OwnershipJoin","category":"Unsupported","stage":"Semantics","at":"#
+        ),
         "{}",
         failure.render(DiagnosticFormat::Json)
     );
@@ -594,11 +594,20 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let of = |value: &str| source.replace("{value}", value);
     let accepted = of("0_u64");
-    check(&[SourceInput::new("page-width.wf", accepted.as_bytes())], CompilerLimits::default())
-        .expect("the result is at most the page's length");
+    check(
+        &[SourceInput::new("page-width.wf", accepted.as_bytes())],
+        CompilerLimits::default(),
+    )
+    .expect("the result is at most the page's length");
     let rendered = stop("page-width.wf", of("9_u64").as_bytes()).to_string();
-    assert!(rendered.starts_with("page-width.wf:5:3: error[REL-6]: UndischargedRelation\n"), "{rendered}");
-    assert!(rendered.contains("\n  atom: 9_u64 <= p^.pages[k].len\n"), "{rendered}");
+    assert!(
+        rendered.starts_with("page-width.wf:5:3: error[REL-6]: UndischargedRelation\n"),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("\n  atom: 9_u64 <= p^.pages[k].len\n"),
+        "{rendered}"
+    );
 }
 
 #[test]
@@ -731,7 +740,9 @@ fn normalized_postcondition_relations_keep_legal_literal_suffixes() {
         } else {
             (", limit: u64", "limit")
         };
-        let source = format!("struct Word {{\n  value: {ty};\n}}\n\nfn below(w: Word{parameter}) -> result: {ty} pure contract {{\n  ensures result < {bound};\n}} {{\n  return w.value;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n");
+        let source = format!(
+            "struct Word {{\n  value: {ty};\n}}\n\nfn below(w: Word{parameter}) -> result: {ty} pure contract {{\n  ensures result < {bound};\n}} {{\n  return w.value;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        );
         let failure = stop("typed-relation.wf", source.as_bytes());
         let rendered = failure.to_string();
         assert_eq!(failure.rule_id(), Some("REL-6"), "{rendered}");
@@ -775,7 +786,10 @@ fn main() -> status: std::process::ExitStatus pure {
         rendered.contains("\n  atom: chosen^ < limit\n"),
         "{rendered}"
     );
-    assert!(rendered.contains("\n  disposition: Unproved\n"), "{rendered}");
+    assert!(
+        rendered.contains("\n  disposition: Unproved\n"),
+        "{rendered}"
+    );
 }
 
 #[test]
@@ -818,7 +832,10 @@ fn main() -> status: std::process::ExitStatus pure {
         rendered.contains("\n  atom: word^.value < limit\n"),
         "{rendered}"
     );
-    assert!(rendered.contains("\n  disposition: Unproved\n"), "{rendered}");
+    assert!(
+        rendered.contains("\n  disposition: Unproved\n"),
+        "{rendered}"
+    );
     assert!(!rendered.contains("slot^[?]"), "{rendered}");
 }
 
@@ -839,7 +856,10 @@ fn entry_measures_keep_reference_boundaries_before_box_content() {
             rendered.contains(&format!("\n  atom: 1_u64 <= {measure}\n")),
             "{rendered}"
         );
-        assert!(rendered.contains("\n  disposition: Unproved\n"), "{rendered}");
+        assert!(
+            rendered.contains("\n  disposition: Unproved\n"),
+            "{rendered}"
+        );
     }
 }
 
@@ -850,7 +870,10 @@ fn segment_rejections_render_in_source_order_in_text_and_json() {
     let diagnostics = failure.diagnostics().collect::<Vec<_>>();
     assert_eq!(diagnostics.len(), 2);
     assert_eq!(diagnostics[0].location().expect("first location").line(), 1);
-    assert_eq!(diagnostics[1].location().expect("second location").line(), 6);
+    assert_eq!(
+        diagnostics[1].location().expect("second location").line(),
+        6
+    );
     assert_eq!(
         failure
             .render(DiagnosticFormat::Text)
@@ -888,7 +911,11 @@ fn a_later_lexical_rejection_does_not_hide_an_earlier_grammar_rejection() {
         ]
     );
     assert_eq!(
-        failure.diagnostics().nth(1).expect("second defect").rule_id(),
+        failure
+            .diagnostics()
+            .nth(1)
+            .expect("second defect")
+            .rule_id(),
         Some("FORM-4")
     );
 }
@@ -938,7 +965,11 @@ fn segments_preserve_source_ordinals_and_gate_canonical_form() {
     let coordinates = failure
         .diagnostics()
         .map(|diagnostic| {
-            diagnostic.source_coordinate().expect("coordinate").source().ordinal()
+            diagnostic
+                .source_coordinate()
+                .expect("coordinate")
+                .source()
+                .ordinal()
         })
         .collect::<Vec<_>>();
     assert_eq!(coordinates, vec![0, 1]);
@@ -954,7 +985,11 @@ fn graph_segments_allow_trivia_prefix_and_multiple_rows_but_not_empty_graphs() {
     let bundle = crate::SourceBundle::with_limits(&[source], limits.source).expect("bundle");
     super::super::segments::check(&bundle, limits, true).expect("graph segments derive");
     super::super::derive_syntax(&bundle, limits, true, false).expect("whole graph derives");
-    for bytes in [b"".as_slice(), b"\n", b"package dependency = \"../dependency\";\n"] {
+    for bytes in [
+        b"".as_slice(),
+        b"\n",
+        b"package dependency = \"../dependency\";\n",
+    ] {
         let bundle = crate::SourceBundle::with_limits(
             &[SourceInput::new("modules.wfg", bytes)],
             limits.source,
@@ -977,7 +1012,8 @@ fn all_segment_rejections_survive_recorded_outcome_round_trip() {
         diagnostics,
         complete,
         ..
-    } = &outcome else {
+    } = &outcome
+    else {
         panic!("source rejection");
     };
     assert_eq!(failure.matches(": error[").count(), 2);
@@ -1190,7 +1226,10 @@ fn a_described_value_leaves_its_stretch_unmarked() {
 fn a_described_value_in_a_field_is_sound_words() {
     use crate::diagnostic_repairs::described;
 
-    let goal = format!("2_u64 < rows[{}].len", described("the value of k before it was rewritten"));
+    let goal = format!(
+        "2_u64 < rows[{}].len",
+        described("the value of k before it was rewritten")
+    );
     let defects = with_field("instantiated_goal", Value::Source(goal)).text_defects();
     assert!(defects.is_empty(), "{defects:?}");
 }
@@ -1230,8 +1269,7 @@ fn a_source_relation_field_is_read_as_source_around_its_descriptions() {
         assert!(defects.is_empty(), "{text}: {defects:?}");
     }
     // The same phrase in a field not marked as a source relation is prose.
-    let defects =
-        with_field("reason", Value::Text("rows element at k".to_owned())).text_defects();
+    let defects = with_field("reason", Value::Text("rows element at k".to_owned())).text_defects();
     assert!(defects.is_empty(), "{defects:?}");
 }
 
@@ -1241,7 +1279,7 @@ fn a_source_relation_field_is_read_as_source_around_its_descriptions() {
 /// read back to its two paths.
 #[test]
 fn a_call_separation_residual_is_read_by_its_two_paths() {
-    use crate::diagnostic_repairs::{described, separation_paths, SeparationForm};
+    use crate::diagnostic_repairs::{SeparationForm, described, separation_paths};
 
     let hidden = described("a computed value with no source spelling");
     for form in SeparationForm::ALL {
@@ -1272,7 +1310,9 @@ fn a_call_separation_residual_is_read_by_its_two_paths() {
     assert!(defects[0].contains("none of the forms"), "{defects:?}");
     let defects = with_field(
         "residual",
-        Value::Separation("rows^[?] and rows^[j] require their captured indices to be distinct".to_owned()),
+        Value::Separation(
+            "rows^[?] and rows^[j] require their captured indices to be distinct".to_owned(),
+        ),
     )
     .text_defects();
     assert_eq!(defects.len(), 1, "{defects:?}");
@@ -1289,7 +1329,10 @@ fn a_description_that_names_a_described_place_has_one_pair_of_marks() {
         "the value of rows[{}] before it was rewritten",
         described("parameter #0")
     ));
-    assert_eq!(nested, "\u{2039}the value of rows[parameter #0] before it was rewritten\u{203a}");
+    assert_eq!(
+        nested,
+        "\u{2039}the value of rows[parameter #0] before it was rewritten\u{203a}"
+    );
     let defects = with_field(
         "instantiated_goal",
         Value::Source(format!("0_u64 < rows^[{nested}].len")),
@@ -1329,7 +1372,10 @@ fn a_described_stretch_is_read_around_its_description() {
     assert!(defects.is_empty(), "{defects:?}");
     let defects = with_field(
         "mechanical_fix",
-        Value::Text(format!("write `rows^[{}.len` here", value.trim_end_matches('\u{203a}'))),
+        Value::Text(format!(
+            "write `rows^[{}.len` here",
+            value.trim_end_matches('\u{203a}')
+        )),
     )
     .text_defects();
     assert_eq!(defects.len(), 1, "{defects:?}");
@@ -1348,7 +1394,11 @@ fn a_bounds_residual_is_held_as_a_source_relation() {
         .find(|(label, _)| *label == "obligation")
         .map(|(_, value)| value);
     assert!(matches!(held, Some(Value::Source(_))), "{held:?}");
-    assert!(failure.text_defects().is_empty(), "{:?}", failure.text_defects());
+    assert!(
+        failure.text_defects().is_empty(),
+        "{:?}",
+        failure.text_defects()
+    );
 }
 
 /// A description is read as a name; two names with nothing between them are
@@ -1367,12 +1417,13 @@ fn descriptions_and_names_side_by_side_are_not_one_name() {
         let defects = with_field("residual", Value::Source(text.clone())).text_defects();
         assert_eq!(defects.len(), 1, "{text}: {defects:?}");
     }
-    let text = SeparationForm::DISTINCT_INDICES.render(&format!("rows^[{first}{second}]"), "values^[c]");
+    let text =
+        SeparationForm::DISTINCT_INDICES.render(&format!("rows^[{first}{second}]"), "values^[c]");
     let defects = with_field("residual", Value::Separation(text.clone())).text_defects();
     assert_eq!(defects.len(), 1, "{text}: {defects:?}");
     // Separated by punctuation they are two places and not a defect.
-    let text = SeparationForm::DISTINCT_INDICES
-        .render(&format!("rows^[{first}][{second}]"), "values^[c]");
+    let text =
+        SeparationForm::DISTINCT_INDICES.render(&format!("rows^[{first}][{second}]"), "values^[c]");
     let defects = with_field("residual", Value::Separation(text.clone())).text_defects();
     assert!(defects.is_empty(), "{text}: {defects:?}");
 }
@@ -1392,7 +1443,10 @@ fn a_source_relation_nested_in_a_payload_is_read() {
     assert_eq!(defects.len(), 1, "{defects:?}");
     let defects = with_field(
         "detail",
-        Value::Fields(vec![("inner", Value::Source("rows element at k".to_owned()))]),
+        Value::Fields(vec![(
+            "inner",
+            Value::Source("rows element at k".to_owned()),
+        )]),
     )
     .text_defects();
     assert_eq!(defects.len(), 1, "{defects:?}");
@@ -1412,11 +1466,14 @@ fn a_description_hides_neither_a_question_mark_nor_a_stretch_boundary() {
     use crate::diagnostic_repairs::described;
 
     let asking = described("what is the value of k?");
-    let defects = with_field("mechanical_fix", Value::Text(format!("write {asking} here")))
-        .text_defects();
+    let defects = with_field(
+        "mechanical_fix",
+        Value::Text(format!("write {asking} here")),
+    )
+    .text_defects();
     assert_eq!(defects.len(), 1, "{defects:?}");
-    let defects = with_field("residual", Value::Source(format!("rows^[{asking}].len")))
-        .text_defects();
+    let defects =
+        with_field("residual", Value::Source(format!("rows^[{asking}].len"))).text_defects();
     assert_eq!(defects.len(), 1, "{defects:?}");
     let ticked = described("the value of `k` before it was rewritten");
     let defects = with_field(
@@ -1520,14 +1577,26 @@ fn the_kind_a_record_prints_is_listed_and_the_list_is_well_formed() {
     assert_eq!(kinds, sorted);
     for kind in &kinds {
         assert!(
-            kind.chars().next().is_some_and(|first| first.is_ascii_uppercase())
-                && kind.chars().all(|character| character.is_ascii_alphanumeric()),
+            kind.chars()
+                .next()
+                .is_some_and(|first| first.is_ascii_uppercase())
+                && kind
+                    .chars()
+                    .all(|character| character.is_ascii_alphanumeric()),
             "{kind}"
         );
     }
     for not_a_kind in [
-        "Function", "Binding", "Module", "Label", "Base", "Backedge", "Generics", "Refuted",
-        "Unproved", "SemanticUnsupported",
+        "Function",
+        "Binding",
+        "Module",
+        "Label",
+        "Base",
+        "Backedge",
+        "Generics",
+        "Refuted",
+        "Unproved",
+        "SemanticUnsupported",
     ] {
         assert!(!kinds.contains(&not_a_kind), "{not_a_kind}");
     }
@@ -1545,7 +1614,10 @@ fn the_kind_a_record_prints_is_listed_and_the_list_is_well_formed() {
         };
         if let Some(kind) = failure.kind_name() {
             let rendered = failure.to_string();
-            assert!(rendered.contains(&format!("]: {kind}")), "{name}: {rendered}");
+            assert!(
+                rendered.contains(&format!("]: {kind}")),
+                "{name}: {rendered}"
+            );
             assert!(kinds.contains(&kind), "{name}: {kind} is not listed");
             printed += 1;
         }

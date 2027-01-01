@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.CallProof.MemberHolderAccess
+public import Whitefoot.CallProof.MemberLayer
 
 /-! # Reading a frozen object through an earlier handle [EXEC-2] -/
 
@@ -157,15 +158,15 @@ theorem MemberInputs.callStep (I : MemberInputs c env r J view ms p)
     (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
     (copies : CopyStep prog c env r view ms p)
     (other : LayerStep false prog c env r view ms p)
-    (inputs : CallLocal prog c env r view ms p) :
+    (inputs : CallLocal prog c env r view ms p) (returns : CallReturnsInside prog c env r ms p) :
     CallStep prog c env r view ms p := by
   have reads : HolderReads prog c env r view ms p := by
     intro u m w d b lt made named mutable _ history
-    exact ⟨I.mutable_step R cut end_ tails lt made named history mutable inputs,
+    exact ⟨I.mutable_step R cut end_ tails lt made named history mutable inputs returns,
       copies u m w d b lt made named history, other u m w d b lt made named history⟩
   intro t n s x a lt made named history
   cases mode : a.place.root.immutableB with
-  | false => exact I.mutable_step R cut end_ tails lt made named history mode inputs
+  | false => exact I.mutable_step R cut end_ tails lt made named history mode inputs returns
   | true =>
     intro j st g members cells next y k L jt free ys _ _ _ _
     suffices ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a from
@@ -187,9 +188,9 @@ theorem MemberInputs.result (I : MemberInputs c env r J view ms p)
     (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
     (copies : CopyStep prog c env r view ms p)
     (other : LayerStep false prog c env r view ms p)
-    (inputs : CallLocal prog c env r view ms p) :
+    (inputs : CallLocal prog c env r view ms p) (returns : CallReturnsInside prog c env r ms p) :
     MemberResult prog c env r view ms p :=
-  I.induct R cut copies (I.callStep R cut end_ tails copies other inputs) other
+  I.induct R cut copies (I.callStep R cut end_ tails copies other inputs returns) other
 
 /-- Obligations on a path to the chosen endpoint. The non-call
 branch can use the same induction hypotheses as the call branch. -/
@@ -205,6 +206,7 @@ structure MemberLocals (prog : Prog T K) (c : Started SiteCode) (env : Env)
   reserved : ReservedCells c env ms p
   joint : ∀ j st g xs cs next y k, MemberLaunch c env ms p j st g xs cs next y k →
     ¬ Race (ms j).trace → Physical.PlainJoint (launchDenotes view (ms j) g) k.index
+  returns : CallReturnsInside prog c env r ms p
 
 /-- Pick the execution for the endpoint reading before applying the
 joint induction, so the place and its position words share a launch. -/
@@ -229,7 +231,7 @@ theorem RedirectInputs.covered_of_local (D : RedirectInputs c env J view)
   have I : MemberInputs c env r J view ms p :=
     ⟨values, facts.1, L.states, facts.2.1, D, grounds, spared, L.joint⟩
   have joint := I.result L.row cut end_ facts.2.2
-    (I.copy_step L.row end_ L.reserved L.callCopies L.otherCopies) L.other L.calls
+    (I.copy_step L.row end_ L.reserved L.callCopies L.otherCopies) L.other L.calls L.returns
   exact ⟨I.counted, fun t lt n s x a made named =>
     (joint.accesses t lt n s x a made named).2⟩
 

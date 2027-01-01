@@ -1,0 +1,435 @@
+alias Extended = pkg::extended::Extended;
+alias extended_infinity = pkg::extended::extended_infinity;
+alias extended_nan = pkg::extended::extended_nan;
+alias extended_round = pkg::extended::extended_round;
+alias extended_zero = pkg::extended::extended_zero;
+
+const word_inf: Array<u8, 3> = "inf";
+
+const word_infinity: Array<u8, 8> = "infinity";
+
+const word_nan: Array<u8, 3> = "nan";
+
+struct Hexadecimal {
+  doc "A hexadecimal significand: its first 32 digits from the first nonzero one, left-aligned in high and low, so the number is high plus low / 2^64, over 2^64, times 16 to a signed point of magnitude digits; whether a later digit is nonzero; how many digits the text has, any zeros included; and the index of the first byte after it.";
+  high: u64;
+  low: u64;
+  beyond: Bool;
+  digits: u64;
+  negative: Bool;
+  magnitude: u64;
+  next: u64;
+  invariant leading_digit(number): bor(number.high == 0_u64, 1152921504606846976_u64 <= number.high);
+}
+
+fn word_matches(input: &[u8], start: u64, end: u64, word: &[u8]) -> result: Bool reads(input), reads(word) contract {
+  requires start <= end;
+  requires end <= input^.len;
+} {
+  doc "Whether the window is the lowercase word with its letters in either case.";
+  let length = end - start;
+  if length != word^.len {
+    return False();
+  }
+  for (index in 0_u64..length) {
+    let at = start + index;
+    let byte = input^[at];
+    let lowered = ior(byte, 32_u8);
+    if lowered != word^[index] {
+      return False();
+    }
+  }
+  return True();
+}
+
+fn hexadecimal_digit(byte: u8) -> result: Option<u64> pure contract {
+  ensures when Some(value: digit): digit <= 15_u64;
+} {
+  doc "The value of a hexadecimal digit in either case, or None for another byte.";
+  if 48_u8 <= byte {
+    if byte <= 57_u8 {
+      let digit = byte - 48_u8;
+      let wide = cvt::<u8, u64>(digit);
+      return Some<u64>(value: wide);
+    }
+  }
+  let lowered = ior(byte, 32_u8);
+  if 97_u8 <= lowered {
+    if lowered <= 102_u8 {
+      let digit = lowered - 87_u8;
+      let wide = cvt::<u8, u64>(digit);
+      return Some<u64>(value: wide);
+    }
+  }
+  return None<u64>();
+}
+
+fn scan_hexadecimal(input: &[u8], start: u64, end: u64) -> result: Hexadecimal reads(input) contract {
+  requires start <= end;
+  requires end <= input^.len;
+  ensures start <= result.next;
+  ensures result.next <= end;
+} {
+  doc "Reads hexadecimal digits with at most one point from start. The point's magnitude is the number of integer digits from the first nonzero one, or, negative, of the zeros between the point and that digit.";
+  let index = start;
+  let high = 0_u64;
+  let low = 0_u64;
+  let beyond = False();
+  let stored = 0_u64;
+  let digits = 0_u64;
+  let before = 0_u64;
+  let leading = 0_u64;
+  let seen_point = False();
+  loop @text (
+    invariant ahead: start <= index,
+    invariant inside: index <= end,
+    invariant stored_ceiling: stored <= 32_u64,
+    invariant digits_seen: digits <= index,
+    invariant before_seen: before <= index,
+    invariant leading_seen: leading <= index,
+    invariant nothing: bor(1_u64 <= stored, high == 0_u64),
+    invariant top_digit: bor(stored == 0_u64, 1152921504606846976_u64 <= high)
+  ) {
+    if index < end {
+    } else {
+      break @text;
+    }
+    let byte = input^[index];
+    let following = index + 1_u64;
+    if byte == 46_u8 {
+      if seen_point {
+        break @text;
+      }
+      set seen_point = True();
+      set index = following;
+      continue @text;
+    }
+    match hexadecimal_digit(byte: byte) {
+      None() => {
+        break @text;
+      }
+      Some(value: digit) => {
+        set digits = digits + 1_u64;
+        set index = following;
+        if stored == 0_u64 {
+          if digit == 0_u64 {
+            if seen_point {
+              set leading = leading + 1_u64;
+            }
+            continue @text;
+          }
+          if seen_point {
+          } else {
+            set before = before + 1_u64;
+          }
+          set high = ishl(digit, 60_u32);
+          set stored = 1_u64;
+          continue @text;
+        }
+        if seen_point {
+        } else {
+          set before = before + 1_u64;
+        }
+        if stored < 16_u64 {
+          let depth = 15_u64 - stored;
+          let places = 4_u64 * depth;
+          let shift = cvt::<u64, u32>(places);
+          let placed = ishl(digit, shift);
+          set high = ior(high, placed);
+          set stored = stored + 1_u64;
+          continue @text;
+        }
+        if stored < 32_u64 {
+          let depth = 31_u64 - stored;
+          let places = 4_u64 * depth;
+          let shift = cvt::<u64, u32>(places);
+          let placed = ishl(digit, shift);
+          set low = ior(low, placed);
+          set stored = stored + 1_u64;
+          continue @text;
+        }
+        if digit != 0_u64 {
+          set beyond = True();
+        }
+        continue @text;
+      }
+    }
+  }
+  if 0_u64 < before {
+    let positive = False();
+    return Hexadecimal(high: high, low: low, beyond: beyond, digits: digits, negative: positive, magnitude: before, next: index);
+  }
+  let negative = True();
+  return Hexadecimal(high: high, low: low, beyond: beyond, digits: digits, negative: negative, magnitude: leading, next: index);
+}
+
+fn extended_classified(negative: Bool, binary: Binary) -> value: Result<Extended, ReadError<Extended>> pure {
+  doc "Rounds a nonzero magnitude and reports it, or the infinity or zero it rounded to as the range error that carries it. The number is binary.high times 2^(binary.exponent - 64), whose exponent field with no limit on it is binary.exponent + 16382.";
+  let field = binary.exponent + 16382_i64;
+  let rounded = extended_round(negative: negative, exponent: field, high: binary.high, low: binary.low, sticky: binary.beyond);
+  if rounded.exponent == 32767_u64 {
+    let error = ReadError<Extended>::ReadOverflow(value: rounded);
+    return Err<Extended, ReadError<Extended>>(error: error);
+  }
+  if rounded.significand == 0_u64 {
+    let error = ReadError<Extended>::ReadUnderflow(value: rounded);
+    return Err<Extended, ReadError<Extended>>(error: error);
+  }
+  return Ok<Extended, ReadError<Extended>>(value: rounded);
+}
+
+fn extended_read_hexadecimal(input: &[u8], start: u64, end: u64, negative: Bool) -> value: Result<Extended, ReadError<Extended>> reads(input) contract {
+  requires start <= end;
+  requires end <= input^.len;
+} {
+  doc "Reads what follows 0x: a hexadecimal significand and an optional binary exponent. Each digit counts four places of the binary point.";
+  let number = scan_hexadecimal(input: input, start: start, end: end);
+  let exponent = scan_exponent(input: input, start: number.next, end: end, lower: 112_u8, upper: 80_u8);
+  let has_digits = number.digits != 0_u64;
+  let whole = exponent.next == end;
+  let formed = band(has_digits, exponent.valid);
+  let accepted = band(formed, whole);
+  if accepted {
+  } else {
+    let error = ReadError<Extended>::ReadSyntax();
+    return Err<Extended, ReadError<Extended>>(error: error);
+  }
+  if number.high == 0_u64 {
+    let zero = extended_zero(negative: negative);
+    return Ok<Extended, ReadError<Extended>>(value: zero);
+  }
+  let place = read_combined_point(exponent: exponent, negative: number.negative, magnitude: number.magnitude, weight: 4_u64);
+  let binary = binary_normalized(exponent: place, high: number.high, low: number.low, beyond: number.beyond);
+  return extended_classified(negative: negative, binary: binary);
+}
+
+fn extended_read_decimal(input: &[u8], start: u64, end: u64, negative: Bool) -> value: Result<Extended, ReadError<Extended>> reads(input) contract {
+  requires start <= end;
+  requires end <= input^.len;
+} {
+  doc "Reads the decimal grammar after the sign and rounds an 11,520-digit decimal with a sticky tail; a midpoint of two extended numbers has at most 11,515 significant digits. A point below -4950 is under half the least subnormal, and one of 4934 or more is past the greatest finite number.";
+  match scan_number(input: input, start: start, end: end) {
+    None() => {
+      let error = ReadError<Extended>::ReadSyntax();
+      return Err<Extended, ReadError<Extended>>(error: error);
+    }
+    Some(value: number) => {
+      let decimal = decimal_new::<11520>();
+      let (point_negative, point_magnitude) = decimal_assign::<11520>(decimal: &decimal, input: input, first: start, last: number.significand.next);
+      if decimal.count == 0_u64 {
+        let zero = extended_zero(negative: negative);
+        return Ok<Extended, ReadError<Extended>>(value: zero);
+      }
+      let point = read_combined_point(exponent: number.exponent, negative: point_negative, magnitude: point_magnitude, weight: 1_u64);
+      if point < -4950_i64 {
+        let zero = extended_zero(negative: negative);
+        let error = ReadError<Extended>::ReadUnderflow(value: zero);
+        return Err<Extended, ReadError<Extended>>(error: error);
+      }
+      if 4934_i64 <= point {
+        let infinite = extended_infinity(negative: negative);
+        let error = ReadError<Extended>::ReadOverflow(value: infinite);
+        return Err<Extended, ReadError<Extended>>(error: error);
+      }
+      set decimal.point = point;
+      let binary = decimal_binary::<11520>(decimal: &decimal);
+      return extended_classified(negative: negative, binary: binary);
+    }
+  }
+}
+
+fn extended_read(input: &[u8], start: u64, end: u64) -> value: Result<Extended, ReadError<Extended>> reads(input) contract {
+  requires start <= end;
+  requires end <= input^.len;
+} {
+  doc "Reads the sign and chooses the form by what follows it: a word for a nonfinite value, 0x for hexadecimal, and decimal for the rest.";
+  let (negative, first) = scan_sign(input: input, start: start, end: end);
+  let short_infinity = word_matches(input: input, start: first, end: end, word: &word_inf[0_u64..3_u64]);
+  let long_infinity = word_matches(input: input, start: first, end: end, word: &word_infinity[0_u64..8_u64]);
+  let infinite = bor(short_infinity, long_infinity);
+  if infinite {
+    let infinity = extended_infinity(negative: negative);
+    return Ok<Extended, ReadError<Extended>>(value: infinity);
+  }
+  if word_matches(input: input, start: first, end: end, word: &word_nan[0_u64..3_u64]) {
+    let undefined = extended_nan();
+    return Ok<Extended, ReadError<Extended>>(value: undefined);
+  }
+  let length = end - first;
+  if 2_u64 <= length {
+    let second = first + 1_u64;
+    let lead_byte = input^[first];
+    let mark_byte = input^[second];
+    let lowered = ior(mark_byte, 32_u8);
+    let is_zero = lead_byte == 48_u8;
+    let is_mark = lowered == 120_u8;
+    let prefixed = band(is_zero, is_mark);
+    if prefixed {
+      let digits_start = first + 2_u64;
+      return extended_read_hexadecimal(input: input, start: digits_start, end: end, negative: negative);
+    }
+  }
+  return extended_read_decimal(input: input, start: first, end: end, negative: negative);
+}
+
+fn decimal_increment(decimal: &Decimal<11520>, kept: u64) -> result: unit writes(decimal) contract {
+  requires kept <= decimal^.count;
+  requires -7000_i64 <= decimal^.point;
+  requires decimal^.point <= 7000_i64;
+  ensures entry(decimal)^.point <= decimal^.point;
+  ensures decimal^.point <= entry(decimal)^.point + 1_i64;
+} {
+  doc "Drops the digits from kept on and adds one unit of the last kept place. A carry out of the first digit leaves a one before zeros, so the decimal becomes that power of ten, one place higher.";
+  let remaining = kept;
+  loop @carry (
+    invariant within: remaining <= kept,
+    invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8
+  ) {
+    if 0_u64 < remaining {
+    } else {
+      break @carry;
+    }
+    let index = remaining - 1_u64;
+    let digit = decimal^.digits[index];
+    if digit < 9_u8 {
+      set decimal^.digits[index] = digit + 1_u8;
+      set decimal^.count = kept;
+      return unit;
+    }
+    set decimal^.digits[index] = 0_u8;
+    set remaining = index;
+  }
+  set decimal^.digits[0_u64] = 1_u8;
+  set decimal^.count = 1_u64;
+  set decimal^.point = decimal^.point + 1_i64;
+  return unit;
+}
+
+fn decimal_round_places(decimal: &Decimal<11520>, places: u64) -> result: unit writes(decimal) contract {
+  requires places <= 16445_u64;
+  requires -6500_i64 <= decimal^.point;
+  requires decimal^.point <= 6500_i64;
+  ensures decimal^.point <= 6501_i64;
+} {
+  doc "Rounds the decimal at places digits after its point, to nearest with ties to even. A first digit further than one place beyond the last kept one leaves less than a half, so the decimal becomes zero.";
+  let signed = cvt::<u64, i64>(places);
+  let reach = decimal^.point + signed;
+  if reach < 0_i64 {
+    set decimal^.count = 0_u64;
+    set decimal^.point = 0_i64;
+    return unit;
+  }
+  let kept = cvt::<i64, u64>(reach);
+  if kept < decimal^.count {
+    let odd = if 0_u64 < kept {
+      let last = kept - 1_u64;
+      let digit = decimal^.digits[last];
+      let odd_bit = iand(digit, 1_u8);
+      give odd_bit == 1_u8;
+    } else {
+      give False();
+    }
+    if decimal_round_up::<11520>(decimal: decimal, position: kept, odd: odd) {
+      decimal_increment(decimal: decimal, kept: kept);
+      return unit;
+    }
+    set decimal^.count = kept;
+  }
+  return unit;
+}
+
+fn fixed_publish(decimal: &Decimal<11520>, negative: Bool, places: u64, destination: &[u8], start: u64, end: u64) -> next: Result<u64, FixedError> reads(decimal), writes(destination) contract {
+  requires places <= 16445_u64;
+  requires decimal^.point <= 6501_i64;
+  requires start <= end;
+  requires end <= destination^.len;
+  ensures when Ok(value: after): start <= after;
+  ensures when Ok(value: after): after <= end;
+} {
+  doc "Writes the sign, the integer digits or one zero, and a point with places digits when there are any. A digit the decimal does not hold, before its first or after its last, is a zero.";
+  let sign = if negative {
+    give 1_u64;
+  } else {
+    give 0_u64;
+  }
+  let whole = if 0_i64 < decimal^.point {
+    give cvt::<i64, u64>(decimal^.point);
+  } else {
+    give 1_u64;
+  }
+  let tail = if 0_u64 < places {
+    give places + 1_u64;
+  } else {
+    give 0_u64;
+  }
+  let integer_end = sign + whole;
+  let total = integer_end + tail;
+  let window = &destination^[start..end];
+  let available = window^.len;
+  if available < total {
+    let failure = FixedError::FixedTooSmall(required: total);
+    return Err<u64, FixedError>(error: failure);
+  }
+  if negative {
+    set window^[0_u64] = 45_u8;
+  }
+  for (index in 0_u64..whole) {
+    let digit = if 0_i64 < decimal^.point {
+      give decimal_digit::<11520>(decimal: decimal, index: index);
+    } else {
+      give 0_u8;
+    }
+    let slot = sign + index;
+    set window^[slot] = digit + 48_u8;
+  }
+  if 0_u64 < places {
+    set window^[integer_end] = 46_u8;
+    let first_place = integer_end + 1_u64;
+    for (index in 0_u64..places) {
+      let offset = cvt::<u64, i64>(index);
+      let position = decimal^.point + offset;
+      let digit = if position < 0_i64 {
+        give 0_u8;
+      } else {
+        let held = cvt::<i64, u64>(position);
+        give decimal_digit::<11520>(decimal: decimal, index: held);
+      }
+      let slot = first_place + index;
+      set window^[slot] = digit + 48_u8;
+    }
+  }
+  let after = start + total;
+  return Ok<u64, FixedError>(value: after);
+}
+
+fn extended_write_fixed(value: Extended, places: u64, destination: &[u8], start: u64, end: u64) -> next: Result<u64, FixedError> writes(destination) contract {
+  requires places <= 16445_u64;
+  requires start <= end;
+  requires end <= destination^.len;
+  ensures when Ok(value: after): start <= after;
+  ensures when Ok(value: after): after <= end;
+} {
+  doc "Expands the magnitude exactly, which takes at most 11,514 digits, and rounds it once at the last place written.";
+  if value.exponent == 32767_u64 {
+    let nonfinite = if value.significand == 9223372036854775808_u64 {
+      give NonFinite::Infinite(negative: value.negative);
+    } else {
+      give NonFinite::NotANumber();
+    }
+    let failure = FixedError::FixedNotFinite(value: nonfinite);
+    return Err<u64, FixedError>(error: failure);
+  }
+  if value.significand == 0_u64 {
+    let nothing = decimal_new::<11520>();
+    return fixed_publish(decimal: &nothing, negative: value.negative, places: places, destination: destination, start: start, end: end);
+  }
+  let field = if value.exponent == 0_u64 {
+    give 1_i64;
+  } else {
+    give cvt::<u64, i64>(value.exponent);
+  }
+  let exponent = field - 16446_i64;
+  let decimal = digits_binary_decimal::<11520>(mantissa: value.significand, exponent: exponent);
+  decimal_round_places(decimal: &decimal, places: places);
+  return fixed_publish(decimal: &decimal, negative: value.negative, places: places, destination: destination, start: start, end: end);
+}

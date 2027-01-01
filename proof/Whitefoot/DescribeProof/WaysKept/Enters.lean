@@ -352,7 +352,7 @@ theorem entry_function (reads : R.Reads src) {p : SPt} {sig : EntrySig (R.settin
   obtain ⟨own, entry, _⟩ := reads.entry g hg
   rw [table] at mem
   refine ⟨g, hg, named, ?_⟩
-  rcases table_cases entry mem with ⟨_, eq⟩ | mem | ⟨_, _, _, eq⟩ | ⟨e, he, mem⟩ | ⟨q, part, hq, found, mem⟩ |
+  rcases table_cases entry mem with ⟨_, eq⟩ | mem | ⟨_, _, _, eq⟩ | edgeMem | ⟨q, part, hq, found, mem⟩ |
     ⟨t, r, found, eq⟩ | ⟨e, _, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩⟩
   · cases eq
     exact entry
@@ -362,7 +362,7 @@ theorem entry_function (reads : R.Reads src) {p : SPt} {sig : EntrySig (R.settin
     cases eq
   · cases eq
   · exfalso
-    rcases chainOf_kinds g ((R.stateParams src).localInvariant g) e _ mem with ⟨_, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩ <;>
+    rcases edge_row entry edgeMem with ⟨_, _, _, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩ <;>
       cases eq
   · exfalso
     obtain ⟨_, _, _, _, _, shape, _⟩ := headerPart_whole found
@@ -400,8 +400,8 @@ theorem step_function (reads : R.Reads src) {p q : SPt} {a b : ArrivalAt (R.sett
     obtain ⟨part, hp, eq⟩ := List.mem_map.1 mem
     obtain ⟨header, _, found⟩ := List.mem_filterMap.1 hp
     obtain ⟨_, _, _, _, _, _, at', _⟩ := headerPart_whole found
-    rw [eq] at at'
-    rw [show q = headerPt g header from at', from_]
+    have key : part.2.1.1 = q := congrArg Prod.fst eq
+    rw [key.symm.trans at', from_]
 
 theorem way_function (reads : R.Reads src) {passes : SPt → ArrivalAt (R.setting src) → Prop} {p r : SPt}
     {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}
@@ -432,7 +432,7 @@ theorem body_signature (h : DescribePremises w permits src env start received) {
   have rows := ViewsProof.functionsAll_at clauses.rows body found
   try dsimp only at signature rows
   have row : (R.nodeStates src (w.views.name k) (w.views.node k n)).sameRow F.boundary.row b.row = true :=
-    List.all_eq_true.1 rows n (List.mem_range.2 (List.getElem?_eq_some_iff.1 atNode).1)
+    List.all_eq_true.1 (Bool.and_eq_true_iff.mp rows).1 n (List.mem_range.2 (List.getElem?_eq_some_iff.1 atNode).1)
   have params : b.params = F.boundary.bodyParams :=
     of_decide_eq_true (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 signature).1).2
   obtain ⟨tyOf, reading⟩ := h.callsRead
@@ -516,7 +516,7 @@ theorem caller_none (h : DescribePremises w permits src env start received)
     cases typed : w.nodeOf.caller x with
     | none => rfl
     | some t =>
-      obtain ⟨v, mem⟩ := (h.ownership.realizes free).2.2.2.1.typed x t typed
+      obtain ⟨v, mem⟩ := (h.ownership.realizes free h.unlaunched).2.2.2.1.typed x t typed
       exact absurd ⟨root, List.ne_nil_of_mem mem⟩ other
   · rfl
 
@@ -548,7 +548,7 @@ theorem row_gave (h : DescribePremises w permits src env start received)
   | nil =>
     obtain ⟨machine, -, frame⟩ := first_start ex ready
     subst machine frame
-    have rest := h.ownership.realizes free
+    have rest := h.ownership.realizes free h.unlaunched
     have entry : w.nodeOf.node (Code.entry (R.code src)) = some (0, 0) := rest.2.2.1.1
     have zero : k = 0 := by
       have same := point.symm.trans entry
@@ -650,7 +650,7 @@ theorem row_gave (h : DescribePremises w permits src env start received)
         exact ⟨reach0, live, row.found, owes, mode, callers, row.frames⟩
       have res : (w.realized src env start received).result made st g =
           .ok store events (.call entry args dests resume) := row.ran
-      obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of owned.1 (Realized.run_running.mpr run) res
+      obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of_outside owned.1 (Realized.run_running.mpr run) res
       obtain ⟨_, fa, cb, _, _, enter, callee, _, distinct, _, refs⟩ :=
         rowCallArguments (SharesKept.contextOf owned.1 owned.2 (Realized.run_running.mpr run) row.frames res at') rfl
       have enter : w.nodeOf.node entry = some (fa, 0) := enter
@@ -679,7 +679,7 @@ theorem row_gave (h : DescribePremises w permits src env start received)
         exact ⟨reach0, live, row.found, owes, mode, callers, row.frames⟩
       have res : (w.realized src env start received).result made st g =
           .ok store events (.start entry args dest next walk) := row.ran
-      obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of owned.1 (Realized.run_running.mpr run) res
+      obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of_outside owned.1 (Realized.run_running.mpr run) res
       obtain ⟨fa, cb, given⟩ := RowControl.start_args
         (SharesKept.contextOf owned.1 owned.2 (Realized.run_running.mpr run) row.frames res at') rfl
       have enter : w.nodeOf.node entry = some (fa, 0) := given.point
@@ -726,7 +726,7 @@ theorem enters_located (h : DescribePremises w permits src env start received)
     unfold EntrySig.formed at formed
     simp only [Bool.and_eq_true] at formed
     exact (List.nodup_append.1 (of_decide_eq_true formed.1.1.1.1.2)).1
-  have distinct := boundNames_nodup (h.ownership.realizes free).2.1 (List.mem_of_getElem? body)
+  have distinct := boundNames_nodup (h.ownership.realizes free h.unlaunched).2.1 (List.mem_of_getElem? body)
   have store : a.store = m'.store := by
     rw [eq]
     rfl

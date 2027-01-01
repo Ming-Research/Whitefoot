@@ -39,7 +39,7 @@ theorem exit_table (reads : R.Reads src) (hf : f ∈ (R.source src).fns)
   obtain ⟨edge, member, made⟩ := List.mem_filterMap.1 mem
   exact ⟨edge, member, table, made⟩
 
-theorem final_step (covered : StepStaysCovered) (accepts : R.Accepts src) (reads : R.Reads src)
+theorem traced_final_step (covered : StepStaysCovered) (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src)) (sound : DerivesSound (R.setting src) (R.derives src))
     (hf : f ∈ (R.source src).fns) (result : ((R.stateParams src).declared f.name).map (·.resultTy) = some ty)
     {strand : StrandId} {act : ActId} {ms : List (Machine SourcePt)} {a : ArrivalAt (R.setting src)}
@@ -68,14 +68,44 @@ theorem final_step (covered : StepStaysCovered) (accepts : R.Accepts src) (reads
   | later _ _ _ _ _ _ ih => exact ih rule state
   | settles _ _ _ _ _ _ _ _ _ _ _ ih => exact ih rule state
 
+theorem final_step (covered : StepStaysCovered) (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src)) (sound : DerivesSound (R.setting src) (R.derives src))
+    (hf : f ∈ (R.source src).fns) (result : ((R.stateParams src).declared f.name).map (·.resultTy) = some ty)
+    {strand : StrandId} {m atEnd : Machine SourcePt} {ms : List (Machine SourcePt)}
+    {frame : Frame SourcePt} {rs : List Owned} {a : ArrivalAt (R.setting src)}
+    (trace : R.ExitTrace src m ms strand frame rs atEnd q a prior) {acts : List (Act (R.setting src))}
+    (rule : SymCode.into (R.symbolic src) q = .step p acts)
+    (supply : ∀ v st, Following R src f ex ty p v → stateAt (R.symbolic src) (R.derives src) p = some st →
+      Supplies st v ex ty acts) {T : State (R.setting src)}
+    (state : stateAt (R.symbolic src) (R.derives src) q = some T) : ExitValue T prior ex ty := by
+  rcases trace with trace | direct
+  · exact traced_final_step covered accepts reads laws sound hf result trace rule supply state
+  obtain ⟨_, _, _, _, _, _, _, _, point, _, _, _, _, _, _, _, _, prev, _, _, _, _, _, back,
+    suffix, st, into, at_, taken⟩ := direct
+  cases rule.symm.trans into
+  have run : R.Run src q a prior :=
+    SymRun.step _ _ _ _ _ _ _ _ into at_ (return_run (traced_run prev) back) taken
+  obtain ⟨settled, sig, entry, _, P, _⟩ := RootTypes.part_placed R src accepts reads laws hf
+  obtain ⟨u, v, hu, _, cov, _⟩ := covered _ _ _ _ _ _ laws sound accepts.headers P.formed run
+  have same := Option.some.inj (hu.symm.trans state)
+  subst u
+  have recvs : Receives (fun x xs => x = p ∧ xs = acts) (SymCode.into (R.symbolic src) q) := by
+    rw [into]
+    exact ⟨rfl, rfl⟩
+  refine arriving_value laws P.formed P.wf recvs at_ taken (.step into) state ⟨v, cov⟩ ?_
+  intro _
+  exact supply _ _ (following_return accepts reads laws hf
+    (following_trace covered accepts reads laws sound hf result prev) back) at_
+
 /-- The declaration fixes the type, and the traced rows supply both
 the typed value and the variant recorded at this particular exit. -/
 theorem traced_exit_value (covered : StepStaysCovered) (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src)) (sound : DerivesSound (R.setting src) (R.derives src))
     (hf : f ∈ (R.source src).fns) (result : ((R.stateParams src).declared f.name).map (·.resultTy) = some ty)
     (hx : x ∈ (R.symbolic src).exits) (fn : x.point.fn = f.name)
-    {strand : StrandId} {act : ActId} {ms : List (Machine SourcePt)} {a : ArrivalAt (R.setting src)}
-    (trace : R.Traced src strand act ms x.point a prior) {T : State (R.setting src)}
+    {strand : StrandId} {m atEnd : Machine SourcePt} {ms : List (Machine SourcePt)}
+    {frame : Frame SourcePt} {rs : List Owned} {a : ArrivalAt (R.setting src)}
+    (trace : R.ExitTrace src m ms strand frame rs atEnd x.point a prior) {T : State (R.setting src)}
     (state : stateAt (R.symbolic src) (R.derives src) x.point = some T) :
     ExitValue T prior ⟨x.value, x.info⟩ ty := by
   obtain ⟨e, he, table, made⟩ := exit_table reads hf hx fn

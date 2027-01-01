@@ -198,7 +198,7 @@ theorem tail_read_apart {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads 
     (written : callee.NamesNoSummary)
     (located : ∀ (i : Nat) (p : RPlace T), args[i]? = some (.ref p) → ∃ r, r ∈ resolve st p)
     {rd : ContractRead} (hrd : rd ∈ callee.contractReads)
-    {i : Nat} (idx : callee.params.findIdx? (·.name == rd.read.param) = some i) :
+    (physical : rd.read.isCapturedLength callee.params = false) {i : Nat} (idx : callee.params.findIdx? (·.name == rd.read.param) = some i) :
     CallWrites.ReadApart (ctxAt tc (pr fn) b j) st b args 0 i := by
   obtain ⟨f, v, n, o, site, boundary, ca⟩ := call_at arg (g := fn) (args := args) (off := 0) rfl
   have view : viewAt prog states vm fn j = some (f, v, n, o) := ca.view
@@ -218,7 +218,7 @@ theorem tail_read_apart {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads 
       (.call fn args ws dest false) = true := arg
   exact readApart_of_views (callee := callee) (e := .call fn args ws dest false) (fa := fn) (ws := ws) (j₀ := i)
     va limit hb hn checked rfl hb view ca.makes (by rw [named]; exact calls)
-    (appends f v n o view) written located (.inr ⟨rd, hrd, rfl⟩) idx
+    (appends f v n o view) written located (.inr ⟨rd, hrd, physical, rfl⟩) idx
 
 end Kernel.ViewsProof
 

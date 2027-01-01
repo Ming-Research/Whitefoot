@@ -1,5 +1,5 @@
+import Whitefoot.DescribeProof.CreationTypes
 import Fixtures.SafetyControls
-import Whitefoot.DescribeStatements
 
 /-!
 # Controls for a shared object's state (#2011)
@@ -199,6 +199,74 @@ example : ¬ CreationTypesAgree (sharedType carriedType) made "v" (creates "u16"
   intro agree
   exact absurd (agree (MT.owned (.int 8 false)) "#list1" (.leaf (.lit (.int 8 false 4))) "u16" rfl rfl)
     (by decide +kernel)
+
+/-! The static check uses the source argument's type even when there
+is no binding for the resulting handle. -/
+
+private def first : SourcePt := { fn := "make", pos := [0] }
+private def second : SourcePt := { first with phase := 22 }
+
+private def shareAt (dest ty : String) : Node String :=
+  { evs := [.share dest (.leaf (.lit (.int 8 false 4))) ty] }
+
+private theorem agreesAt {resolve : SourcePt → Option (Node String)} {q : SPt} {dest ty : String}
+    (h : ∀ p, SPt.of p = q → resolve p = some (shareAt dest ty)) :
+    CreationArgumentsAgree resolve q (some ty) := by
+  intro p node y from_ own point at_ last
+  cases (h p point).symm.trans at_
+  change some (Ev.share dest (.leaf (.lit (.int 8 false 4))) ty) = some (.share y from_ own) at last
+  cases last
+  rfl
+
+/-- The ordinary point still resolves correctly when only its member differs. -/
+private def direct (other : String) (p : SourcePt) : Option (Node String) :=
+  some (shareAt "handle" (if p.caller.isSome then other else "u8"))
+
+example : CreationArgumentsAgree (direct "u8") (SPt.of first) (bindingType (.owned Ty.u8)) := by
+  apply agreesAt (dest := "handle") (ty := "u8")
+  intro p _
+  simp [direct]
+
+example : ¬ CreationArgumentsAgree (direct "u64") (SPt.of first) (bindingType (.owned Ty.u8)) := by
+  intro agree
+  let member := { first with caller := some (.member default) }
+  have ordinary : direct "u64" first = some (shareAt "handle" "u8") := rfl
+  have changed : direct "u64" member = some (shareAt "handle" "u64") := rfl
+  have good := agree first _ _ _ "u8" rfl ordinary rfl
+  have bad := agree member _ _ _ "u64" rfl changed rfl
+  exact absurd (good.symm.trans bad) (by decide)
+
+/-- Two result expressions share a position but have distinct phases. -/
+private def results (last : String) (p : SourcePt) : Option (Node String) :=
+  if (SPt.of p).phase = 0 then some (shareAt "#list0" "u8") else some (shareAt "#list1" last)
+
+private def listAgrees (last : String) : Prop :=
+  CreationArgumentsAgree (results last) (SPt.of first) (bindingType (.owned Ty.u8)) ∧
+  CreationArgumentsAgree (results last) (SPt.of second) (bindingType (.owned Ty.u64))
+
+example : listAgrees "u64" := by
+  constructor
+  · apply agreesAt (dest := "#list0") (ty := "u8")
+    intro p point
+    rw [results, point]
+    rfl
+  · apply agreesAt (dest := "#list1") (ty := "u64")
+    intro p point
+    rw [results, point]
+    rfl
+
+example : ¬ listAgrees "u8" := by
+  intro agree
+  exact absurd (agree.2 second (shareAt "#list1" "u8") _ _ "u8" rfl rfl rfl) (by decide)
+
+example : CreationArgumentsAgree (fun _ => some (creates "u8")) (SPt.of first)
+    (bindingType (.owned Ty.u8)) :=
+  agreesAt (dest := "#list1") (ty := "u8") (fun _ _ => rfl)
+
+example : ¬ CreationArgumentsAgree (fun _ => some (creates "u16")) (SPt.of first)
+    (bindingType (.owned Ty.u8)) := by
+  intro agree
+  exact absurd (agree first (creates "u16") _ _ "u16" rfl rfl rfl) (by decide)
 
 /-- Only the spelling of the local changes. -/
 def withLimit : StateSetting :=

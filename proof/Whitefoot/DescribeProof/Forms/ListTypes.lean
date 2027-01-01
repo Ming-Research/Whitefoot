@@ -5,6 +5,7 @@ public import Whitefoot.DescribeProof.Forms.Formals
 public import Whitefoot.DescribeProof.Forms.ListArrival
 public import Whitefoot.DescribeProof.Forms.SecondStatement
 public import Whitefoot.DescribeProof.Forms.HeldOffsets
+public import Whitefoot.DescribeProof.Forms.ListArguments
 
 /-!
 # The source of an object argument in a returned list (#2122)
@@ -271,13 +272,13 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
   obtain ⟨is, from_⟩ := stage_phase stageAt
   have phase := from_
   unfold leavePhase at phase
-  rcases here.source_or_blocked (by unfold runLeavePhase; omega) jumps with row | blocked
+  rcases here.source_or_blocked (by unfold runLeavePhase; omega) jumps with ⟨ordinary, row⟩ | blocked
   rotate_left
   · refine ⟨blocked _ _, ?_⟩
     intro t events ctl ran
     exact ((blocked (fun _ _ _ => False) False).ok ran).elim
   obtain ⟨pi, info, stmtEq, scope, fuels, _⟩ := position_info here.stands
-  have atReads := here.atReads premises expressions writes (form.reads here.stands here.named here.caller stageAt item)
+  have atReads := here.atReads ordinary premises expressions writes (form.reads here.stands here.named here.caller stageAt item)
   let fuel := s0.stmt.tokens.length * 4 + 8
   let base := actReads (R.params program) (R.stateParams program) (R.source program) fn f.point
   have steps : Code.rowAt (R.code program) f.point f.act =

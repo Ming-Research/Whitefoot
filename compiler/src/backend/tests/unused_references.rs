@@ -470,7 +470,9 @@ fn a_wide_loop_reads_and_measures_the_captures_it_uses_split_or_not() {
     let source = include_bytes!("../../../../tests/programs/wide_split_captures.wf");
     let ledger = super::compile_permission_ledger(source);
     assert!(
-        ledger.iter().any(|line| line.contains(" declined ") && line.contains("declined: ")),
+        ledger
+            .iter()
+            .any(|line| line.contains(" declined ") && line.contains("declined: ")),
         "{ledger:#?}"
     );
     let module = emit_with_overlap(source);

@@ -250,7 +250,7 @@ theorem Replacement.read_places (pr : DescribePremises w permits src env start r
     fun x ty y hy => (pr.reads.constants x ty y hy).1
   obtain ⟨body, boundary, of_f, of_name, params⟩ := P.boundary pr.static current mem point
   have bind : EntryBindings W.body store g.act args := P.checked.bind
-  rintro e he ⟨cl, tag, hc, u, hu, name, sel⟩
+  rintro e he ⟨cl, tag, hc, u, hu, name, sel, captured⟩
   obtain ⟨ty, param, refers⟩ := (ClauseRoots.stated_uses (return_rooted pr.laws plain shape hc) u hu).2 sel
   obtain ⟨rty, referent⟩ := Option.isSome_iff_exists.mp refers
   have given : (u.root, e.held) ∈ args := by
@@ -267,13 +267,18 @@ theorem Replacement.read_places (pr : DescribePremises w permits src env start r
   obtain ⟨_, _, agree, contract, ctx, _, p, hp, pname, pmode, inBody, own⟩ :=
     param_view pr.static code mem (by rw [point]; exact (Formed.entry_point fn).1) P.node body bind.distinct into callee
       param referent boundary of_f params
-  obtain ⟨rd, hrd, at_root⟩ := return_read_named pr.laws plain shape agree contract ctx hc hu sel hp pmode pname
+  obtain ⟨rd, hrd, at_root, kind⟩ := return_read_named pr.laws plain shape agree contract ctx hc hu sel hp pmode pname
+  have physical : rd.read.isCapturedLength boundary.params = false := by
+    rw [kind]
+    unfold CallInfo.capturedCount CallInfo.sig at captured
+    rw [ctx] at captured
+    exact captured
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hp
   obtain ⟨u', one, two, refers'⟩ := entry_pair bind.names bind.copies inBody
   obtain rfl : e.held = u' := Option.some.inj ((bind.lookup given).symm.trans (bind.lookup one))
   obtain ⟨ts, targets⟩ := Option.isSome_iff_exists.1 refers'
   have safe := fun c chosen => transfer_read_apart pr.static P.made.1 P.made.2.2.2.2.2.1 P.row P.node body boundary of_name
-    i p hi pmode rd hrd (at_root.trans pname.symm) e.held ts (by rw [pname]; exact two) targets c
+    i p hi pmode rd hrd (at_root.trans pname.symm) physical e.held ts (by rw [pname]; exact two) targets c
     (P.checked.writes c chosen)
   have rest : AboveIn W.call.strand W.below.length a b since (n :: later) := by
     rw [current.depth]

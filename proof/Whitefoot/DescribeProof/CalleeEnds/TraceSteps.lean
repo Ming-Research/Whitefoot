@@ -1,7 +1,7 @@
 module
 
-public import Whitefoot.DescribeProof.CalleeEnds.Statements
 public import Whitefoot.DescribeProof.RootTypes.Proved
+public import Whitefoot.DescribeProof.CalleeEnds.Delivery
 
 /-!
 # Following an exit value through transfers (part L8, #2189)

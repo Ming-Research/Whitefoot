@@ -55,9 +55,9 @@ theorem handback (passes : RowsPassArguments) (apart : EntryArgumentsApart) (obj
   obtain ⟨_, made, earlier, rfl, began⟩ := entered.began
   obtain ⟨store, events, row, endEq⟩ := returns.row
   obtain ⟨o, atClose, past, back⟩ := h.closes _ _ _ _ _ _ _ _ _ _ _ _ close entered.run
-    made earlier later began so'.execution entered.within store events rs row vs tag i state variants tagged index field
+    made earlier later began so'.execution entered.stays.same store events rs row vs tag i state variants tagged index field
   obtain ⟨own, one, type⟩ := h.closeTypes _ _ _ _ _ _ _ _ _ _ _ _ close entered.run
-    made earlier later began so'.execution entered.within store events rs row vs tag i state variants tagged index field
+    made earlier later began so'.execution entered.stays.same store events rs row vs tag i state variants tagged index field
     o atClose past back
   have here := soFar_before so (back.untilReturn.trans returns.before)
   have reach := newest_reached here.execution
@@ -69,10 +69,10 @@ theorem handback (passes : RowsPassArguments) (apart : EntryArgumentsApart) (obj
     | step _ _ _ _ step _ => exact ReadyArrivalsProof.running_of_stepAt step
   -- The registry distinguishes this state from a word at the very prefix
   -- used by recorded_meets (#2310).
-  have _shared : HandleMoves.Shared atClose o :=
+  have shared : HandleMoves.Shared atClose o :=
     (EndedStates.counted (h.runsAt free reach).toLandsAt running).registry.state .shared o (.owned v) held
   have meets := GuardedStates.recorded_meets (h.runsAt free reach).toLandsAt covered here all
-    (List.suffix_refl _) one type
+    (List.suffix_refl _) one type shared
   have met := ((meets back.free).2 v held).2
   refine ⟨o, v, ?_, StateProof.invariantsMet_store ?_ met, ?_⟩
   · simpa [closedState?, variants, tagged, index, field] using payload

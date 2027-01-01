@@ -53,25 +53,29 @@ theorem _root_.Kernel.RunTo.before {c : C} {env : Env} {ms : Nat → Machine P} 
 /-- Activation `act`, of function `fn`, began before turn `n` of an execution:
 it is the entry's first, or a step of a frame whose own activation began before
 it began it, at a call node of a call of `fn`, or at another node of `fn`. -/
-inductive Began (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (ms : Nat → Machine P) :
+inductive BeganWith (target : P → CallSite → String) (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (ms : Nat → Machine P) :
     Nat → ActId → String → Prop
   | start {n : Nat} {fn : String} {f : Fn T K} {b : BodyView T} :
-      AtNode prog r (Code.entry c : P) fn b.entry f b → Began prog r c env ms n (startFrame (P := P) c).act fn
+      AtNode prog r (Code.entry c : P) fn b.entry f b → BeganWith target prog r c env ms n (startFrame (P := P) c).act fn
   | call {j n : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {act : ActId} {gn : String} {k : Nat}
       {gf : Fn T K} {gb : BodyView T} {site : CallSite} :
-      Began prog r c env ms j g.act gn → BeginsAt c env (ms j) s st g (ms (j + 1)) act →
+      BeganWith target prog r c env ms j g.act gn → BeginsAt c env (ms j) s st g (ms (j + 1)) act →
       AtNode prog r g.point gn k gf gb → k ∈ reachableVertices gb → (gb.node k).callSite? = some site → j < n →
-      Began prog r c env ms n act site.callee
+      BeganWith target prog r c env ms n act (target g.point site)
   | member {j n : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {act : ActId} {gn : String} {k : Nat}
       {gf : Fn T K} {gb : BodyView T} :
-      Began prog r c env ms j g.act gn → BeginsAt c env (ms j) s st g (ms (j + 1)) act →
+      BeganWith target prog r c env ms j g.act gn → BeginsAt c env (ms j) s st g (ms (j + 1)) act →
       AtNode prog r g.point gn k gf gb → k ∈ reachableVertices gb → (gb.node k).callSite? = none → j < n →
-      Began prog r c env ms n act gn
+      BeganWith target prog r c env ms n act gn
+
+/-- The direct specialization uses the name at the site itself. -/
+abbrev Began (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (ms : Nat → Machine P) :=
+  BeganWith (fun _ site => site.callee) prog r c env ms
 
 variable {prog : Prog T K} {r : Realization T P} {c : C} {env : Env} {ms : Nat → Machine P}
 
-theorem Began.later {n n' : Nat} {act : ActId} {fn : String} (h : Began prog r c env ms n act fn)
-    (le : n ≤ n') : Began prog r c env ms n' act fn := by
+theorem BeganWith.later {target : P → CallSite → String} {n n' : Nat} {act : ActId} {fn : String} (h : BeganWith target prog r c env ms n act fn)
+    (le : n ≤ n') : BeganWith target prog r c env ms n' act fn := by
   cases h with
   | start at_ => exact .start at_
   | call before begins at_ reached site lt => exact .call before begins at_ reached site (Nat.lt_of_lt_of_le lt le)
@@ -122,9 +126,8 @@ theorem Laid.calls (h : Laid prog c r) {f : Frame P} {fn : String} {ctl : Contro
         | exact False.elim other
         | simp [entered] at eq
   | ended e' =>
-    rw [(h.members.1 f.point fn e').2.2.2 f.act] at ran
-    have ran : (RowResult.ok s [] (.ret []) : RowResult P) = .ok s' evs ctl := ran
-    cases ran
+    have returned := ((h.members.1 f.point fn e').2.2.2 f.act).ends.exec ran
+    cases returned
     simp [entered] at eq
   | @supplied fd hf hb host hs =>
     rcases ((h.supplied.2 fn fd hf hb host).2 f.point f.act hs).exec ran with ⟨kind, _, _⟩ | ⟨vs, rfl, _⟩
@@ -162,9 +165,8 @@ theorem Laid.transfers (h : Laid prog c r)
     · cases eq
     · exact False.elim other
   | ended e' =>
-    rw [(h.members.1 f.point fn e').2.2.2 f.act] at ran
-    have ran : (RowResult.ok s [] (.ret []) : RowResult P) = .ok s' evs (.tail e args rel) := ran
-    cases ran
+    have returned := ((h.members.1 f.point fn e').2.2.2 f.act).ends.exec ran
+    cases returned
   | @supplied fd hf hb host hs =>
     rcases ((h.supplied.2 fn fd hf hb host).2 f.point f.act hs).exec ran with ⟨kind, _, _⟩ | ⟨vs, eq, _⟩
     · exact False.elim kind
@@ -189,9 +191,8 @@ theorem Laid.overlaps (h : Laid prog c r) {f : Frame P} {fn : String} {members :
     · cases eq
     · exact ⟨i, fd, b, ⟨hs, hf, hb⟩, hi, calls, goes⟩
   | ended e' =>
-    rw [(h.members.1 f.point fn e').2.2.2 f.act] at ran
-    have ran : (RowResult.ok s [] (.ret []) : RowResult P) = .ok s' evs (.overlap members cells next) := ran
-    cases ran
+    have returned := ((h.members.1 f.point fn e').2.2.2 f.act).ends.exec ran
+    cases returned
   | @supplied fd hf hb host hs =>
     rcases ((h.supplied.2 fn fd hf hb host).2 f.point f.act hs).exec ran with ⟨_, none_, _⟩ | ⟨vs, eq, _⟩
     · have none_ : members.map (·.1) = [] := none_

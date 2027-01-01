@@ -12,8 +12,17 @@ fn a_slices_length_is_apart_from_a_write_of_its_elements() {
     let functions = concrete(&format!(
         "{HELPERS}fn passed(cells: &[u64]) -> result: u64 writes(cells) contract {{\n  requires 0_u64 < cells^.len;\n}} {{\n  wipe(cells: cells, at: 0_u64);\n  let seen = cells^.len;\n  return seen;\n}}\n\nfn formed(cells: &[u64]) -> result: u64 writes(cells) contract {{\n  requires 4_u64 <= cells^.len;\n}} {{\n  let part = &cells^[0_u64..4_u64];\n  wipe(cells: part, at: 0_u64);\n  let seen = part^.len;\n  return seen;\n}}\n\nfn window(cells: &Slots<u64, 8>) -> result: u64 writes(cells) contract {{\n  requires 0_u64 < cells^.len;\n}} {{\n  shrink(cells: cells);\n  let seen = cells^.len;\n  return seen;\n}}\n"
     ));
-    for (name, first, granted) in [("passed", "wipe(", true), ("formed", "wipe(", true), ("window", "shrink(", false)] {
-        assert_eq!(grants(&functions, name, first, "let seen"), granted, "{name}: {}", report(&functions, name));
+    for (name, first, granted) in [
+        ("passed", "wipe(", true),
+        ("formed", "wipe(", true),
+        ("window", "shrink(", false),
+    ] {
+        assert_eq!(
+            grants(&functions, name, first, "let seen"),
+            granted,
+            "{name}: {}",
+            report(&functions, name)
+        );
     }
 }
 
@@ -23,7 +32,10 @@ fn a_loop_that_tests_a_length_overlaps_its_iterations_only_where_the_length_is_t
         let functions = concrete(&format!(
             "{HELPERS}fn loops(cells: &{ty}, n: u64) -> result: unit writes(cells) {{\n  for (i in 0_u64..n) {{\n    if 0_u64 < cells^.len {{\n      {write};\n    }}\n  }}\n  return unit;\n}}\n"
         ));
-        (kind(&only_loop(&functions, "loops").verdict) == "granted", report(&functions, "loops"))
+        (
+            kind(&only_loop(&functions, "loops").verdict) == "granted",
+            report(&functions, "loops"),
+        )
     };
     let (slice, shown) = looped("[u64]", "wipe(cells: cells, at: 0_u64)");
     assert!(slice, "{shown}");
@@ -42,8 +54,16 @@ fn a_formed_pages_length_is_apart_from_a_call_that_shortens_the_window() {
             "{HELPERS}fn paged(store: &Paged<u64>) -> result: u64 writes(store) contract {{\n  requires 0_u64 < store^.pages.len;\n  requires 0_u64 < store^.len;\n}} {{\n  let page = &store^.pages[0_u64];\n  let first = &store^[0_u64];\n  set first^ = 0_u64;\n  let seen = {read};\n  shorten(window: store);\n  return seen;\n}}\n"
         ));
         let shown = report(&functions, "paged");
-        assert_eq!(grants(&functions, "paged", "set first^", "let seen"), element, "{read}: {shown}");
-        assert_eq!(grants(&functions, "paged", "let seen", "shorten("), call, "{read}: {shown}");
+        assert_eq!(
+            grants(&functions, "paged", "set first^", "let seen"),
+            element,
+            "{read}: {shown}"
+        );
+        assert_eq!(
+            grants(&functions, "paged", "let seen", "shorten("),
+            call,
+            "{read}: {shown}"
+        );
     }
 }
 
@@ -66,8 +86,17 @@ fn a_call_that_reads_a_length_is_apart_from_a_write_only_where_the_length_is_the
     let functions = concrete(&format!(
         "{HELPERS}fn size(part: &[u64]) -> result: u64 reads(part.len) {{\n  return part^.len;\n}}\n\nfn count(cells: &Slots<u64, 8>) -> result: u64 reads(cells.len) {{\n  return cells^.len;\n}}\n\nfn slice(cells: &[u64]) -> result: u64 writes(cells) contract {{\n  requires 4_u64 <= cells^.len;\n}} {{\n  let part = &cells^[0_u64..4_u64];\n  wipe(cells: part, at: 0_u64);\n  let seen = size(part: part);\n  return seen;\n}}\n\nfn window(cells: &Slots<u64, 8>) -> result: u64 writes(cells) contract {{\n  requires 0_u64 < cells^.len;\n}} {{\n  shrink(cells: cells);\n  let seen = count(cells: cells);\n  return seen;\n}}\n\nfn moved(cells: &[u64]) -> result: u64 reads(cells) contract {{\n  requires 4_u64 <= cells^.len;\n}} {{\n  let part = &cells^[0_u64..4_u64];\n  set part = &cells^[0_u64..2_u64];\n  let seen = size(part: part);\n  return seen;\n}}\n"
     ));
-    for (name, first, granted) in [("slice", "wipe(", true), ("window", "shrink(", false), ("moved", "set part", false)] {
-        assert_eq!(grants(&functions, name, first, "let seen"), granted, "{name}: {}", report(&functions, name));
+    for (name, first, granted) in [
+        ("slice", "wipe(", true),
+        ("window", "shrink(", false),
+        ("moved", "set part", false),
+    ] {
+        assert_eq!(
+            grants(&functions, name, first, "let seen"),
+            granted,
+            "{name}: {}",
+            report(&functions, name)
+        );
     }
 }
 
@@ -78,5 +107,10 @@ fn iterations_that_choose_the_slice_whose_length_the_next_reads_are_not_apart() 
     let functions = concrete(
         "fn lengths(v: &[u64], out: &[u64]) -> result: unit reads(v), writes(out) contract {\n  requires v^.len == out^.len;\n} {\n  let n = v^.len;\n  let part = &v^[0_u64..n];\n  for (i in 0_u64..n) {\n    let seen = part^.len;\n    set out^[i] = seen;\n    set part = &v^[0_u64..i];\n  }\n  return unit;\n}\n",
     );
-    assert_ne!(kind(&only_loop(&functions, "lengths").verdict), "granted", "{}", report(&functions, "lengths"));
+    assert_ne!(
+        kind(&only_loop(&functions, "lengths").verdict),
+        "granted",
+        "{}",
+        report(&functions, "lengths")
+    );
 }

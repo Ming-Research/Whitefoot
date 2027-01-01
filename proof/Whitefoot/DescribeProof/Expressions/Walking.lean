@@ -125,7 +125,7 @@ theorem validOn_after {P : Type} {σ : StateSetting} {m : Machine P} {s : Strand
     ValidOn m s act acc (evs ++ more) st a st2 c := by
   unfold ValidOn at first second ⊢
   rw [← List.append_assoc]
-  exact ⟨second.1, fun as => second.2 (first.2 as)⟩
+  exact ⟨second.1, fun as => second.2.1 (first.2.1 as), fun as => second.2.2 (first.2.2 as)⟩
 
 theorem validWith_kept {P : Type} {σ : StateSetting} {m : Machine P} {s : StrandId} {act : ActId}
     {acc : List RowEvent} {st st1 : State σ} {a : ArrivalAt σ} (valid : ValidWith m s act acc st a)
@@ -177,7 +177,7 @@ def rowWalking (h : RunsAt w permits src env start received m) (tries : Attempts
   outside := fun _ _ _ _ => rfl
   bind := Walks.bind
   bind_stops := fun walk => Walks.bind_stops walk
-  stands_kept := fun row roots => ⟨row.stands, validWith_kept row.valid roots⟩
+  stands_kept := fun row roots => ⟨row.stands, validWith_kept row.valid roots, row.ordinary⟩
   left_kept := fun row roots => validOn_reads (fun _ mem => by cases mem) row.valid roots rfl
   left_after := validOn_after
   edge_after := EdgeOf.after
@@ -196,7 +196,7 @@ def rowWalking (h : RunsAt w permits src env start received m) (tries : Attempts
         rfl
       · have at_ : p.redirectBy strand.reach.redirect = _ := at_
         rw [at_] at there
-        refine holder_valid h tries ready found path keeps row.valid inside place (below := below)
+        refine holder_valid h tries row.ordinary ready found path keeps row.valid inside place (below := below)
           (value := none) (kind := .read) (by simp) ?_ there
         exact congrArg (fun q => Attempt.access { kind := .read, place := q } none) at_
     · exact .inl ⟨why, by rw [owner]; simp, walk⟩
@@ -209,7 +209,7 @@ def rowWalking (h : RunsAt w permits src env start received m) (tries : Attempts
         fun root below at_ inside place => ?_, fun st1 held taken roots edge typed written => ?_⟩
       · have at_ : p.redirectBy strand.reach.redirect = _ := at_
         rw [at_] at there
-        refine holder_valid h tries ready found path keeps row.valid inside place (below := below)
+        refine holder_valid h tries row.ordinary ready found path keeps row.valid inside place (below := below)
           (value := none) (kind := .consume) (by simp) ?_ there
         exact congrArg (fun q => Attempt.access { kind := .consume, place := q } none) at_
       · have keeps' := keeps.consume put gone
@@ -221,7 +221,7 @@ def rowWalking (h : RunsAt w permits src env start received m) (tries : Attempts
           (fun _ => ⟨u', .inl ⟨_, u, _, _, path, step⟩⟩) gone
         have left := left u' (.inl ⟨_, u, _, _, path, step⟩) (keeps'.keepsReferences _ _)
         exact ⟨b, out, acts, store, left,
-          ⟨⟨u', .step path step, by rw [store]; exact keeps', fun e => store.trans (after e)⟩, left.1⟩⟩
+          ⟨⟨u', .step path step, by rw [store]; exact keeps', fun e => store.trans (after e)⟩, left.1, row.ordinary⟩⟩
     · exact .inl ⟨why, by rw [owner]; simp, walk⟩
 
 end Rows

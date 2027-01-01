@@ -1,0 +1,8 @@
+fn room(count: u64) -> result: Bool pure repeatable {
+  let cell = box_new::<u64>(value: count);
+  return cell.inner == 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

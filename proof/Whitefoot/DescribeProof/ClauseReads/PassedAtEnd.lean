@@ -95,14 +95,15 @@ theorem call_sides (h : StaticPremises w permits src env start received) {made :
       w.nodeOf entry = some (fa, 0) ∧ (R.bodies src)[fa]? = some cb ∧ (∃ a, EntryBindings cb store a passed) ∧
       boundaryOf (R.functions src) (w.views.name fa) = some boundary ∧ cb.params = boundary.bodyParams ∧
       ∀ n p, boundary.params[n]? = some p → p.mode ≠ .owned →
-        ∀ rd ∈ boundary.contractReads, rd.read.param = p.name → ∃ i, n = i + callOffset e ∧
+        ∀ rd ∈ boundary.contractReads, rd.read.param = p.name →
+          rd.read.isCapturedLength boundary.params = false → ∃ i, n = i + callOffset e ∧
           ∀ a, (w.realized src env start received).stateAt fn j = some a →
             CallWrites.ReadApart (ctxAt (R.cells src) (R.answers src fn) b j)
               (stateBeforeLast (ctxAt (R.cells src) (R.answers src fn) b j) a node.evs) cb (CallAccess.callActuals e)
               (callOffset e) i := by
   letI := R.bodyTypes src
   have running := (Realized.run_running (R := w.realized src env start received)).mpr running
-  obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of owned running row
+  obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of_outside owned running row
   obtain ⟨_, fa, e, ws, _, _, enter, last, called, _⟩ := callEdge at'.atNode at'.control
   let d : RowDone (Started SiteCode) SourcePt R.BodyTy :=
     SharesKept.contextOf owned agreed running stack row at'
@@ -120,7 +121,7 @@ theorem call_sides (h : StaticPremises w permits src env start received) {made :
   obtain ⟨f₉, v₉, n₉, o, site, boundary, view, makes, calls, named, params, distinct⟩ :=
     ViewsProof.call_view va caller at'.atNode (Ev.mem_of_getLast? last) arg called callee
   refine ⟨fn, j, b, node, e, fa, ws, cb, boundary, at'.point, caller, at'.atNode, last, called, enter, callee,
-    ⟨act, bound⟩, by rw [← named]; exact calls, params, fun n p hn pmode rd hrd at_root => ?_⟩
+    ⟨act, bound⟩, by rw [← named]; exact calls, params, fun n p hn pmode rd hrd at_root physical => ?_⟩
   have inBody : cb.params[n]? = some (p.name, p.type, .ref) := by
     rw [params]
     unfold Boundary.bodyParams
@@ -141,7 +142,7 @@ theorem call_sides (h : StaticPremises w permits src env start received) {made :
       rw [o_eq]
       exact h.paths.appended _ _)
     (eq ▸ h.summaries g₉ (ViewsProof.fn_name hg).1)
-    (fun _ _ actual => CallWrites.argument_located d rfl last called body actual) (.inr ⟨rd, hrd, rfl⟩) found
+    (fun _ _ actual => CallWrites.argument_located d rfl last called body actual) (.inr ⟨rd, hrd, physical, rfl⟩) found
 
 /-- A reference parameter of a call in the three views of the function it
 enters: the declaration the symbolic code reads, the boundary of chapter 9 and
@@ -219,7 +220,8 @@ theorem read_compared {m : Machine SourcePt} (h : LandsAt w permits src env star
     {tag : Option String} (hs : (c, tag) ∈ info.returnClauses) {u : ReadUse} (hu : u ∈ c.readUses)
     (selects : u.selection.isSome = true) {ty : (R.setting src).Ty} (param : (u.root, ty) ∈ info.ctx.params)
     {rty : (R.setting src).Ty} (referent : (R.setting src).referent ty = some rty) {v : Held}
-    (given : (u.root, v) ∈ passed) :
+    (given : (u.root, v) ∈ passed)
+    (physical : info.capturedCount u = false) :
     ∃ fn j b node e fa ws cb i t ts, w.nodeOf g.point = some (fn, j) ∧
       (R.bodies src)[fn]? = some b ∧ b.nodes[j]? = some node ∧ node.evs.getLast? = some e ∧
       e.callee = some (fa, ws) ∧ (R.bodies src)[fa]? = some cb ∧
@@ -258,8 +260,13 @@ theorem read_compared {m : Machine SourcePt} (h : LandsAt w permits src env star
     exact of_name
   obtain ⟨_, _, agree, contract, ctx, _, p, hp, pname, pmode, _, own⟩ :=
     param_view h.static code hf point enter callee bound.distinct into callee_name param referent boundary of_f params
-  obtain ⟨rd, hrd, at_root⟩ :=
+  obtain ⟨rd, hrd, at_root, kind⟩ :=
     return_read_named h.laws plain shape agree contract ctx hs hu selects hp pmode pname
+  have real : rd.read.isCapturedLength boundary.params = false := by
+    rw [kind]
+    unfold CallInfo.capturedCount CallInfo.sig at physical
+    rw [ctx] at physical
+    exact physical
   -- The parameter's position, and the reference bound there.
   obtain ⟨n, hn⟩ := List.mem_iff_getElem?.1 hp
   have inBody : cb.params[n]? = some (u.root, p.type, .ref) := by
@@ -267,7 +274,7 @@ theorem read_compared {m : Machine SourcePt} (h : LandsAt w permits src env star
     unfold Boundary.bodyParams
     rw [List.getElem?_map, hn]
     simp [pname, pmode]
-  obtain ⟨i, position, read⟩ := compared n p hn pmode rd hrd (at_root.trans pname.symm)
+  obtain ⟨i, position, read⟩ := compared n p hn pmode rd hrd (at_root.trans pname.symm) real
   obtain ⟨v', one, two, refers'⟩ := entry_pair bound.names bound.copies (List.mem_of_getElem? inBody)
   obtain rfl : v = v' := Option.some.inj ((bound.lookup given).symm.trans (bound.lookup one))
   obtain ⟨ts, targets⟩ := Option.isSome_iff_exists.1 refers'
@@ -296,7 +303,7 @@ theorem read_passed {m : Machine SourcePt} (h : LandsAt w permits src env start 
     {tag : Option String} (hs : (c, tag) ∈ info.returnClauses) {u : ReadUse} (hu : u ∈ c.readUses)
     (selects : u.selection.isSome = true) {ty : (R.setting src).Ty} (param : (u.root, ty) ∈ info.ctx.params)
     {rty : (R.setting src).Ty} (referent : (R.setting src).referent ty = some rty) {v : Held}
-    (given : (u.root, v) ∈ passed) :
+    (given : (u.root, v) ∈ passed) (physical : info.capturedCount u = false) :
     let a := (g.origin, (made.counts g.origin).acts)
     let r := Root.binding a (entryName u.root)
     ∃ first f, (first :: made :: earlier) <:+ prior ∧ Ready first s f ∧ f.act = a ∧
@@ -311,13 +318,13 @@ theorem read_passed {m : Machine SourcePt} (h : LandsAt w permits src env start 
   intro a r
   obtain ⟨_, _, _, _, _, _, _, _, _, t, ts, at_, caller, atNode, last, called, callee,
     inBody, two, targets, own, read⟩ :=
-    read_compared h code ex row into source state hs hu selects param referent given
-  obtain ⟨first, f, sub, ready, act₁, bound, counted, selection, physical, fits, paths⟩ :=
+    read_compared h code ex row into source state hs hu selects param referent given physical
+  obtain ⟨first, f, sub, ready, act₁, bound, counted, selection, valid, fits, paths⟩ :=
     passed_selection h ex row ends at_ caller atNode last called callee inBody two targets read
   refine ⟨first, f, sub, ready, act₁, bound, ?_, counted, t, ts, own, targets, fits, selection, paths⟩
   unfold contractHistory
   split
-  · exact physical ‹k.act = a›
+  · exact valid ‹k.act = a›
   · exact selection.valid
 
 end ClauseReads

@@ -427,7 +427,13 @@ fn every_way_to_a_maps_entries_reads_the_key_sets_they_depend_on() {
     let table = permission_of(format!("{}{ENTRY}", source()).as_bytes());
     let wrong = ROWS
         .iter()
-        .map(|row| (row.name, verdict(&table, row), if row.overlaps { "granted" } else { "overlaps" }))
+        .map(|row| {
+            (
+                row.name,
+                verdict(&table, row),
+                if row.overlaps { "granted" } else { "overlaps" },
+            )
+        })
         .filter(|(_, verdict, expected)| verdict != expected)
         .collect::<Vec<_>>();
     assert!(wrong.is_empty(), "{wrong:#?}");

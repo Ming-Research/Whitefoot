@@ -39,7 +39,10 @@ variable {σ : StateSetting}
 /-- `MeasureSelects` at the values `ws`. -/
 def measureOk (σ : StateSetting) (t : σ.Ty) (m : String) (ws : List Owned) : MeasureRead → Bool
   | .constant n => σ.hasMeasure t m && ws.all fun w => !σ.typed w t || σ.measure t m w == some (n : Int)
-  | .word path => !path.isEmpty && σ.hasMeasure t m && ws.all fun w => !σ.typed w t || (σ.measure t m w).isSome
+  | .word path => !path.isEmpty && σ.hasMeasure t m && ws.all fun w => !σ.typed w t ||
+      match w.at? path with
+      | some (.int 64 false z) => σ.measure t m w == some z
+      | _ => false
   | .elements | .entries => true
 
 theorem measureOk_of {t : σ.Ty} {m : String} {how : MeasureRead} (ws : List Owned) (h : MeasureSelects σ t m how) :
@@ -58,8 +61,8 @@ theorem measureOk_of {t : σ.Ty} {m : String} {how : MeasureRead} (ws : List Own
     cases ht : σ.typed w t with
     | false => rfl
     | true =>
-      obtain ⟨z, _, hz⟩ := each w ht
-      simp [hz]
+      obtain ⟨z, word, hz⟩ := each w ht
+      simp [word, hz]
 
 /-- `SlotSelects` at the values `ws` and the offset `z`, for a cell that reads
 no word of the value. -/
@@ -110,28 +113,23 @@ theorem structOk_of {t : σ.Ty} {tag : Nat} {fields : List String} (h : StructRe
   simp [order x.2 x.1 (List.mem_zipIdx_iff_getElem?.mp hx)]
 
 /-- `OutcomeRead` of one value: the row goes on with a success and returns a
-failure, of the variants the setting numbers so. -/
-def outcomeOk (σ : StateSetting) (prm : RowParams) (src : Source) (t : σ.Ty) (w : Owned) : Bool :=
+failure, of the variants the setting numbers so, and the failure is of the
+function's `result` type. -/
+def outcomeOk (σ : StateSetting) (prm : RowParams) (src : Source) (t : σ.Ty) (result : Option σ.Ty) (w : Owned) :
+    Bool :=
   match σ.variants t, w.tag? with
   | some vs, some tag =>
-    let went := (prm.outcome src w).toOption.map (·.1)
-    (indexIn "Ok" vs != some tag || went == some true) && (indexIn "Err" vs != some tag || went == some false)
+    match prm.outcome src w with
+    | .ok (true, _) => indexIn "Ok" vs == some tag
+    | .ok (false, failed) => indexIn "Err" vs == some tag && result.any (σ.typed failed)
+    | .error _ => false
   | _, _ => false
 
 theorem outcomeOk_of {prm : RowParams} {src : Source} {t : σ.Ty} {result : Option σ.Ty} {w : Owned}
-    (h : OutcomeRead σ prm src t result w) : outcomeOk σ prm src t w = true := by
-  obtain ⟨vs, tag, parts, hv, rfl, success, failure⟩ := h
-  unfold outcomeOk
-  rw [hv]
-  refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
-  · by_cases e : indexIn "Ok" vs = some tag
-    · obtain ⟨k, y, _, _, out⟩ := success e
-      simp [out, Except.toOption]
-    · simp [e]
-  · by_cases e : indexIn "Err" vs = some tag
-    · obtain ⟨k, y, r, n, _, _, _, _, _, out⟩ := failure e
-      simp [out, Except.toOption]
-    · simp [e]
+    (h : OutcomeRead σ prm src t result w) : outcomeOk σ prm src t result w = true := by
+  obtain ⟨vs, tag, parts, hv, rfl, ⟨index, k, y, _, _, out⟩ | ⟨index, k, y, r, n, _, _, rfl, _, _, typed, out⟩⟩ := h
+  · simp [outcomeOk, hv, Owned.tag?, out, index]
+  · simp [outcomeOk, hv, Owned.tag?, out, index, typed]
 
 end Checks
 
@@ -245,7 +243,7 @@ def readingProblems (exprTy : SourceFn → SPos → Tree → Option σ.Ty)
           | some t =>
             let ws := (values t).filter fun w => σ.typed w t
             if ws.length < 2 then ["a propagation with no value"]
-            else if ws.all (outcomeOk σ prm src t) then [] else ["propagation"]
+            else if ws.all (outcomeOk σ prm src t (resultTy f.name)) then [] else ["propagation"]
           | none => ["a propagation with no type"]
         | none => []
       arms ++ scrutinee ++ integers ++ apart ++ passed
@@ -350,6 +348,20 @@ def unrefused (what : String) (problems wanted : List String) : List String :=
 
 def rightMeasure : Whitefoot.Ty → String → Owned → Option Int := (sourceStateSettingOf {}).measure
 def rightSlot : Whitefoot.Ty → Owned → Int → Option Nat := (sourceStateSettingOf {}).slot
+
+/-- Keep the input variants and the decoder, but remove the result
+type needed to type the propagated error. -/
+def missingOutcomeResult : List String :=
+  match parts? with
+  | none => ["the text derives no tree"]
+  | some (src, fis, d) =>
+    let sp := sourceParams src fis d
+    readingProblems DeclaredPlaces.params src (sourceStateSettingOf d) (samples d 5) sp.exprTy
+      (fun _ => none)
+      (fun f b => (fis.find? (·.fn.name == f.name)).bind fun fi => List.lookup b (fi.tys ++ fi.params))
+
+#eval FirstCaseCorners.expectNone "missing outcome result"
+  (unrefused "no result type" missingOutcomeResult ["propagation"])
 
 -- The program's own reading meets every clause.
 #eval FirstCaseCorners.expectNone "a true reading" (problemsAs id ++ problemsWith rightMeasure rightSlot)

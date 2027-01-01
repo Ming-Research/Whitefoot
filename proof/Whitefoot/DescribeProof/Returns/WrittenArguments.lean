@@ -42,7 +42,8 @@ theorem row_written (h : StaticPremises w permits src env start received) {fa j 
   have cat : (e₉.cat == .writes) = true := cat
   obtain ⟨rfl, _⟩ := Prod.mk.inj eq
   obtain ⟨g₉, hg, rfl⟩ := Option.map_eq_some_iff.mp of_name
-  have here := ViewsProof.functionsAll_at (ViewsProof.clauses h.ownership.views.agree.program).rows body hg
+  have here := (Bool.and_eq_true_iff.mp (ViewsProof.functionsAll_at
+    (ViewsProof.clauses h.ownership.views.agree.program).rows body hg)).1
   have rows := List.all_eq_true.mp here _ (List.mem_range.mpr (List.getElem?_eq_some_iff.mp atNode).1)
   unfold OverlapAt.sameRow at rows
   have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp rows).1 e₉ inRow

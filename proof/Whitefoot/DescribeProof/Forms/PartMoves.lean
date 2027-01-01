@@ -343,12 +343,15 @@ theorem base_reads {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams
   exact List.mem_append_left _ List.mem_cons_self
 
 /-- A strand that stands at a row reads a statement of the row there. -/
-theorem Here.atReads (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
-    (premises : DescribePremises w permits src env entryStart received) (expressions : ExpressionsTake R src env entryStart m prior)
+theorem Here.atReads (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (ordinary : (R.code src).preparationNames f.point = none) {w : Witness R} {permits : HostPermits}
+    (premises : DescribePremises w permits src env entryStart received)
+    (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior) {stmt : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}
     {written : Tree → Tree} (reads : (stmt, rd, fuel, f.point.pos, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) :
     AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written where
+  ordinary := ordinary
   ready := h.ready
   at_ := h.at_
   fn_ := h.fn_
@@ -365,8 +368,10 @@ theorem Here.atReads (h : Here R src m prior s f strand fn s0 st0 inputs) {w : W
 
 /-- A row that holds a part move's operands goes on by the one edge its point
 has. -/
-theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
-    (premises : DescribePremises w permits src env entryStart received) (expressions : ExpressionsTake R src env entryStart m prior)
+theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (ordinary : (R.code src).preparationNames f.point = none) {w : Witness R} {permits : HostPermits}
+    (premises : DescribePremises w permits src env entryStart received)
+    (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior) (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (borrows : ArgumentBorrowsPresent) (described : R.Described src env entryStart (m :: prior))
@@ -438,7 +443,7 @@ theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
       rw [scope, fuels]
       exact .entry
     exact hold_takes (pi := pi) (pt := f.point) (second := second)
-      (h.atReads premises expressions writes (base_reads h.stands)) (fun _ _ => .plain) scope fuels
+      (h.atReads ordinary premises expressions writes (base_reads h.stands)) (fun _ _ => .plain) scope fuels
       recording premises.validity apart remains (premises.reads.places.remains _ _ _ _ remains) presence gives ends
       distinct (HeldRead.atom (held gives edge)) (partMove_covers moves one) own plain edge h.along stood
       (List.mem_singleton.2 rfl) rfl rfl rfl rfl ((partMoveActs_within gives).opens (roots := []) (by simp))
@@ -446,7 +451,8 @@ theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
 /-- The first row of a statement that moves a part goes on by the point's
 edge. -/
 theorem part_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
-    (premises : DescribePremises w permits src env entryStart received) (expressions : ExpressionsTake R src env entryStart m prior)
+    (premises : DescribePremises w permits src env entryStart received)
+    (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior) (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (borrows : ArgumentBorrowsPresent) (described : R.Described src env entryStart (m :: prior))
@@ -465,7 +471,7 @@ theorem part_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
       (Went R src m prior s f st0 inputs strand.reach
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
-  rcases h.source_or_blocked (by unfold runLeavePhase; omega) jumps with row | blocked
+  rcases h.source_or_blocked (by unfold runLeavePhase; omega) jumps with ⟨ordinary, row⟩ | blocked
   rotate_left
   · exact blocked _ _
   obtain ⟨pi, info, stmt, scope, fuels, _⟩ := position_info h.stands
@@ -491,7 +497,7 @@ theorem part_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
       unfold symEdgesOf
       simp only [h.stands, ← h.named, listed, moves, zero, remains, gives, ↓reduceIte]
     | some acts =>
-      refine hold_point h premises expressions writes free so borrows described info
+      refine hold_point h ordinary premises expressions writes free so borrows described info
         (by unfold HeldStatement; rw [stmt, listed]; exact ⟨first, rfl⟩) scope fuels holds moves
         (update_rows (statement_grown premises.reads h.mem h.stands)) coded gives ?_
         (fun made on => held made on) plain placed
@@ -608,7 +614,8 @@ theorem stage_edge {σ : StateSetting} {pt : SourcePt} {pi : PosInfo} {ph : Nat}
 /-- The first of the two rows of an expression of a result list that moves a
 part goes on by the point's edge. -/
 theorem stage_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
-    (premises : DescribePremises w permits src env entryStart received) (expressions : ExpressionsTake R src env entryStart m prior)
+    (premises : DescribePremises w permits src env entryStart received)
+    (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior) (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (borrows : ArgumentBorrowsPresent) (described : R.Described src env entryStart (m :: prior))
@@ -629,7 +636,7 @@ theorem stage_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
   have phase := (stage_phase stage).2
   unfold leavePhase at phase
-  rcases h.source_or_blocked (by unfold runLeavePhase; omega) jumps with row | blocked
+  rcases h.source_or_blocked (by unfold runLeavePhase; omega) jumps with ⟨ordinary, row⟩ | blocked
   rotate_left
   · exact blocked _ _
   obtain ⟨pi, info, stmt, scope, fuels, _⟩ := position_info h.stands
@@ -669,7 +676,7 @@ theorem stage_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
       unfold listEdges
       simp only [at_, names, moves, remains, gives, Bool.false_eq_true, ↓reduceIte]
     | some acts =>
-      refine hold_point h premises expressions writes free so borrows described info
+      refine hold_point h ordinary premises expressions writes free so borrows described info
         (by unfold HeldStatement; rw [stmt, stage]; exact ⟨rfl, e, at_, rfl⟩) scope fuels holds moves one coded gives ?_
         (fun made on => held made on) plain placed
       rw [stages]

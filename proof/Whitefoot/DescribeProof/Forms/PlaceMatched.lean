@@ -200,6 +200,7 @@ theorem place_match_takes
       withExpr (R.params src) (R.source src) f.readAct pi.scope pi.fuel c
         (dispatched (R.params src) (R.source src) f.readAct fn ⟨name, pos, 0, caller⟩ pi.stmt [] pi.next none))
     {ps : List Tree} {moved : Bool} (is : ScrutineeOf c moved (.node "place" ps))
+    (origin : RowOrigin R src f fn rd f.point.pos written (.node "place" ps))
     (measure : rd.measure (.node "place" ps) = none)
     (measured : measured? (R.params src) (R.source src) (.node "place" ps) = none)
     (within : Walked fn f.point.pos written (.node "place" ps))
@@ -323,8 +324,8 @@ theorem place_match_takes
   have stood := begun.stood
   rw [steps, row.scope, fuels, scrutinee_row is measured] at stood
   rw [steps, row.scope, fuels, scrutinee_row is measured]
-  refine does_place_near row.expressions row.ready row.at_ row.fn_ row.reads (Nat.le_succ near) within
-    (by rw [row.whole rfl]; exact .plain) rfl place begun.along (later := [value]) (by rw [List.nil_append]; exact edgeV)
+  refine does_place_near row.expressions row.ordinary row.ready row.at_ row.fn_ row.reads (Nat.le_succ near) within
+    origin rfl place begun.along (later := [value]) (by rw [List.nil_append]; exact edgeV)
     (fun _ => ⟨value, path, there, at_, by rw [List.nil_append]; exact edgeV⟩) stood
     fun h b out acc' along taken stood' walk is_ => ?_
   rw [List.nil_append] at along stood' is_

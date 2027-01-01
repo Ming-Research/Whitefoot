@@ -94,9 +94,10 @@ structure TransferKept (R : Reader) (src : SourceProgram) (a : Machine SourcePt)
   history : a2.history = history
   given : ∀ v, values v → CoversUnder (R.setting src) st a1 v → ReturnArgs (R.setting src) st info v params
   call : ∀ v, values v → CoversUnder (R.setting src) st a1 v →
-    (∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ u ∈ cl.readUses,
+    (∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ u ∈ cl.readUses, info.capturedCount u = false →
       u.available (R.setting src) (returnFrame (R.setting src) params result a1.store a2.store view)) →
     CallReturned (R.setting src) st info v a1 { a2 with history := view } params result
+  counts : ReturnCounts (R.setting src) info (returnFrame (R.setting src) params result a1.store a2.store view)
   stored : a1.store = store
   kept : ∀ p : Place, Z p.root → a2.store.get? p = atEnd.store.get? p
   away : ∀ p : Place, ¬ Z p.root → a2.store.get? p = a1.store.get? p
@@ -205,22 +206,7 @@ theorem transfer_kept (pr : DescribePremises w permits src env start received)
     rw [← (params v hv cov).1]
     exact List.mem_map.mpr ⟨e, he, rfl⟩
   have passedTo := (at_entry (info := info) (passed := args) g.act).2
-  have one : ∀ v, values v → CoversUnder (R.setting src) (σ.applyAll before) a1 v →
-      ∀ x ∈ callWrites (R.setting src) info (σ.applyAll before).canon,
-      ∃ t qs, chosenTargets (σ.applyAll before) v x = [t] ∧
-        rowPlaces (R.setting src) (σ.applyAll before) v a1.store x.1 t x.2 = some qs := by
-    intro v hv cov x hx
-    obtain ⟨w, hw, act, e, he, name, r, ref, eq, t, ty, refers, tp, held, only, target, content, type⟩ :=
-      write_target well formed (params v hv cov) hx (initial v hv cov)
-    rw [eq] at held tp
-    obtain ⟨_, captured, same⟩ := gives.references v hv cov e.name r e.held e.ty ty ref held tp refers
-    obtain ⟨p, typedCapture⟩ := captured sig signature
-    obtain ⟨typedAt, actual, here, there⟩ := write_capture typedCapture same
-    have resolved := parts v hv cov x hx w hw act e he name t ty refers only target sig signature p typedAt
-      actual here there
-    obtain ⟨qs, resolved⟩ := (resolved.written pr.laws content cov target typedAt here).resolve
-      (written_ordinary formed hx only) only content type here
-    exact ⟨t, qs, only, resolved⟩
+  have one := resolved_writes pr.laws gives well formed signature params initial parts
   have parents : ∀ v, values v → CoversUnder (R.setting src) (σ.applyAll before) a1 v →
       ∀ w ∈ callPlaces (R.setting src) (σ.applyAll before) info v a1.store,
         W.Old w.2.root ∧ ∀ i < w.2.path.length, ParentAt a1.store ⟨w.2.root, w.2.path.take i⟩ := by
@@ -271,22 +257,28 @@ theorem transfer_kept (pr : DescribePremises w permits src env start received)
     obtain ⟨last, lookups⟩ := lastApart a2 restored u hu cu
     refine replay_typed pr covered free soM frames reach
       (led covered codeFormed ways references R w permits src env start received pr free m earlier soM)
-      P.row.ready at_ gives ?_ well replayed hu cu (taken u hu cu) (returned _ u hu cu) (fun x hx => ?_)
-      (listed u hu cu) (separate u hu cu) last lookups
+      P.row.ready at_ gives ?_ well hu cu (taken u hu cu) (returned _ u hu cu) (fun x hx => ?_)
+      (separate u hu cu) (fun z hz => StateProof.CallWrites.PhysicalApart.of_place (last z hz)) lookups
     · intro x region written ty rty param refers c passed
       exact tail_part pr.static stores kept
         (P.written pr free exN L current mem point callee at_.into written param refers passed)
         fun p hp => P.reference_old pr current began mem point callee at_.into param refers passed p hp
     · obtain ⟨t, _, only, _⟩ := one u hu cu x hx
       exact ⟨t, only⟩
-  have shown := B.calling.shown_of_targets pr covered free soM frames reach
-    (fun _ hg _ _ row _ _ _ run name _ _ _ _ _ _ _ into state taken =>
-      row.run_windowCuts pr.static hg run name into state taken) a2 atEnd.store taken'
+  have shown := fun v hv cov => B.calling.observations pr covered free soM frames reach (v := v) hv cov (taken v hv cov)
   have compared := source_compared pr free exA reachM
     (argsApart rowsPass covered codeFormed rootsTyped others rowsTake ways references R w permits src env start received
       pr free a (b :: since) soA)
     P.received distinct handed gives' (ClauseReads.ready_of_running P.first) arrives first point
+  obtain ⟨_, boundary, of_f, _, _⟩ := P.boundary pr.static current mem point
+  have countSource := fun v hv cov => count_sources (finish := a2.store) (result := bodyResult info h.act rs)
+    (view := R.history src (ClauseReads.contractHistory g.act h.act a.trace atEnd.trace)) pr formed gives hv cov
+    (params v hv cov) (initial v hv cov)
+    (source_counted pr mem point callee boundary of_f at_.into at_.state)
+    (fun e he => pr.ownership.counted free a P.first.1 ⟨.binding g.act e.name, []⟩ e.held
+      ((Store.get?_root _ _).trans (P.ready.root (passedTo e he)))) rfl
   refine ⟨a2, { same, history := recorded, given := params, call := ?_, stored := stores,
+                counts := fun cl tag hc use mem yes => (countSource u hu cu cl tag hc use mem yes).2
                 kept := fun p old => by rw [ended]; exact keptAt p old, away
                 reads := fun e he read => by rw [endAt, Machine.afterRow_store]; exact places e he read }⟩
   intro v hv cov available
@@ -299,14 +291,18 @@ theorem transfer_kept (pr : DescribePremises w permits src env start received)
     (R.history src (ClauseReads.contractHistory g.act h.act a.trace atEnd.trace))
     (fun op hop => ?_) checked (one v hv cov)
     (shown_alike pr.laws cov (CallWriteApart.formed_roots formed) (shown v hv cov)) storeTyped
-    (fun x ty z hz => (folds x ty z hz).1) ?_ available
+    (fun x ty z hz => (folds x ty z hz).1) ?_
   · rw [callee, pr.reads.rows.source fn mem] at hop
     cases hop
   intro cl tag hc use mem
+  cases physical : info.capturedCount use with
+  | true => exact (countSource v hv cov cl tag hc use mem physical).1
+  | false =>
+  refine Or.inl ⟨available cl tag hc use mem physical, ?_⟩
   refine selection (a := a1)
     (b := { a2 with history := R.history src (ClauseReads.contractHistory g.act h.act a.trace atEnd.trace) })
-    (result := bodyResult info h.act rs) (value := packResults rs) rfl (initial v hv cov) ?_ hc mem
-    (available cl tag hc use mem)
+    (result := bodyResult info h.act rs) (value := packResults rs) rfl (initial v hv cov) ?_ hc mem physical
+    (available cl tag hc use mem physical)
   intro e he read valid ty referent present r refs used t only target
   have place := places e he read
   have heads : WaysKept.HeadsKept a1.store a2.store e.held :=

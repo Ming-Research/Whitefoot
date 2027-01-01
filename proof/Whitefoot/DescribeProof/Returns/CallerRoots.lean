@@ -38,7 +38,9 @@ private theorem open_below {fs : List (Frame P)} {held : List ObjId}
     rw [empty] at mem
     cases mem
   | cons g gs ih =>
-    obtain ⟨fn, j, b, point, body, portion⟩ := HoldingChanges.stackHolding_cons stack
+    rcases HoldingChanges.stackHolding_cons stack with ⟨_, tail⟩ | ⟨fn, j, b, point, body, portion⟩
+    · obtain ⟨k, hk, active⟩ := ih tail
+      exact ⟨k, List.mem_cons_of_mem _ hk, active⟩
     rcases portion with ⟨_, tail⟩ | ⟨_, _, tail⟩ | ⟨x, _, opened, _⟩
     · obtain ⟨k, hk, active⟩ := ih tail
       exact ⟨k, List.mem_cons_of_mem _ hk, active⟩

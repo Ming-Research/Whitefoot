@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.OwnProofs.OtherSteps
+public import Whitefoot.OwnProofs.OffsetReads
 public import Whitefoot.OwnProofs.PlaceReads
 public import Whitefoot.OwnProofs.ReferenceReads
 public import Whitefoot.OwnProofs.RowPart
@@ -363,18 +364,43 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
   have checked := RowOwners.evs_check _ named body atNode input (pre := []) (post := []) only
   have begun := (callsTyped_at reach.1.2.2.2.1 body (List.mem_of_getElem? atNode)
     (show Ev.atomicBegin x p guard ∈ node.evs by rw [only]; exact List.mem_singleton_self _)).1
-  have judged : ∀ q ∈ guard.guard,
+  have sourceFacts : ∀ base ∈ guard.guard, ∀ q ∈ base :: base.innerPlaces b,
+      ((∃ y, q.root = .binding y) ∨ ∃ y, q.root = .constant y) ∧
+      accessRejection (ctxAt R.tc (R.pr fn) b j) (a.bindStates (guard.named x p)) q = none ∧
+      stepsTyped R.tc b q = true ∧ keysTyped R.tc b q = true ∧
+      ∀ e ∈ q.steps, ∀ i ∈ e.syms, ∀ z, b.syms.find? (·.1 == i) = some z → a.readable z.2 = true := by
+    intro base hb q hq
+    simp only [Bool.and_eq_true, List.all_eq_true] at checked
+    obtain ⟨⟨⟨⟨nested, named⟩, captured⟩, _⟩, _⟩ := checked
+    rcases List.mem_cons.mp hq with eq | hq
+    · subst base
+      have root := named q (List.mem_append_right _ hb)
+      simp only [evTyped, Bool.and_eq_true, List.all_eq_true] at begun
+      refine ⟨?_, List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp clean).2 q hb, begun.1.2 q hb,
+        keysTyped_at reach.1.2.2.2.1 body (List.mem_of_getElem? atNode)
+          (show Ev.atomicBegin x p guard ∈ node.evs by rw [only]; exact List.mem_singleton_self _)
+          (List.mem_append_right _ hb), ?_⟩
+      · split at root
+        · rename_i y hy
+          exact .inl ⟨y, hy⟩
+        · rename_i y hy
+          exact .inr ⟨y, hy⟩
+        · cases root
+      · intro e he i hi z hz
+        have read := captured i (List.mem_append_left _ (List.mem_flatMap.mpr
+          ⟨q, List.mem_append_right _ hb, List.mem_flatMap.mpr ⟨e, he, hi⟩⟩))
+        rwa [hz, Option.all_some] at read
+    · have guards := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp nested).1).2
+      exact OffsetReads.facts (List.all_eq_true.mp guards q (List.mem_flatMap.mpr ⟨base, hb, hq⟩))
+  have judged : ∀ base ∈ guard.guard, ∀ q ∈ base :: base.innerPlaces b,
       (∀ W, Ground (ctxAt R.tc (R.pr fn) b j) m.store (R.rootTy st.frames m.store) f.act (boundSoFar f.act []) [] W q) ∧
       namesPart q = false ∧ stepsTyped R.tc b q = true ∧
       ((∃ y, q.root = .binding y) ∨ ∃ y, q.root = .constant y) ∧
       ∀ y, Through (ctxAt R.tc (R.pr fn) b j) q y →
         FirstEvent.Valid (a.bindStates (guard.named x p)).holders y := by
-    intro q hq
-    have ok : accessRejection (ctxAt R.tc (R.pr fn) b j) (a.bindStates (guard.named x p)) q = none :=
-      List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp clean).2 q hq
+    intro base hb q hq
+    obtain ⟨rooted, ok, steps, _, syms⟩ := sourceFacts base hb q hq
     have ready := FirstEvent.access ok
-    simp only [Bool.and_eq_true, List.all_eq_true] at checked
-    obtain ⟨⟨⟨named, captured⟩, _⟩, _⟩ := checked
     have valid : ∀ y, Through (ctxAt R.tc (R.pr fn) b j) q y →
         FirstEvent.Valid (a.bindStates (guard.named x p)).holders y := by
       rintro y (through | key)
@@ -402,25 +428,10 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
         rw [root, Option.bind_some, selects] at hz
         obtain rfl := Option.some.inj hz
         exact .inl (good.1 d hd).2.2
-      syms := fun e he i hi y hy => by
-        have alive := captured i (List.mem_append_left _ (List.mem_flatMap.mpr
-          ⟨q, List.mem_append_right _ hq, List.mem_flatMap.mpr ⟨e, he, hi⟩⟩))
-        have hy : b.syms.find? (·.1 == i) = some y := hy
-        rw [hy] at alive
-        have alive : a.readable y.2 = true := alive
-        exact readable y.2 alive }, ?_, ?_, ?_, valid⟩
+      syms := fun e he i hi y hy => readable y.2 (syms e he i hi y hy) }, ?_, steps, rooted, valid⟩
     · cases parts : namesPart q with
       | false => rfl
       | true => simp [accessRejection, placeRejection, parts] at ok
-    · simp only [evTyped, Bool.and_eq_true, List.all_eq_true] at begun
-      exact begun.1.2 q hq
-    · have root := named q (List.mem_append_right _ hq)
-      split at root
-      · rename_i y hy
-        exact .inl ⟨y, hy⟩
-      · rename_i y hy
-        exact .inr ⟨y, hy⟩
-      · cases root
   -- each read of the guard is one of its places' reads
   have header := headers m s st f callers o h seen next fn j (ctxAt R.tc (R.pr fn) b j) a node reach.2.2.1
     calm live hs hp hm words others hf point (by simp [nodeAt?, body, input, atNode, ctxAt])
@@ -430,8 +441,10 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
   obtain ⟨matched, held⟩ := Bool.and_eq_true_iff.mp ok
   have member := List.mem_of_getElem? index
   simp only [guardReads, only, Ev.guardAccesses] at member
-  obtain ⟨g, inside, member⟩ := List.mem_flatMap.mp member
-  obtain ⟨ground, parts, steps, rooted, valid⟩ := judged g inside
+  obtain ⟨base, hb, member⟩ := List.mem_flatMap.mp member
+  obtain ⟨g, inside, member⟩ := OffsetReads.source member
+  obtain ⟨ground, parts, steps, rooted, valid⟩ := judged base hb g inside
+  obtain ⟨_, _, _, keyTypes, syms⟩ := sourceFacts base hb g inside
   -- a reference that it reads is one the guard's place goes through
   have begins : ∀ y ∈ (Ev.atomicBegin x p guard).begun, Pr.BeginAt R f y := fun y hy =>
     ⟨fn, j, b, node, point, body, atNode, _, by rw [only]; rfl, hy⟩
@@ -458,9 +471,7 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
       have keyed : ∀ i, .key i ∈ g.steps → ∀ x, (ctxAt R.tc (R.pr fn) b j).body.keyVar? i = some x →
           KeyTyped (ctxAt R.tc (R.pr fn) b j) x := by
         intro i hi x var
-        have keys := keysTyped_at reach.1.2.2.2.1 body (List.mem_of_getElem? atNode)
-          (show Ev.atomicBegin _ _ guard ∈ node.evs by rw [only]; exact List.mem_singleton_self _)
-          (List.mem_append_right _ inside)
+        have keys := keyTypes
         unfold keysTyped at keys
         have key := List.all_eq_true.mp keys _ hi
         have var : b.keyVar? i = some x := var
@@ -483,13 +494,7 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
         · rw [eq] at name
           rw [← show w.1 = y from name]
           exact .inr (begins w.1 (List.mem_map.mpr ⟨w, hw, rfl⟩))
-      · simp only [Bool.and_eq_true, List.all_eq_true] at checked
-        obtain ⟨⟨⟨_, captured⟩, _⟩, _⟩ := checked
-        have alive := captured i (List.mem_append_left _ (List.mem_flatMap.mpr
-          ⟨g, List.mem_append_right _ inside, List.mem_flatMap.mpr ⟨e, he, hi⟩⟩))
-        have found : b.syms.find? (·.1 == i) = some (z, y) := found
-        rw [found] at alive
-        have alive : a.readable y = true := alive
+      · have alive := syms e he i hi (z, y) found
         rcases Bool.or_eq_true_iff.mp alive with alive | valid
         · -- a live binding holds an owned value
           have alive := List.contains_iff_mem.mp alive

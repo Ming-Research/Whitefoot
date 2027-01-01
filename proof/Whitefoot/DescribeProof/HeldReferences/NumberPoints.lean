@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.HeldReferences.NumberHeaders
 public import Whitefoot.DescribeProof.HeldReferences.NumberTypedSteps
 public import Whitefoot.DescribeProof.HeldReferences.NumberArguments
+public import Whitefoot.DescribeProof.HeldReferences.NumberEntry
 
 /-! # Selection and type at the end of an edge -/
 

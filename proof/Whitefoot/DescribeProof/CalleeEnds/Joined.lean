@@ -2,6 +2,8 @@ module
 
 public import Whitefoot.DescribeProof.CalleeEnds.JoinedEntry
 public import Whitefoot.DescribeProof.CalleeEnds.LogicalChain
+public import Whitefoot.DescribeProof.CalleeEnds.JoinedArguments
+public import Whitefoot.DescribeProof.CalleeEnds.Body
 
 /-!
 # Guarantees at a join (#2189)
@@ -22,7 +24,7 @@ open EntryRows ClauseReads
 
 theorem joined_gives (joins : JoinsReachTheirStarts) (supplied : SuppliedReturnsReadThere)
     (entered : BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m)
-    (closed : OfEntries ClosedStateHolds) (inPlace : InPlaceCallsDescribed)
+    (closed : OfEntries ClosedStateHolds) (inPlace : OfCalls BodilessCallDescribed)
     (frames : FramesAgree) (reach : ParametersReachStorage) (led : CallPlacesLed)
     (resolve : Returns.WrittenPartsResolve) (lengths : Returns.LengthsFollowed)
     (apartAfter : Returns.TransferWritesApartAfter) :
@@ -59,15 +61,16 @@ theorem joined_gives (joins : JoinsReachTheirStarts) (supplied : SuppliedReturns
     obtain ⟨n', later', k, _, _, own, initialEntry, end_⟩ := logical_chain pr rowsPassArguments covered formed typed
       others rows ways references frames reach led entryArgumentsApart entered writes resolve lengths apartAfter free so
       (after.trans (List.suffix_cons _ _))
-      (inPlace supplied writes covered formed typed others rows ways references reads R w permits src env start received
+      (inPlace writes covered formed typed others rows ways references reads R w permits src env start received
         pr free n later atLast).1 source.mem ret step kept.alone segment serves point
     rw [same] at bound
     have atEntry : ParametersAtEntry (t, 0) params := fun e he no => by
       obtain ⟨v, eq⟩ := owned _ (mem e he)
       exact (no v eq).elim
-    exact source_result covered pr.accepts pr.reads pr.laws pr.sound source.mem end_ entrySig at_.into
+    exact source_result covered pr.accepts pr.reads pr.laws pr.counted source.mem end_ entrySig at_.into
       (callee.symm.trans source.callee) formedCall argsAt kept.named kept.returned atEntry mem bound.received
-      (newest_reached atFirst.execution) initialEntry own (fun e he _ ref => False.elim (plain e he ref)) initial
+      (newest_reached atFirst.execution) initialEntry own (fun e he _ ref => False.elim (plain e he ref))
+      (counts_of_plain argsAt plain) initial
       kept.same.2.2.2 (fun e he => agree e he _ _) (fun e he ref => False.elim (plain e he ref)) kept.reads
   have last : h.act = f.act := by
     have stays := library_stays pr free atLast.execution segment serves.ready.under
@@ -82,7 +85,7 @@ theorem joined_gives (joins : JoinsReachTheirStarts) (supplied : SuppliedReturns
       (references covered formed ways R w permits src env start received pr free launch previous atLaunch)
       (entryArgumentsApart rowsPassArguments covered formed typed others rows ways references R w permits src env start
         received pr free first (launch :: previous) atFirst) bound handed gives ready fresh inside
-  have run := library_end pr free covered so ret sub ready last.symm inside began
+  have run := library_end pr free covered so ret sub ready last.symm fresh inside began
   rw [callee] at run name
   obtain ⟨sig', ty', written', d, decl, declared, agrees⟩ := pr.declarations _ _ _ found
   rw [name] at decl declared
@@ -107,7 +110,7 @@ theorem joined_gives (joins : JoinsReachTheirStarts) (supplied : SuppliedReturns
   exact library_result pr.base pr.laws pr.reads valid
     (closed covered formed typed others rows ways references reads R w permits src env start received pr free m prior so)
     ret agrees contract ctx resultTy (fun closing => ⟨_, _, _, found, name, closing⟩) run at_.into signature
-    formedCall argsAt kept.named kept.returned arrived own (fun p hp => (signed.plain p hp).1) kept.atEntry initial
+    formedCall argsAt kept.named kept.returned arrived own (fun p hp => (signed.plain p hp).1) kept.atEntry (counts_of_plain argsAt plain) initial
     (final_constants ret ending kept.same) ending (fun e he => agree e he _ _)
     (fun e he ref => False.elim (plain e he ref)) kept.reads
 

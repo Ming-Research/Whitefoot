@@ -4,6 +4,7 @@ public import Whitefoot.SafetyProof.MemberIntervals
 public import Whitefoot.DescribeProof.MeasureBound
 public import Whitefoot.DescribeProof.Transfers
 public import Whitefoot.StateProof.JudgedViews
+public import Whitefoot.DescribeStatements.Operations
 
 /-!
 # Acceptance excludes every undefined operation, subscript and run
@@ -72,6 +73,28 @@ theorem evaluating_append {names : List String} {init rest : List (Act σ)} {las
     List.singleton_append, List.dropWhile_cons, hl]
   simp
 
+/-- The judgment at a single path yields each bound at its own prefix. -/
+theorem index_judged {advance : State σ → List (Act σ) → State σ} {derives : State σ → Obligation → Bool} {st : State σ} {pre : List (Act σ)}
+    {base : PathBase} {i : String} {front tl : SPath}
+    (h3 : judgeSubscriptsWith derives advance st pre ⟨base, front ++ .index i :: tl⟩ = []) :
+    ∃ r, (advance st (evaluating ((⟨base, front ++ .index i :: tl⟩ : ActPath).namesTo (front.length + 1)) pre)).lengthAt
+        ⟨base, front⟩ = some r ∧
+      askRel derives (r.1.bindOperand "the offset" "the offset's version" i).1
+        (.cmp .lt (r.1.bindOperand "the offset" "the offset's version" i).2 r.2) = [] := by
+  unfold judgeSubscriptsWith at h3
+  have atStep : (SStep.index i, front.length) ∈ (front ++ .index i :: tl).zipIdx := by
+    rw [List.mem_zipIdx_iff_getElem?]
+    simp
+  have h4 := List.flatMap_eq_nil_iff.1 h3 _ atStep
+  dsimp only at h4
+  rw [List.take_left] at h4
+  cases hr : (advance st (evaluating ((⟨base, front ++ .index i :: tl⟩ : ActPath).namesTo (front.length + 1)) pre)).lengthAt
+      ⟨base, front⟩ with
+  | none => rw [hr] at h4; cases h4
+  | some r =>
+    rw [hr] at h4
+    exact ⟨r, rfl, h4⟩
+
 /-- Each subscript of an act's place is judged at its own offset, including
 one below other subscripts. -/
 theorem subscript_at {c : SrcCode σ} {derives : State σ → Obligation → Bool}
@@ -93,19 +116,8 @@ theorem subscript_at {c : SrcCode σ} {derives : State σ → Obligation → Boo
   rw [place, List.take_left] at h2
   have h3 : judgeSubscripts derives st pre ⟨base, front ++ .index i :: tl⟩ = [] := by
     simpa only [Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil] using h2
-  unfold judgeSubscripts judgeSubscriptsWith at h3
-  have atStep : (SStep.index i, front.length) ∈ (front ++ .index i :: tl).zipIdx := by
-    rw [List.mem_zipIdx_iff_getElem?]
-    simp
-  have h4 := List.flatMap_eq_nil_iff.1 h3 _ atStep
-  dsimp only at h4
-  rw [List.take_left] at h4
-  cases hr : (st.applyAll (evaluating ((⟨base, front ++ .index i :: tl⟩ : ActPath).namesTo (front.length + 1)) pre)).lengthAt
-      ⟨base, front⟩ with
-  | none => rw [hr] at h4; cases h4
-  | some r =>
-    rw [hr] at h4
-    exact ⟨r, rfl, h4⟩
+  exact index_judged (advance := State.applyAll) (front := front) (tl := tl) h3
+
 
 /-- The bound of a subscript of a run a transfer's act steps through is asked
 after the last act that gives its base or its offset. -/

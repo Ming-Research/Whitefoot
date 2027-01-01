@@ -406,18 +406,20 @@ private def borrowed (x : String) (s : Site) : AtomW := .borrow (place x s)
   ].map fun (n, more, want) => (n, verdict (refTo more), want))
 
 -- `fn f(r: &<ty>) -> x: <result> pure { <statement> }`: OP-5, ERR-3 and FN-1
--- own a reference to another type at their positions.
+-- own a reference to another type at their positions. Typing reports OP-5's.
 private def given (ty result : TyW) (s : StmtKind) : String :=
   let f := unitDecl "f" [] 100 [] [{ name := "r", kind := "&", ty }]
   let p := constructed [structOf "Pair" [("a", tyP "u8")] 10,
     .decl { f with header := { f.header with results := [{ name := "x", ty := result }] }, stmts := [stmt s (cat 120 130)] },
     mainWith []]
-  " ".intercalate (((reports p).filter fun r => r.rule == "TYPE-5" || r.rule == "TYPE-7").map placed)
+  " ".intercalate (((reports p).filter fun r => ["TYPE-5", "TYPE-7", "OP-5"].contains r.rule).map placed)
 private def r122 : ExprW := .atom (rd "r" (cat 122 123))
 private def okU8 : TyW := tyN "Result" [tyP "u8", tyP "u8"]
 #eval agree [
   ("if, Bool", given (tyN "Bool") (tyP "u8") (.ifS r122 0 1), "TYPE-7 122..123"),
-  ("if, u8", given (tyP "u8") (tyP "u8") (.ifS r122 0 1), ""),
+  ("if, u8", given (tyP "u8") (tyP "u8") (.ifS r122 0 1), "OP-5 122..123"),
+  ("guard, Bool", given (tyN "Bool") (tyP "u8") (.guardS r122), "TYPE-7 122..123"),
+  ("guard, u8", given (tyP "u8") (tyP "u8") (.guardS r122), "OP-5 122..123"),
   ("forward, Result", given okU8 okU8 (.letProp "z" r122), "TYPE-7 122..123"),
   ("forward, u8", given (tyP "u8") okU8 (.letProp "z" r122), ""),
   ("return, u8", given (tyP "u8") (tyP "u8") (.ret [r122]), "TYPE-7 122..123"),

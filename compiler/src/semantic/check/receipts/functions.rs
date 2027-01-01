@@ -23,7 +23,10 @@
 use sha2::{Digest, Sha256};
 
 use super::permissions::{KeptPermissions, RecordNames, decoded, encoded};
-use super::{IdKind, ItemSpellings, ProofReceipts, SpellingTable, StableText, analyzed_rendering, claims_rendering};
+use super::{
+    IdKind, ItemSpellings, ProofReceipts, SpellingTable, StableText, analyzed_rendering,
+    claims_rendering,
+};
 use crate::DeclarationId;
 use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::check::analysis_inputs::Shared;
@@ -159,7 +162,12 @@ impl Checker<'_, '_> {
             }
             keys.push(Some(formed));
         }
-        Ok(FunctionReceipts { store, items, keys, settled })
+        Ok(FunctionReceipts {
+            store,
+            items,
+            keys,
+            settled,
+        })
     }
 
     fn function_keys(&self, tables: &Tables<'_>, index: usize, lowered: bool) -> FunctionKeys {
@@ -176,18 +184,39 @@ impl Checker<'_, '_> {
             .filter(|_| lowered)
             .and_then(|reach| self.permission_text(tables, reach, index, proved, &mut text))
             .map(|()| record_key("permission 2", &digest(text.text.as_bytes())));
-        FunctionKeys { proof: Some(proof), body: Some(body), permission }
+        FunctionKeys {
+            proof: Some(proof),
+            body: Some(body),
+            permission,
+        }
     }
 
     /// Writes what the judgment of `functions[index]` reads.
     fn proof_text(&self, tables: &Tables<'_>, index: usize, text: &mut StableText) -> Option<()> {
-        let CheckedFunctionInventory { function, binding_names } = tables.functions.get(index)?;
+        let CheckedFunctionInventory {
+            function,
+            binding_names,
+        } = tables.functions.get(index)?;
         text.label("function");
-        self.push_goal(tables, &analyzed_rendering(function), text)?;
+        let rendering = analyzed_rendering(function);
+        #[cfg(test)]
+        if function.body.iter().flatten().any(|statement| {
+            matches!(
+                statement,
+                crate::semantic::model::CheckedStatement::Atomic { .. }
+            )
+        }) {
+            crate::semantic::instance_work::add(|c| c.receipt_bytes += rendering.len());
+        }
+        self.push_goal(tables, &rendering, text)?;
         text.label("bindings");
         self.push_goal(tables, &format!("{binding_names:?}"), text)?;
         text.label("contracts");
-        self.push_goal(tables, &tables.shared.contracts.body_text(function.id), text)?;
+        self.push_goal(
+            tables,
+            &tables.shared.contracts.body_text(function.id),
+            text,
+        )?;
         text.label("row");
         self.push_goal(tables, &row_text(tables.callees.get(index)?), text)?;
         text.label(&format!(
@@ -240,7 +269,11 @@ impl Checker<'_, '_> {
         text: &mut StableText,
     ) -> Option<()> {
         let written = match kind {
-            IdKind::Function => format!("{:?}\n{:?}", reach.boundaries.get(position)?, reach.rows.get(position)?),
+            IdKind::Function => format!(
+                "{:?}\n{:?}",
+                reach.boundaries.get(position)?,
+                reach.rows.get(position)?
+            ),
             IdKind::Nominal => format!("handle {:?}", reach.handles.get(position)?),
             _ => return Some(()),
         };
@@ -269,7 +302,10 @@ impl Checker<'_, '_> {
                 contracts.declared_text(FunctionId(id)),
                 tables.shared.supplied.get(position)?,
             ),
-            IdKind::FormalContract => format!("formal\n{}", contracts.declared_text(contracts.formal(position)?)),
+            IdKind::FormalContract => format!(
+                "formal\n{}",
+                contracts.declared_text(contracts.formal(position)?)
+            ),
             IdKind::Nominal => {
                 let CheckedNominal {
                     // The spelling of the type names both.
@@ -289,7 +325,10 @@ impl Checker<'_, '_> {
                 let declaration = DeclarationId::from_index(position)?;
                 match self.types.constants.get(&declaration) {
                     Some(constant) => self.types.receipt_constant(constant.0 as usize)?,
-                    None => format!("declaration\n{}", contracts.invariant_names_text(declaration)),
+                    None => format!(
+                        "declaration\n{}",
+                        contracts.invariant_names_text(declaration)
+                    ),
                 }
             }
             _ => match self.types.table_entry(kind, position)? {
@@ -343,8 +382,13 @@ impl<'r> PermissionRecords<'r> {
         types: &'r TypeContext<'_>,
         functions: &[CheckedFunctionInventory],
     ) -> Self {
-        let symbols = functions.iter().map(|checked| Some(checked.function.symbol.clone()));
-        let nominals = types.nominals.iter().map(|nominal| types.receipt_type(CheckedType::Nominal(nominal.id)));
+        let symbols = functions
+            .iter()
+            .map(|checked| Some(checked.function.symbol.clone()));
+        let nominals = types
+            .nominals
+            .iter()
+            .map(|nominal| types.receipt_type(CheckedType::Nominal(nominal.id)));
         Self {
             receipts,
             names: RecordNames {
@@ -365,7 +409,10 @@ impl<'r> PermissionRecords<'r> {
 
     /// Records the permissions of `functions[index]`, judged here.
     pub(in crate::semantic::check) fn judged(&self, index: usize, kept: &KeptPermissions) {
-        let key = self.receipts.keys_of(index).and_then(|keys| keys.permission.as_ref());
+        let key = self
+            .receipts
+            .keys_of(index)
+            .and_then(|keys| keys.permission.as_ref());
         self.record(key, || encoded(kept, &self.names));
     }
 
@@ -390,13 +437,18 @@ impl<'r> PermissionRecords<'r> {
 
 impl AnswerRecords for PermissionRecords<'_> {
     fn load(&self, question: Question) -> Option<KeptAnswer> {
-        decoded(&self.receipts.store.load(&self.answer_key(question)?)?, &self.names)
+        decoded(
+            &self.receipts.store.load(&self.answer_key(question)?)?,
+            &self.names,
+        )
     }
 
     fn store(&self, question: Question, answer: &KeptAnswer) {
         // A function with no body has the one answer.
         if self.receipts.keys_of(question.0 as usize).is_some() {
-            self.record(self.answer_key(question).as_ref(), || encoded(answer, &self.names));
+            self.record(self.answer_key(question).as_ref(), || {
+                encoded(answer, &self.names)
+            });
         }
     }
 }

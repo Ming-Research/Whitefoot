@@ -1,3 +1,5 @@
+import Whitefoot.ChapterSettingProof.WindowSelection
+import Whitefoot.Prelude.StoredOperands
 import Whitefoot.ChapterSettingProof.RowWindows
 import Whitefoot.Prelude.Boundary
 import Fixtures.ChapterSetting
@@ -124,6 +126,61 @@ def runSlots : Ty := Ty.prelude "Slots" [.run false Ty.u8]
 #guard emptyGrowth runSlots && (table.element (.owned runSlots)).isNone &&
   !WindowLaws.changesListed unchecked "grow" [boxed (win runSlots [] 0), number 1]
 
+-- The middle operand of split_off is an index. Only the last
+-- operand can make this pair fail the element lookup.
+#guard input.selectableWindows winSplitOff [slotsT, Ty.u64, ringT]
+#guard !input.selectableWindows winSplitOff [slotsT, Ty.u64, runSlots]
+#guard input.selectableWindows winGrow [StateCounter.HeaderChanges.boxed slotsT, Ty.u64]
+#guard !input.selectableWindows winGrow [StateCounter.HeaderChanges.boxed runSlots, Ty.u64]
+#guard input.selectableWindows winGrowPaged [StateCounter.HeaderChanges.boxed pagedT, Ty.u64]
+
+example {row : WindowRow} {ts : List Ty} {vs : List Owned} {out : WinResult}
+    (member : row ∈ windowRows) (admitted : (row.admits ts).isSome = true)
+    (evaluated : row.eval Layouts.machine ts vs = some out)
+    (legal : ∀ t ∈ ts, ∀ w, w = t ∨ boxContent t = some w →
+      ∀ pg e, winElem w ≠ some (.run pg e)) :
+    input.selectableWindows row ts = true :=
+  ChapterInput.selectable_of_eval member admitted evaluated legal
+
+-- Include a consumption before another argument. The theorem must
+-- recover the values in the initial store, even for redirected reads.
+example {tc : TypeCells Ty} {act : ActId} {r : StrandReach} {s u : Store}
+    {ps : List (BoundaryParam Ty)} {hs : List Held} {es : List RowEvent}
+    (taken : Prelude.ArgumentSteps tc act r s ps hs es u)
+    (apart : placesApart (ps.map fun p => (Place.binding act p.name).redirectBy r.redirect) = true) :
+    (ps.map fun p => s.get? ((Place.binding act p.name).redirectBy r.redirect)) = hs.map some :=
+  (ChapterInput.argument_reads taken apart).1
+
+-- The types come from the same roots as the saved operands. In
+-- particular a reference contributes its referent type in its own slot.
+example {sig : EntrySig input.chapterSetting} {a : ArrivalAt input.chapterSetting}
+    (met : EntryMeets input.chapterSetting sig a) {os : List (MT × Owned)}
+    (read : (entryFrame input.chapterSetting sig a).roots.mapM
+      (storeOperand input.chapterSetting a.entry) = some os) :
+    os.all (fun x => input.typed x.2 x.1) = true ∧
+      os.mapM (fun x => MT.ownedTy? x.1) =
+        some ((entryFrame input.chapterSetting sig a).roots.map fun p => Prelude.actualType p.ty) :=
+  ChapterInput.entry_operand_types met read
+
+-- The consuming case has no retained window. Check the empty list
+-- and the result separately from the optional rowExecuted test.
+example {c : Prelude.LinkedSites} {inputs : Inputs} {apps : List Prelude.Application}
+    {i : Nat} {app : Prelude.Application} {sel : Prelude.Specialization}
+    (linked : Prelude.sourceDefinitions input.inv inputs apps = some c.definitions)
+    (index : apps[i]? = some app)
+    (chosen : Prelude.specializationOf app.name app.types app.consts input.inv = some sel)
+    (free : sel.fn.name = "free_empty")
+    {act : ActId} {reach : StrandReach} {s t : Store} {es : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow reach (Code.rowAt c (Prelude.suppliedPt i) act) s [] = .ok t es ctl)
+    {d : DeclaredFn input.chapterSetting} {a : ArrivalAt input.chapterSetting}
+    (decl : sel.declared input.chapterSetting some = some d)
+    (met : EntryMeets input.chapterSetting (d.sig app.id) a)
+    (bindings : ∀ e ∈ (entryFrame input.chapterSetting (d.sig app.id) a).roots,
+      s.get? ((Place.binding act e.name).redirectBy reach.redirect) = some e.held) :
+    storeGives input.chapterSetting "free_empty" a.entry
+      (entryFrame input.chapterSetting (d.sig app.id) a).roots = some ([], .unit) :=
+  (ChapterInput.linked_free_stored linked index chosen free ran decl met bindings).1
+
 -- What it says of the elements and the words of a real window.
 def spared (op x : String) (w : MT × Owned) : List Int × List String := WindowLaws.spared table op x w.1 w.2
 #guard spared "place_back" "window" (win ringT [7, 8] 4 3) == ([0, 1], ["cap", "head"])
@@ -179,6 +236,31 @@ def examples : List Example :=
 #guard (σ.rowStored "free_empty" [win (Ty.prelude "Slots" [Ty.u8] [.lit 4]) [1] 4]).isNone
 #guard (σ.rowStored "free_empty" [boxed (win slotsT [1] 4)]).isNone
 
+/-- The old prefix wraps at slot three. Vary only a retained element,
+and check the complete outputs in reference order. -/
+private def retained (x : Int) : List Example :=
+  let ring := fun es => win ringT es 4 3
+  let src := fun es => win slotsT es 4
+  [⟨.placeBack, [ring [x, 8], value 9], [(ring [x, 8, 9]).2], .unit⟩,
+   ⟨.takeBack, [ring [x, 8]], [(ring [x]).2], byte 8⟩,
+   ⟨.append, [ring [x], src [8, 9]], [(ring [x, 8, 9]).2, (src []).2], .unit⟩,
+   ⟨.splitOff, [src [7, 8, 9], number 1, ring [x]], [(src [7]).2, (ring [x, 8, 9]).2], .unit⟩]
+
+private def answers (e : Example) (windows : List Owned) : Bool :=
+  table.rowStored e.op.spelling e.args == some (windows, e.result)
+
+#guard (retained 5).length == 4 && (retained 6).length == 4
+#guard ((retained 5).zip (retained 6)).all fun (a, b) =>
+  answers a a.windows && answers b b.windows && a.result == b.result
+#guard ((retained 5).zip (retained 6)).all fun (a, b) => !answers a b.windows
+#guard (retained 5).all fun e => e.windows.length != 2 || !answers e e.windows.reverse
+
+#guard table.rowStored "grow" [boxed (win slotsT [73] 3), number 9] ==
+  some ([(boxed (win slotsT [73] 9)).2], .unit)
+#guard (table.rowStored "grow" [boxed (win slotsT [73] 3), number 2]).isNone
+#guard (table.rowStored "place_front" [win ringT [1, 2] 2 1, value 3]).isNone
+#guard (table.rowStored "take_front" [win ringT [] 2]).isNone
+
 def frontSlots := [win slotsT [7] 4, value 9]
 #guard frontSlots.all (fun o => σ.typed o.2 o.1) && (winPlaceFront.admits [slotsT, Ty.u8]).isNone &&
   (winPlaceFront.eval Layouts.machine [slotsT, Ty.u8] (frontSlots.map (·.2))).isSome
@@ -196,6 +278,28 @@ def matchesRecord (e : Example) (refs : List (String × Nat)) (writes : List (St
       if p.mode == .owned then none else some (p.name, i)
     return (positions, ← app.writes)
   read == some (refs, writes)
+
+-- Preserve the order of names even when two operands have the same
+-- type. The middle operand of split_off is a value between references.
+def declaredOrder (e : Example) : Option (List (String × Ty)) := do
+  let name := e.op.spelling
+  let ts ← e.args.mapM fun p => MT.ownedTy? p.1
+  let app ← Prelude.specializationOf name (← Prelude.operandTypes name ts)
+  let d ← app.declared input.chapterSetting some
+  return (d.sig name).params.map fun p => (p.1, Prelude.actualType p.2.1)
+
+#guard examples.any fun e => e.op == .splitOff &&
+  ((declaredOrder e).map (List.map Prod.snd) == some [ringT, Ty.u64, slotsT])
+#guard examples.any fun e => e.op == .append &&
+  declaredOrder e == some [("destination", ringT), ("source", slotsT)]
+
+example {sel : Prelude.Specialization} {d : DeclaredFn input.chapterSetting}
+    {a : ArrivalAt input.chapterSetting} {name : String}
+    (decl : sel.declared input.chapterSetting some = some d)
+    (met : EntryMeets input.chapterSetting (d.sig name) a) :
+    ((entryFrame input.chapterSetting (d.sig name) a).roots.map fun p =>
+      (p.name, Prelude.actualType p.ty)) = sel.fn.boundary.params.map fun p => (p.name, p.type) :=
+  ChapterInput.entry_operand_order decl met
 
 #guard examples.all fun e => matchesRecord e (windowRefs e.op) (windowWrites e.op)
 #guard examples.any fun e => e.op == .splitOff &&

@@ -122,7 +122,7 @@ theorem passed_in_stores {m : Machine SourcePt} (h : LandsAt w permits src env s
         ∃ first f, (first :: made :: earlier) <:+ prior ∧ Ready first s f ∧
           f.act = (g.origin, (made.counts g.origin).acts) ∧ first.store.root? e.root = some e.held ∧
           CallWrites.ContractSelection first.trace atEnd.trace e.root (heldPlaces e.held) e.held.support := by
-  obtain ⟨c, tag, hs, u, hu, root, sel⟩ := through
+  obtain ⟨c, tag, hs, u, hu, root, sel, physical⟩ := through
   have name := root.symm
   obtain ⟨rty, referent⟩ := Option.isSome_iff_exists.1 refers
   have formed := continuation_formed code into state
@@ -152,7 +152,7 @@ theorem passed_in_stores {m : Machine SourcePt} (h : LandsAt w permits src env s
   obtain ⟨first, f, sub, ready, act₁, bound, valid, counted, t, ts, own, targets, fits, selection, _⟩ :=
     read_passed h code ex row into
       source state ends hs hu sel
-      param referent mem
+      param referent mem physical
   have places : heldPlaces e.held = ts := by
     cases eq : e.held with
     | owned u => exact absurd eq (reference u)
@@ -199,13 +199,13 @@ theorem passed_at_view {m : Machine SourcePt} (h : LandsAt w permits src env sta
       a2.history = R.history src (contractHistory (g.origin, (made.counts g.origin).acts) k.act first.trace atEnd.trace))
     (same : ∀ e ∈ params, info.readsThrough e.name → ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p) :
     ∀ c tag, (c, tag) ∈ info.returnClauses → ∀ u ∈ c.readUses, ∀ early, u.selection = some early →
-      ∀ e ∈ params, e.name = u.root → ((R.setting src).referent e.ty).isSome = true →
+      info.capturedCount u = false → ∀ e ∈ params, e.name = u.root → ((R.setting src).referent e.ty).isSome = true →
         PassedThere (R.setting src) a1.store a2.store a2.history early e ∧
         ∃ first f, (first :: made :: earlier) <:+ prior ∧ Ready first s f ∧
           f.act = (g.origin, (made.counts g.origin).acts) ∧ first.store.root? e.root = some e.held ∧
           CallWrites.ContractSelection first.trace atEnd.trace e.root (heldPlaces e.held) e.held.support := by
-  intro c tag hs u hu early sel e he name refers
-  have through : info.readsThrough e.name := ⟨c, tag, hs, u, hu, name.symm, by rw [sel]; rfl⟩
+  intro c tag hs u hu early sel physical e he name refers
+  have through : info.readsThrough e.name := ⟨c, tag, hs, u, hu, name.symm, (by rw [sel]; rfl), physical⟩
   refine passed_in_stores h code ex row into undeclared state given hv covers ret ends atEntry
     e he through refers a1.store a2.store a2.history ?_ (fun _ _ => rfl) (same e he through) early
   intro first sub
@@ -222,8 +222,8 @@ theorem passed_at_return {m : Machine SourcePt} (h : LandsAt w permits src env s
     params v into undeclared state _ given hv covers ret k rs atEnd ends atEntry history same
   have view := passed_at_view h code ex row into undeclared state given hv covers ret ends atEntry
     (a2 := a2) history same
-  intro c tag hs u hu early sel e he name refers
-  exact (view c tag hs u hu early sel e he name refers).1
+  intro c tag hs u hu early sel physical e he name refers
+  exact (view c tag hs u hu early sel physical e he name refers).1
 
 end ClauseReads
 

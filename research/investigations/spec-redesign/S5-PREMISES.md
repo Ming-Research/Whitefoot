@@ -6,6 +6,8 @@ or row to replace, then give the replacement in the correcting work's own
 note. The later correction takes precedence. Search the numbered notes for
 the premise or passage when reading its current account.
 
+See [the #2321 reconciliation and current recount](S5-PREMISES/2321.md#current-recount) for the composition across chapters.
+
 For the premise and ownership tables, use the original columns under
 `New rows` or `Changed rows`. Start each row with the premise or item as
 this record spells it. To find an owner, read the `Owner` column, then the
@@ -143,14 +145,14 @@ own and those of controls the relation does not admit.
 | `laws`: `measure_facts_names`, `measure_facts_stable`, `measures`, `measure_inside`, `element_len` | L3's measures | #1880 |
 | `laws`: `truth_variants`, `ranges`, `variants`, `variants_distinct`, `range_ordered`, `parts`, `const_bounds`, `const_names`, `int_no_referent`, `int_no_element`, `int_no_field`, `int_no_payload`, `same_ty`, `same_ty_refl`, `steps_fields`, `steps_payloads` | L3's types and constants | #1880 |
 | `laws`: `layout_stable`, `layout_apart`, `slots_apart`, `slots_beside`, `part_slots`, `lookup_reads`, `slot_outside`, `projection_slots` | L3's layouts | #1880 |
-| `sound` | `DerivesSound`: L9's composition | #1205 |
+| `counted`, which gives `sound` | `DerivesCountedSound`, and from it `DerivesSound`: L9's composition ([2412.md](S5-PREMISES/2412.md)) | proved (#1205, #2412) |
 | `ordered` | `SymCode.Ordered`: `piecesDescribe` gives it from the statements below. That each transfer is formed is a condition of acceptance (`unformedSteps`), and `codeFormed_of` gives `CodeFormed` from the two | #1881, from them |
 | `noMember`, `describes` and `stops` | for an execution that reaches no parallel group: every arrival is a symbolic run's, and no strand is stuck for a reason of an operation's, one waiting at the guard of an atomic statement among them. `piecesDescribe` gives both from the statements below | #1881, from them |
 | `inOrder` | the same for an execution that reaches a parallel group and runs its members in order on the strand that reached it. A member runs in an activation of its own at points the symbolic code does not name (`proof/Fixtures/OverlapStates.lean`) | #1915 |
 | `overlapped` | for an execution that takes a group's permission, only that no strand is stuck for a reason of an operation's. SAFE-2 does not speak of such an execution, and nothing says that its arrivals are symbolic runs' | #893 |
 
 `DescribedRunsCovered` (L8, proved) then covers every ready strand of an
-execution that `inOrder` describes, given `StepStaysCovered` (L8, open).
+execution that `inOrder` describes, given `StepStaysCovered` (L8, false as stated: [2415](LEAN-L8/2415.md)).
 
 ### The pieces of `ordered` and `noMember`
 
@@ -161,7 +163,7 @@ and nothing else.
 
 | Premise | What it says or what gives it | Owner |
 | --- | --- | --- |
-| `StepStaysCovered` | the state of the next point covers an arrival a step reaches (L8, open) | #893 |
+| `StepStaysCovered` | the state of the next point covers an arrival a step reaches (L8, false as stated: [2415](LEAN-L8/2415.md)) | a separate work under #551 |
 | `AcceptedCodeFormed` | the symbolic code of an accepted program is formed (proved, `acceptedCodeFormed` in `DescribeProof/Formed.lean`): `srcCode` orders its points, and acceptance asks that each transfer is formed | #1910 |
 | `RowTakesActs` | a row executed is a symbolic run over the acts of its edge, each write apart from what another root reads (`PlaceApart`); a row that returns is at an end that names its value; a strand stuck for a reason of an operation's reached a site that is undefined; and the arguments of a call are evaluated by the acts before it (`CallsTake`) (open). `rowTakesActs_of_parts` proves it from `ExpressionsTakeActs`, `WritesTakeActs`, `FormsTakeActs` and `ReferencesSelect` | #1998, #1999, #2000: the parts |
 | `ClauseReadsAvailable` | what the clauses of an entry, a return, a header and an invariant statement read is there (`ReadUse.available`, `ReadsHeld`), and each reference the clauses of a header, in both batches, and of an invariant statement read through points where the state records (`ReadSources`) (open). `clauseReadsAvailable_of_parts` proves it from `ReferencesSelect` and `SelectedReadsAvailable` | #1999, #2001: the parts |
@@ -189,7 +191,7 @@ chapters names `ordered` or `noMember`, but what gives a field may.
   from `StatePremises.inOrder`, and `piecesDescribe` gives that from
   `DescribePremises`, whose field `ownership` contains `holds`.
 - `holds` is stated where no execution has a race. `racesExcluded` proves that
-  from `ContextPremises.faithful`, whose part `counted` `reached_of_realizes`
+  from `ContextFacts.faithful`, whose part `counted` `reached_of_realizes`
   gives from `holds`.
 - `ContextPremises.facts` (`LaunchFactsHold`) says that the state's answers
   are true at each launching machine, which takes that no machine before it
@@ -213,7 +215,7 @@ needs. Each goes to the item whose statement or proof has what gives it.
 | `FrameSources`, at the frames of a run (`LocalDerivationSound`) | the reads of chapter 7's questions, and the lemma that proves `ReadSources` | #1880 |
 | `WriteGives`, a part of `ActTaken` | `RowTakesActs` for a row's writes, those that evaluate a call's arguments among them, `EntriesAndReturns` for what a call gives | #1998, #1999, #1912 |
 | `TransfersFormed` | `Accepts.complete`, whose part `unformedSteps` asks it at every point of the order, with the order. `acceptedCodeFormed` gives `CodeFormed`, and `accepted_states` that under `StateLaws` every point of the order has a well-formed state | #1910 gives both; #1967 states `TransfersFormed` from them, unless the statement is on main when #1910 merges |
-| `MeasuresTyped` | the types of the values a covered state names, along the induction that proves `StepStaysCovered`, whose every point ends with the measures its relations read | #1967 |
+| `MeasuresTyped` | the types of the values a covered state names, along the induction over a source execution (`MeasureSteps.measured`), whose every point ends with the measures its relations read | #1967 |
 
 Three boundaries go with these statements.
 
@@ -275,7 +277,7 @@ execution gives the in-order result take them (`HandlesFaithful`,
 | --- | --- | --- |
 | `form` | L2's recognition and L13's names, for each row | #1879 |
 | `typing` | L3's typing of each operand | #1879 |
-| `modeled` | true once each form `StopOwner.unmodeled` lists has a row | the item `stopTable` names beside the reason, #2304, #2301 or #762 |
+| `modeled` | true once each form `StopOwner.unmodeled` lists has a row | the item `stopTable` names beside the reason, #2454, #2452 or #762 |
 | `named` | the texts of the operations and outcomes the reader supplies (`RowParams`) | #762 |
 
 A reason is a text (`.outside why`), and `StopsExcluded` compares texts. So

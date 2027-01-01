@@ -218,24 +218,18 @@ theorem expr_takes
         have eq : prod = "call" := isCall
         subst prod
         exact absurd rfl borrow
-    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside (by rw [row.whole rfl]; exact .plain) gives begun.along edge_ stood present ?_
+    refine does_expr row.expressions row.ordinary row.ready row.at_ row.fn_ row.reads inside ((row.childOrigin rfl (by rw [kind]; decide) (e := c)
+      (by rw [kids]; exact List.mem_cons_self) (.inr (.inl isCall))).wrap (by decide)) gives begun.along edge_ stood present ?_
     intro h b out acc along _ stood _
     exact row.goes (expr_rootless gives).within (row.places along edge_ (expr_rootless gives)) along stood.valid
 
 /-! ## A binding of an expression's value -/
 
-/-- A root that stands for no referent is the activation's binding of its
-name. -/
-theorem reading_place {root : String} (own : referentBinding root = none) :
-    (R.reading src m prior s f).place root = some (Place.binding f.readAct root) := by
-  show placesAt _ _ _ _ root = _
-  unfold placesAt
-  rw [own]
-
-/-- A binding's declaration writes at the binding, after acts that place no
-root. -/
-theorem declares {done : List (Act (R.setting src))} (along : Along R src m prior s f st0 inputs done a held)
-    (rootless : Rootless done) {x root v ver : String} (own : referentBinding root = none) {h : Held}
+/-- An ordinary binding retains its frame placement, even when the
+walk starts at a call continuation. Only referents can be redirected. -/
+theorem declares {done : List (Act (R.setting src))} {origin : Option (ArrivalAt (R.setting src))}
+    (along : AlongFrom R src m prior s f st0 inputs origin done a held)
+    {x root v ver : String} (own : referentBinding root = none) {h : Held}
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
       contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) = some h ∧
         ValueTyped (st0.applyAll done) w v) :
@@ -243,8 +237,8 @@ theorem declares {done : List (Act (R.setting src))} (along : Along R src m prio
       WrittenAt (st0.applyAll done) w a (Place.binding f.readAct root) (some h) (.declare x root v ver) ∧
         WriteStands (st0.applyAll done) w a (.declare x root v ver) := by
   intro w holds covers
-  obtain ⟨_, _, _, place⟩ := acts_back along.taken ⟨w, holds, covers⟩
-  exact ⟨⟨own, (place root (unplaced rootless root)).trans (reading_place own), (value w holds covers).1.symm, rfl⟩,
+  have place := (along.placed w holds covers root).resolve_right (fun redirected => redirected.1 own)
+  exact ⟨⟨own, place.trans (reading_place own), (value w holds covers).1.symm, rfl⟩,
     (value w holds covers).2⟩
 
 theorem let_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
@@ -293,11 +287,12 @@ theorem let_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
       row.fuels, Nat.zero_ne_one, beq_iff_eq, ↓reduceIte]
     intro stood
     refine does_binding (rd := rd) bindings binding_edge stood.path fun present => ?_
-    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside (by rw [row.whole rfl]; exact .plain) gives begun.along
+    refine does_expr row.expressions row.ordinary row.ready row.at_ row.fn_ row.reads inside (row.sideOrigin rfl kind (rhs := rhs)
+      (by rw [kids]; exact List.mem_of_find?_eq_some right) (.inl (DescribeProof.RootTypes.found_prod right)) expr) gives begun.along
       edge_.before stood present ?_
     intro h b out acc along _ stood value
     refine does_write row.writes row.ready row.at_ row.plain along edge_ trivial
-      (fun _ => declares along (expr_rootless gives) (binder_own _ _) fun v holds covers =>
+      (fun _ => declares along (binder_own _ _) fun v holds covers =>
         ⟨(value v holds covers).1, (value v holds covers).2 given⟩) stood fun c last acc along' stood _ kept => ?_
     exact row.goes (within_append (expr_rootless gives).within (within_one rfl))
       (fun r => (congrFun kept r).trans (row.places along edge_.before (expr_rootless gives) r)) along' stood.valid

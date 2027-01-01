@@ -22,7 +22,7 @@ import Whitefoot.RootPlaces
 import Whitefoot.OverlapCase
 import Whitefoot.SecondCase
 import Whitefoot.ThirdCase
-import Whitefoot.DescribeStatements
+import Whitefoot.DescribeStatements.Common
 import RunChecks.Chapter9
 import RunChecks.Ownership
 
@@ -342,12 +342,51 @@ def sectionC (cases : List Conformance.Case) : IO SectionC := do
     c := { c with problems := c.problems.push "no module probe was checked" }
   return c
 
+/-- Judge the declarations read from the case itself, including the fields
+named in annotations and arms. Only std::process comes from the fixture. -/
+def declarationProblems (cases : List Conformance.Case) : IO (List String) := do
+  let mut problems := []
+  for id in ["mod5-neg-private-payload-in-arm", "mod5-pos-arm-covers-private-payload",
+      "mod5-neg-public-variant-without-edge", "mod5-neg-private-field-in-contract",
+      "mod5-neg-private-field-in-effect-row", "mod6-neg-private-field-in-public-contract",
+      "mod6-pos-private-contract-names-private-field", "mod6-neg-private-field-in-public-interface-group",
+      "mod6-pos-private-interface-group-names-private-field", "ent3-pos-integer-generic-instance-facts-run"] do
+    let some c := cases.find? (·.id == id) | throw (IO.userError s!"missing case {id}")
+    let path : System.FilePath := "../" ++ c.source
+    let bundle := c.source.endsWith ".wf"
+    let file : FileId := ([], path.fileName.getD "")
+    let host : Host ← if bundle then pure { dirs := [[]], files := [file] } else Reader.readTree path []
+    let mut records := []
+    for f in host.files do
+      unless isRecordName f.2 || f.2 == "modules.wfg" do continue
+      let k := if f.2 == "modules.wfg" then RecordKind.graph else .source
+      let bs ← Reader.readBytes (if bundle then path else Reader.hostPath path [] f)
+      let some tree := ReadRecords.treeOf k bs | throw (IO.userError s!"{id}: cannot read {fileKey f}")
+      if k == .source && !(tree.kids.flatMap (ReadRecords.unreadIn f)).isEmpty then
+        problems := problems ++ [s!"{id}: unread source in {fileKey f}"]
+      records := records ++ [(f, k, bs)]
+    let src : SourceProgram :=
+      { host, records, stdRoot := Reader.stdDir, main := if bundle then .bundle [file] else .graph [] }
+    let p := ReadRecords.readProgram src
+    let program ← if bundle then pure (Fixtures.bundleProgram file (p.view file)) else do
+      let some (_, g) := p.graphs.head? | throw (IO.userError s!"{id}: missing graph")
+      pure (Fixtures.moduleProgram host.dirs host.files g p.records)
+    let verdict := Fixtures.runProbe program
+    let agrees := match verdict with
+      | .accept => c.kind != "reject"
+      | .reject r => c.rejections == [r.rule]
+      | _ => false
+    unless agrees do
+      problems := problems ++ [s!"{id}: expected {c.kind} {c.rejections}, got {reprStr verdict}"]
+  return problems
+
 end Kernel.Modules.Runs
 
 open Kernel
 
-/-- The steps a case may take, as the fragment reader's comparison allows. -/
-def budget : Nat := 10000000
+/-- The steps a case may take. No case that ends takes 100; one loops without
+end and takes them all, each repeating an arrival decided before. -/
+def budget : Nat := 10000
 
 def stopText : Stop → String
   | .waits _ => "waits"
@@ -2132,6 +2171,7 @@ def main : IO UInt32 := do
     ++ armScopeEndProbeProblems
     ++ callAtLoopEndProblems
     ++ declaredTypeProbeProblems
+    ++ (← Modules.Runs.declarationProblems cases)
     ++ headerPartChecks.flatMap (·.1)
     ++ headerWritesProbeProblems breakFree
     ++ joinProbeProblems

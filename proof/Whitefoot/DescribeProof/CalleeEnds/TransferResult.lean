@@ -114,15 +114,15 @@ theorem transfer_end (pr : DescribePremises w permits src env start received)
     rw [← FrameStep.get?_of_root (q := ⟨.constant x, []⟩) eq, present a P.first.1]
     rfl
   have available : ∀ v, values v → CoversUnder (R.setting src) (σ.applyAll before) a1 v →
-      ∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ u ∈ cl.readUses,
+      ∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ u ∈ cl.readUses, info.capturedCount u = false →
         u.available (R.setting src) (returnFrame (R.setting src) (parameters g.act info args) (bodyResult info h.act rs)
           a1.store a2.store (R.history src (contractHistory g.act h.act a.trace atEnd.trace))) := by
     intro v hv cov
     have given := kept.given v hv cov
     refine return_available pr.laws plain shape given.1 given.2.1 rfl ⟨_, rfl⟩ stand
       (fun e he none_ => (parameter_held formed given he).1 none_) ?_
-    intro cl tag hs u hu early sel e he name refers
-    have read : info.readsThrough e.name := ⟨cl, tag, hs, u, hu, name.symm, by rw [sel]; rfl⟩
+    intro cl tag hs u hu early sel physical e he name refers
+    have read : info.readsThrough e.name := ⟨cl, tag, hs, u, hu, name.symm, (by rw [sel]; rfl), physical⟩
     exact there e he read refers a1.store a2.store _
       (by rw [atEntry e he ((parameter_held formed given he).2 refers)]) (fun _ _ => rfl) (now e he read) early
   -- The activation the transfer began guarantees them.
@@ -143,8 +143,8 @@ theorem transfer_end (pr : DescribePremises w permits src env start received)
   have given : ResultGiven R src info a1
       { a2 with history := R.history src (contractHistory g.act h.act a.trace atEnd.trace) }
       (parameters g.act info args) (bodyResult info h.act rs) :=
-    source_result covered pr.accepts pr.reads pr.laws pr.sound mem end_ entrySig at_.into callee formed args₀
-      ⟨rfl, rfl⟩ rfl atEntry listed P.received P.first.1 initial' own' there firstSame kept.same.2.2.2 old_
+    source_result covered pr.accepts pr.reads pr.laws pr.counted mem end_ entrySig at_.into callee formed args₀
+      ⟨rfl, rfl⟩ rfl atEntry listed P.received P.first.1 initial' own' there kept.counts firstSame kept.same.2.2.2 old_
       (fun _ _ _ => rfl) now
   -- The call returns to the replaced activation in the symbolic code.
   have back : SymReturn (R.symbolic src) (R.derives src) (SPt.of old.point)
@@ -244,9 +244,9 @@ theorem transfer_end (pr : DescribePremises w permits src env start received)
     have named : info.result = x.value := (forwards _ resultTy).1
     rw [← named]
     exact (more.trans (Grows.measures pr.laws more.two)).holds keep valueT
-  · intro start' sig' into same o owed t ht y early through param route p held place value refers
+  · intro start' sig' into same o _ t _ y early _ param _ need p held place value refers
     rw [ended]
-    exact S.valid pr free ex L moved mem own₀ entry₀ bindings into same owed ht through param route place value refers
+    exact S.valid pr free ex L moved mem own₀ entry₀ bindings into same param need place value refers
 
 #print axioms transfer_end
 

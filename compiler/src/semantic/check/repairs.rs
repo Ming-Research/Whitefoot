@@ -106,20 +106,30 @@ pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -
 /// [REL-2, REL-5] a relation of too many nodes, by what of it is over the
 /// count and the place that states it. Another truth combination than a
 /// conjunction has none where no parameter can carry its value.
-pub(super) const fn relation_too_large(form: Oversized, place: super::super::RelationPlace) -> Option<&'static str> {
+pub(super) const fn relation_too_large(
+    form: Oversized,
+    place: super::super::RelationPlace,
+) -> Option<&'static str> {
     use super::super::RelationPlace;
-    let contract = matches!(place, RelationPlace::Requirement | RelationPlace::Postcondition);
+    let contract = matches!(
+        place,
+        RelationPlace::Requirement | RelationPlace::Postcondition
+    );
     Some(match form {
         Oversized::Value if contract => {
             "where the value over the limit adds one value to itself, write the sum as one product by a constant, such as `4_u64 * x` for `x + x + x + x`; where it reads only the parameters, take it as a parameter of its own, which the caller computes"
         }
         Oversized::Value => relation_not_formed(super::super::RelationRefusal::TooManyNodes),
-        Oversized::Conjunction(Conjoined::Guard) => "write each conjunct as a guard of its own, separated by commas",
+        Oversized::Conjunction(Conjoined::Guard) => {
+            "write each conjunct as a guard of its own, separated by commas"
+        }
         Oversized::Conjunction(Conjoined::Conclusion) => {
             "write each conjunct as a conclusion of its own, separated by commas"
         }
         Oversized::Conjunction(Conjoined::Relation) => match place {
-            RelationPlace::Requirement | RelationPlace::Postcondition => "write each conjunct as a clause of its own",
+            RelationPlace::Requirement | RelationPlace::Postcondition => {
+                "write each conjunct as a clause of its own"
+            }
             RelationPlace::TypeInvariant => {
                 "where each conjunct reads the invariant's binder, write each as an invariant of its own"
             }
@@ -559,10 +569,7 @@ pub(super) fn counted_element_invariant(
 /// other starts [OWN-7], not by differing. When one argument
 /// supplies both entries, the callee's row can instead name their common path
 /// once.
-pub(super) fn call_separation(
-    form: SeparationForm,
-    one_argument: bool,
-) -> &'static str {
+pub(super) fn call_separation(form: SeparationForm, one_argument: bool) -> &'static str {
     match (form, one_argument) {
         (SeparationForm::INDEX_AND_WINDOW, false) => {
             "when the index can be below the window's length here, prove that before this call; otherwise pass an index this call proves below it"
@@ -646,7 +653,9 @@ const PROGRAM_OPAQUE_STRUCT: &str = "no value of an opaque struct the program de
 /// function.
 pub(super) fn opaque_struct_constructed(opaque: OpaqueStruct) -> &'static str {
     match opaque {
-        OpaqueStruct::DecisionCell => "replace this construction with `decision_cell_new()` [PRE-1]",
+        OpaqueStruct::DecisionCell => {
+            "replace this construction with `decision_cell_new()` [PRE-1]"
+        }
         OpaqueStruct::Frozen => {
             "replace this construction with `frozen_new::<T>(value: v)`, passing a copy value bare or an affine value with `move` [SHARE-1]"
         }
@@ -678,7 +687,9 @@ pub(super) fn opaque_struct_constructed(opaque: OpaqueStruct) -> &'static str {
 /// A map's entries are reached through its subscripts wherever the map is.
 pub(super) fn opaque_struct_taken_apart(opaque: OpaqueStruct, owned: bool) -> &'static str {
     match opaque {
-        OpaqueStruct::DecisionCell => "keep the decision cell handle intact and read its verdict with `decision_cell_read(cell: &h)` [PRE-1]",
+        OpaqueStruct::DecisionCell => {
+            "keep the decision cell handle intact and read its verdict with `decision_cell_read(cell: &h)` [PRE-1]"
+        }
         OpaqueStruct::Frozen => {
             "keep the handle formed by `frozen_new` intact; replace this destructuring with reads of copy-typed parts through `h.inner` or borrows into `&h.inner`, adapting uses of the destructured bindings to those reads or references [SHARE-1]"
         }
@@ -742,7 +753,9 @@ pub(super) fn cell_taken_apart(
     match (content, binder) {
         (Some(CellContent::Linear), name) => {
             let name = name.unwrap_or(fresh_binder);
-            format!("{INNER}: replace this statement with `let {name} = move {cell}.inner;`, which frees the cell [WIN-3], then move `{name}` into a function that consumes it or return it")
+            format!(
+                "{INNER}: replace this statement with `let {name} = move {cell}.inner;`, which frees the cell [WIN-3], then move `{name}` into a function that consumes it or return it"
+            )
         }
         (Some(CellContent::LinearOperand), _) => format!(
             "the operand is a linear value, not a cell whose content this statement can select: replace this statement by moving `{cell}` whole into a function that consumes it or returning it"
@@ -759,9 +772,11 @@ pub(super) fn cell_taken_apart(
         (Some(CellContent::Owned), Some(name)) => format!(
             "{INNER}: replace this statement with `let {name} = move {cell}.inner;`, which frees the cell [WIN-3]"
         ),
-        (Some(CellContent::RuntimeCapacity | CellContent::FixedRuntimeCapacity), Some(name)) => format!(
-            "{INNER}, and a runtime-capacity content never leaves it: remove this statement, and write `{cell}.inner` where `{name}` is used and `move {cell}` where `{name}` is moved [OP-14]"
-        ),
+        (Some(CellContent::RuntimeCapacity | CellContent::FixedRuntimeCapacity), Some(name)) => {
+            format!(
+                "{INNER}, and a runtime-capacity content never leaves it: remove this statement, and write `{cell}.inner` where `{name}` is used and `move {cell}` where `{name}` is moved [OP-14]"
+            )
+        }
         (Some(CellContent::InPlace), Some(name)) => format!(
             "{INNER}, and nothing moves out of a cell a reference or an element reaches [OWN-1, WIN-3]: when `{name}` is never moved, remove this statement and write `{cell}.inner` where `{name}` is used"
         ),
@@ -771,8 +786,10 @@ pub(super) fn cell_taken_apart(
 
 /// [TYPE-2, TYPE-9, REL-3] wording shared by the checking sites.
 pub(super) const CONTAINER_CONSTRUCTION: &str = "build it with a construction function [OP-13]";
-pub(super) const INLINE_RUNTIME_STORAGE: &str = "wrap it in a Box, or write the constant-capacity form";
-pub(super) const INLINE_SEGMENTS_OR_PAGED: &str = "wrap it in a Box and pass a reference to its content";
+pub(super) const INLINE_RUNTIME_STORAGE: &str =
+    "wrap it in a Box, or write the constant-capacity form";
+pub(super) const INLINE_SEGMENTS_OR_PAGED: &str =
+    "wrap it in a Box and pass a reference to its content";
 pub(super) const INVARIANT_FIELD_READONLY: &str = "write the field `public readonly`, so that code outside the declaring module reads it and only that module writes it, or make it private";
 
 /// The consumption forms the type and its module visibility admit.
@@ -787,8 +804,12 @@ pub(super) enum LinearValueKind {
 /// [PROV-6] A projected move would end an enclosing nodrop value.
 pub(super) fn nodrop_projection_repair(kind: LinearValueKind) -> &'static str {
     match kind {
-        LinearValueKind::Struct => "destructure the nodrop struct whole with let N(f: a, ...) = move v; bind the wanted field and consume every linear field",
-        LinearValueKind::Enum => "match the nodrop enum whole with match move v and bind the wanted field in its arm, consuming every linear payload in each arm",
+        LinearValueKind::Struct => {
+            "destructure the nodrop struct whole with let N(f: a, ...) = move v; bind the wanted field and consume every linear field"
+        }
+        LinearValueKind::Enum => {
+            "match the nodrop enum whole with match move v and bind the wanted field in its arm, consuming every linear payload in each arm"
+        }
         _ => "when its module provides a consuming function, move the nodrop value whole into it",
     }
 }
@@ -820,7 +841,12 @@ pub(super) const UNNAMED_SUPPLIED_READ: &str = "state the clause that reads this
 /// [REL-6] a supplied function requires what the formal's requirements do not
 /// give. `written` is its clause, quoted; `instance` is it over the formal's
 /// parameters.
-pub(super) fn unmet_supplied_requirement(instance: Option<&str>, formal: &str, supplied: &str, written: &str) -> String {
+pub(super) fn unmet_supplied_requirement(
+    instance: Option<&str>,
+    formal: &str,
+    supplied: &str,
+    written: &str,
+) -> String {
     let added = instance.map_or_else(
         || format!("a requirement that gives {written}"),
         |instance| format!("`requires {instance};`"),
@@ -840,7 +866,12 @@ pub(super) fn unmet_formal_promise(formal: &str, supplied: &str, written: &str) 
 
 /// [REL-4, REL-6] a formal's postcondition reads an element that need not be
 /// there once the supplied function has returned.
-pub(super) fn unbounded_bound_read(bound: &str, formal: &str, supplied: &str, written: &str) -> String {
+pub(super) fn unbounded_bound_read(
+    bound: &str,
+    formal: &str,
+    supplied: &str,
+    written: &str,
+) -> String {
     let established = |bound: &str| {
         format!(
             "state in the contract of the supplied `{supplied}` a postcondition that gives {bound}, and make its body establish it"
@@ -860,7 +891,12 @@ pub(super) fn unbounded_bound_read(bound: &str, formal: &str, supplied: &str, wr
 
 /// [REL-4, REL-6] the same of a read in a range clause's ranges, under a
 /// variable an earlier range binds: no clause outside can name the variable.
-pub(super) fn unbounded_range_read(bound: &str, formal: &str, supplied: &str, written: &str) -> String {
+pub(super) fn unbounded_range_read(
+    bound: &str,
+    formal: &str,
+    supplied: &str,
+    written: &str,
+) -> String {
     format!(
         "add to the contract of the formal `{formal}` a requirement on the ends of the variable's range from which `{bound}` follows, where the supplied function leaves what it reads as it was; or state such a relation as a postcondition of the supplied `{supplied}`, and make its body establish it; or remove the read from the ranges of {written}"
     )

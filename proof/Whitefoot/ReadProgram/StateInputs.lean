@@ -16,8 +16,8 @@ ask for it then do not form, which acceptance refuses.
 
 No field access is judged here. The setting asks whether a field is accessible
 without the module that writes the relation, which decides it [MOD-5], so the
-field is always accessible in it and `ClauseAccess.lean` lists the relations
-that would be refused.
+field is always accessible in it. Chapter 5 judges the fields that chapter 6
+resolves in a clause, and `ClauseAccess.lean` lists the others.
 -/
 
 @[expose] public section

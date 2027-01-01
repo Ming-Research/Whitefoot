@@ -162,9 +162,9 @@ theorem body_source (pr : DescribePremises w permits src env start received)
     show ((R.source src).fn? (entryOf fn).fn).isSome = true
     rw [(Formed.entry_point fn).1, Formed.found_fn pr.reads source]
     rfl
-  refine source_result covered pr.accepts pr.reads pr.laws pr.sound source end_ entrySig
+  refine source_result covered pr.accepts pr.reads pr.laws pr.counted source end_ entrySig
     at_.into callee formed argsAt kept.named kept.returned atEntry mem bound.received reach initial own ?_
-    constants kept.same.2.2.2 old (fun _ _ _ => rfl) kept.reads
+    (ReturnCounts.viewed kept.counts) constants kept.same.2.2.2 old (fun _ _ _ => rfl) kept.reads
   intro e he through refers begins final hist history earlyStore lastStore early
   refine (passed_in_stores lands code so.execution row at_.into (.inl inside) at_.state handed.taken hv cover argsAt
     kept.ends atEntry e he through refers begins final hist ?_ earlyStore lastStore early).1

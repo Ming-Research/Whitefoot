@@ -6,11 +6,13 @@ public import Whitefoot.ReadProgram.Callables
 /-!
 # The fields that clauses and rows select (MOD-5, MOD-14)
 
-Chapter 6 types no clause, so no judgment sees a field that a contract, an
-effect row, an invariant or a certificate step selects. `Built.clauseAccess`
-finds each such selection in every declaration of the bound unit and lists as
-unread one whose field is not accessible where it is written, and one whose
-base has no type here. A program with either has no verdict.
+Chapter 6 resolves the fields that contracts, effect rows, invariants and
+certificate steps select (`selectionUses`), and MOD-5 and MOD-14 judge those it
+resolves. `Built.clauseAccess` finds each selection again in the tree of every
+declaration of the bound unit and lists as unread one that chapter 6 has not
+resolved and whose base has no type here, or whose field is not accessible. It
+lists a construction in a clause whose fields are not all accessible too, since
+no judgment sees that one. A program with either has no verdict.
 
 Two tests apply. The module that writes a selection may access the field
 [MOD-5]. In the row, the contract and the function-kind formals of a public
@@ -25,7 +27,7 @@ themselves, so a generic function needs no instance here.
 namespace Kernel.ReadProgram
 
 open Modules (Site FileId ModId DeclView)
-open ReadRecords (Unread child? children leaf? writes nodeSpan)
+open ReadRecords (Unread child? children leaf? writes nodeSpan tokSpan)
 
 /-! ## A selection's type -/
 
@@ -121,9 +123,20 @@ def constantType (cx : TCtx) (site : Site) (x : String) : Option MT :=
   | .ok found => (foundTy cx found).map (·.mt)
   | .error _ => none
 
+/-- The type of a definition's right-hand side where it is a place, for which
+the name stands [REL-1]. -/
+def definedType (cx : TCtx) (names : List (String × MT)) (n : Tree) : Option (String × MT) := do
+  let x ← leaf? n .ident
+  let p ← (child? n "relation").bind ReadRecords.definedPlace?
+  let b ← child? p "pbase"
+  let y ← leaf? b .ident
+  let base ← (names.lookup y.text).orElse fun _ => constantType cx (nodeSpan cx.sc.f p) y.text
+  let t ← (children b "psuffix" ++ children p "psuffix").foldlM (fun t s => stepType cx.inv t (accessStep s)) base
+  return (x.text, t)
+
 /-- The refused selections of a clause, `names` being the bindings it may
-read. -/
-def clauseFaults (r : Access) (cx : TCtx) (names : List (String × MT)) (n : Tree) : List Tree :=
+read and `results` the types a route without a binder chooses from. -/
+def clauseFaults (r : Access) (cx : TCtx) (names : List (String × MT)) (n : Tree) (results : List MT := []) : List Tree :=
   let inv := cx.inv
   let site := nodeSpan cx.sc.f
   -- a postcondition's route names a payload field for each name it binds
@@ -131,8 +144,9 @@ def clauseFaults (r : Access) (cx : TCtx) (names : List (String × MT)) (n : Tre
     | none => ([], [])
     | some q =>
       let variant := (leaf? q .typeid).map (·.text)
-      let result := ((leaf? q .ident).map (·.text)).bind fun x => names.lookup x
-      let subject : Option MT := result.orElse fun _ => names.getLast?.map (·.2)
+      let subject : Option MT := match leaf? q .ident with
+        | some x => names.lookup x.text
+        | none => variant.bind fun v => routedResult inv v results
       ((children q "fieldbind").map fun b =>
         match ((ReadRecords.leaves b).filter (satisfies · .ident)).map (·.text), subject with
         | [f, x], some (.owned u) =>
@@ -153,16 +167,19 @@ def clauseFaults (r : Access) (cx : TCtx) (names : List (String × MT)) (n : Tre
     else none
 
 /-- The refused selections of a signature's row and contract: a `fn_decl`'s or
-a `fn_sig`'s. The results stand last among the names. -/
+a `fn_sig`'s. A definition's name joins the names of the clauses after it. -/
 def signatureFaults (r : Access) (cx : TCtx) (n : Tree) : List Tree :=
   let sig := (ReadRecords.readSignature .formal { file := cx.sc.f } {} n).1
-  let names := (sig.params ++ sig.results).map fun x => (x.name, paramMT cx.sc x)
+  let results := sig.results.map fun x => (x.name, paramMT cx.sc x)
+  let names := (sig.params.map fun x => (x.name, paramMT cx.sc x)) ++ results
   let paths := (((child? n "effects").map (children · "effect")).getD []).filterMap (child? · "effect_path")
   -- a path names the storage its parameter refers to [EFF-1]
   let rows := paths.filterMap fun q => (child? q "epbase").bind fun b => (leaf? b .ident).bind fun x =>
     refusedStep cx.inv r.sees (((names.lookup x.text).bind referentOf).map .owned) (children q "epsuffix")
   let clauses := ((child? n "contract_block").map fun k => k.kids.filter (·.prod != "")).getD []
-  rows ++ clauses.flatMap (clauseFaults r cx names)
+  let names := (clauses.filter (·.prod == "contract_define")).foldl (init := names) fun names k =>
+    (definedType cx names k).toList ++ names
+  rows ++ clauses.flatMap fun k => clauseFaults r cx names k (results.map (·.2))
 
 /-- A struct's or an enum's own type inside its declaration. -/
 def ownType (stdRoot : Modules.DirId) (m : ModId) (d : DeclView) (fns : List String) : Ty :=
@@ -204,12 +221,24 @@ def declarationFaults (b : Parts) (m : ModId) (f : FileId) (d : DeclView) (n : T
   signature ++ formals.flatMap (signatureFaults shown head) ++ (children n "fn_sig").flatMap (signatureFaults own head) ++
     types ++ inside
 
-/-- The selections of clauses and rows that no judgment refuses and [MOD-5] or
-[MOD-14] may, each at its step, over every declaration of the bound unit. -/
+/-- Whether the typing of a declaration holds the field that the step `n`
+names, at its own token. [MOD-5] and [MOD-14] then judge the selection. -/
+def resolvedField (b : Parts) (m : ModId) (f : FileId) (d : DeclView) (n : Tree) : Bool :=
+  match leaf? n .ident, (b.typed.view f).decls.find? (·.site == d.site) with
+  | some x, some e => (e.typingIn m).uses.any fun u =>
+      match u.kind with
+      | .field _ _ name => u.site == tokSpan f x && name == x.text
+      | _ => false
+  | _, _ => false
+
+/-- The selections of clauses and rows that no judgment sees and [MOD-5] or
+[MOD-14] may refuse, each at its step, over every declaration of the bound
+unit. -/
 def Built.clauseAccess (b : Built) : List Unread :=
   match Modules.boundUnit b.parts.raw with
   | .ok u => u.modules.flatMap fun m => (moduleDecls b.parts.raw m).flatMap fun (f, d) =>
-      ((declarationNode b.parts.trees f d).map (declarationFaults b.parts m f d)).getD [] |>.map fun n =>
+      let faults := ((declarationNode b.parts.trees f d).map (declarationFaults b.parts m f d)).getD []
+      (faults.filter fun n => !resolvedField b.parts m f d n).map fun n =>
         { site := nodeSpan f n, form := .fieldAccess }
   | _ => []
 

@@ -290,7 +290,11 @@ pub(super) fn shared_runtime_declarations() -> Module {
         ("wf__shared_unlock", "void", &["ptr", "i32"]),
         ("wf__shared_unlock_unwritten", "void", &["ptr", "i32"]),
         ("wf__shared_take", "i32", &["ptr", "i32", "ptr"]),
-        ("wf__shared_watch", "i32", &["ptr", "i32", "ptr", "ptr", "ptr"]),
+        (
+            "wf__shared_watch",
+            "i32",
+            &["ptr", "i32", "ptr", "ptr", "ptr"],
+        ),
         ("wf__shared_map_new", "ptr", &["i64", "i64", "i64"]),
         (
             "wf__keyed_table_count",
@@ -312,7 +316,9 @@ pub(super) fn shared_runtime_declarations() -> Module {
         (
             "wf__keyed_table_scan_within",
             "i64",
-            &["ptr", "i64", "i64", "i64", "ptr", "ptr", "i64", "i32", "i64"],
+            &[
+                "ptr", "i64", "i64", "i64", "ptr", "ptr", "i64", "i32", "i64",
+            ],
         ),
         (
             "wf__keyed_table_clear",
@@ -328,18 +334,10 @@ pub(super) fn shared_runtime_declarations() -> Module {
         ("wf__table_unlock_entry_unwritten", "void", &["ptr", "i32"]),
         ("wf__atomic_group_take", "i32", &["ptr", "i64", "ptr"]),
         ("wf__atomic_group_acquire", "i32", &["ptr", "i64", "ptr"]),
-        (
-            "wf__atomic_group_release",
-            "void",
-            &["ptr", "i64", "i64", "i32", "i64"],
-        ),
+        ("wf__atomic_group_release", "void", &["ptr", "i64"]),
         ("wf__table_hold_read", "void", &["ptr"]),
         ("wf__table_held_entry", "ptr", &["ptr", "ptr", "i64", "i32"]),
-        (
-            "wf__table_held_entries",
-            "void",
-            &["ptr", "ptr", "ptr"],
-        ),
+        ("wf__table_held_entries", "void", &["ptr", "ptr", "ptr"]),
         (
             "wf__table_entries_slot",
             "ptr",
@@ -1002,8 +1000,8 @@ fn emit_cleanup_jobs(
                     | IrType::Window {
                         capacity: Some(_), ..
                     } => {
-                        let symbol =
-                            run_drop_helper(program, cleanup, ty)?.ok_or(BackendFailure::InvalidIr)?;
+                        let symbol = run_drop_helper(program, cleanup, ty)?
+                            .ok_or(BackendFailure::InvalidIr)?;
                         output.symbol(symbol.clone());
                         writeln!(output, "  call void @{symbol}(ptr {address})")
                             .map_err(|_| BackendFailure::TextEmission)?;
@@ -1127,8 +1125,9 @@ fn emit_cleanup_jobs(
                                 match referent {
                                     IrType::Window { .. } | IrType::Buffer { .. } => {
                                         if type_requires_cleanup(program, *referent)? {
-                                            let symbol = run_drop_helper(program, cleanup, *referent)?
-                                                .ok_or(BackendFailure::InvalidIr)?;
+                                            let symbol =
+                                                run_drop_helper(program, cleanup, *referent)?
+                                                    .ok_or(BackendFailure::InvalidIr)?;
                                             output.symbol(&symbol);
                                             {
                                                 output.symbol(symbol.to_string());
@@ -1200,8 +1199,8 @@ fn emit_cleanup_jobs(
                 } => {
                     let element = program.element(element).ok_or(BackendFailure::InvalidIr)?;
                     if type_requires_cleanup(program, element)? {
-                        let symbol =
-                            run_drop_helper(program, cleanup, ty)?.ok_or(BackendFailure::InvalidIr)?;
+                        let symbol = run_drop_helper(program, cleanup, ty)?
+                            .ok_or(BackendFailure::InvalidIr)?;
                         let run_llvm = output.type_name(program, ty)?;
                         output.symbol(&symbol);
                         {

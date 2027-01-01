@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Returns.ObservationOverlay
 public import Whitefoot.DescribeProof.Returns.ObservationEntry
+public import Whitefoot.DescribeProof.Returns.ObservationPaths
 
 /-!
 # The window of an auxiliary observation

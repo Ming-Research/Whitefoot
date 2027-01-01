@@ -123,11 +123,7 @@ theorem returned_of_replay {σ : StateSetting} {st : State σ} {info : CallInfo 
       (callPlaces σ st info v a1.store) = true)
     (typed : StoreTyped σ st a2)
     (constants : ConstantsKept σ.toRelSetting a1.entry a1.store)
-    (source : ∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ u ∈ cl.readUses,
-      ReturnSelectionSource σ st info v
-        (returnFrame σ params result a1.store a2.store view) u)
-    (available : ∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ u ∈ cl.readUses,
-      u.available σ (returnFrame σ params result a1.store a2.store view)) :
+    (sources : CallReadSources σ st info v (returnFrame σ params result a1.store a2.store view)) :
     CallReturned σ st info v a1 { a2 with history := view } params result := by
   have rows : rowExecuted σ info.callee params result a1.store a2.store = true ∧
       rowAgrees σ st info v a1 { a2 with history := view } params = true := by
@@ -144,7 +140,7 @@ theorem returned_of_replay {σ : StateSetting} {st : State σ} {info : CallInfo 
   have typed' : StoreTyped σ st { a2 with history := view } := by
     simpa only [StoreTyped, storeTyped, ArrivalAt.capture, ArrivalAt.inputs] using typed
   refine ⟨⟨taken.same.1, taken.same.2.1, taken.same.2.2.1, taken.same.2.2.2⟩, compared, ?_, ?_, shown', lookups',
-    fun cl tag hc u hu => ⟨available cl tag hc u hu, source cl tag hc u hu⟩, typed', constants, rows⟩
+    sources, typed', constants, rows⟩
   · intro p free
     apply taken.outside
     rintro ⟨r, q⟩ hq
@@ -192,16 +188,13 @@ theorem returned {env : Env} {start : EntryStart} {m : Machine SourcePt} {f : Fr
       (callPlaces (R.setting src) (st.applyAll before) info v a1.store) = true)
     (typed : StoreTyped (R.setting src) (st.applyAll before) a2)
     (constants : ConstantsKept (R.setting src).toRelSetting a1.entry a1.store)
-    (source : ∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ u ∈ cl.readUses,
-      ReturnSelectionSource (R.setting src) (st.applyAll before) info v
-        (returnFrame (R.setting src) params result a1.store a2.store view) u)
-    (available : ∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ u ∈ cl.readUses,
-      u.available (R.setting src) (returnFrame (R.setting src) params result a1.store a2.store view)) :
+    (sources : CallReadSources (R.setting src) (st.applyAll before) info v
+      (returnFrame (R.setting src) params result a1.store a2.store view)) :
     CallReturned (R.setting src) (st.applyAll before) info v a1 { a2 with history := view } params result := by
   obtain ⟨first, later⟩ := apart s f ready arrived made earlier g strand store events c row k before info after st
     inputs a1 args at_ v value covers
   obtain ⟨last, lookups, _⟩ := later a2 params atEnd taken
   exact returned_of_replay taken.toReplayedWrites first last lookups view table compared one shown typed
-    constants source available
+    constants sources
 
 end Kernel.DescribeProof.Returns

@@ -11,13 +11,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use whitefoot::{
-    CompilationFailure, CompilerLimits, FragmentGranularity, HOST_OPTIMIZATION_ARGUMENTS,
-    OverlapLowering, SourceInput, compile, compile_with_overlap, compile_with_permission_ledger,
-    split_module,
+    CompilationFailure, CompilerLimits, FragmentGranularity, HOST_LINK_LIBRARIES,
+    HOST_OPTIMIZATION_ARGUMENTS, OverlapLowering, SourceInput, compile, compile_with_overlap,
+    compile_with_permission_ledger, split_module,
 };
 
 use crate::support::{
-    COMPILE_ARGUMENTS, LINK_LIBRARIES, LoadFailure, append_runtime_objects,
+    COMPILE_ARGUMENTS, LoadFailure, append_runtime_objects,
     append_runtime_objects_with_guard_counters, clang_link, load_module_program, require_sanitized,
     sanitized,
 };
@@ -185,12 +185,12 @@ fn link_module_with_driver_and_counters(
     let (sources, objects) = if guard_counters {
         append_runtime_objects_with_guard_counters(&mut command, directory, needs_heap)
     } else {
-        append_runtime_objects(&mut command, directory, None, None, needs_heap)
+        append_runtime_objects(&mut command, directory, None, needs_heap)
     };
     let compilation = run_command(
         command
             .args(HOST_OPTIMIZATION_ARGUMENTS)
-            .args(LINK_LIBRARIES)
+            .args(HOST_LINK_LIBRARIES)
             .arg("-o")
             .arg(executable),
     );
@@ -237,7 +237,9 @@ fn a_checked_library_entry_stops_before_the_program_harness_links() {
     );
     assert!(failure.contains("repair: select a function"), "{failure}");
     assert_eq!(
-        std::fs::read_dir(&directory).expect("build directory").count(),
+        std::fs::read_dir(&directory)
+            .expect("build directory")
+            .count(),
         0
     );
     std::fs::remove_dir(&directory).expect("remove unused build directory");
@@ -978,6 +980,31 @@ impl CompiledProgram {
 impl Drop for CompiledProgram {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.directory);
+    }
+}
+
+/// The first reply line that differs from the expected one, with the request
+/// that asked for it, or `None` when the replies are the expected ones.
+#[cfg(unix)]
+pub fn first_difference(requests: &str, expected: &str, actual: &str) -> Option<String> {
+    let mut asked = requests.lines();
+    let mut wanted = expected.lines();
+    let mut received = actual.lines();
+    let mut number = 0_usize;
+    loop {
+        number += 1;
+        let request = asked.next();
+        let want = wanted.next();
+        let got = received.next();
+        if request.is_none() && want.is_none() && got.is_none() {
+            return None;
+        }
+        if request.is_none() || want.is_none() || got.is_none() || want != got {
+            let shown: String = request.unwrap_or("").chars().take(80).collect();
+            return Some(format!(
+                "line {number}, request {shown:?}: expected {want:?}, got {got:?}"
+            ));
+        }
     }
 }
 

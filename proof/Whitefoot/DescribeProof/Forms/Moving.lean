@@ -82,6 +82,7 @@ structure AtReads (R : Reader) (src : SourceProgram) (env : Env) (entryStart : E
     (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) (st0 : State (R.setting src))
     (strand : Strand SourcePt) (fn : SourceFn) (stmt : Tree) (rd : ActReads (R.setting src)) (fuel : Nat)
     (written : Tree → Tree) : Prop where
+  ordinary : (R.code src).preparationNames f.point = none
   ready : Ready m s f
   at_ : m.strand? s = some strand
   fn_ : (R.source src).fn? f.point.fn = some fn
@@ -98,6 +99,7 @@ structure AtReads (R : Reader) (src : SourceProgram) (env : Env) (entryStart : E
 theorem AtRow.atReads {pt : SourcePt} {pi : PosInfo}
     (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written) :
     AtReads R src env entryStart m prior s f st0 strand fn pi.stmt rd fuel written where
+  ordinary := row.ordinary
   ready := row.ready
   at_ := row.at_
   fn_ := row.fn_
@@ -232,7 +234,7 @@ theorem does_ahead_atom (row : AtReads R src env entryStart m prior s f st0 stra
     row.reads _ inside origin name acts x gives' _ a held acc (along.inRow ahead.valid edge)
   have ends := fun target : BorrowAtEnd (atomExpr (.node "atom" ak)) fin =>
     walked along (DescribeProof.Formed.expr_rootless gives') edge (fun ne => absurd rfl ne)
-      (walks ⟨k, s0, by rw [same]; exact ahead.path, ahead.holed.complete⟩ fin (by rw [same]; exact walk) target)
+      (walks row.ordinary ⟨k, s0, by rw [same]; exact ahead.path, ahead.holed.complete⟩ fin (by rw [same]; exact walk) target)
   rcases beside_atom (R.params src) (R.source src) f.readAct rd.names fuel (.node "atom" ak) ahead.holed
       (ahead.clear apart) walk acc with ⟨why, run, owner⟩ | ⟨s1, t', events, h, eq, to, run, holed, eats⟩
   · refine ⟨fun _ _ _ eq => ?_, fun why' eq own => ?_⟩
@@ -290,7 +292,7 @@ def PlacesAt (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : 
 theorem AtReads.placesAt (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {n : Nat}
     (origins : ∀ p, Walked fn f.point.pos written p → RowOrigin R src f fn rd f.point.pos written p)
     (le : n ≤ fuel) : PlacesAt R src m prior s f strand fn rd written n :=
-  fun p place inside => row.expressions.places s f strand row.ready row.at_ fn row.fn_ stmt rd fuel f.point.pos
+  fun p place inside => row.expressions.places s f strand row.ordinary row.ready row.at_ fn row.fn_ stmt rd fuel f.point.pos
     written row.reads n le p place inside (origins p inside)
 
 /-- A place of the statement, found by a row that is ahead of its acts. -/

@@ -9,8 +9,7 @@
 # A batch dispatch reads the change from its verified manifest base to HEAD,
 # including when the batch tail is already on main. An ordinary branch run
 # reads the change from the merge base of origin/main and HEAD. Each checks
-# only if its change touches a path the workflow's jobs read (AGENTS.md,
-# "Branch and main boundary", item 4). An ordinary run of a revision on main
+# only if its change touches a path the workflow's jobs read. An ordinary run of a revision on main
 # checks it whole, including the weekly run on main's head and each main push
 # selected by .github/gate-scope.sh.
 #
@@ -125,6 +124,7 @@ governance                                      -           -         -      -
 measure                                         -           -         -      -
 proof                                           -           -         read   -               static
 research                                        -           -         -      -               static
+rustfmt.toml                                    -           -         -      -               static
 spec                                            -           -         -      -
 tests                                           -           -         -      -
 wf-agents.toml                                  read        read      -      -

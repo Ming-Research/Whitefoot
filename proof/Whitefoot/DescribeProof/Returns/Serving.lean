@@ -40,7 +40,7 @@ structure Serving (w : Witness R) (src : SourceProgram) (env : Env) (start : Ent
     ∀ boundary, boundaryOf (R.functions src) (w.views.name W.call.fn) = some boundary →
       ∀ (i : Nat) (p : BoundaryParam R.BodyTy), boundary.params[i]? = some p → p.mode ≠ .owned →
         ∀ rd ∈ boundary.contractReads, rd.read.param = p.name →
-          ∀ u ts, (entryName p.name, u) ∈ args → u.targets = some ts → ∀ c, W.chosen c →
+          rd.read.isCapturedLength boundary.params = false → ∀ u ts, (entryName p.name, u) ∈ args → u.targets = some ts → ∀ c, W.chosen c →
             (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧ ∀ q ∈ u.support.places, c.covers q = false
   first : RunningFrame (R.started src start received) env a W.call.strand z g
   act : g.act = W.call.act
@@ -58,8 +58,8 @@ theorem Replacement.serving (pr : StaticPremises w permits src env start receive
   letI := R.bodyTypes src
   have body : (R.bodies src)[W.call.fn]? = some W.body := current.body
   have unready := P.unready ex
-  exact ⟨P.ready, P.checked, fun boundary named i p hi mode rd hrd eq u ts given targets c chosen =>
-    transfer_read_apart pr P.made.1 P.made.2.2.2.2.2.1 P.row P.node body boundary named i p hi mode rd hrd eq u ts given
+  exact ⟨P.ready, P.checked, fun boundary named i p hi mode rd hrd eq physical u ts given targets c chosen =>
+    transfer_read_apart pr P.made.1 P.made.2.2.2.2.2.1 P.row P.node body boundary named i p hi mode rd hrd eq physical u ts given
       targets c (P.checked.writes c chosen), P.first, rfl, P.node, unready⟩
 
 /-- A reference parameter of the function, by the name its contract has for it,
@@ -133,10 +133,8 @@ theorem Serving.valid (pr : DescribePremises w permits src env start received)
     {own : ArrivalAt (R.setting src)} (entry : own.entry = a.store)
     (places : ∀ x, referentBinding x = none → own.place x = some (.binding W.call.act x)) {last : History}
     {q : SPt} {sig : EntrySig (R.setting src)} (into : SymCode.into (R.symbolic src) q = .entry sig)
-    (same : q.fn = fn.name) {o : Obligation} (owed : R.OwedAtEnd src sig o) {t : Term} (ht : t ∈ o.rootReads)
-    {x : String} {atEntry : Bool} (through : t.throughParameter? = some (x, atEntry))
-    (param : x ∈ sig.params.map (·.1))
-    (apart : ∀ i route, exitRoute sig.contract o = some (i, route) → ∀ b ∈ route.binds, b.bound ≠ x)
+    (same : q.fn = fn.name) {x : String} {atEntry : Bool} (param : x ∈ sig.params.map (·.1))
+    (need : R.TargetAtEnd src sig x)
     {p : Place} {held : Held} (place : own.place x = some p) (value : own.entry.get? p = some held)
     (refers : ∀ u, held ≠ .owned u) :
     (R.setting src).refValid (R.history src (contractHistory W.call.act h.act a.trace last))
@@ -146,9 +144,9 @@ theorem Serving.valid (pr : DescribePremises w permits src env start received)
   have code := acceptedCodeFormed R src pr.accepts pr.reads
   obtain ⟨_, entered, boundary, i, y, of_f, of_name, hi, yname, mode, inBody, copy, ts, targets, _⟩ :=
     S.reference pr mem point into same param entry places place value refers
-  obtain ⟨rd, hrd, at_root⟩ := owed_read_named pr.static code mem entered of_f owed ht through apart
+  obtain ⟨rd, hrd, at_root, physical⟩ := target_read_named pr.static code mem entered of_f need
     (List.mem_of_getElem? hi) mode yname
-  have clear := S.safe boundary of_name i y hi mode rd hrd (at_root.trans yname.symm) held ts
+  have clear := S.safe boundary of_name i y hi mode rd hrd (at_root.trans yname.symm) physical held ts
     (by rw [yname]; exact copy) targets
   have runs := pr.runsAt free L.run.1
   have path := (Realized.run_passesAbove (R := w.realized src env start received)).mpr (L.rest.path ex)
