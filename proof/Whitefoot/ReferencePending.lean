@@ -99,11 +99,11 @@ inductive Pending (c : Started SiteCode) (env : Env) (r : String) :
       (writes : r ∈ (FnReads.of c.code.base.params c.code.base.source fn).outputs member)
       (position : Waiting n (f.origin ++ [(m.counts f.origin).started + j], 0)
         ⟨⟨f.origin, (m.counts f.origin).sites, j, env.overlap f.origin (m.counts f.origin).sites⟩,
-          f.act, (FnReads.of c.code.base.params c.code.base.source fn).outputs member⟩ u) :
+          f.act, (FnReads.of c.code.base.params c.code.base.source fn).outputs member, site⟩ u) :
       Pending c env r n (L.step c.code m (.strand t.id) n)
         (f.origin ++ [(m.counts f.origin).started + j], 0)
         ⟨⟨f.origin, (m.counts f.origin).sites, j, env.overlap f.origin (m.counts f.origin).sites⟩,
-          f.act, (FnReads.of c.code.base.params c.code.base.source fn).outputs member⟩ u
+          f.act, (FnReads.of c.code.base.params c.code.base.source fn).outputs member, site⟩ u
         ((L.atLaunch c.code.base.params c.code.base.source f).refs f.act r)
   | during {m n : Machine SourcePt} {L : Ledger} {a : ActId} {d : ReferenceDelivery}
       {u : StrandId} {input : Option LastBound} {src : StepSource}

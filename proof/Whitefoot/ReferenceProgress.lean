@@ -348,8 +348,8 @@ theorem onward {v : MemberAt} {reads : FnReads} {node : FlowNode} (origin : v.Ru
     (v.next pt).RunPoint code ∧ (v.next pt).inside = some v := by
   cases within : v.region.isPrefixOf pt.pos with
   | false =>
-    have shape : v.next pt = { fn := v.fn, pos := v.region, phase := memberReturnPhase,
-        caller := some (.member v) } := by
+    have shape : v.next pt =
+        { fn := v.fn, pos := v.region, phase := memberReturnPhase, caller := some (.member v) } := by
       simp only [MemberAt.next, within, Bool.false_eq_true, ↓reduceIte]
     rw [shape]
     refine ⟨fun w inside => ?_, rfl⟩
@@ -408,7 +408,7 @@ theorem ReferenceChecks.runOrigin {c : Started SiteCode} {env : Env} {m n : Mach
     intro r hidden
     change (posInfo fn p).any _ = true at hidden
     rw [info, Option.any_some] at hidden
-    exact outerNames.lookup_none (by simpa using hidden) f.point.inside f.act
+    exact outerNames.lookup_none (by simp at hidden; exact hidden) f.point.inside f.act
   refine ⟨⟨s, mem, rfl, member, child, rfl, fn, found, bound, hides⟩, ?_⟩
   intro d due
   rw [owed] at due
@@ -441,7 +441,7 @@ theorem ReferenceChecks.loopOrigin {code : SiteCode} {s : SourceSite} {fn : Sour
   · intro r hidden
     change (posInfo fn s.first).any _ = true at hidden
     rw [info, Option.any_some] at hidden
-    exact outerNames.lookup_none (by simpa using hidden) inside act
+    exact outerNames.lookup_none (by simp at hidden; exact hidden) inside act
 
 #print axioms ReferenceChecks.runOrigin
 #print axioms ReferenceChecks.loopOrigin

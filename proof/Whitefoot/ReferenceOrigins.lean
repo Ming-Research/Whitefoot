@@ -168,7 +168,7 @@ theorem entries (before : RunFrame c.code L f.act f.point)
     rw [shape]
     exact .quiet (.outer rfl) (Ledger.owesNothing past run step live entry here found
       (by simpa only [form, beq_self_eq_true, ↓reduceIte] using source)
-      (local_.quiet (List.mem_of_find?_eq_some here) found posP info called))
+      (SiteCode.localEntries.quiet local_ (List.mem_of_find?_eq_some here) found posP info called))
   · obtain ⟨origin, due⟩ := checks.runOrigin nested past run step live entry here found form source info before.1
     rw [own]
     refine ⟨SourcePt.RunPoint.next origin rfl, ?_⟩

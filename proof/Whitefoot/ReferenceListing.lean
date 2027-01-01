@@ -579,7 +579,7 @@ theorem startWriter (checks : ReferenceChecks c.code) (past : Followed c env m L
     let w := RefFlow.of reads
     let writer : ActId := (f.origin ++ [(m.counts f.origin).started + j], 0)
     let d : ReferenceDelivery := ⟨⟨f.origin, (m.counts f.origin).sites, j,
-      env.overlap f.origin (m.counts f.origin).sites⟩, f.act, reads.outputs member⟩
+      env.overlap f.origin (m.counts f.origin).sites⟩, f.act, reads.outputs member, s⟩
     let after := L.step c.code m (.strand t.id) n
     let input := L.atLaunch c.code.base.params c.code.base.source f
     (∃ u, ReferenceDelivery.Pending c env r n after writer d u (input.refs f.act r)) ∧
@@ -773,17 +773,6 @@ theorem starterFrame {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
       ∀ v, f.point.inside = some v → next.caller = some (.member v) ∧ v.region <+: next.pos)
     (resume : (∀ v, next.caller = some (.member v) → next.phase ≠ memberReturnPhase) →
       let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
-      w.resume s = some (w.nodeAt next))
-    (inputs : let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
-              ∀ r, (L.now w.reads f.act r).target ∈ w.at_ s.launchNode r ∨
-                UnusedAt c env m L f.act f.point w r) :
-    ListedFrame c env n (L.step c.code m (.strand t.id) n) f.act next := by
-  let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
-      w.resume s = some (w.nodeAt next))
-    (inputs : let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
-              ∀ r, (L.now w.reads f.act r).target ∈ w.at_ s.launchNode r) :
-    ListedFrame c env n (L.step c.code m (.strand t.id) n) f.act next := by
-  let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
   refine ⟨after, fun _ ends table lookup _ r => ?_⟩
   have eq : w = table := by
     unfold flowOf at lookup
@@ -894,8 +883,10 @@ theorem runFrames {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L
         exact ⟨t, there⟩
       refine checks.memberFrame (v := v) past run step live entry here found indexed (by rw [shape])
         (by rw [shape]) rfl rfl (by rw [shape]; exact List.prefix_refl _) (fun _ => by rw [shape]; rfl)
-        (fun r safe => (FnReads.untouched.in_member safe agrees info s.fn f.point.inside f.act
-          (f.point.refs.map (·.1))).1)
+        (fun r safe => by
+          have kept := (FnReads.untouched.in_member safe agrees info s.fn f.point.inside f.act
+            (f.point.refs.map (·.1))).1
+          exact kept)
         ⟨p, stmt, rfl, fun holder inside => ⟨under holder inside p atP, under holder inside p atP⟩⟩
         rooted inputs
 

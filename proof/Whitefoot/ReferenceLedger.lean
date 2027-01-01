@@ -49,11 +49,13 @@ def LastBound.offset (e : LastBound) (root : String) (formed : SPos) : Option Na
 
 /-- The reference outputs of a member, addressed by the actual launch
 and the activation that receives the bindings. The child activation is
-the key of this entry in the ledger. -/
+the key of this entry in the ledger. The site says where the recipient goes
+on, also when an enclosing member hides that point. -/
 structure ReferenceDelivery where
   member : MemberKey
   recipient : ActId
   names : List String
+  site : SourceSite
 
 /-- A declaration inside a member ends there. A declaration that is itself
 a statement of a run can supply subsequent statements. -/
@@ -71,7 +73,7 @@ def SiteCode.delivery (c : SiteCode) (f : Frame SourcePt) (born : List (StrandId
       match c.base.source.fn? s.fn, s.solo[if s.form == .run then k.index else 0]? with
       | some fn, some member =>
         let names := (FnReads.of c.base.params c.base.source fn).outputs member
-        if names.isEmpty then none else some ⟨k, f.act, names⟩
+        if names.isEmpty then none else some ⟨k, f.act, names, s⟩
       | _, _ => none
     | _, _ => none
   else none

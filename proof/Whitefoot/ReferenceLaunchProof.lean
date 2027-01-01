@@ -120,7 +120,7 @@ theorem atLaunchEntry (past : Followed c env m L)
     WaitingAtBirth n t f fs cells next taken j d e ∧
       after.refs a = input.refs f.act ∧ after.headers a = input.headers f.act ∧
       (∀ k, after.saved a k = false) ∧
-      after.owed a = (if out.isEmpty then none else some ⟨key, f.act, out⟩) := by
+      after.owed a = (if out.isEmpty then none else some ⟨key, f.act, out, site⟩) := by
   obtain ⟨fresh, first, lookup, position⟩ := launchPosition past run step entry
   have name := List.find?_some here
   simp only [Bool.and_eq_true, beq_iff_eq] at name

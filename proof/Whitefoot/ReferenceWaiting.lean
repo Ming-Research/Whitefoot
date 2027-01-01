@@ -129,7 +129,7 @@ theorem Waiting.at_entry {L : Ledger} {t : Strand SourcePt} {f : Frame SourcePt}
     let a : ActId := (f.origin ++ [(m.counts f.origin).started + j], 0)
     let taken := env.overlap f.origin (m.counts f.origin).sites
     let d : ReferenceDelivery := ⟨⟨f.origin, (m.counts f.origin).sites, j, taken⟩, f.act,
-      (FnReads.of c.code.base.params c.code.base.source fn).outputs member⟩
+      (FnReads.of c.code.base.params c.code.base.source fn).outputs member, site⟩
     (L.step c.code m (.strand t.id) n).owed a = some d ∧ ∃ u, Waiting n a d u := by
   obtain ⟨position, _, _, _, due⟩ := Ledger.atLaunchEntry past run step live entry here found source
   dsimp only
@@ -303,10 +303,12 @@ theorem staysOnStack {f : Frame SourcePt} {fs : List (Frame SourcePt)}
     obtain ⟨S, strands, _⟩ := Strands.start_strands control
     rw [ReplaySteps.rowMachine_strands] at strands
     rw [commits]
-    refine ⟨_, ?_, List.mem_cons_self⟩
-    show Strands.strandAt u.strands st.id = some _
-    rw [strands]
-    exact Strands.strandAt_setL_self (Strands.strandAt_append_some run.lookup) rfl
+    refine ⟨?after, ?found, ?stays⟩
+    case found =>
+      show Strands.strandAt u.strands st.id = some _
+      rw [strands]
+      exact Strands.strandAt_setL_self (Strands.strandAt_append_some run.lookup) rfl
+    case stays => exact List.mem_cons_self
   | join p =>
     have strands := Strands.join_strands control
     rw [ReplaySteps.rowMachine_strands] at strands

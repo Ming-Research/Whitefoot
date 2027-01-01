@@ -53,12 +53,13 @@ theorem MemberAt.next_onward (v : MemberAt) {reads : FnReads} {node : FlowNode} 
   · have shape : v.next q = { q with fn := v.fn, caller := some (.member v) } := by
       simp only [MemberAt.next, within, ↓reduceIte, plain]
     rw [shape]
-    exact ⟨rfl, name, rfl, rfl, fun _ _ h => by cases h, fun x h => by cases h; rfl, fun _ _ _ h => by cases h⟩
+    exact ⟨rfl, name, rfl, rfl, fun _ _ h => (by cases h), fun x h => (by cases h; rfl),
+      fun _ _ _ h => (by cases h)⟩
   · have shape : v.next q = { q with caller := some (.launch (some range) refs (some v)) } := by
       simp only [MemberAt.next, within, ↓reduceIte, launch]
     rw [shape]
-    exact ⟨rfl, lead.2.1, rfl, rfl, fun _ _ h => by cases h,
-      fun x h => by cases h; exact name.trans lead.2.1.symm, fun _ _ _ _ => phase⟩
+    exact ⟨rfl, lead.2.1, rfl, rfl, fun _ _ h => (by cases h),
+      fun x h => (by cases h; exact name.trans lead.2.1.symm), fun _ _ _ _ => phase⟩
 
 /-- The names of the values that a launch point holds are those it reads. -/
 theorem readRefs_named {Q : Control SourcePt → Prop} (home : String → ActId) {all : List String}
@@ -515,9 +516,10 @@ theorem memberRow (ok : ReferenceSource c.code) (past : Followed c env m L)
     have fits := steady.2.2 g found
     have no := WaitCalls.no_member_return ok.stay member (inside.2.1.symm.trans found) inside.2.2 at_
     exact ⟨fun last => no (fits.final (.inl last) s at_), fun last => no (fits.final (.inr last) s at_)⟩) f.act
-  have result := own_execRow_finishes (Q := fun k => ∃ raw, raw.isTail = false ∧ k = v.control f.act raw ∧
-      ((_ ∧ _) ∧ _)) t.reach
-    (v.row_goes f.act (fun raw tail h => ⟨raw, tail, rfl, h⟩) (finishes_and (finishes_and edges onto) quiet)) row
+  have image : ∀ {Q : Control SourcePt → Prop} {source : Row SourcePt}, RowFinishes Q source →
+      RowFinishes (fun k => ∃ raw, raw.isTail = false ∧ k = v.control f.act raw ∧ Q raw) (v.row f.act source) :=
+    fun h => v.row_goes f.act (fun raw tail holds => ⟨raw, tail, rfl, holds⟩) h
+  have result := own_execRow_finishes t.reach (image (finishes_and (finishes_and edges onto) quiet)) row
   obtain ⟨raw, tail, eq, ⟨leads, keeps, onto⟩, quiet⟩ := result
   refine ⟨fn, raw, known, names, inside.2.2, stands, eq, ?_, ?_⟩
   · have on := fun name args status dest => running_on run step live (name := name) (args := args)

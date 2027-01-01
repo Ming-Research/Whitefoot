@@ -198,7 +198,6 @@ def beside : List Case := [
   { program := aliased, returns := 3, launches := 2 },
   { program := privateHolder, returns := 1, launches := 1 },
   { program := relaunched, returns := 6, launches := 5 },
-  { program := headerLaunch, returns := 5, launches := 2 },
   { program := laterSkip, returns := 2, launches := 3 },
   { program := called, returns := 1, launches := 1 }]
 
@@ -241,7 +240,8 @@ def twoWriters : Program :=
     watch := [("r", [2], refToElement [0] 1), ("q", [3], refToElement [0] 2)] }
 
 /-- No binding ends with the block, so the inner group resumes behind it,
-outside the member that launched it. -/
+outside the member that launched it. That member then returns with what its
+own group handed back. -/
 def endingBare : Program :=
   { name := "the last statement of a member's block hands back and no binding ends"
     source := mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let u = 0_u64;", "  let z = 3_u64;",
@@ -262,12 +262,18 @@ def within : List Case := [
   { program := bothArms, skipped := [([3, 0, 0], 2, .run)], returns := 2, launches := 1 },
   { program := lastWriter, returns := 2, launches := 1 },
   { program := twoWriters, returns := 2, launches := 2 },
+  { program := endingBare, returns := 2, launches := 1 },
   { program := endingAlone, returns := 1, launches := 1 }]
+
+/-- A group that opens the body of a loop launches at the header of the loop.
+Its first member enters at the same node, so the table takes the edges of the
+header twice and has no target for what the body rebinds. -/
+def headed : List Case := [{ program := headerLaunch, returns := 5, launches := 2 }]
 
 /-! ## Groups that end their block with the writer
 
 The ledger follows them. The source checks refuse those whose block ends a
-binding, and those that stand in a member. -/
+binding. -/
 
 /-- The inner group ends its block with the statement that binds `r`, and
 the block's end ends `k`. Control then resumes at that statement, to take its
@@ -290,11 +296,10 @@ def endingWriterAlone : Program :=
 
 def ending : List Case := [
   { program := endingWriter, returns := 2, launches := 1 },
-  { program := endingWriterAlone, returns := 1, launches := 1 },
-  { program := endingBare, returns := 2, launches := 1 }]
+  { program := endingWriterAlone, returns := 1, launches := 1 }]
 
 #eval show IO Unit from do
-  let problems := (beside ++ within ++ ending).flatMap Case.wrong
+  let problems := (beside ++ within ++ ending ++ headed).flatMap Case.wrong
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 /-- Whether a launch notices that the starter lacks the header records named
@@ -325,7 +330,7 @@ def needsHeader (p : Program) (holder : String) : Bool :=
 /-- Every source condition of `ReferenceRun.listings` that is computed. -/
 def accepted (c : SiteCode) : Bool :=
   c.separateOutputs && (c.siblingCopies && (c.transfers && (c.entryCopies &&
-    (OuterReferencesRunTesting.sourceOk c && (c.nestedOutputs && (c.localEntries && c.visibleResume))))))
+    (OuterReferencesRunTesting.sourceOk c && (c.nestedOutputs && (c.localEntries && c.nestedResume))))))
 
 /-- What `accepted` admits is what the listing theorem takes, with nothing
 left for the caller to supply. -/
@@ -342,16 +347,17 @@ def refusals (c : SiteCode) : List String :=
   [("separateOutputs", c.separateOutputs), ("siblingCopies", c.siblingCopies), ("transfers", c.transfers),
     ("entryCopies", c.entryCopies), ("source", OuterReferencesRunTesting.sourceOk c),
     ("nestedOutputs", c.nestedOutputs), ("localEntries", c.localEntries),
-    ("visibleResume", c.visibleResume)].filterMap fun (name, ok) => if ok then none else some name
+    ("nestedResume", c.nestedResume)].filterMap fun (name, ok) => if ok then none else some name
 
 #guard (beside ++ within).all fun x => accepted x.program.code
-#guard ending.all fun x => !accepted x.program.code
+#guard (ending ++ headed).all fun x => !accepted x.program.code
 
--- Each group of `ending` fails one condition and meets all the others.
+-- Each refused group fails the conditions named here and meets all the others.
 #eval show IO Unit from do
   let whole : List (Program × List String) := (beside ++ within).map fun x => (x.program, [])
   let one : List (Program × List String) :=
-    [(endingWriter, ["transfers"]), (endingWriterAlone, ["transfers"]), (endingBare, ["visibleResume"])]
+    [(endingWriter, ["transfers"]), (endingWriterAlone, ["transfers"]),
+      (headerLaunch, ["transfers", "entryCopies"])]
   let problems := (whole ++ one).filterMap fun (p, expected) =>
     let got := refusals p.code
     if got == expected then none else some s!"{p.name}: refused by {got}, expected {expected}"

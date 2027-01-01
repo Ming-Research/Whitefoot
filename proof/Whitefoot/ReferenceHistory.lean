@@ -398,8 +398,8 @@ theorem memberStep {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
   refine MemberAt.liftControl (fun q lead => ?_) (fun q enter a new_ other => ?_) row.leads
   · cases within : v.region.isPrefixOf q.pos with
     | false =>
-      have shape : v.next q = { fn := v.fn, pos := v.region, phase := memberReturnPhase,
-          caller := some (.member v) } := by
+      have shape : v.next q =
+          { fn := v.fn, pos := v.region, phase := memberReturnPhase, caller := some (.member v) } := by
         simp only [MemberAt.next, within, Bool.false_eq_true, ↓reduceIte]
       rw [shape]
       refine ⟨⟨fun x h => ?_, fun _ _ _ h => by cases h⟩, fun _ ends => (ends v rfl rfl).elim⟩

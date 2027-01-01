@@ -375,17 +375,17 @@ theorem indexedSource : ReferenceSource indexed.code := source (by decide +kerne
 #print axioms indexedSource
 
 set_option maxRecDepth 16384 in
-theorem reboundFourResume : (rebound 4).code.visibleResume = true := by decide +kernel
+theorem reboundFourResume : (rebound 4).code.nestedResume = true := by decide +kernel
 
 #print axioms reboundFourResume
 
 set_option maxRecDepth 16384 in
-theorem reboundFiveResume : (rebound 5).code.visibleResume = true := by decide +kernel
+theorem reboundFiveResume : (rebound 5).code.nestedResume = true := by decide +kernel
 
 #print axioms reboundFiveResume
 
 set_option maxRecDepth 16384 in
-theorem indexedResume : indexed.code.visibleResume = true := by decide +kernel
+theorem indexedResume : indexed.code.nestedResume = true := by decide +kernel
 
 #print axioms indexedResume
 
