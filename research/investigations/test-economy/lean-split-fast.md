@@ -754,3 +754,11 @@ A wait of its own first job tells a check that machines are short, without askin
 any other run. From 15 s on it takes eight machines: one rebuild compiled in 1,074 s on
 eight and 718 s on sixteen (`lean-machine-speeds.md`), which is 8,592 s of machines
 against 11,488 s. 15 s is above the 3 s that a job waits while machines are free.
+
+## Three machines instead of one (2027-01-02)
+
+In the rush after 01:00 UTC four large checks were left to one machine each, because
+`proof-start` had waited over 300 s: 325 s in run 53227579017 and 307 s in run
+53228032249, and runs 53227489501 and 53228017755 of the same minutes. At 02:10 they
+had run 50 to 61 minutes without an end. Three machines take about the machine time of
+one and a fifth to a third less than eight (`lean-machine-costs.md`), and end far sooner than one.
