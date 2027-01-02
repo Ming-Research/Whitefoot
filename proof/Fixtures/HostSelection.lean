@@ -83,7 +83,45 @@ def observed (p : SourceProgram) (start : EntryStart) (out : Held) : List HostRe
 def expect {α : Type} [BEq α] [Repr α] (got want : α) : IO Unit :=
   unless got == want do throw (IO.userError s!"found {repr got}")
 
-#eval expect ([listedHosts, heldState, outerPlace].map fun p => functionChecks (R p) p)
+/-- The reader `R p` at the program `p`, which it reads once. Each field of
+`reader` reads the whole program again at every use. -/
+def readOnce (p : SourceProgram) : Reader :=
+  let r := project (inputs p none 64) p
+  { R p with
+    invariantFailures := fun _ => r.built.invariantFailures ++
+      (r.memberFailures.getD [] ++ (r.constantFailures.getD [] ++ r.waitFailures)) ++ r.contractFailures
+    source := fun _ => r.code.base.source
+    params := fun _ => r.code.base.params
+    sites := fun _ => r.code.sites
+    typing := fun _ => r.typing
+    OverlapPlace := SitePlace
+    judges := fun _ => r.judges
+    views := fun _ => r.views
+    certified := fun _ => r.certified
+    setting := fun _ => r.input.chapterSetting
+    stateParams := fun _ => r.params
+    derives := fun _ => r.derive
+    history := fun _ => ValidityDigest.ofTrace
+    BodyTy := Ty
+    bodyTyEq := Ty.decEq
+    cells := fun _ => r.calls.cells
+    bodies := fun _ => r.calls.points.bodies.prog
+    ownType := fun _ => MT.ownedTy?
+    answers := fun _ => r.proves
+    bodyTypes := fun _ => r.built.typeSys
+    Clause := RelClause
+    clauseReads := inferInstanceAs (ContractReads RelClause)
+    functions := fun _ => r.calls.functions
+    nodeStates := fun _ => r.calls.nodeStates
+    layout := fun _ => r.calls.points.layout r.built r.outer
+    declaration := fun _ => declarationOf? r.built r.outer r.input.chapterSetting some
+    hostArguments := fun _ => r.hostRoots
+    inputTy := fun _ => r.inputType }
+
+theorem readOnce_checks (p : SourceProgram) :
+    functionChecks (readOnce p) p = functionChecks (R p) p := rfl
+
+#eval expect ([listedHosts, heldState, outerPlace].map fun p => functionChecks (readOnce p) p)
   [true, true, true]
 
 -- The second row of the list reads the second call.
