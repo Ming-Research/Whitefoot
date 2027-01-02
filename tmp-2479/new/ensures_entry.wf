@@ -1,0 +1,9 @@
+fn probe(n: u64) -> result: u64 pure contract {
+  ensures result == n^;
+} {
+  return n;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

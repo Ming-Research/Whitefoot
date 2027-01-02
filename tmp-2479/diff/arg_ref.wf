@@ -1,0 +1,19 @@
+struct Row {
+  cells: Array<u64, 2>;
+  invariant(r): forall zero(k in 0_u64..r@.cells.len): r@.cells[k] == 0_u64;
+}
+
+fn need(p: &Row) -> result: unit pure {
+  return unit;
+}
+fn spoil() -> result: unit pure {
+  let cells = array_filled::<u64, 2>(value: 0_u64);
+  let row = Row(cells: cells);
+  set row.cells[0_u64] = 1_u64;
+  need(p: &row);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,0 +1,8 @@
+fn probe(p: &Box<u64>) -> result: u64 reads(p) {
+  let x = p^^;
+  return x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

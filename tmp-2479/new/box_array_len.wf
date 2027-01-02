@@ -1,0 +1,8 @@
+fn probe(owner: Box<Array<u64>>) -> result: u64 pure {
+  let v = owner^.len;
+  return v;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

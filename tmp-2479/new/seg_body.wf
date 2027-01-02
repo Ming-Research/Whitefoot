@@ -1,0 +1,10 @@
+fn probe(s: &Segments<Box<u64>>) -> result: u64 reads(s) contract {
+  requires 0_u64 < s^.len;
+} {
+  let v = s^[0_u64]^.len;
+  return v;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

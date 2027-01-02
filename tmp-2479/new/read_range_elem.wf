@@ -1,0 +1,10 @@
+fn probe(xs: &[u64]) -> result: u64 reads(xs) contract {
+  requires 0_u64 < xs^.len;
+} {
+  let v = xs^^[0_u64];
+  return v;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

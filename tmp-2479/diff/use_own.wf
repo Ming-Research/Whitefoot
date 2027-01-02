@@ -1,0 +1,17 @@
+struct Row {
+  cells: Array<u64, 2>;
+  invariant(r): forall zero(k in 0_u64..r@.cells.len): r@.cells[k] == 0_u64;
+}
+
+fn probe(row: Row, i: u64) -> result: unit pure contract {
+  requires i < 2_u64;
+} {
+  invariant z: row.cells[i] == 0_u64 {
+    use zero(row, i);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,0 +1,9 @@
+fn probe(owner: Array<Box<u64>, 2>) -> result: unit pure contract {
+  requires owner[0_u64]^ <= 5_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

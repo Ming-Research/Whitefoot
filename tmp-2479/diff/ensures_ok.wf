@@ -1,0 +1,14 @@
+struct Row {
+  cells: Array<u64, 2>;
+  invariant(r): forall zero(k in 0_u64..r@.cells.len): r@.cells[k] == 0_u64;
+}
+
+fn first(row: &Row) -> result: u64 reads(row) contract {
+  ensures result == 0_u64;
+} {
+  return row^.cells[1_u64];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

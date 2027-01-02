@@ -1,0 +1,12 @@
+const K: u64 = 3_u64;
+fn look(v: &u64) -> result: u64 reads(v) {
+  return v^;
+}
+fn probe() -> result: u64 pure {
+  let v = look(v: &K^);
+  return v;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,0 +1,14 @@
+fn probe(o: Option<u64>) -> result: u64 pure {
+  match o^ {
+    Some(value: v) => {
+      return v;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
