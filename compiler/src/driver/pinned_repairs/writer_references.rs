@@ -89,7 +89,8 @@ fn main() -> status: std::process::ExitStatus pure {
 fn main() -> status: std::process::ExitStatus pure {
   let values = array_filled::<u64, 4>(value: 1_u64);
   let place = 2_u8;
-  let found = pick(values: &values, at: cvt::<u8, u64>(place));
+  let wide = cvt::<u8, u64>(place);
+  let found = pick(values: &values, at: wide);
   return std::process::exit_status(code: 0_u8);
 }
 "#],

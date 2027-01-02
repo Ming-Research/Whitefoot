@@ -149,7 +149,7 @@ inductive Eff1Why where
 -- spec EFF-1 bb327c452e876a15
 -- spec EFF-1 36752bf794351caa
 -- spec EFF-1 b433ca47a42175f8
--- spec EFF-1 5f3c8ea6fed26709
+-- spec EFF-1 90262d1457a1e47d
 -- spec EFF-1 e245e9a2aef598f3
 -- spec EFF-1 d5e745491fc1f0ac
 -- spec EFF-1 79b27cbf0a256ace
@@ -201,7 +201,7 @@ def namesU64 {T : Type} [TypeSys T] (params : List (BoundaryParam T)) (n : Strin
   params.any fun p =>
     p.name == n && p.mode == .owned && TypeSys.intRange p.type == some (0, 18446744073709551615)
 
--- spec EFF-1 5f3c8ea6fed26709
+-- spec EFF-1 90262d1457a1e47d
 /-- The first name of an index, a range endpoint or a page number along an
 entry's path that is no value parameter of type `u64`. -/
 def Entry.misnamed {T : Type} [TypeSys T] (params : List (BoundaryParam T)) (e : Entry) : Option String :=

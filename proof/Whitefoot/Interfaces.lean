@@ -31,7 +31,7 @@ that they describe one program (`ViewsAgree`, `ViewsAgree.lean`). What L6 reads 
 
 namespace Kernel
 
--- spec EFF-1 8021400d4ce9c7c3
+-- spec EFF-1 6ab9bdbded5dc7ca
 /-- One step of a path as its root's type reads it: a field selection, an
 enum payload step, a measure, a window part [WIN-2], a page selection
 [REF-4], or a whole-index or range position. A position names a value

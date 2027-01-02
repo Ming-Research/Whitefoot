@@ -17,4 +17,16 @@ jobs:
           cargo fetch --manifest-path compiler/Cargo.toml --locked
           perl .github/run-check.pl build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-run
       - run: |
-          perl .github/run-check.pl rows cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- resolution:: semantic::tests::ordinary_effects semantic::tests::arrays semantic::tests::entry_form driver::pinned driver::rule_tests driver::tests::rejection_texts driver::tests::redundant_deletion conformance::adapter::the_corpus_reaches
+          perl .github/run-check.pl rows cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- driver::pinned_repairs::each_pinned_repair_is_carried_out_by_its_programs driver::pinned_repairs::every_rejection_kind_has_a_repair_pair
+  corpus:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          sudo sysctl -w kernel.core_pattern=core
+          cargo fetch --manifest-path compiler/Cargo.toml --locked
+          perl .github/run-check.pl build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus --no-run
+      - run: |
+          perl .github/run-check.pl walk cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus -- conformance::adapter::the_corpus_reaches doc_examples::
