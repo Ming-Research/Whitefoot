@@ -23,8 +23,12 @@ private def parts : String :=
   "struct Two { left: Shared<u64>; right: Shared<u8>; } " ++
   "struct Outer { inner: Two; other: Shared<u8>; } " ++
   "struct Pair { n: u64; h: Shared<u64>; } " ++
-  "nocopy struct Token { k: u64; } struct Hold { t: Token; h: Shared<u64>; } " ++
-  "fn g(a: Shared<u64>) -> result: Shared<u64> pure { return move a; } " ++
+  "nocopy struct Token { k: u64; } struct Hold { t: Token; h: Shared<u64>; } "
+
+private def takeWide : String :=
+  "fn g(a: Shared<u64>) -> result: Shared<u64> pure { return move a; } "
+
+private def takeNarrow : String :=
   "fn h(a: Shared<u8>) -> result: Shared<u8> pure { return move a; } "
 
 /-- `n` owners of two handles each, named `p0`, `p1` and so on. The objects are
@@ -130,7 +134,11 @@ private def lists : List (String × String × String × List Nat) := [
       "let p = Hold(t: move s, h: move a); let q = Hold(t: move t, h: move b); let (x, y) = f(p: move p, q: move q);",
     [0, 1, 2])]
 
-private def listText (f body : String) : String := withMain (parts ++ f) body
+/-- A program declares only the helpers it calls, so that its run reaches every
+point of its bodies. -/
+private def listText (f body : String) : String :=
+  let called := fun (call text : String) => if f.contains call then text else ""
+  withMain (parts ++ called " g(a:" takeWide ++ called " h(a:" takeNarrow ++ f) body
 
 -- Ownership accepts each program, its bodies have the form chapter 7 asks,
 -- and every step agrees with its node.
@@ -251,7 +259,7 @@ private def verdicts : List Program := [
   ("a copied part with move", "fn f(p: Pair, q: Pair) -> (x: Shared<u64>, n: u64) pure { return g(a: move p.h), one(n: move q.n); }", ["OWN-16"])]
 
 #eval expectNone "lists whose verdict is not the specification's" <| verdicts.filterMap fun (what, text, rules) =>
-  let v := verdictOf (parts ++ "fn one(n: u64) -> result: u64 pure { return n; } " ++ text)
+  let v := verdictOf (parts ++ takeWide ++ takeNarrow ++ "fn one(n: u64) -> result: u64 pure { return n; } " ++ text)
   if v == rules then none else some s!"{what}: {v}, expected {rules}\n"
 
 end Kernel.ReadBodies.Fixtures
