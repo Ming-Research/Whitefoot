@@ -164,12 +164,12 @@ theorem invariant (rules : SiteRules src) (h : SitePoint row alive s a prior v) 
     (sound : DerivesSound (siteStateSetting src) derive) {inv : LocalInvariant} (site : String)
     (apart : s.bindingsApart (Stated.rel inv.rel).names = true)
     (available : ReadsAvailable _ s a [.rel inv.rel] prior) (held : ReadsHeld _ s a (s.readsFor [.rel inv.rel]))
-    (tracked : ClauseSelections s (Stated.rel inv.rel).names (Stated.rel inv.rel).readUses
-      (TracksSelection row alive s)) :
+    (typed : ClauseSelections s (Stated.rel inv.rel).names (Stated.rel inv.rel).readUses
+      (SelectionTyped row alive s v)) :
     ∃ w, SitePoint row alive (State.localInvariant derive s inv site) a (FromInput s a prior) w ∧ KeepsInputs s v w ∧
       ∀ n ∈ s.nodes, n ∈ (State.localInvariant derive s inv site).nodes := by
   obtain ⟨w, m, keeps⟩ := h.measured.invariant rules.laws site sound apart available held
-    fun u hu b y sel hy len => selected_of_tracked rules.laws h.measured.covered h.values (tracked u hu b y sel hy len)
+    fun u hu b y sel hy len => (typed u hu b y sel hy len).bases rules.laws h.measured.covered h.values
   obtain ⟨quiet, wf⟩ := FormsProof.invariant_quiet rules.laws derive s inv site h.measured.wf.wellFormed
   have same : w.took = v.took := m.covered.1.trans h.measured.covered.1.symm
   exact ⟨w, ⟨m, (h.typed.took same).of_rows (RowsFrom.localInvariant derive s inv site) wf quiet.adds.nodes,

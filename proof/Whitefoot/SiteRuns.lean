@@ -68,8 +68,10 @@ structure VisitReads (row : List RowEntry) (alive : String → Prop) (derive : S
   sources : ∀ v, prior v → CoversUnder _ input a v →
     ReadSources _ batch v a (info.stated.flatMap Stated.readUses)
   cuts : ∀ v, prior v → CoversUnder _ input a v → ReferentVersions.HeaderCuts row alive enter input info nexts a v
-  tracked : ClauseSelections (headerValues _ derive enter info) (HeaderInvariants.clauseNames info)
-    (info.stated.flatMap Stated.readUses) (TracksSelection row alive (headerValues _ derive enter info))
+  typed : ∀ v, prior v → CoversUnder _ input a v →
+    ClauseSelections (headerValues _ derive enter info) (HeaderInvariants.clauseNames info)
+      (info.stated.flatMap Stated.readUses)
+      (HeaderSelection row alive enter (headerValues _ derive enter info) info v)
 
 /-- Where a member begins: the point it enters, the state there, its first
 arrival and a valuation that covers it. -/
@@ -105,8 +107,9 @@ inductive RunFrom (c : SrcCode (siteStateSetting src)) (derive : SiteState src �
       (siteActs st acts).bindingsApart (Stated.rel inv.rel).names = true →
       ReadsAvailable _ (siteActs st acts) b [.rel inv.rel] out →
       ReadsHeld _ (siteActs st acts) b ((siteActs st acts).readsFor [.rel inv.rel]) →
-      ClauseSelections (siteActs st acts) (Stated.rel inv.rel).names (Stated.rel inv.rel).readUses
-        (TracksSelection row alive (siteActs st acts)) →
+      (∀ u, out u → CoversUnder _ (siteActs st acts) b u →
+        ClauseSelections (siteActs st acts) (Stated.rel inv.rel).names (Stated.rel inv.rel).readUses
+          (SelectionTyped row alive (siteActs st acts) u)) →
       RunFrom c derive row alive id base q b (FromInput (siteActs st acts) b out) loops
   | returned (p q before info after st a a1 a2 b prior args out params result loops) : q ∈ c.order →
       SymCode.into c q = .continuation p before info after → siteAt c derive p = some st →
@@ -253,7 +256,8 @@ private theorem visit (rules : SiteRules src) (sound : DerivesSound (siteStateSe
         (header _ derive enter info).readMeasures z := by
   obtain ⟨z, seen, saved, keeps, values⟩ := hist.withValues rules.laws sound wf formed.every formed.formed
     formed.apart formed.accepted here.measured.input asked.available formed.kept start here.values
-    (asked.cuts v here.measured.input here.measured.covered) asked.tracked
+    (asked.cuts v here.measured.input here.measured.covered)
+    (asked.typed v here.measured.input here.measured.covered)
   have nodes := (headerExtends _ derive rules.laws enter info _ wf.wellFormed formed.formed).2.2.2.2.1.1.1
   have same : z.took = v.took := seen.raw.covered.1.trans here.measured.covered.1.symm
   have before := typed.took same
@@ -309,11 +313,12 @@ theorem run_covered (rules : SiteRules src) (ordered : SymCode.Ordered c)
     obtain ⟨done, more, into⟩ := next.join rules formed wfs rooted place fresh
     exact ⟨_, _, made_at ordered listed edge (joined_rule atFork states), done,
       (open_.onward point.measured.wf.wellFormed sub keeps).onward next.measured.wf.wellFormed into more⟩
-  | invariant p q acts inv site st a b prior out loops listed edge look _ taken apart available held tracked ih =>
+  | invariant p q acts inv site st a b prior out loops listed edge look _ taken apart available held typed ih =>
     obtain ⟨s, v, here, point, open_⟩ := ih
     obtain rfl := Option.some.inj (look.symm.trans here)
     obtain ⟨w, next, keeps, sub⟩ := point.acts rules taken
-    obtain ⟨z, done, kept, into⟩ := next.invariant rules sound site apart available held tracked
+    obtain ⟨z, done, kept, into⟩ := next.invariant rules sound site apart available held
+      (typed w next.measured.input next.measured.covered)
     have more := readMeasures_more rules.laws done.measured.wf
     refine ⟨_, z, made_at ordered listed edge (raw := State.localInvariant derive (siteActs st acts) inv site) ?_,
       done.close rules, ((open_.onward point.measured.wf.wellFormed sub keeps).onward next.measured.wf.wellFormed

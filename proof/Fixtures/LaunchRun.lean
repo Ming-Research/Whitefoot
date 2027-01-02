@@ -237,7 +237,7 @@ theorem header_sound {derive : SiteState src → Obligation → Bool} {enter : S
       exact (gone r mem).elim
     · intro r d _ mem
       exact (gone r mem).elim
-    · intro u mem
+    · intro v _ _ u mem
       have mem : u ∈ ([] : List ReadUse) := mem
       cases mem
 

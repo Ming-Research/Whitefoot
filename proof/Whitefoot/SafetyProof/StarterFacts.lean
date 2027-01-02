@@ -4,6 +4,7 @@ public import Whitefoot.CodeProgress
 public import Whitefoot.DescribeProof.LoopHeader
 public import Whitefoot.OwnProofs.WritableStates
 public import Whitefoot.SafetyPremises.Rows
+public import Whitefoot.SafetyProof.HeaderCopies
 public import Whitefoot.SafetyProof.LaunchHeader
 public import Whitefoot.SafetyProof.MemberOperands
 
@@ -15,8 +16,7 @@ strand, and of no step of a member and no whole run.
 
 `StarterRows` is what chapter 7 says of a row that frame ran: its reads give
 values of the kinds of its node's accesses. The endpoints of a counted loop are
-words by it, since the walk of the loop's header reads two words before
-anything else. -/
+words by it (`headerWords`). -/
 
 @[expose] public section
 
@@ -25,68 +25,8 @@ namespace Kernel.MemberEntry
 /-! ## The two words of a loop's header -/
 
 section Walks
-variable {T : Type} [DecidableEq T] {tc : TypeCells T}
+variable {T : Type} {tc : TypeCells T}
 
-/-- A walk that reads a word first takes it from the head of the tape. -/
-theorem wordHead [RowProgress.Journal T] {why : String} {s : WalkState T} {post : Unit → WalkState T → Prop}
-    (h : RowProgress.Check (Walk.word tc why) s post) (owner : stuckOwner why = some .typing) :
-    ∃ t, s.rest = some (.value tc.word) :: t ∧ post () (RowProgress.advance s t) := by
-  rw [Walk.word, RowProgress.bind] at h
-  obtain ⟨a, t, eq, _, ok⟩ := RowProgress.next h
-  have ok : RowProgress.Check (if a = .value tc.word then pure () else Walk.outside why)
-    (RowProgress.advance s t) post := ok
-  by_cases same : a = .value tc.word
-  · subst same
-    rw [ite_eq_left rfl] at ok
-    exact ⟨t, eq, ok⟩
-  · rw [ite_eq_right same] at ok
-    exact absurd owner ((RowProgress.outside ..).mp ok).1
-
-/-- The tape of a loop's header begins with the kinds of its two endpoints. -/
-theorem headerKinds {f : SourceFn} {pt : SourcePt} {tape : Tape T}
-    (ok : (loopHeaderWalk tc f pt).sound tape = true) {pi : PosInfo} (info : posInfo f pt.pos = some pi) :
-    ∃ rest, tape = some (.value tc.word) :: some (.value tc.word) :: rest := by
-  letI : RowProgress.Journal T := ⟨Walk.sites (loopHeaderWalk tc f pt) tape⟩
-  have h := RowProgress.checked ok rfl
-  simp only [loopHeaderWalk, info, Option.isNone_some, Bool.false_eq_true, ↓reduceIte, RowProgress.bind] at h
-  obtain ⟨t, first, h⟩ := wordHead h (by decide +kernel)
-  obtain ⟨u, second, _⟩ := wordHead h (by decide +kernel)
-  have first : tape = some (.value tc.word) :: t := first
-  have second : t = some (.value tc.word) :: u := second
-  exact ⟨u, by rw [first, second]⟩
-
-/-- The walk of a row at a loop's header, in the loop's own activation or
-inside a member. -/
-theorem walkAtHeader (x : SourceTypes T) {c : SiteCode} {pt : SourcePt} {fn : SourceFn} (act : ActId)
-    (role : pt.caller = none ∨ ∃ w, pt.caller = some (.member w) ∧ c.hasMember w = true)
-    (phase : pt.phase = 2) (body : c.base.source.fn? pt.fn = some fn) (loop : c.isLoop pt.fn pt.pos = true) :
-    codeWalk x tc c pt act = loopHeaderWalk tc fn pt := by
-  have absent : c.siteAt pt = none := by
-    apply List.find?_eq_none.mpr
-    intro s _
-    rcases role with plain | ⟨w, member, _⟩
-    · cases s.form <;> simp [plain, phase]
-    · cases s.form <;> simp [member, phase]
-  rcases role with plain | ⟨w, member, has⟩
-  · simp [codeWalk, absent, plain, plainWalk, body, phase, loop]
-  · have body' : c.marking.base.source.fn? pt.fn = some fn := body
-    have loop' : c.marking.isLoop pt.fn pt.pos = true := loop
-    rw [show loopHeaderWalk tc fn pt = loopHeaderWalk tc fn { pt with caller := none } from rfl]
-    simp [codeWalk, absent, member, has, plainWalk, body', phase, loop', memberReturnPhase]
-
-omit [DecidableEq T] in
-/-- Two leading words are read once each, whatever keys follow them. -/
-theorem wordsExpand {rest flat : Tape T} {widths : List Nat}
-    (eq : expandBlocks (some (.value tc.word) :: some (.value tc.word) :: rest) widths = some flat) :
-    ∃ more, flat = some (.value tc.word) :: some (.value tc.word) :: more := by
-  have peel : ∀ (a : Tape T) (ns : List Nat), expandBlocks (some (.value tc.word) :: a) ns =
-    (expandBlocks a ns).map (some (.value tc.word) :: ·) := fun _ _ => rfl
-  rw [peel, peel] at eq
-  obtain ⟨one, first, whole⟩ := Option.map_eq_some_iff.mp eq
-  obtain ⟨two, _, inner⟩ := Option.map_eq_some_iff.mp first
-  exact ⟨two, by rw [← whole, ← inner]⟩
-
-omit [DecidableEq T] in
 /-- A value of the word's kind that is a `u64` is in its range. -/
 theorem wordRange {x : SourceTypes T} {prm : RowParams} {src : Source} (sound : x.Sound tc prm src) {n : Int}
     (fits : Kind.admitsAt tc (some (.value tc.word)) (.owned (.int 64 false n))) : 0 ≤ n ∧ n < 2 ^ 64 := by
@@ -138,11 +78,8 @@ theorem RowTyped.header {u : Machine SourcePt} {x : Strand SourcePt} {f : Frame 
     UnsignedAt u.store (x.reached lower) ∧ UnsignedAt u.store (x.reached upper) := by
   obtain ⟨n, i, cx, input, node, flat, widths, there, found, keys, answers⟩ := typed
   have sound := tables.rows f.point f.act n i cx input node there found
-  rw [walkAtHeader w.types f.act role phase body loop] at sound
-  obtain ⟨rest, tape⟩ := headerKinds sound info
-  have expands := keys.expands
-  rw [tape] at expands
-  obtain ⟨more, rfl⟩ := wordsExpand expands
+  obtain ⟨_, rfl⟩ := headerWords sound
+    (headerPlan w.types (R.cells src) f.act (noHeaderLaunch role phase) role body phase loop info) keys.expands
   rw [row, headerReads] at answers ran
   unfold RowAnswers at answers
   unfold execRow at ran

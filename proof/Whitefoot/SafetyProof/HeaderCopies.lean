@@ -118,7 +118,8 @@ theorem headerToMember {code : Started SiteCode} {env : Env} {ms : Nat → Machi
     (shape : Code.rowAt code f.point f.act = headerReads lower upper home names next leave)
     (ran : execRow parent.reach (Code.rowAt code f.point f.act) (ms n).store [] =
       .ok (ms n).store after (.goto g.point)) (launch : leave ≠ g.point)
-    (saves : ∀ lo hi vs, ∃ inside, (next lo hi vs).caller = some (.launch (some (lo,hi)) vs inside)) :
+    (saves : ∀ lo hi vs, ∃ inside, (next lo hi vs).caller = some (.launch (some (lo,hi)) vs inside))
+    (homes : ∀ z, home z = homeIn f.point.inside g.act z) :
     ∃ lo hi vs inside,
       (ms n).store.get? (parent.reached lower) = some (.owned (.int 64 false lo)) ∧
       (ms n).store.get? (parent.reached upper) = some (.owned (.int 64 false hi)) ∧ lo < hi ∧
@@ -147,7 +148,7 @@ theorem headerToMember {code : Started SiteCode} {env : Env} {ms : Nat → Machi
   obtain ⟨act, name, whole⟩ := reachedWholeBinding (run.started (Nat.le_refl n)) lookup (home x) x
   have read : ReadAt code env ms j st g x v n (.binding act name) :=
     ⟨parent, f, fs, home, names, events, after, next lo hi, earlier, lookup, step, kept, stack,
-      cut, done, fun args => ⟨some (lo,hi), saves lo hi args⟩, whole, mem⟩
+      homes, cut, done, fun args => ⟨some (lo,hi), saves lo hi args⟩, whole, mem⟩
   obtain ⟨get, _, ref⟩ := read.lookup
   have selected : ∃ z, v.sel? = some z := by
     cases v with
@@ -174,6 +175,7 @@ theorem headerInstalled {code : Started SiteCode} {env : Env} {ms : Nat → Mach
     (ran : execRow parent.reach (Code.rowAt code f.point f.act) (ms n).store [] =
       .ok (ms n).store after (.goto g.point)) (launch : leave ≠ g.point)
     (saves : ∀ lo hi vs, ∃ inside, (next lo hi vs).caller = some (.launch (some (lo,hi)) vs inside))
+    (homes : ∀ z, home z = homeIn f.point.inside g.act z)
     (running : Launch.Running code env (ms j) st g callers (ms j).store [] (.overlap es cs q))
     (choice : env.overlap g.origin ((ms j).counts g.origin).sites = false)
     (install : stepBy code env (ms j) st.id = some (ms (j+1)))
@@ -191,7 +193,7 @@ theorem headerInstalled {code : Started SiteCode} {env : Env} {ms : Nat → Mach
     rw [saved]
     exact List.mem_append.mpr (.inr List.mem_cons_self)
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, reads⟩ :=
-    headerToMember (run.before (Nat.le_of_lt earlier)) earlier lookup stack step kept shape ran launch saves
+    headerToMember (run.before (Nat.le_of_lt earlier)) earlier lookup stack step kept shape ran launch saves homes
   obtain ⟨act, name, z, place, read, get, sel⟩ := reads x v mem
   obtain ⟨installed, d, fresh, born⟩ := orderedInstalled (ms := ms) (j := j)
     running choice install (run.started (Nat.le_refl j)) member saved last (RowFormedStep.held_parts sel).1
@@ -389,6 +391,8 @@ theorem SavedFrom.preparation {code : Started SiteCode} {env : Env} {ms : Nat �
   have top : { f with point := dest } :: fs = g :: callers :=
     (congrArg Strand.frames eq).symm.trans running.frames
   have target : dest = g.point := congrArg Frame.point (List.cons.inj top).1
+  have acts : f.act = g.act := (congrArg Frame.act (List.cons.inj top).1 :)
+  have homes : ∀ z, homeIn f.point.inside f.act z = homeIn f.point.inside g.act z := fun z => by rw [acts]
   have ran := header.row
   rw [target] at ran
   rcases origin with ⟨names, prep⟩ | ⟨fn, pi, role, body, phase, site, info⟩
@@ -403,7 +407,7 @@ theorem SavedFrom.preparation {code : Started SiteCode} {env : Env} {ms : Nat �
     obtain ⟨act, name, whole⟩ := reachedWholeBinding (run.started (Nat.le_of_lt earlier))
       lookup (home x) x
     refine ⟨n, .binding act name, parent, f, fs, home, names, [], after, next, earlier,
-      lookup, step, kept, header.frames, ?_, ran, fun refs => ⟨none, f.point.inside, rfl⟩, whole, mem⟩
+      lookup, step, kept, header.frames, homes, ?_, ran, fun refs => ⟨none, f.point.inside, rfl⟩, whole, mem⟩
     rw [shape]
     exact .entry
   obtain ⟨next, leave, shape, exit, routes⟩ :=
@@ -412,6 +416,7 @@ theorem SavedFrom.preparation {code : Started SiteCode} {env : Env} {ms : Nat �
   rcases routes with saves | outside
   · obtain ⟨_, _, _, _, _, _, _, _, _, _, prep, _⟩ :=
       headerToMember (run.before (Nat.le_of_lt earlier)) earlier lookup header.frames step kept shape ran launch saves
+        homes
     exact prep
   · obtain ⟨lo, hi, _, _, _, _, _, done⟩ := headerCut shape ran launch
     obtain ⟨vs, dest, _⟩ := prepared done

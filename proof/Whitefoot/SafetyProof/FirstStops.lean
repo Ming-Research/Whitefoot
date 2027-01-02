@@ -335,7 +335,8 @@ theorem FirstCut.outsideTyped (c : FirstCut w source start received env m b y k 
     (rows : RowPremises w source env start received) (d : FirstAccesses c) : stuckOwner why ≠ some .typing := by
   obtain ⟨_, keys⟩ := d.keys
   exact (typedRowsEnd R.BodyTy w.types (R.cells source) (R.code source) c.f.point c.f.act _ rows.typed.sound
-    rows.typed.tables).1 (rows.typed.rows c.f.point c.f.act d.fn d.j d.cx d.input d.node d.there d.found)
+    rows.typed.tables).1
+    (Bool.and_eq_true_iff.mp (rows.typed.rows c.f.point c.f.act d.fn d.j d.cx d.input d.node d.there d.found)).1
     _ _ _ _ keys d.answers [] why c.stops
 
 /-- Nor for one of chapter 9. The layout is a fact of the code, so this asks
