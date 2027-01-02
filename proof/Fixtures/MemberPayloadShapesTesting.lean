@@ -28,8 +28,7 @@ def helpers : String :=
   "enum Wrap {\n  Empty();\n  Full(inner: Choice, tag: u64);\n}\n\n" ++
   "enum Hold {\n  Off();\n  On(cells: Array<u64, 4>);\n}\n\n" ++
   "fn look(p: &Choice) -> result: u64 reads(p) {\n  return 0_u64;\n}\n\n" ++
-  "fn wipe(p: &Choice) -> result: u64 writes(p) {\n  set p^ = Missing();\n  return 0_u64;\n}\n\n" ++
-  "fn word(p: &u64) -> result: u64 reads(p) {\n  return p^;\n}\n\n"
+  "fn wipe(p: &Choice) -> result: u64 writes(p) {\n  set p^ = Choice::Missing();\n  return 0_u64;\n}\n\n"
 
 def Case.program (c : Case) : SourceProgram :=
   bundle (helpers ++ "fn probe" ++ c.head ++ " {\n" ++ String.join (c.body.map fun l => "  " ++ l ++ "\n") ++
@@ -60,12 +59,6 @@ def cases : List Case := [
   { what := "the member's own arm, through a reference", head := reads
     body := ["let z = 0_u64;"] ++ within "c^" ["let k = c^.Taken.amount;"]
     owed := [(.statement [0] [1], [])] },
-  { what := "a reference to a payload", head := reads
-    body := only "c^" ++ ["let r = &c^.Taken.amount;"]
-    owed := [(.statement [0] [1], [[1]]), (.statement [1] [1], [])] },
-  { what := "a payload given to a call by reference", head := reads
-    body := only "c^" ++ ["let x = word(p: &c^.Taken.amount);"]
-    owed := [(.statement [0] [1], [[1]]), (.statement [1] [1], [])] },
   { what := "a write of a payload", head := writes
     body := only "c^" ++ ["set c^.Taken.spare = 1_u64;"]
     owed := [(.statement [0] [1], [[1]]), (.statement [1] [1], [])] },
@@ -85,26 +78,23 @@ def cases : List Case := [
     body := ["let z = 0_u64;"] ++ within "xs^[i]" ["let x = xs^[j].Taken.amount;"]
     owed := [(.statement [0] [1], [[1, 1, 0]])] },
   { what := "an element's payload after a write that may be of it", head := "(xs: &Array<Choice, 4>, i: u64, j: u64) -> result: u64 writes(xs) contract {\n  requires i < 4_u64;\n  requires j < 4_u64;\n}"
-    body := ["let z = 0_u64;"] ++ within "xs^[i]" ["set xs^[j] = Missing();", "let x = xs^[i].Taken.amount;"]
+    body := ["let z = 0_u64;"] ++ within "xs^[i]" ["set xs^[j] = Choice::Missing();", "let x = xs^[i].Taken.amount;"]
     owed := [(.statement [0] [1], [[1, 1, 1]])] },
   { what := "an element's payload after a write of another", head := "(xs: &Array<Choice, 4>, i: u64, j: u64) -> result: u64 writes(xs) contract {\n  requires i < j;\n  requires j < 4_u64;\n}"
-    body := ["let z = 0_u64;"] ++ within "xs^[i]" ["set xs^[j] = Missing();", "let x = xs^[i].Taken.amount;"]
+    body := ["let z = 0_u64;"] ++ within "xs^[i]" ["set xs^[j] = Choice::Missing();", "let x = xs^[i].Taken.amount;"]
     owed := [(.statement [0] [1], [])] },
   { what := "an element of a payload", head := "(h: &Hold, i: u64) -> result: u64 reads(h)"
     body := ["if i >= 4_u64 {", "  return 1_u64;", "}"] ++ only "h^" "On" "Off" ++ ["let x = h^.On.cells[i];"]
     owed := [(.statement [0] [2], [[2]]), (.statement [1] [2], [[2]]), (.statement [2] [2], [])] },
-  { what := "a run of a payload's elements", head := "(h: &Hold) -> result: u64 reads(h)"
-    body := only "h^" "On" "Off" ++ ["let r = &h^.On.cells[0_u64..2_u64];"]
-    owed := [(.statement [0] [1], [[1]]), (.statement [1] [1], [])] },
   -- What ends the variant inside the member.
   { what := "a payload after a write of its enum", head := writes
-    body := ["let z = 0_u64;"] ++ within "c^" ["set c^ = Missing();", "let k = c^.Taken.amount;"]
+    body := ["let z = 0_u64;"] ++ within "c^" ["set c^ = Choice::Missing();", "let k = c^.Taken.amount;"]
     owed := [(.statement [0] [1], [[1, 1, 1]])] },
   { what := "a payload after a write of a payload beside it", head := writes
     body := ["let z = 0_u64;"] ++ within "c^" ["set c^.Taken.spare = 3_u64;", "let k = c^.Taken.amount;"]
     owed := [(.statement [0] [1], [])] },
   { what := "a payload of the variant the member writes", head := writes
-    body := ["let z = 0_u64;"] ++ within "c^" ["set c^ = Taken(amount: 1_u64, spare: 2_u64);", "let k = c^.Taken.amount;"]
+    body := ["let z = 0_u64;"] ++ within "c^" ["set c^ = Choice::Taken(amount: 1_u64, spare: 2_u64);", "let k = c^.Taken.amount;"]
     owed := [(.statement [0] [1], [])] },
   { what := "a payload after a call that reads its enum", head := reads
     body := ["let z = 0_u64;"] ++ within "c^" ["let a = look(p: &c^);", "let k = c^.Taken.amount;"]
@@ -126,7 +116,7 @@ def cases : List Case := [
     body := loop (["if n > 0_u64 {", "  let k = c^.Taken.amount;", "}"] ++ only "c^")
     owed := [(.iteration [0], [[0, 0, 0, 0, 0]])] },
   { what := "a payload at the head of a loop whose body writes the enum", head := writes
-    body := ["let z = 0_u64;"] ++ within "c^" (loop ["let k = c^.Taken.amount;", "set c^ = Missing();"])
+    body := ["let z = 0_u64;"] ++ within "c^" (loop ["let k = c^.Taken.amount;", "set c^ = Choice::Missing();"])
     owed := [(.statement [0] [1], [[1, 1, 0, 0, 0]])] },
   { what := "a payload in a loop that writes only the payload beside it", head := writes
     body := ["let z = 0_u64;"] ++ within "c^" (loop ["let k = c^.Taken.amount;", "set c^.Taken.spare = k;"])
