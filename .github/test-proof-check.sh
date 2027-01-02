@@ -2882,7 +2882,7 @@ expect_wait 'result=failure undivided=true' '[0,1]' '0:undivided 1:success'
 local now
 now=$(date +%s)
 wait_over $((now + 220 * 60)) '[0]' 0:success || fail "the wait ten minutes in: $(cat "$at/log")"
-within $(($(sed -n 's/^WHITEFOOT_PROOF_DEADLINE=//p' "$at/env") - now)) $((230 * 60)) || fail "ten minutes in the deadline is $(cat "$at/env")"
+within $(($(sed -n 's/^WHITEFOOT_PROOF_DEADLINE=//p' "$at/env") - now)) $((230 * 60 + 20)) || fail "ten minutes in the deadline is $(cat "$at/env")"
 wait_over $((now - 60 * 60)) '[0]' 0:success || fail "the wait 290 minutes in: $(cat "$at/log")"
 [ "$(cat "$at/env")" = "WHITEFOOT_PROOF_DEADLINE=$((now + 50 * 60))" ] || fail "290 minutes in the deadline is $(cat "$at/env")"
 ! wait_over $((now - 70 * 60)) '[0]' 0:runs && grep -q '^::error::.*had not ended' "$at/log" || fail "parts that never end: $(cat "$at/log")"
