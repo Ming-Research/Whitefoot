@@ -15,6 +15,7 @@ const DECLARATIONS: &str = "struct Cell {
 fn replace_last(window: &Slots<u64, 8>) -> result: unit writes(window.last), writes(window.len), writes(window.next) contract {
   requires window^.len > 0_u64;
   ensures window^.len == entry(window)^.len;
+  ensures window^.cap == entry(window)^.cap;
 } {
   let old = take_back(window: window);
   place_back(window: window, value: 7_u64);
@@ -23,6 +24,7 @@ fn replace_last(window: &Slots<u64, 8>) -> result: unit writes(window.last), wri
 
 fn replace_untold(window: &Slots<u64, 8>) -> result: unit writes(window.last), writes(window.len), writes(window.next) contract {
   requires window^.len > 0_u64;
+  ensures window^.cap == entry(window)^.cap;
 } {
   let old = take_back(window: window);
   place_back(window: window, value: 7_u64);
@@ -40,6 +42,7 @@ fn remove_first(window: &Slots<u64, 8>) -> result: unit writes(window.filled), w
 fn replace_row(window: &Slots<Slots<u64, 4>, 8>) -> result: unit writes(window.last), writes(window.len), writes(window.next) contract {
   requires window^.len > 0_u64;
   ensures window^.len == entry(window)^.len;
+  ensures window^.cap == entry(window)^.cap;
 } {
   let old = take_back(window: window);
   let fresh = slots_new::<u64, 4>();
@@ -50,6 +53,7 @@ fn replace_row(window: &Slots<Slots<u64, 4>, 8>) -> result: unit writes(window.l
 fn replace_cell(window: &Slots<Cell, 8>) -> result: unit writes(window.last), writes(window.len), writes(window.next) contract {
   requires window^.len > 0_u64;
   ensures window^.len == entry(window)^.len;
+  ensures window^.cap == entry(window)^.cap;
 } {
   let old = take_back(window: window);
   let fresh = Cell(value: 7_u64);
@@ -113,7 +117,9 @@ fn probe(window: &Slots<u64, 8>) -> result: u64 writes(window) contract {{
         )
     };
     let last = "writes(items.last), writes(items.len), writes(items.next)";
-    let same = "  ensures items^.len == entry(items)^.len;\n";
+    let same =
+        "  ensures items^.len == entry(items)^.len;\n  ensures items^.cap == entry(items)^.cap;\n";
+    let capacity = "  ensures items^.cap == entry(items)^.cap;\n";
     let shorter = "  ensures items^.len + 1_u64 == entry(items)^.len;\n";
     judge(&[
         (
@@ -124,7 +130,7 @@ fn probe(window: &Slots<u64, 8>) -> result: u64 writes(window) contract {{
         (
             "last, length untold",
             false,
-            source(last, "", 1, "replace_last"),
+            source(last, capacity, 1, "replace_last"),
         ),
         (
             "filled, one left",

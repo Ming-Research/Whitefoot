@@ -1117,13 +1117,12 @@ pub enum SemanticIssueKind {
         second: String,
         mechanical_fix: &'static str,
     },
-    /// The callee's contract reads a place below one reference parameter of
-    /// the enclosing function, and the call writes through another, but the
-    /// enclosing function's row and contract do not name the read place, so
-    /// its callers never compare the two [EFF-5].
+    /// The callee's contract reads a place below a reference parameter of the
+    /// enclosing function, whose row and contract do not name it, so the
+    /// callers of that function never compare the read [EFF-5].
     UnpassedContractRead {
         unnamed: String,
-        written: String,
+        callee: String,
         mechanical_fix: &'static str,
     },
     /// The row of the callee of an [OP-12] atomic in-place update reaches a

@@ -7,7 +7,10 @@
 use super::RepairPair;
 
 const SUPPLIED: &str = "\n  mechanical_fix: state the clause that reads this place in the formal's contract, or remove it from the supplied function's contract\n";
-const PASSED_ON: &str = "\n  mechanical_fix: state the callee's clause that reads the unnamed place in the enclosing function's contract, so that each of its callers compares the two places\n";
+const STATED: &str = "\n  mechanical_fix: state the callee's clause that reads the unnamed place in this function's contract, over that place or one that contains it: a requirement when each caller of this function can prove it, a postcondition when this function can\n";
+const KEPT: &str = "\n  mechanical_fix: add to this function's contract an `ensures` that the unnamed place equals its entry value, or state there the callee's clause that reads the place: a requirement when each caller of this function can prove it, a postcondition when this function can\n";
+const WIDENED_WRITES: &str = "\n  mechanical_fix: replace this function's row entries below the unnamed place with one `writes` entry of that place\n";
+const WIDENED_READS: &str = "\n  mechanical_fix: replace this function's row entries below the unnamed place with one `reads` entry of that place\n";
 
 pub(super) const CONTRACT_PLACES: &[RepairPair] = &[
     RepairPair {
@@ -184,7 +187,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#,
         rule: "EFF-5",
-        sentences: &["]: UnpassedContractRead\n", "\n  unnamed: p^.right\n  written: q^\n", PASSED_ON],
+        sentences: &["]: UnpassedContractRead\n", "\n  unnamed: p^.right\n  callee: act\n", KEPT],
         repaired: &[
             br#"struct Pair {
   left: u64;
@@ -243,7 +246,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#,
         rule: "EFF-5",
-        sentences: &["]: UnpassedContractRead\n", "\n  unnamed: p^.right\n  written: q^\n", PASSED_ON],
+        sentences: &["]: UnpassedContractRead\n", "\n  unnamed: p^.right\n  callee: act\n", KEPT],
         repaired: &[
             br#"struct Pair {
   left: u64;
@@ -269,6 +272,315 @@ fn main() -> status: std::process::ExitStatus pure {
   let w = Pair(left: 5_u64, right: 9_u64);
   let other = 7_u64;
   outer(p: &w, q: &other);
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"struct Pair {
+  left: u64;
+  right: u64;
+}
+
+fn act(p: &Pair, q: &u64) -> result: unit writes(p.left), writes(q) contract {
+  requires p^.right <= 18446744073709551615_u64;
+} {
+  set p^.left = 0_u64;
+  set q^ = 1_u64;
+  return unit;
+}
+
+fn outer(p: &Pair, q: &u64) -> result: unit writes(p.left), writes(q) contract {
+  ensures p^.right == entry(p)^.right;
+} {
+  act(p: p, q: q);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let w = Pair(left: 5_u64, right: 9_u64);
+  let other = 7_u64;
+  outer(p: &w, q: &other);
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // No write stands beside the read in its call, and `r` has no exit
+        // state an `ensures` could compare [MSR-3].
+        name: "call-reads-an-unnamed-place-of-a-parameter-the-row-does-not-write.wf",
+        rejected: br#"fn bounded(x: &u8) -> result: unit pure contract {
+  requires x^ <= 255_u8;
+} {
+  return unit;
+}
+
+fn clear_then_ask(r: &u8, y: &Option<u8>) -> result: unit writes(y) {
+  set y^ = None<u8>();
+  bounded(x: r);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let n = 7_u8;
+  let o = Some<u8>(value: 8_u8);
+  clear_then_ask(r: &n, y: &o);
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-5",
+        sentences: &["]: UnpassedContractRead\n", "\n  unnamed: r^\n  callee: bounded\n", STATED],
+        repaired: &[
+            br#"fn bounded(x: &u8) -> result: unit pure contract {
+  requires x^ <= 255_u8;
+} {
+  return unit;
+}
+
+fn clear_then_ask(r: &u8, y: &Option<u8>) -> result: unit writes(y) contract {
+  requires r^ <= 255_u8;
+} {
+  set y^ = None<u8>();
+  bounded(x: r);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let n = 7_u8;
+  let o = Some<u8>(value: 8_u8);
+  clear_then_ask(r: &n, y: &o);
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // Naming a window's length names nothing of its capacity.
+        name: "call-reads-a-capacity-beside-a-named-length.wf",
+        rejected: br#"fn refill(w: &Slots<u64, 4>) -> result: unit writes(w.len), writes(w.next) contract {
+  requires w^.len == 0_u64;
+} {
+  place_back(window: w, value: 7_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let w = slots_new::<u64, 4>();
+  refill(w: &w);
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-5",
+        sentences: &["]: UnpassedContractRead\n", "\n  unnamed: w^.cap\n  callee: place_back\n", KEPT],
+        repaired: &[
+            br#"fn refill(w: &Slots<u64, 4>) -> result: unit writes(w.len), writes(w.next) contract {
+  requires w^.len == 0_u64;
+  ensures w^.cap == entry(w)^.cap;
+} {
+  place_back(window: w, value: 7_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let w = slots_new::<u64, 4>();
+  refill(w: &w);
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"fn refill(w: &Slots<u64, 4>) -> result: unit writes(w.len), writes(w.next) contract {
+  requires w^.len == 0_u64;
+  requires w^.len < w^.cap;
+} {
+  place_back(window: w, value: 7_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let w = slots_new::<u64, 4>();
+  refill(w: &w);
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // The row writes below the place, so the place need not keep its entry
+        // value.
+        name: "call-reads-a-place-the-row-writes-a-part-of.wf",
+        rejected: br#"struct Inner {
+  a: u8;
+  b: u8;
+}
+
+struct Outer {
+  inner: Inner;
+  n: u8;
+}
+
+fn count(x: &Outer) -> result: unit writes(x.n) contract {
+  ensures x^.inner == entry(x)^.inner;
+} {
+  set x^.n = 1_u8;
+  return unit;
+}
+
+fn step(x: &Outer) -> result: unit writes(x.inner.a), writes(x.n) {
+  set x^.inner.a = 1_u8;
+  count(x: x);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let inner = Inner(a: 1_u8, b: 2_u8);
+  let x = Outer(inner: inner, n: 0_u8);
+  step(x: &x);
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-5",
+        sentences: &["]: UnpassedContractRead\n", "\n  unnamed: x^.inner\n  callee: count\n", WIDENED_WRITES],
+        repaired: &[
+            br#"struct Inner {
+  a: u8;
+  b: u8;
+}
+
+struct Outer {
+  inner: Inner;
+  n: u8;
+}
+
+fn count(x: &Outer) -> result: unit writes(x.n) contract {
+  ensures x^.inner == entry(x)^.inner;
+} {
+  set x^.n = 1_u8;
+  return unit;
+}
+
+fn step(x: &Outer) -> result: unit writes(x.inner), writes(x.n) {
+  set x^.inner.a = 1_u8;
+  count(x: x);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let inner = Inner(a: 1_u8, b: 2_u8);
+  let x = Outer(inner: inner, n: 0_u8);
+  step(x: &x);
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // The row reads below the place, and one entry may name both.
+        name: "call-reads-a-place-the-row-reads-a-part-of.wf",
+        rejected: br#"struct Inner {
+  a: u8;
+  b: u8;
+}
+
+struct Outer {
+  inner: Inner;
+  n: u8;
+}
+
+fn count(x: &Outer) -> result: unit writes(x.n) contract {
+  ensures x^.inner == entry(x)^.inner;
+} {
+  set x^.n = 1_u8;
+  return unit;
+}
+
+fn step(x: &Outer) -> result: u8 reads(x.inner.a), writes(x.n) {
+  count(x: x);
+  return x^.inner.a;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let inner = Inner(a: 1_u8, b: 2_u8);
+  let x = Outer(inner: inner, n: 0_u8);
+  let a = step(x: &x);
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-5",
+        sentences: &["]: UnpassedContractRead\n", "\n  unnamed: x^.inner\n  callee: count\n", WIDENED_READS],
+        repaired: &[
+            br#"struct Inner {
+  a: u8;
+  b: u8;
+}
+
+struct Outer {
+  inner: Inner;
+  n: u8;
+}
+
+fn count(x: &Outer) -> result: unit writes(x.n) contract {
+  ensures x^.inner == entry(x)^.inner;
+} {
+  set x^.n = 1_u8;
+  return unit;
+}
+
+fn step(x: &Outer) -> result: u8 reads(x.inner), writes(x.n) {
+  count(x: x);
+  return x^.inner.a;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let inner = Inner(a: 1_u8, b: 2_u8);
+  let x = Outer(inner: inner, n: 0_u8);
+  let a = step(x: &x);
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // `r[i]` may be the element, which then need not keep its entry value.
+        name: "call-reads-an-element-the-row-may-write.wf",
+        rejected: br#"fn bounded(x: &u64) -> result: unit pure contract {
+  requires x^ <= 18446744073709551615_u64;
+} {
+  return unit;
+}
+
+fn store(r: &Array<u64, 4>, i: u64) -> result: unit writes(r[i]) contract {
+  requires i < 4_u64;
+} {
+  set r^[i] = 1_u64;
+  bounded(x: &r^[0_u64]);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let r = array_filled::<u64, 4>(value: 0_u64);
+  store(r: &r, i: 2_u64);
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-5",
+        sentences: &["]: UnpassedContractRead\n", "\n  unnamed: r^[0_u64]\n  callee: bounded\n", STATED],
+        repaired: &[
+            br#"fn bounded(x: &u64) -> result: unit pure contract {
+  requires x^ <= 18446744073709551615_u64;
+} {
+  return unit;
+}
+
+fn store(r: &Array<u64, 4>, i: u64) -> result: unit writes(r[i]) contract {
+  requires i < 4_u64;
+  requires r^[0_u64] <= 18446744073709551615_u64;
+} {
+  set r^[i] = 1_u64;
+  bounded(x: &r^[0_u64]);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let r = array_filled::<u64, 4>(value: 0_u64);
+  store(r: &r, i: 2_u64);
   return std::process::exit_status(code: 0_u8);
 }
 "#,

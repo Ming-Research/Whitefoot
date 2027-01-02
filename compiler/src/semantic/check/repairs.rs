@@ -911,10 +911,18 @@ pub(super) fn unbounded_range_read(
     )
 }
 
-/// [EFF-5] a call reads, in a contract, a place below one reference parameter
-/// of the enclosing function that this function does not name, beside a write
-/// through another.
-pub(super) const UNPASSED_CONTRACT_READ: &str = "state the callee's clause that reads the unnamed place in the enclosing function's contract, so that each of its callers compares the two places";
+/// [EFF-5] a call reads, in a contract, a place below a reference parameter of
+/// the enclosing function that this function does not name.
+pub(super) const STATE_CONTRACT_READ: &str = "state the callee's clause that reads the unnamed place in this function's contract, over that place or one that contains it: a requirement when each caller of this function can prove it, a postcondition when this function can";
+
+/// The same, where this function's row lets the place keep its entry value.
+pub(super) const STATE_KEPT_CONTRACT_READ: &str = "add to this function's contract an `ensures` that the unnamed place equals its entry value, or state there the callee's clause that reads the place: a requirement when each caller of this function can prove it, a postcondition when this function can";
+
+/// The same, where this function's row writes below the place.
+pub(super) const WIDEN_WRITES_TO_CONTRACT_READ: &str = "replace this function's row entries below the unnamed place with one `writes` entry of that place";
+
+/// The same, where this function's row reads below the place.
+pub(super) const WIDEN_READS_TO_CONTRACT_READ: &str = "replace this function's row entries below the unnamed place with one `reads` entry of that place";
 
 /// [EFF-5] a call writes or consumes a key set that selects the entries one
 /// of its reference arguments names [SHARE-2].

@@ -1320,7 +1320,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     InvalidConditionalForm { mechanical_fix };
     UndischargedCallSeparation { residual: separation, mechanical_fix };
     OverlappingCallEffects { first, second, mechanical_fix };
-    UnpassedContractRead { unnamed, written, mechanical_fix };
+    UnpassedContractRead { unnamed, callee, mechanical_fix };
     AtomicUpdateReachesTargetPrefix { target, effect, mechanical_fix };
     BreakOutsideLoop { mechanical_fix };
     ContinueOutsideLoop { mechanical_fix };

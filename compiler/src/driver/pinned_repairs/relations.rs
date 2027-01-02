@@ -309,6 +309,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rejected: br#"fn append_one(window: &Slots<u64, 1>) -> result: unit writes(window.len), writes(window.next) contract {
   requires window^.len == 0_u64;
   requires forall kept(k in 0_u64..window^.len): window^[k] unchanged;
+  ensures window^.cap == entry(window)^.cap;
 } {
   place_back(window: window, value: 7_u64);
   return unit;
@@ -328,6 +329,7 @@ fn main() -> status: std::process::ExitStatus pure {
         repaired: &[br#"fn append_one(window: &Slots<u64, 1>) -> result: unit writes(window.len), writes(window.next) contract {
   requires window^.len == 0_u64;
   ensures forall kept(k in 0_u64..window^.len): window^[k] unchanged;
+  ensures window^.cap == entry(window)^.cap;
 } {
   place_back(window: window, value: 7_u64);
   return unit;

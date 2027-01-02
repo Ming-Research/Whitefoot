@@ -2193,7 +2193,7 @@ fn a_write_below_one_page_keeps_the_elements_of_another() {
 /// element reads its old value where it lies below the old length.
 #[test]
 fn a_next_row_write_keeps_the_live_elements() {
-    let items = "fn push(row: &Slots<u64, 4>, value: u64) -> result: unit writes(row.len), writes(row.next) {\n  place_back(window: row, value: value);\n  return unit;\n}\n\nfn pushes(row: &Slots<u64, 4>, i: u64, x: u64) -> result: u64 writes(row) contract {\n  requires i < row^.len;\n} {\n  let before = row^[i];\n  push(row: row, value: x);\n  let after = row^[i];\n  return after;\n}\n";
+    let items = "fn push(row: &Slots<u64, 4>, value: u64) -> result: unit writes(row.len), writes(row.next) contract {\n  ensures row^.cap == entry(row)^.cap;\n} {\n  place_back(window: row, value: value);\n  return unit;\n}\n\nfn pushes(row: &Slots<u64, 4>, i: u64, x: u64) -> result: u64 writes(row) contract {\n  requires i < row^.len;\n} {\n  let before = row^[i];\n  push(row: row, value: x);\n  let after = row^[i];\n  return after;\n}\n";
     with_state_of(items, "pushes", |kept, state| {
         let before = bound(kept, state, 0);
         let after = bound(kept, state, 2);
@@ -2369,7 +2369,7 @@ fn a_fact_added_after_the_facts_were_formed_reaches_the_later_blocks() {
 /// element (`range2-neg-call-last-covers-successive-removals`).
 #[test]
 fn a_last_row_write_renews_every_filled_element() {
-    let items = "fn refill(row: &Slots<u64, 2>) -> result: unit writes(row.last), writes(row.len), writes(row.next) contract {\n  requires row^.len == 2_u64;\n  ensures row^.len == 2_u64;\n} {\n  let removed_last = take_back(window: row);\n  let removed_first = take_back(window: row);\n  place_back(window: row, value: 9_u64);\n  place_back(window: row, value: 9_u64);\n  return unit;\n}\n\nfn probe(row: &Slots<u64, 2>) -> result: u64 writes(row) {\n  let before = row^[0_u64];\n  refill(row: row);\n  let after = row^[0_u64];\n  return after;\n}\n";
+    let items = "fn refill(row: &Slots<u64, 2>) -> result: unit writes(row.last), writes(row.len), writes(row.next) contract {\n  requires row^.len == 2_u64;\n  ensures row^.len == 2_u64;\n  ensures row^.cap == entry(row)^.cap;\n} {\n  let removed_last = take_back(window: row);\n  let removed_first = take_back(window: row);\n  place_back(window: row, value: 9_u64);\n  place_back(window: row, value: 9_u64);\n  return unit;\n}\n\nfn probe(row: &Slots<u64, 2>) -> result: u64 writes(row) {\n  let before = row^[0_u64];\n  refill(row: row);\n  let after = row^[0_u64];\n  return after;\n}\n";
     with_state_of(items, "probe", |kept, state| {
         let after = bound(kept, state, 2);
         assert!(is_fresh(state, after), "row^[0]: {:?}", state.node(after));
@@ -3479,7 +3479,7 @@ fn a_call_through_a_joined_reference_renews_its_row_at_each_target() {
 /// arm.
 #[test]
 fn a_window_row_through_a_joined_reference_renews_each_windows_length() {
-    let items = "fn bump(row: &Slots<u64, 4>) -> result: unit writes(row.len), writes(row.next) {\n  if row^.len < 4_u64 {\n    place_back(window: row, value: 1_u64);\n  }\n  return unit;\n}\n\nfn joined_push(flag: Bool) -> result: u64 pure {\n  let v = slots_new::<u64, 4>();\n  let w = slots_new::<u64, 4>();\n  let v_len = v.len;\n  let w_len = w.len;\n  let r = if flag {\n    give &v;\n  } else {\n    give &w;\n  }\n  bump(row: r);\n  let v_after = v.len;\n  let w_after = w.len;\n  let total = v_after +wrap w_after;\n  return total;\n}\n";
+    let items = "fn bump(row: &Slots<u64, 4>) -> result: unit writes(row.len), writes(row.next) contract {\n  ensures row^.cap == entry(row)^.cap;\n} {\n  if row^.len < 4_u64 {\n    place_back(window: row, value: 1_u64);\n  }\n  return unit;\n}\n\nfn joined_push(flag: Bool) -> result: u64 pure {\n  let v = slots_new::<u64, 4>();\n  let w = slots_new::<u64, 4>();\n  let v_len = v.len;\n  let w_len = w.len;\n  let r = if flag {\n    give &v;\n  } else {\n    give &w;\n  }\n  bump(row: r);\n  let v_after = v.len;\n  let w_after = w.len;\n  let total = v_after +wrap w_after;\n  return total;\n}\n";
     with_state_of(items, "joined_push", |kept, state| {
         let v_len = bound(kept, state, 2);
         let w_len = bound(kept, state, 3);

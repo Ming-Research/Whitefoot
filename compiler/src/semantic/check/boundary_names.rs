@@ -1,8 +1,8 @@
 //! Which places a callable boundary names: the paths of its row and the reads
 //! of its contract, compared by path. A supplied function's contract reads
-//! only places its formal names [FN-4], and a call compares a read with a
-//! write through another reference parameter only where the enclosing function
-//! names both [EFF-5].
+//! only places its formal names [FN-4], and a call's callee reads in its contract
+//! only places below the enclosing function's reference parameters that this
+//! function names [EFF-5].
 
 use super::contract_reads::{ContractReadPath, ContractReadStep, position_goal};
 use super::*;
@@ -164,6 +164,17 @@ impl BoundaryNames {
             .collect();
         reading.depth += 1;
         self.end(reading);
+    }
+
+    /// The places `depth` steps down at which some path goes on below.
+    pub(super) fn cut_at(mut self, depth: usize) -> Self {
+        self.0.retain_mut(|path| {
+            let below = path.steps.len() > depth;
+            path.steps.truncate(depth);
+            path.stop = None;
+            below
+        });
+        self
     }
 
     /// Whether the boundary names `path`.

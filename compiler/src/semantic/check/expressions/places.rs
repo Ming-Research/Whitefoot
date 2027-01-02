@@ -2075,6 +2075,36 @@ impl<'unit> TypeContext<'unit> {
                 .map(crate::semantic::place_render::PlaceProjection::Place),
         )
     }
+
+    /// The type of the value at a place any clause of a contract can spell
+    /// without a bound or a variant to prove: one reached by fields, referents
+    /// and a last measure alone.
+    pub(in crate::semantic::check) fn stated_place_type(
+        &self,
+        place: &ResolvedPlace,
+        bindings: &dyn BindingNames,
+    ) -> Result<Option<CheckedType>, CheckStop> {
+        use crate::semantic::place_render::PlaceNames;
+        let (_, mut ty, range) = self.render_root(place.root, bindings)?;
+        let names = CheckerPlaceNames {
+            types: self,
+            bindings,
+        };
+        for (depth, step) in place.path.iter().enumerate() {
+            ty = match step {
+                PlaceStep::Measure(_) if depth + 1 == place.path.len() => {
+                    return Ok(Some(CheckedType::Integer(IntegerType::U64)));
+                }
+                PlaceStep::Field(field) if !range => {
+                    names.field(ty, *field)?.map(|(_, selected)| selected)
+                }
+                PlaceStep::Deref if !range => names.deref(ty)?.1,
+                _ => return Ok(None),
+            };
+        }
+        Ok(ty.filter(|_| !range))
+    }
+
     /// [TYPE-2, TYPE-10] refuses a write target whose path names a readonly
     /// field or a window part of the place it follows.
     ///

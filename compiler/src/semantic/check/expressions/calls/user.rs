@@ -28,6 +28,7 @@ use super::super::super::super::places::{
 };
 use super::super::super::boundary_names::{BoundaryNames, Naming};
 use super::super::super::contract_reads::{ContractReadStep, position_goal, row_call_steps};
+use super::super::super::ensures::parameter_has_exit_state;
 use super::super::super::generics::{
     GenericArgument, GenericParameterKey, HEAP_ALLOCATING_PRELUDE_FUNCTIONS,
 };
@@ -881,8 +882,20 @@ impl<'unit> Checker<'_, 'unit> {
             &mut effects,
             (signature, formal.is_none()),
         )?;
-        let comparison =
-            self.check_call_pairwise_disjointness(node, signature, &compared, bindings);
+        let comparison = self
+            .check_call_pairwise_disjointness(node, signature, &compared, bindings)
+            .and_then(|()| {
+                self.check_contract_reads_passed_on(
+                    FunctionContext {
+                        check_context,
+                        function,
+                    },
+                    node,
+                    signature,
+                    &compared,
+                    bindings,
+                )
+            });
         if let Err(CheckStop::Issue(issue)) = &comparison
             && issue.rule == SemanticRule::Eff5
             && self.types.effect_repairs.checks_row(function.declaration)
@@ -918,15 +931,6 @@ impl<'unit> Checker<'_, 'unit> {
             }
         }
         comparison?;
-        self.check_contract_reads_passed_on(
-            FunctionContext {
-                check_context,
-                function,
-            },
-            node,
-            &compared,
-            bindings,
-        )?;
         for entry in substituted.iter().filter(|entry| entry.access.writes()) {
             self.body.note_atomic_write(node, &entry.place);
             self.check_repeatable_write(function, node, &entry.place, bindings)?;
@@ -1290,19 +1294,18 @@ impl<'unit> Checker<'_, 'unit> {
         }
     }
 
-    /// [EFF-5] a compared pair with a write, below two reference parameters of
-    /// the enclosing function, is admitted only where that function names a
-    /// path at or above each: its own callers compare nothing else, so the two
-    /// places may be one.
+    /// [EFF-5] every place the callee's contract reads below a reference
+    /// parameter of the enclosing function is one that function's row or
+    /// contract names a path at or above: its own callers compare nothing
+    /// else, so they would not see the read, whatever this call writes.
     ///
-    /// Only a contract read is asked here. Every other entry is an effect of
-    /// the body, which [EFF-2], defined first, refuses where the row does not
-    /// name it; so a pair whose written place the row does not name is left to
-    /// that rule too.
+    /// The row itself is judged by [EFF-2], so a pass that collects the
+    /// accesses a row should name asks nothing here.
     fn check_contract_reads_passed_on(
         &mut self,
         context: FunctionContext<'_, '_>,
         node: NodeId,
+        callee: &FunctionSignature,
         entries: &[SubstitutedEntry],
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<(), CheckStop> {
@@ -1310,79 +1313,58 @@ impl<'unit> Checker<'_, 'unit> {
             check_context,
             function,
         } = context;
-        let parameters = |checker: &Self, entry: &SubstitutedEntry| {
-            entry
-                .place
-                .roots()
-                .into_iter()
-                .filter_map(|root| checker.reference_parameter(function, root, bindings))
-                .collect::<Vec<_>>()
-        };
+        if self.types.effect_repairs.is_capture() {
+            return Ok(());
+        }
         let mut names = None;
         let mut unsettled = None;
         for read in entries.iter().filter(|entry| entry.contract_read) {
-            let read_below = parameters(self, read);
-            if read_below.is_empty() {
+            if read
+                .place
+                .roots()
+                .into_iter()
+                .all(|root| self.reference_parameter(function, root, bindings).is_none())
+            {
                 continue;
             }
-            for write in entries {
-                if write.argument == read.argument || !write.access.writes() {
-                    continue;
-                }
-                let written_below = parameters(self, write);
-                if !written_below
-                    .iter()
-                    .any(|written| read_below.iter().any(|read| read != written))
-                {
-                    continue;
-                }
-                if names.is_none() {
-                    let reads = self.contract_read_footprint(check_context, function)?;
-                    let row = &function.declared_effects;
-                    names = Some((
-                        self.boundary_names(node, function, &[&row.reads, &row.writes], &reads)?,
-                        self.boundary_names(node, function, &[&row.writes], &[])?,
-                    ));
-                }
-                let Some((boundary, writes)) = &names else {
-                    return Err(SemanticCompilerFailure::InvalidResolution.into());
-                };
-                if self
-                    .naming_of_places(function, writes, &write.place, &[], bindings)
-                    .iter()
-                    .any(|(_, naming)| *naming != Naming::Named)
-                {
-                    continue;
-                }
-                let read_naming = self.naming_of_places(
+            if names.is_none() {
+                let reads = self.contract_read_footprint(check_context, function)?;
+                let row = &function.declared_effects;
+                names = Some(self.boundary_names(
+                    node,
                     function,
-                    boundary,
-                    &read.place,
-                    &read.contract_indices,
-                    bindings,
-                );
-                for (parameter, naming) in read_naming {
-                    let Some(written) = written_below.iter().find(|one| **one != parameter) else {
-                        continue;
-                    };
-                    match (naming, &read.stop) {
-                        (Naming::Named, _) => {}
-                        (Naming::Unsettled(stop), _) => {
-                            unsettled.get_or_insert(stop);
-                        }
-                        (Naming::Unnamed, Some(stop)) => {
-                            unsettled.get_or_insert(Some(stop.clone()));
-                        }
-                        (Naming::Unnamed, None) => {
-                            return self.refuse_unpassed_read(
-                                context,
-                                node,
-                                boundary,
-                                (read, parameter),
-                                (write, *written),
-                                bindings,
-                            );
-                        }
+                    &[&row.reads, &row.writes],
+                    &reads,
+                )?);
+            }
+            let Some(boundary) = &names else {
+                return Err(SemanticCompilerFailure::InvalidResolution.into());
+            };
+            let naming = self.naming_of_places(
+                function,
+                boundary,
+                &read.place,
+                &read.contract_indices,
+                bindings,
+            );
+            for (parameter, naming) in naming {
+                match (naming, &read.stop) {
+                    (Naming::Named, _) => {}
+                    (Naming::Unsettled(stop), _) => {
+                        unsettled.get_or_insert(stop);
+                    }
+                    (Naming::Unnamed, Some(stop)) => {
+                        unsettled.get_or_insert(Some(stop.clone()));
+                    }
+                    (Naming::Unnamed, None) => {
+                        return self.refuse_unpassed_read(
+                            context,
+                            node,
+                            callee,
+                            boundary,
+                            (read, parameter),
+                            bindings,
+                        );
                     }
                 }
             }
@@ -1393,27 +1375,24 @@ impl<'unit> Checker<'_, 'unit> {
         }
     }
 
-    /// Refuses the first place of `read` that `names` does not name, beside
-    /// the first of `write`, each below its parameter.
+    /// Refuses the first place of `read`, below `parameter`, that `names` does
+    /// not name.
     fn refuse_unpassed_read(
-        &self,
+        &mut self,
         context: FunctionContext<'_, '_>,
         node: NodeId,
+        callee: &FunctionSignature,
         names: &BoundaryNames,
-        (read, read_below): (&SubstitutedEntry, usize),
-        (write, written_below): (&SubstitutedEntry, usize),
+        (read, parameter): (&SubstitutedEntry, usize),
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<(), CheckStop> {
         let function = context.function;
-        let below = |place: &ResolvedPlace, parameter: usize| {
-            self.reference_parameter(function, place.root, bindings) == Some(parameter)
-        };
         let unnamed = read
             .place
             .list(Listing::Rejection)
             .into_iter()
             .find(|place| {
-                below(place, read_below)
+                self.reference_parameter(function, place.root, bindings) == Some(parameter)
                     && self
                         .naming_of_places(
                             function,
@@ -1424,24 +1403,86 @@ impl<'unit> Checker<'_, 'unit> {
                         )
                         .iter()
                         .all(|(_, naming)| *naming == Naming::Unnamed)
-            });
-        let written = write
-            .place
-            .list(Listing::Rejection)
-            .into_iter()
-            .find(|place| below(place, written_below));
-        let (Some(unnamed), Some(written)) = (unnamed, written) else {
-            return Err(SemanticCompilerFailure::InvalidResolution.into());
-        };
+            })
+            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        let mechanical_fix =
+            self.unpassed_read_repair(context, node, (&unnamed, parameter), read, bindings)?;
         self.types.declarations.issue_node(
             SemanticRule::Eff5,
             node,
             SemanticIssueKind::UnpassedContractRead {
                 unnamed: self.types.render_resolved_place(&unnamed, bindings)?,
-                written: self.types.render_resolved_place(&written, bindings)?,
-                mechanical_fix: super::super::super::repairs::UNPASSED_CONTRACT_READ,
+                callee: callee.name.clone(),
+                mechanical_fix,
             },
         )
+    }
+
+    /// [DIAG-5] the changes that name `unnamed`, as this function's row leaves
+    /// them open: an entry below the place widens to it, since an access below
+    /// an entry's path exhibits the entry [EFF-2]; a place no entry writes
+    /// keeps its entry value, which a postcondition may state where the
+    /// parameter has an exit state [MSR-3]; and the callee's own clause names
+    /// the place where it can be proved.
+    fn unpassed_read_repair(
+        &mut self,
+        context: FunctionContext<'_, '_>,
+        node: NodeId,
+        (unnamed, parameter): (&ResolvedPlace, usize),
+        read: &SubstitutedEntry,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Result<&'static str, CheckStop> {
+        use super::super::super::repairs;
+        let function = context.function;
+        let row = &function.declared_effects;
+        let place = self.types.places.one(unnamed);
+        for (entries, repair) in [
+            (&row.writes, repairs::WIDEN_WRITES_TO_CONTRACT_READ),
+            (&row.reads, repairs::WIDEN_READS_TO_CONTRACT_READ),
+        ] {
+            let above = self
+                .boundary_names(node, function, &[entries.as_slice()], &[])?
+                .cut_at(unnamed.path.len());
+            if self
+                .naming_of_places(function, &above, &place, &read.contract_indices, bindings)
+                .iter()
+                .any(|(_, naming)| *naming == Naming::Named)
+            {
+                return Ok(repair);
+            }
+        }
+        let root = &function.parameters[parameter];
+        let (comparison, met) = call_comparison(false);
+        let positions = vec![CapturedValue::unknown(); function.parameters.len()];
+        let mut written = false;
+        for path in row
+            .writes
+            .iter()
+            .filter(|path| path.root == root.declaration)
+        {
+            let entry = ResolvedPlace {
+                root: unnamed.root,
+                path: Checker::substitute_effect_steps(function, path, &positions)?,
+            };
+            written |= place
+                .ends(&self.types.places.one(&entry), &comparison)
+                .into_iter()
+                .any(met);
+        }
+        let keeps_its_value = parameter_has_exit_state(function, root)
+            && !written
+            && match self.types.stated_place_type(unnamed, bindings)? {
+                Some(ty) => self
+                    .types
+                    .first_non_equality_part(context.check_context, ty)?
+                    .is_none(),
+                None => false,
+            };
+        Ok(if keeps_its_value {
+            repairs::STATE_KEPT_CONTRACT_READ
+        } else {
+            repairs::STATE_CONTRACT_READ
+        })
     }
 
     /// Refuses the first pair of paths of `left` and one of `rights` that no

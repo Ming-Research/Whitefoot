@@ -471,6 +471,7 @@ fn main() -> status: std::process::ExitStatus pure {
         name: "call-separation-index-beside-next.wf",
         rejected: br#"fn read_then_append(r: &Slots<u64, 4>, i: u64) -> result: u64 reads(r[i]), writes(r.len), writes(r.next) contract {
   requires r^.len < 4_u64;
+  ensures r^.cap == entry(r)^.cap;
 } {
   let seen = if i < r^.len {
     give r^[i];
@@ -502,6 +503,7 @@ fn main() -> status: std::process::ExitStatus pure {
         repaired: &[
             br#"fn read_then_append(r: &Slots<u64, 4>, i: u64) -> result: u64 reads(r[i]), writes(r.len), writes(r.next) contract {
   requires r^.len < 4_u64;
+  ensures r^.cap == entry(r)^.cap;
 } {
   let seen = if i < r^.len {
     give r^[i];
@@ -531,6 +533,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
             br#"fn read_then_append(r: &Slots<u64, 4>, i: u64) -> result: u64 reads(r[i]), writes(r.len), writes(r.next) contract {
   requires r^.len < 4_u64;
+  ensures r^.cap == entry(r)^.cap;
 } {
   let seen = if i < r^.len {
     give r^[i];
@@ -558,6 +561,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
             br#"fn read_then_append(r: &Slots<u64, 4>, i: u64) -> result: u64 writes(r) contract {
   requires r^.len < 4_u64;
+  ensures r^.cap == entry(r)^.cap;
 } {
   let seen = if i < r^.len {
     give r^[i];
@@ -764,6 +768,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rejected: br#"fn count_then_push(r: &Slots<u64, 4>, lo: u64, hi: u64) -> result: u64 reads(r[lo..hi]), writes(r.len), writes(r.next) contract {
   requires lo <= hi;
   requires r^.len < 4_u64;
+  ensures r^.cap == entry(r)^.cap;
 } {
   let seen = if hi <= r^.len {
     let run = &r^[lo..hi];
@@ -799,6 +804,7 @@ fn main() -> status: std::process::ExitStatus pure {
             br#"fn count_then_push(r: &Slots<u64, 4>, lo: u64, hi: u64) -> result: u64 reads(r[lo..hi]), writes(r.len), writes(r.next) contract {
   requires lo <= hi;
   requires r^.len < 4_u64;
+  ensures r^.cap == entry(r)^.cap;
 } {
   let seen = if hi <= r^.len {
     let run = &r^[lo..hi];
@@ -832,6 +838,7 @@ fn main() -> status: std::process::ExitStatus pure {
             br#"fn count_then_push(r: &Slots<u64, 4>, lo: u64, hi: u64) -> result: u64 reads(r[lo..hi]), writes(r.len), writes(r.next) contract {
   requires lo <= hi;
   requires r^.len < 4_u64;
+  ensures r^.cap == entry(r)^.cap;
 } {
   let seen = if hi <= r^.len {
     let run = &r^[lo..hi];
@@ -862,6 +869,7 @@ fn main() -> status: std::process::ExitStatus pure {
             br#"fn count_then_push(r: &Slots<u64, 4>, lo: u64, hi: u64) -> result: u64 writes(r) contract {
   requires lo <= hi;
   requires r^.len < 4_u64;
+  ensures r^.cap == entry(r)^.cap;
 } {
   let seen = if hi <= r^.len {
     let run = &r^[lo..hi];
