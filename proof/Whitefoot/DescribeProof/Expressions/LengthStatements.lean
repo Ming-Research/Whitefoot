@@ -46,15 +46,15 @@ theorem mkEdge_batch {f : SourceFn} {pt : SourcePt} {established : List String} 
     subst he
     exact ⟨h,Located.ending post (leaves _)⟩
 
-theorem batch_cons {a : Act σ} {acts : List (Act σ)} (h : readsLength a = false) (rest : Free acts) :
+theorem batch_cons {a : Act σ} {acts : List (Act σ)} (h : checksRun a = false) (rest : Free acts) :
     Free (a :: acts) := fun b mem => (List.mem_cons.1 mem).elim (fun e => e ▸ h) (rest b)
 
-theorem batch_map {α : Type _} {l : List α} {g : α → Act σ} (h : ∀ x, readsLength (g x) = false) : Free (l.map g) := by
+theorem batch_map {α : Type _} {l : List α} {g : α → Act σ} (h : ∀ x, checksRun (g x) = false) : Free (l.map g) := by
   intro a mem
   obtain ⟨x, _, rfl⟩ := List.mem_map.1 mem
   exact h x
 
-theorem batch_pairs {α : Type _} {l : List α} {g : α → Act σ} (h : ∀ x ∈ l, readsLength (g x) = false) :
+theorem batch_pairs {α : Type _} {l : List α} {g : α → Act σ} (h : ∀ x ∈ l, checksRun (g x) = false) :
     Free (l.map g) := by
   intro a mem
   obtain ⟨x, there, rfl⟩ := List.mem_map.1 mem
@@ -69,7 +69,7 @@ theorem batch_flat {α : Type _} {l : List α} {g : α → List (Act σ)} (h : �
 theorem gives_use {α : Type _} {o : Option α} {x : α} {Q : α → Prop} (h : o = some x) (all : Gives o Q) : Q x :=
   all x h
 
-theorem reading_shape {q : PlaceAt} {name : String} {act : Act σ} (h : q.reading name = some act) : readsLength act = false := by
+theorem reading_shape {q : PlaceAt} {name : String} {act : Act σ} (h : q.reading name = some act) : checksRun act = false := by
   unfold PlaceAt.reading at h
   split at h
   · cases h
@@ -113,7 +113,7 @@ theorem matched_holds (rd : ActReads σ) (refOf : σ.Ty → Option σ.Ty) (fuel 
 
 theorem bind_batch {m : Matched σ} {nm : String → String} {blk : SPos} {arm : Tree} {after : List (Act σ)}
     (held : Free m.hold ∧ Free m.drop) (h : Free after) : Gives (bindPayloads m nm blk arm after) Free := by
-  have payload : ∀ name variant field, Gives (m.payload name variant field) fun a => readsLength a = false := by
+  have payload : ∀ name variant field, Gives (m.payload name variant field) fun a => checksRun a = false := by
     intro name variant field
     unfold Matched.payload
     split
@@ -124,7 +124,7 @@ theorem bind_batch {m : Matched σ} {nm : String → String} {blk : SPos} {arm :
       · exact gives_map (gives_any _) fun _ _ => rfl
   unfold bindPayloads
   split
-  · refine gives_bind (Q := fun ys => ∀ y ∈ ys, readsLength y.1 = false ∧ readsLength y.2 = false)
+  · refine gives_bind (Q := fun ys => ∀ y ∈ ys, checksRun y.1 = false ∧ checksRun y.2 = false)
       (gives_mapM _ fun ⟨_, _⟩ _ => ?one) fun takes each => ?all
     case one => exact gives_bind (payload _ _ _) fun _ ha => gives_some ⟨ha, rfl⟩
     case all => exact gives_some (batch_append (batch_append (batch_append (batch_append held.1
@@ -163,7 +163,7 @@ theorem edges_map {es : List (SymEdge σ)} {g : SymEdge σ → SymEdge σ} (same
 
 theorem put_shape {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree}
     {nm : String → String} {result site ver : String} {acts : List (Act σ)} {info : CallInfo σ} {put : Act σ}
-    (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, put)) : readsLength put = false := by
+    (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, put)) : checksRun put = false := by
   unfold updateActs at h
   obtain ⟨⟨_,_⟩,_,h⟩ := Option.bind_eq_some_iff.mp h
   dsimp only at h
@@ -176,7 +176,7 @@ theorem put_shape {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param 
     cases h
     rfl
 
-theorem afterPut {info : CallInfo σ} {put : Act σ} (h : readsLength put = false) :
+theorem afterPut {info : CallInfo σ} {put : Act σ} (h : checksRun put = false) :
     After (some { info, after := [put] }) := Free.located (batch_cons h batch_nil)
 
 theorem exprLocated {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {truth : σ.Ty}
@@ -298,9 +298,9 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
         · refine hEdge _ _ _ _ _ (Located.ending (Located.ending (Located.ending
             (LengthEdges.place (by assumption)).1 ?_) ?_) ?_) trivial
           · refine batch_cons (reading_shape (by assumption)) (batch_pairs
-              (gives_use (Q := fun ys : List (Act σ × Act σ) => ∀ y ∈ ys, readsLength y.1 = false)
+              (gives_use (Q := fun ys : List (Act σ × Act σ) => ∀ y ∈ ys, checksRun y.1 = false)
               (by assumption) ?_))
-            refine gives_mapM (P := fun y : Act σ × Act σ => readsLength y.1 = false) _ ?_
+            refine gives_mapM (P := fun y : Act σ × Act σ => checksRun y.1 = false) _ ?_
             rintro ⟨_, _⟩ _
             try dsimp only
             split <;> first | exact gives_some rfl | exact gives_none
@@ -310,9 +310,9 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
               | exact gives_some batch_nil
               | exact gives_some (batch_cons rfl batch_nil)
               | split
-          · refine batch_pairs (gives_use (Q := fun ys : List (Act σ × Act σ) => ∀ y ∈ ys, readsLength y.2 = false)
+          · refine batch_pairs (gives_use (Q := fun ys : List (Act σ × Act σ) => ∀ y ∈ ys, checksRun y.2 = false)
               (by assumption) ?_)
-            refine gives_mapM (P := fun y : Act σ × Act σ => readsLength y.2 = false) _ ?_
+            refine gives_mapM (P := fun y : Act σ × Act σ => checksRun y.2 = false) _ ?_
             rintro ⟨_, _⟩ _
             try dsimp only
             split <;> first | exact gives_some (rfl) | exact gives_none
@@ -353,7 +353,7 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
       | with_reducible exact batch_nil
       | exact trivial
       | with_reducible exact handles (by assumption)
-      | with_reducible exact bindings (by assumption)
+      | with_reducible exact atomic_bindings s pt.pos (by assumption)
       | with_reducible exact guardFree _ rfl
       | with_reducible exact afterPut (put_shape (by assumption))
       | exact afterPut rfl

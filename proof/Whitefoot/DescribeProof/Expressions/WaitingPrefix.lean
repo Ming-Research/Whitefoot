@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.Expressions.WaitingEdge
 public import Whitefoot.DescribeProof.Expressions.WaitingRecords
 public import Whitefoot.DescribeProof.Expressions.WaitingMachine
 

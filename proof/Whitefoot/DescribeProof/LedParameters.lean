@@ -67,7 +67,7 @@ theorem capture_on_transfer {R : Reader} {src : SourceProgram}
     a.capture d = contentIn (evalAll (R.setting src) v (st.applyAll pre)) d.capture ∧
       ∀ h, a.capture d = some h → ReferentThere (R.setting src) a.store ty h := by
   have sound := source_sound accepts reads laws
-  obtain ⟨wf, good⟩ := good_along (G := sourceFixes (R.stateParams src)) accepts reads laws sound
+  obtain ⟨wf, good⟩ := good_along (G := sourceFixes (R.params src) (R.source src) (R.stateParams src)) accepts reads laws sound
     (source_walks R src accepts reads laws) hf p st _ pre post transfer fn rfl
   have member := formal
   rw [formal_known wf, good.known] at member
@@ -85,7 +85,7 @@ theorem capture_on_transfer {R : Reader} {src : SourceProgram}
   have places := fixed_places wf (good.held d.parameter (referentName d.parameter) _ point kept).2
   have ordinary : (st.applyAll pre).formal? d.parameter = none := by
     rw [formal_known wf, good.known]
-    cases hit : (sourceFixes (R.stateParams src) f).known.lookup d.parameter with
+    cases hit : (sourceFixes (R.params src) (R.source src) (R.stateParams src) f).known.lookup d.parameter with
     | none => rfl
     | some other => exact absurd ((sound f hf).whole d.parameter ⟨param, point⟩) ((sound f hf).apart _ (mem_of_lookup _ hit))
   obtain ⟨rootTy, pageTy, pages, given⟩ := reads.types.expressions f hf
@@ -137,7 +137,7 @@ theorem same_parameter {R : Reader} {src : SourceProgram}
     (typed : (st.applyAll (pre ++ rest)).tyOf ver = some ty) :
     (st.applyAll pre).formal? root = some d ∧
       ∃ old, (st.applyAll pre).rootVer root = some old ∧ (st.applyAll pre).tyOf old = some ty := by
-  have along := good_along (G := sourceFixes (R.stateParams src)) accepts reads laws
+  have along := good_along (G := sourceFixes (R.params src) (R.source src) (R.stateParams src)) accepts reads laws
     (source_sound accepts reads laws) (source_walks R src accepts reads laws) hf p st ((pre ++ rest) ++ post)
   obtain ⟨wf, good⟩ := along (pre ++ rest) post transfer fn rfl
   obtain ⟨wf', good'⟩ := along pre (rest ++ post) transfer fn (List.append_assoc _ _ _)

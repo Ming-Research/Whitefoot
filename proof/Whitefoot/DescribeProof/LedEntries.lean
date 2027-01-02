@@ -140,7 +140,7 @@ that are used only in a computed contract position. -/
 theorem descriptor_params {src : Source} {prm : RowParams} {sp : SourceStateParams σ} {bound}
     (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns)
     {sig : EntrySig σ} (entry : sp.entry f = some sig) (formed : sig.formed = true)
-    {root : String} {d : FormalReads} (mem : (root, d) ∈ (sourceFixes sp f).known) :
+    {root : String} {d : FormalReads} (mem : (root, d) ∈ (sourceFixes prm src sp f).known) :
     d.params = f.params := by
   obtain ⟨sig', entry', _, params, _⟩ := reads.entry f hf
   cases entry.symm.trans entry'
@@ -159,7 +159,7 @@ theorem EntryValues.operands {R : Reader} {src : SourceProgram}
     {r : String} {d : FormalReads} (formal : (initial.applyAll done).formal? r = some d)
     {path : SPath} (offsets : ∀ i ∈ path.subscripts, (initial.applyAll done).readsVal i = true ∧
       ValueTyped (initial.applyAll done) v i) : OperandsAt (initial.applyAll done) v d path := by
-  obtain ⟨wf, good⟩ := good_along (G := sourceFixes (R.stateParams src)) accepts reads laws
+  obtain ⟨wf, good⟩ := good_along (G := sourceFixes (R.params src) (R.source src) (R.stateParams src)) accepts reads laws
     (source_sound accepts reads laws) (source_walks R src accepts reads laws) hf p initial _ done post transfer fn rfl
   rw [formal_known wf, good.known] at formal
   obtain ⟨_, _, entry, _, placed, _⟩ := RootTypes.part_placed R src accepts reads laws hf

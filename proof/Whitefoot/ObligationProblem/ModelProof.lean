@@ -4225,6 +4225,7 @@ theorem Base.runs_held (B : Base E v entry now hist) {pages : Bool} {c : Cond} (
           refine ⟨b, es, ks, he, _, List.mem_flatten.2 ⟨_, hm, List.mem_singleton_self _⟩, ?_⟩
           intro i p hp
           simp only [RefTarget.fits, hcapt] at hf
+          replace hf := (Bool.and_eq_true_iff.1 hf).2
           split at hf
           · next l' u' hlo hu =>
             obtain ⟨hf, hall⟩ := Bool.and_eq_true_iff.1 hf
@@ -4321,6 +4322,7 @@ theorem Base.runs_held (B : Base E v entry now hist) {pages : Bool} {c : Cond} (
           refine ⟨b, es, ks, he, _, List.mem_flatten.2 ⟨_, hm, List.mem_singleton_self _⟩, ?_⟩
           intro i p hp
           simp only [RefTarget.fits, hcapt] at hf
+          replace hf := (Bool.and_eq_true_iff.1 hf).2
           split at hf
           · next tc base z cells type index =>
             obtain ⟨data, all⟩ := Bool.and_eq_true_iff.1 hf
@@ -4358,6 +4360,7 @@ theorem Base.runs_held (B : Base E v entry now hist) {pages : Bool} {c : Cond} (
           refine ⟨b, es, ks, he, _, List.mem_flatten.2 ⟨_, hm, List.mem_singleton_self _⟩, ?_⟩
           intro i p hp
           simp only [RefTarget.fits, hcapt] at hf
+          replace hf := (Bool.and_eq_true_iff.1 hf).2
           obtain ⟨data, all⟩ := Bool.and_eq_true_iff.1 hf
           have hl := List.all_eq_true.1 all p (List.mem_of_getElem? hp)
           have atSlot := congrArg (fun xs => xs[i]?) (of_decide_eq_true data)
@@ -4374,6 +4377,7 @@ theorem Base.runs_held (B : Base E v entry now hist) {pages : Bool} {c : Cond} (
           refine ⟨b, es, ks, he, _, List.mem_flatten.2 ⟨_, hm, List.mem_singleton_self _⟩, ?_⟩
           intro i p hp
           simp only [RefTarget.fits, hcapt] at hf
+          replace hf := (Bool.and_eq_true_iff.1 hf).2
           obtain ⟨data, all⟩ := Bool.and_eq_true_iff.1 hf
           obtain ⟨slot, hl⟩ := Bool.and_eq_true_iff.1 (List.all_eq_true.1 all p (List.mem_of_getElem? hp))
           obtain ⟨m, hm'⟩ := Option.isSome_iff_exists.1 slot

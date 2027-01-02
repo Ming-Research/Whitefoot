@@ -73,7 +73,7 @@ theorem FixedUse.events (use : FixedUse (R := R) (src := src) st pre r d)
   have binding := (use.prefix_binding accepts reads laws edge listed split taken given cover cap).1
   have spare := safe before act after split c e out taken u given cover batch fresh one h cap binding
   have sound := source_sound accepts reads laws
-  obtain ⟨⟨wf, good⟩, walk⟩ := walked_along (G := sourceFixes (R.stateParams src))
+  obtain ⟨⟨wf, good⟩, walk⟩ := walked_along (G := sourceFixes (R.params src) (R.source src) (R.stateParams src))
     accepts reads laws sound (source_walks R src accepts reads laws) member _ _ _ before
     ((act :: after) ++ post) listed name (by rw [split, List.append_assoc])
   obtain ⟨formal, _, plain⟩ := use.roots before _ split

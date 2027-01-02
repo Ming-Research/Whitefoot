@@ -94,22 +94,6 @@ theorem box_decl (program : L3.ProgramInventory I.inv) :
   rw [eq]
   rfl
 
-/-- A row of fields owned that is not the named row of a type is a struct's. -/
-theorem fields_struct {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} {d : Decl}
-    (h : (rowOf I.inv (.named id ts cs fs)).parts = .fieldsOwned) (found : I.inv.find? id = some d) :
-    d.kind = .struct := by
-  rw [rowOf] at h
-  split at h
-  · rename_i r named
-    unfold namedRow at named
-    split at named <;> (try split at named) <;> cases named <;> exact absurd h (by decide)
-  · rw [found] at h
-    dsimp only at h
-    unfold classRow at h
-    split at h
-    · exact absurd h (by decide)
-    · assumption
-
 /-- A field chapter 7's cells give a type is one of the setting's. -/
 theorem field_step (L : I.Lawful) {s v : Ty} {i : Nat} {tag : Option Nat} (open_ : I.cells.primitive s = false)
     (none_ : I.cells.variants s = []) (at_ : (I.cells.fields s)[i]? = some v) (mode : partMode v = some (.owned v)) :
@@ -173,11 +157,9 @@ theorem payload_step (L : I.Lawful) {s v : Ty} {i tag : Nat} {us : List Ty}
       have found : I.inv.find? id = some d := decl
       cases parts : (rowOf I.inv (.named id ts cs fs)).parts with
       | fieldsOwned =>
-        have empty := L.plain id d found (fields_struct parts found)
-        have none_ : d.variantsByTag id = [] := by
-          unfold Decl.variantsByTag
-          split <;> simp [empty]
-        simp [L3.payloadTypes, parts, decl, none_] at listed
+        have none_ : L3.payloadTypes I.inv (.named id ts cs fs) = [] := struct_variants L.plain decl (by rw [parts]; decide)
+        rw [none_] at listed
+        simp at listed
       | payloadFieldsOwned =>
         simp only [L3.payloadTypes, parts, decl, List.getElem?_map] at listed
         obtain ⟨var, held, fields⟩ := Option.map_eq_some_iff.1 listed
@@ -326,16 +308,7 @@ private theorem fields_plain (plain : StructsPlain I) {s : Ty} {d : Decl} (decl 
   | named id ts cs fs =>
     refine ⟨?_, ?_⟩
     · show L3.payloadTypes I.inv (.named id ts cs fs) = []
-      cases cell : (rowOf I.inv (.named id ts cs fs)).parts with
-      | fieldsOwned =>
-        have found : I.inv.find? id = some d := decl
-        have empty := plain id d found (fields_struct cell found)
-        have none_ : d.variantsByTag id = [] := by
-          unfold Decl.variantsByTag
-          split <;> simp [empty]
-        simp [L3.payloadTypes, cell, decl, none_]
-      | payloadFieldsOwned => exact absurd cell no
-      | _ => simp [L3.payloadTypes, cell]
+      exact struct_variants plain decl no
     · show ((rowOf I.inv (.named id ts cs fs)).parts == .payloadFieldsOwned && _) = false
       rw [beq_false_of_ne no]
       rfl

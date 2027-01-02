@@ -134,6 +134,26 @@ theorem physical_slots {base : RunBase} {es ks : List Place} {ty target : σ.Ty}
   rw [← ownedAt_suffix]
   exact Option.isSome_iff_exists.2 ⟨y, value⟩
 
+/-- Where the check of the tags names a place below a parameter's referent, the store's
+tags above it are those of the version. -/
+theorem tags_kept (laws : StateLaws σ) (cover : CoversUnder σ S a v) (ver : S.rootVer root = some ev) {d : FormalReads}
+    (formal : S.formal? root = some d) {g : Held} (alike : tagsAlike σ S v a root (some g) = true) {p : Place}
+    (mem : p ∈ heldPlaces g) {q : Path}
+    (lands : LandsFrom (S.projectionOf root) (v.place root)
+      ((S.projectionOf root).bind (contentIn (evalAll σ v S))) p q) :
+    TagsKept (ownedOf (rootContent S a root)) (contentValue (evalAll σ v S) ev) q := by
+  unfold tagsAlike at alike
+  dsimp only at alike
+  rw [formal, ver] at alike
+  simp only [Option.isNone_some, Bool.false_or, Option.bind_some] at alike
+  have one := List.all_eq_true.1 alike p (List.mem_flatMap.2 ⟨g, List.mem_cons_self, mem⟩)
+  have path := path_of_lands (src := ⟨root, "", S.projectionOf root, []⟩) (capture_apart laws cover ver) lands
+  rw [path, Option.all_some] at one
+  intro r i s eq
+  have at_ := List.all_eq_true.1 one r.length (List.mem_range.2 (by rw [eq]; simp))
+  rw [eq, List.take_left] at at_
+  exact beq_iff_eq.1 at_
+
 /-- What the check of the tags says of a path in the two contents of a root. -/
 theorem tags_alike (laws : StateLaws σ) (cover : CoversUnder σ S a v) (ver : S.rootVer root = some ev) {g : Held}
     (alike : tagsAlike σ S v a root (some g) = true) {p : Place} (mem : p ∈ heldPlaces g) {q : Path}
@@ -147,20 +167,8 @@ theorem tags_alike (laws : StateLaws σ) (cover : CoversUnder σ S a v) (ver : S
     · exact eq.trans (ordinary_content cover ver formal)
     · exact List.mem_singleton.1 hd
   | some d =>
-    unfold tagsAlike at alike
-    dsimp only at alike
-    rw [formal, ver] at alike
-    simp only [Option.isNone_some, Bool.false_or, Option.bind_some] at alike
-    have one := List.all_eq_true.1 alike p (List.mem_flatMap.2 ⟨g, List.mem_cons_self, mem⟩)
-    have path := path_of_lands (src := ⟨root, "", S.projectionOf root, []⟩) (capture_apart laws cover ver) lands
-    rw [path, Option.all_some] at one
-    have same : TagsKept (ownedOf (rootContent S a root)) (contentValue (evalAll σ v S) ev) q := by
-      intro r i s eq
-      have at_ := List.all_eq_true.1 one r.length (List.mem_range.2 (by rw [eq]; simp))
-      rw [eq, List.take_left] at at_
-      exact beq_iff_eq.1 at_
     exact (TagsAgree.same (c := ownedOf (rootContent S a root)) (fun d hd => List.mem_singleton.1 hd) q).cons
-      List.mem_cons_self same
+      List.mem_cons_self (tags_kept laws cover ver formal alike mem lands)
 
 theorem slotsPresent_of_store (cover : CoversUnder σ S a v) (caps : Captured S v a)
     {base : RunBase} {es : List Place} {ty : σ.Ty}

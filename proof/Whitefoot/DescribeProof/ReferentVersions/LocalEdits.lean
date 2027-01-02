@@ -158,7 +158,7 @@ theorem FixedUse.local_edits (use : FixedUse (R := R) (src := src) st pre r d)
     rw [KnownReferents.formal_known now.wf] at plain
     rw [same]
     exact away x old rootMem plain q atQ
-  have walk := KnownReferents.transfer_walks (G := KnownReferents.sourceFixes (R.stateParams src))
+  have walk := KnownReferents.transfer_walks (G := KnownReferents.sourceFixes (R.params src) (R.source src) (R.stateParams src))
     prem.reads (KnownReferents.source_walks R src prem.accepts prem.reads prem.laws) member listed name
   have inside : act ∈ before ++ ((act :: after) ++ post) :=
     List.mem_append_right _ (List.mem_append_left _ List.mem_cons_self)

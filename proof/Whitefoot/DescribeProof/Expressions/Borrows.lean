@@ -104,7 +104,7 @@ theorem forming_goes (forming : at_.forming name ty = some act) :
 theorem forming_inUse (forming : at_.forming name ty = some act) (formed : act.formedIn st = true)
     {later : List (Act σ)} : at_.InUse st (act :: later) := by
   obtain ⟨p, goes, mem⟩ := forming_goes forming
-  refine ⟨fun _ r root => ?_, .inr ⟨act, List.mem_cons_self, p, mem, [], by rw [goes, List.append_nil]⟩,
+  refine ⟨fun _ r root => ?_, .inr ⟨p, mem, ActPath.UsedIn.head goes⟩,
     fun root ref through => ?_⟩
   · simp only [PlaceAt.forming, PlaceAt.formationRoot, root, Option.some.injEq] at forming
     subst forming

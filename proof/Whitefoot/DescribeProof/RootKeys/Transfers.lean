@@ -31,7 +31,8 @@ theorem entry (laws : StateLaws σ) (S : F.Sound) {sig : EntrySig σ}
   obtain ⟨ty, ht⟩ := Writes.version_typed wf hv
   obtain ⟨p, hp, ⟨rfl, _⟩ | ⟨ref, rfl, _⟩⟩ :=
     RootTypes.rootTyOf_entry laws formed (RootTypes.rootTyOf_some hv ht)
-  · obtain ⟨ref, whole, bound⟩ := E.own p hp R hr
+  · have hr : F.refers p.1 R := hr.resolve_right fun ⟨path, spot⟩ => E.part p hp ⟨R, path, spot⟩
+    obtain ⟨ref, whole, bound⟩ := E.own p hp R hr
     have eq := S.one _ _ _ (g.held _ R ver hr hv).1 bound
     rw [eq] at content
     have mem : (R, formalReads σ sig p.1) ∈ F.known := by
@@ -50,7 +51,7 @@ theorem entry (laws : StateLaws σ) (S : F.Sound) {sig : EntrySig σ}
     dsimp only
     rw [param, content]
     rfl
-  · exact absurd ⟨R, hr⟩ (E.apart p hp ref)
+  · exact absurd hr.whole (E.apart p hp ref)
 
 theorem measures (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st)
     (held : At F st a prior) : At F st.readMeasures a prior := by
@@ -67,7 +68,7 @@ theorem called (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownRefere
   obtain ⟨v, admit, cover, keeps⟩ := from_.1
   have adds := (callValued_inv laws wf (callFormed_of formed)).rooted.adds
   have q := callContinuation_quiet laws wf formed
-  rw [q.1.rootVer, call_roots g.clear info r ⟨R, hr⟩] at hv
+  rw [q.1.rootVer, call_roots g.clear info r hr.whole] at hv
   exact carry_old S wf g (held v admit cover) (kept_of_sub wf q.2 (adds.trans q.1.adds).nodes keeps)
     hr hv content
 

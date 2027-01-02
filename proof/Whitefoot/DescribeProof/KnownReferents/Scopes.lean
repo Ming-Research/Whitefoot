@@ -256,7 +256,7 @@ theorem return_apart (s : Tree) (pos : SPos) (phase : Nat) :
   · exact RootTypes.binding_no_referent reads hf (List.mem_append_left _ (scope_only loc f pos phase mem)) y
 
 theorem leaves_walk (formal : FormalRoots sp f) {l : List String} (h : Locals l) :
-    Walks (sourceFixes sp f) (l.map (Act.leave (σ := σ))) := by
+    Walks (sourceFixes prm src sp f) (l.map (Act.leave (σ := σ))) := by
   apply walks_all
   intro a ha
   obtain ⟨r, hr, rfl⟩ := List.mem_map.1 ha

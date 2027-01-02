@@ -268,11 +268,11 @@ theorem run_written {p : Tree} {run : RunBorrow} (is : p.prod = "place") (found 
   rw [written_node (by decide) (by decide), List.map_dropLast]
 
 /-- The range step of a run the reading types is seen, and the place it is taken of is
-typed. -/
-theorem run_seen {e : Tree} {run : RunBorrow} (is : e.prod = "expr") (borrowed : borrowedRun e = some run)
+typed, both as the row writes the expression of it and as that of the place the row writes. -/
+theorem run_placed {e : Tree} {run : RunBorrow} (is : e.prod = "expr") (borrowed : borrowedRun e = some run)
     (mem : (q, m.written e) ∈ typedExprs f) :
     run.base.prod = "place" ∧ (q, m.written (placeExpr run.base)) ∈ typedExprs f ∧ run.step.prod = "psuffix" ∧
-      Seen f q (m.written run.step) := by
+      Seen f q (m.written run.step) ∧ (q, placeExpr (m.written run.base)) ∈ typedExprs f := by
   obtain ⟨o, p, kids, found⟩ := borrowed_shape borrowed
   clear borrowed
   obtain ⟨ks, rfl⟩ := node_of is (by decide)
@@ -330,9 +330,9 @@ theorem run_seen {e : Tree} {run : RunBorrow} (is : e.prod = "expr") (borrowed :
   have mapped : (m.written (.node "place" ks)).kids = ks.map m.written := by rw [shape] <;> rfl
   obtain ⟨run', found', based, _, _⟩ := run_written atoms place found prod
   obtain ⟨_, own, base⟩ := run_own W found' he
-  refine ⟨by rw [run_base found] <;> rfl, ?_, prod, ?_⟩
-  · rw [based] at base
-    show (q, m.written (atomExpr (.node "atom" [run.base]))) ∈ _
+  rw [based] at base
+  refine ⟨by rw [run_base found] <;> rfl, ?_, prod, ?_, all _ base⟩
+  · show (q, m.written (atomExpr (.node "atom" [run.base]))) ∈ _
     have fitBase : Each Fit (m.written run.base) :=
       ((typed_fit reads hf _ (all _ base)).kid (k := .node "atom" [m.written run.base]) List.mem_cons_self).kid
         List.mem_cons_self
@@ -341,6 +341,13 @@ theorem run_seen {e : Tree} {run : RunBorrow} (is : e.prod = "expr") (borrowed :
     exact all _ base
   · have prod' := (written_prod atoms run.step).trans prod
     exact seen_of_own W all (own _ (by rw [mapped]; exact List.mem_map_of_mem last) prod') prod'
+
+theorem run_seen {e : Tree} {run : RunBorrow} (is : e.prod = "expr") (borrowed : borrowedRun e = some run)
+    (mem : (q, m.written e) ∈ typedExprs f) :
+    run.base.prod = "place" ∧ (q, m.written (placeExpr run.base)) ∈ typedExprs f ∧ run.step.prod = "psuffix" ∧
+      Seen f q (m.written run.step) :=
+  let ⟨base, typed, step, seen, _⟩ := run_placed reads hf atoms is borrowed mem
+  ⟨base, typed, step, seen⟩
 
 omit reads hf in
 /-- The atoms of a step that is seen are typed. -/
@@ -402,10 +409,11 @@ theorem run_ends {e : Tree} {run : RunBorrow} (is : e.prod = "expr") (borrowed :
   · rw [written_expr, ← hi']
     exact plain _ (List.mem_cons_of_mem _ List.mem_cons_self)
 
-/-- The type the reading gives a run's borrow is a reference's. -/
+/-- The type the reading gives a run's borrow is a reference's, to elements that are no
+selection of a map's entries. -/
 theorem run_referent {e : Tree} {run : RunBorrow} {ty : σ.Ty} (is : e.prod = "expr") (borrowed : borrowedRun e = some run)
     (mem : (q, m.written e) ∈ typedExprs f) (type : sp.exprTy f q (m.written e) = some ty) :
-    ∃ target, σ.referent ty = some target := by
+    ∃ target el, σ.referent ty = some target ∧ σ.element target = some el ∧ σ.entryElement target = none := by
   obtain ⟨_, _, prod, _⟩ := run_seen reads hf atoms is borrowed mem
   obtain ⟨o, p, kids, found⟩ := borrowed_shape borrowed
   clear borrowed
@@ -419,8 +427,9 @@ theorem run_referent {e : Tree} {run : RunBorrow} {ty : σ.Ty} (is : e.prod = "e
   have mem : (q, m.written (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))) ∈ typedExprs f := mem
   have type : sp.exprTy f q (m.written (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))) = some ty := type
   rw [written_expr, written_single _ (fun _ => node_apart (by decide)), inner] at mem type
-  obtain ⟨target, _, refers, _⟩ := reads.types.runs f hf _ mem run' ty found' type
-  exact ⟨target, refers⟩
+  obtain ⟨target, _, refers, _, some_, _, ordinary⟩ := reads.types.runs f hf _ mem run' ty found' type
+  obtain ⟨el, elements⟩ := Option.isSome_iff_exists.1 some_
+  exact ⟨target, el, refers, elements, ordinary⟩
 
 end Reading
 

@@ -43,7 +43,7 @@ variable (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
 include reads hf hs
 
 theorem counted_clear (b : Back s0 m s) (is : s.prod = "for_stmt") (one : bindsIn s 0 = [x]) :
-    ¬(sourceFixes sp f).Whole (binderName x (q ++ [0])) := by
+    ¬(sourceFixes prm src sp f).Whole (binderName x (q ++ [0])) := by
   have eq := (RootTypes.same_back b (.inl is)).2
   have original := b.prod.symm.trans is
   apply no_counted reads hf hs original
@@ -73,7 +73,7 @@ theorem counted_atom (b : Back s0 m s) (is : s.prod = "for_stmt")
 
 theorem atomic_handles {inner : List (String × String)} (is : s0.stmt.prod = "atomic_stmt")
     (made : handleReads inner (scopeReads prm sp src f q) fuel tag ((atomicTargets s0.stmt).map (·.2)).zipIdx = some acts) :
-    Walks (sourceFixes sp f) acts := by
+    Walks (sourceFixes prm src sp f) acts := by
   have names := scope_names reads hf q
   refine handle_walks (source_inputs reads hf names) _ ?_ _ made
   intro t ht
@@ -83,7 +83,7 @@ theorem atomic_handles {inner : List (String × String)} (is : s0.stmt.prod = "a
 theorem atomic_guard (is : s0.stmt.prod = "atomic_stmt") (guard_ : atomicGuard? s0.stmt = some g)
     {name v : String}
     (made : exprActs prm sp src (guardReadsAt sp f q s0.stmt (scopeReads prm sp src f q)) σ.truth fuel name g =
-      some (acts, v)) : Walks (sourceFixes sp f) acts := by
+      some (acts, v)) : Walks (sourceFixes prm src sp f) acts := by
   have names := guard_names reads hf hs is (scope_names reads hf q) rfl
   obtain ⟨seen, kind⟩ := guard_seen reads hf hs is guard_
   have args : Args (Operand f (q ++ [0, 0]) noMove) g :=
@@ -92,7 +92,7 @@ theorem atomic_guard (is : s0.stmt.prod = "atomic_stmt") (guard_ : atomicGuard? 
 
 omit hs in
 theorem close_states (formal : FormalRoots sp f) (s : Tree) (q : SPos) :
-    Walks (sourceFixes sp f) ((atomicBindings s q).map fun b => Act.leave (σ := σ) (referentName b.2)) := by
+    Walks (sourceFixes prm src sp f) ((atomicBindings s q).map fun b => Act.leave (σ := σ) (referentName b.2)) := by
   refine walks_all fun a ha => ?_
   obtain ⟨b, hb, rfl⟩ := List.mem_map.1 ha
   obtain ⟨_, _, rfl⟩ := List.mem_map.1 hb

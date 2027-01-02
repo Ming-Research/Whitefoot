@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.KnownReferents.Source
+public import Whitefoot.DescribeProof.KnownReferents.SourceFixes
 public import Whitefoot.DescribeProof.RootTypes.Edges
 
 /-!
@@ -23,7 +23,7 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
 
 /-- All the roots that have a formal capture are referents of parameters. -/
 def FormalRoots (sp : SourceStateParams σ) (f : SourceFn) : Prop :=
-  ∀ e ∈ (sourceFixes sp f).known, e.2.parameter ∈ f.params ∧ e.1 = referentName e.2.parameter
+  ∀ e ∈ entryKnown sp f, e.2.parameter ∈ f.params ∧ e.1 = referentName e.2.parameter
 
 theorem local_keys {α β : Type} {g : α → List β} {a : α} :
     ∀ {l : List α}, (l.flatMap g).Nodup → a ∈ l → (g a).Nodup
@@ -75,7 +75,7 @@ theorem atomic_version (keys : (bindingRoots f).Nodup) (hs : stmtAt f.body q = s
   have names := target_names is
   have site : AtStmt f y.2.2 q :=
     ⟨s, y.2.1, hs, .inr ⟨0, blocks, by rw [names]; exact List.mem_map.2 ⟨_, binding.1, rfl⟩, binding.2⟩⟩
-  refine ⟨site, .inr ⟨q, s, site, hs, ?_⟩⟩
+  refine ⟨site, .inr ⟨q, s, site, hs, .inl ⟨.inl is, ?_⟩⟩⟩
   have nd : ((bindsIn s 0).map (binderName · (q ++ [0]))).Nodup := by
     rw [names, List.map_map]
     exact atomic_names keys hs is
@@ -93,28 +93,28 @@ variable (reads : StateReading src prm sp consts) (hf : f ∈ src.fns) (formal :
 include reads hf formal
 
 theorem state_apart (x : String) (p : SPos) :
-    ∀ e ∈ (sourceFixes sp f).known, e.1 ≠ referentName (binderName x p) := by
+    ∀ e ∈ (sourceFixes prm src sp f).known, e.1 ≠ referentName (binderName x p) := by
   intro e he eq
   obtain ⟨param, is⟩ := formal e he
   exact RootTypes.param_binder reads hf param x p (referentName_inj (is.symm.trans eq))
 
-theorem local_leave (x : String) (p : SPos) : Calm (sourceFixes sp f) (Act.leave (σ := σ) (binderName x p)) := by
+theorem local_leave (x : String) (p : SPos) : Calm (sourceFixes prm src sp f) (Act.leave (σ := σ) (binderName x p)) := by
   refine ⟨fun pass => RootTypes.param_binder reads hf pass.1 x p rfl, fun e he eq => ?_,
     fun e he eq => RootTypes.param_binder reads hf (formal e he).1 x p eq,
     fun param => RootTypes.param_binder reads hf param x p rfl⟩
   exact RootTypes.binder_no_referent x _ p (eq.symm.trans (formal e he).2)
 
 theorem state_leave (x : String) (p : SPos) :
-    Calm (sourceFixes sp f) (Act.leave (σ := σ) (referentName (binderName x p))) := by
+    Calm (sourceFixes prm src sp f) (Act.leave (σ := σ) (referentName (binderName x p))) := by
   have off : referentName (binderName x p) ∉ f.params := fun param =>
     RootTypes.binding_no_referent reads hf (List.mem_append_left _ param) _ rfl
   exact ⟨fun pass => off pass.1, state_apart reads hf formal x p,
     fun e he eq => off (eq ▸ (formal e he).1), off⟩
 
 theorem state_capture (x : String) (p : SPos) :
-    (sourceFixes sp f).capture (referentName (binderName x p)) = .plain := by
+    (sourceFixes prm src sp f).capture (referentName (binderName x p)) = .plain := by
   unfold Fixes.capture
-  cases h : (sourceFixes sp f).known.lookup (referentName (binderName x p)) with
+  cases h : (sourceFixes prm src sp f).known.lookup (referentName (binderName x p)) with
   | none => rfl
   | some d => exact absurd rfl (state_apart reads hf formal x p _ (mem_of_lookup _ h))
 
@@ -123,7 +123,7 @@ theorem atomic_binds {rd : ActReads σ} (hs : stmtAt f.body q = some s) (is : s.
     ∀ (l : List ((Tree × String × String) × Nat)) {acts : List (Act σ)},
       stateBinds sp rd (atomicTag q) l = some acts →
       (∀ y ∈ l, y ∈ (((atomicTargets s.stmt).map (·.2)).zip (atomicBindings s.stmt q)).zipIdx) →
-      Walks (sourceFixes sp f) acts
+      Walks (sourceFixes prm src sp f) acts
   | [], _, h, _ => by
     rw [stateBinds] at h
     cases h
@@ -143,6 +143,7 @@ theorem atomic_binds {rd : ActReads σ} (hs : stmtAt f.body q = some s) (is : s.
     have later := atomic_binds hs is rest hr (fun y hy => all y (List.mem_cons_of_mem _ hy))
     refine .calm ⟨no_referent reads hf _, state_apart reads hf formal _ _⟩
       (.pair (no_referent reads hf _) ⟨_, _, _, _, rfl, fun _ _ => version,
+        ⟨atomic_whole reads hf site hs is, atomic_run reads hf site hs is⟩,
         .inl ⟨_, _, rfl, state_capture reads hf formal _ _, ?_⟩⟩ later)
     intro R point
     rcases Points.localOrigin reads hf point site hs with ⟨_, eq⟩ | ⟨_, ⟨bad, _⟩, _⟩

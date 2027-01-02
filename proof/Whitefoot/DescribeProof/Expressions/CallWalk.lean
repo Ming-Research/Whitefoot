@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.Expressions.ProjectedEntry
 public import Whitefoot.DescribeProof.Expressions.Arguments
 public import Whitefoot.DescribeProof.Expressions.OwnNames
 public import Whitefoot.DescribeProof.Forms.Simple
@@ -122,6 +123,8 @@ theorem for_reading (H : Known w permits src env start received m prior)
   premises := ⟨w, permits, H.base.static⟩
   so := H.so
   storeCounts := H.runs.toLandsAt.countedAt
+  projectedEmpty := projected_at_machine H.runs (.inl ready)
+  projectedApart := projected_apart H.runs H.covered H.so (.inl ready)
   covered := H.covered
   formed := H.formed
   typed := H.typed

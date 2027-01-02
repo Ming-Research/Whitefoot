@@ -363,7 +363,8 @@ The organization and Whitefoot limit the Actions cache to 120 GB with a monthly 
 - replaced: A 30 GB limit was on main; the owner changed it, because a divided Lean check could lose its starting build before the last job restored it and spend about 50 minutes rebuilding modules (data: `research/investigations/lean-cache-size/README.md`).
 
 ### decision verified-proofs-fill-the-hosted-cache
-After a verified hosted or machine proof, a main push selected by `proof.yml` only builds and keeps the model and timings, divided as a check is, and only when the matching formal build is missing.
+Only a batch that built the proof can supply its build. A job without a checkout handles the draft. A read-only job verifies the machine receipt and all default Lake targets before saving the formal cache. A verified hosted check still fills a missing build on push.
+- replaced: Filling a missing build on GitHub after a machine check was on main; the owner changed it, because the batch had built the same commit and works taking main rebuilt it while they waited.
 - replaced: Running every proof stage and the cleanup test again on a push was on main; the overseer changed it for the owner, because the machine already judged the tip but its build is unavailable to hosted checks.
 
 ### decision lake-traces-files-read-during-elaboration

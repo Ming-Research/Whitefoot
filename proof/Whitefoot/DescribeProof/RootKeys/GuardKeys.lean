@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.RootKeys.Guard
+public import Whitefoot.DescribeProof.KnownReferents.FixedSources
 
 /-!
 # Keys of the states bound for a guard
@@ -8,7 +9,8 @@ public import Whitefoot.DescribeProof.RootKeys.Guard
 Between reading the handles and leaving scope, a version already present
 can only stay or be consumed. In particular the declaration cannot be
 preceded by a version of its binding. Afterwards the declaration's empty
-key sets persist as long as there is content to read.
+key sets, and the one plain target of its reference, persist as long as
+there is content to read.
 -/
 
 @[expose] public section
@@ -118,7 +120,8 @@ theorem During.present (laws : StateLaws σ) (ok : During acts) (wf : WF st)
 
 def NoKeys (r : String) (st : State σ) (prior : SValuation → Prop) : Prop :=
   ∀ ver, st.rootVer r = some ver → ∀ v, prior v →
-    ∀ h, contentIn (evalAll σ v st) ver = some h → h.selectors = [] ∧ ∀ rb es ks, h ≠ .range rb es ks
+    ∀ h, contentIn (evalAll σ v st) ver = some h → h.selectors = [] ∧ (∀ rb es ks, h ≠ .range rb es ks) ∧
+      ∃ x ty t, FixedValue st ver x ty [t] ∧ t.capture = .plain
 
 theorem after_open (laws : StateLaws σ) (wf : WF st) (held : NoKeys r st prior)
     {mid exits : List (Act σ)} (ok : During mid) (leaves : ∀ x ∈ exits, lets x = true)
@@ -150,7 +153,9 @@ theorem after_open (laws : StateLaws σ) (wf : WF st) (held : NoKeys r st prior)
         have mem : (r, z) ∈ st.roots.filter (·.1 != y) := mem_of_lookup _ hz
         have ne := bne_iff_ne.1 (List.mem_filter.1 mem).2
         have old : st.rootVer r = some z := (lookup_filter_ne y r ne st.roots).symm.trans hz
-        exact held z old v admit h ((kept z (version_has wf old)).symm.trans content)
+        obtain ⟨keys, off, x, ty, t, fixed, flat⟩ :=
+          held z old v admit h ((kept z (version_has wf old)).symm.trans content)
+        exact ⟨keys, off, x, ty, t, fixed.kept (RootTypes.keeps_act laws wf one).nodes, flat⟩
     | cons x mid =>
       obtain ⟨rfl, e⟩ := List.cons.inj eq
       obtain ⟨old, hv⟩ := live (by simp)
@@ -162,7 +167,9 @@ theorem after_open (laws : StateLaws σ) (wf : WF st) (held : NoKeys r st prior)
       cases Option.some.inj (hz.symm.trans hk)
       rcases kind with rfl | gone
       · obtain ⟨v, admit, _, kept⟩ := kept_act laws wf one (leads w from_)
-        exact held _ hv v admit h ((kept _ (version_has wf hv)).symm.trans content)
+        obtain ⟨keys, off, x, ty, t, fixed, flat⟩ :=
+          held _ hv v admit h ((kept _ (version_has wf hv)).symm.trans content)
+        exact ⟨keys, off, x, ty, t, fixed.kept (RootTypes.keeps_act laws wf one).nodes, flat⟩
       · rw [gone] at content
         cases content
 
@@ -192,8 +199,14 @@ theorem guard_pair (laws : StateLaws σ) (wf : WF st) (plain : st.formal? (refer
   change contentIn (evalAll σ w (T.perform (.declare x r name ver))) ver = some h at content
   rw [installed laws wt two kept, (formed_ref one).choose_spec.1] at content
   obtain ⟨_, _, node, _, _, cond, choice, capture⟩ := formed_ref one
+  obtain ⟨t, source, _, _, flat⟩ := FixedSource.direct one
+  have fresh : T.has ver = false := by
+    have placed := two
+    simp only [Act.formedIn, Bool.and_eq_true] at placed
+    exact (fresh_name placed.1.1).new
   exact ⟨(formed_selectors one made content).1.trans (plain_keys plain),
-    plain_not_range wt.wellFormed node cond choice capture content⟩
+    plain_not_range wt.wellFormed node cond choice capture content,
+    name, ty, t, (source.bind x r ver fresh).2, flat⟩
 
 theorem guard_suffix (laws : StateLaws σ) (wf : WF st) (plain : st.formal? (referentName r) = none)
     {x name : String} {ty : σ.Ty} {mid exits : List (Act σ)}

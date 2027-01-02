@@ -663,7 +663,8 @@ def BorrowTarget (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
 - `rows`, `constructions`, `lists`, `objects`: the value an operation row, a
   construction, a result list or an object's creation makes of operands of
   their types is one of the type its expression has.
-- `runs`: a borrowed run refers to elements of what it is taken of [REF-4].
+- `runs`: a borrowed run refers to elements of what it is taken of, and its type is no
+  selection of a map's entries [REF-4].
 - `unit`, `one`, `next`: so are the values the acts make that the source does
   not write, `unit`, a counted loop's 1 and the sums of its update. -/
 structure TypesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
@@ -697,7 +698,7 @@ structure TypesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
   runs : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (run : RunBorrow) (ty : σ.Ty),
     borrowedRun x.2 = some run → sp.exprTy f x.1 x.2 = some ty →
     ∃ target base, σ.referent ty = some target ∧ sp.exprTy f x.1 (placeExpr run.base) = some base ∧
-      (σ.element target).isSome = true ∧ σ.element target = σ.element base
+      (σ.element target).isSome = true ∧ σ.element target = σ.element base ∧ σ.entryElement target = none
   unit : ∀ ty, sp.litTy .unit = some ty → σ.typed .unit ty = true
   one : ∀ ty, sp.litTy (.int 64 false 1) = some ty → σ.typed (.int 64 false 1) ty = true
   next : ∀ ty (w z : Owned), sp.litTy (.int 64 false 1) = some ty → σ.typed w ty = true →

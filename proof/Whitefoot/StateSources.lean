@@ -1826,9 +1826,12 @@ def placeFormed (st : State σ) (t : RefTarget) (ty : σ.Ty) : Bool :=
       (st.placeTy t.ver t).any fun selected => (σ.referent ty).any (σ.sameTy selected)
   | _ => false
 
+/-- Whether `ty` is the type of a reference to a run of elements of the place at `path`
+below `root` [REF-4]. A map's entries are reached by a key and not by an offset [PRE-1], so
+no run is taken of a map. -/
 def referenceRange (st : State σ) (root : String) (path : SPath) (ty : σ.Ty) : Bool :=
   path.subscripts.all st.readsVal && σ.rangeCells.any fun tc =>
-    ((st.versionType root path).bind tc.elem).any fun el =>
+    ((st.versionType root path).bind fun base => if tc.keyed base then none else tc.elem base).any fun el =>
       ((σ.referent ty).bind σ.element).any (σ.sameTy el)
 
 /-- Whether `ty` is the type of a reference to a run of elements of what the

@@ -348,6 +348,28 @@ theorem length_root (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
     exact length_read laws well covers made.new made.free named wellS mem called ofType content typedV
       (same.trans long) rfl
 
+/-- A length view through a reference needs either the whole value or
+a read of its length. Without both, the fresh name has no type. -/
+theorem no_length_read (laws : StateLaws σ) {st : State σ} {ref : String} {path : SPath}
+    (binds : (st.bindMeasured ⟨.through ref, path⟩ "len").isSome = true)
+    (whole : st.refReads ref path = none) (measured : st.refReads ref path (some "len") = none) : False := by
+  have fresh := base_fresh laws st
+  have made := versionName_unused laws st (base := "the base read") [] ⟨by decide, by decide⟩
+  have same : st.readMeasuredThrough (st.unused "the base read") ref path "len" = st := by
+    unfold State.readMeasuredThrough
+    rw [whole, measured]
+    rfl
+  have none_ : st.tyOf (st.canon (st.unused "the base read")) = none := by
+    unfold State.canon State.tyOf
+    rw [fresh_alias fresh]
+    show (st.node? (st.unused "the base read")).map _ = none
+    rw [node?_none_of_has made.new]
+    rfl
+  unfold State.bindMeasured at binds
+  dsimp only at binds
+  rw [same, none_] at binds
+  cases binds
+
 /-- The judgments of a subscript below a place a reference leads to read the length of what
 the store has there. -/
 theorem length_through (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) (runs : RunsListed σ st)
@@ -378,20 +400,7 @@ theorem length_through (laws : StateLaws σ) {st : State σ} (well : st.WellForm
     have made := versionName_unused laws st (base := "the base read") [] ⟨by decide, by decide⟩
     cases measured : st.refReads ref path (some "len") with
     | none =>
-      have same : st.readMeasuredThrough (st.unused "the base read") ref path "len" = st := by
-        unfold State.readMeasuredThrough
-        rw [whole, measured]
-        rfl
-      have none_ : st.tyOf (st.canon (st.unused "the base read")) = none := by
-        unfold State.canon State.tyOf
-        rw [fresh_alias fresh]
-        show (st.node? (st.unused "the base read")).map _ = none
-        rw [node?_none_of_has made.new]
-        rfl
-      unfold State.bindMeasured at binds
-      dsimp only at binds
-      rw [same, none_] at binds
-      cases binds
+      exact (no_length_read laws binds whole measured).elim
     | some all =>
       obtain ⟨ty', selection, reads⟩ := all
       obtain rfl : ty' = ty := by

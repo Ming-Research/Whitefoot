@@ -2614,7 +2614,7 @@ value of a type holds a value at each part its steps name and has each
 measure of its type, a type with elements has neither fields nor payload
 fields, two values of an equality type that hold the same variants and
 integers are equal, a lookup reads only the words the setting says it may, the words of a
-layout lie beside the slots, a type a run is formed of has an element's slot at
+layout lie beside the slots, a value with fields or elements holds no variant, a type a run is formed of has an element's slot at
 its offset, no step of a type leads through a map, an element keeps its slot while the words its slot is found from
 hold what they did, a window's parts hold no element but their own, and a named
 const's bounds hold its folded value (L3); an operation table row changes in a
@@ -2808,6 +2808,15 @@ structure StateLaws (σ : StateSetting) : Prop where
   /-- Nor has it elements, so a measure, which is a `u64`, is no place a run
   is taken of [OP-15, REF-4] (L3). -/
   int_no_element : ∀ (b : Nat) (s : Bool), σ.element (σ.int b s) = none
+  /-- Nor is a run formed of it, so the number of selected entries, which a reference
+  may name, is divided no further [MSR-1, REF-4] (L3). -/
+  int_no_range : ∀ (tc : TypeCells σ.Ty) (b : Nat) (s : Bool), σ.rangeCells = some tc →
+    tc.rangeKind (σ.int b s) = none
+  /-- Storage gives a run its element type. A direct formation rules out a map explicitly,
+  and a slice checks the range kind, which also excludes maps [REF-4] (L3). -/
+  range_element : ∀ (tc : TypeCells σ.Ty) (base cell target : σ.Ty), σ.rangeCells = some tc →
+    (tc.keyed base = false ∨ tc.rangeKind base ≠ none) → tc.elem base = some cell →
+      σ.element target = some cell → σ.element base = some cell
   /-- Nor fields, so a measure is nothing a statement takes apart (L3). -/
   int_no_field : ∀ (b : Nat) (s : Bool) (f : String), σ.field (σ.int b s) f = none
   /-- Nor variants, so no arm binds a payload of it (L3). -/
@@ -2840,6 +2849,13 @@ structure StateLaws (σ : StateSetting) : Prop where
   the value itself, or of the storage that holds its slots [TYPE-12] (L3). -/
   part_inside : ∀ (ty el : σ.Ty) (a : Owned) (s : ObservationStep) (p : Path),
     σ.typed a ty = true → s.part σ a ty = some (p, el) → a.partAt p = true
+  /-- A value with fields holds no variant, so its tag is 0, and so do a value with
+  elements and the storage of its slots [EXEC-1, TYPE-12] (L3). The tags on the way to a
+  part then agree in any two values of the type that lead there. -/
+  plain_tags : ∀ (ty el : σ.Ty) (a : Owned), σ.typed a ty = true →
+    ((∃ f i, σ.field ty f = some (i, el)) → a.tag? = some 0) ∧
+    (σ.element ty = some el → ∀ (k : Nat) (r : Path) (i : Nat) (s : Path),
+      σ.toRelSetting.slotPath ty k = r ++ i :: s → (a.at? r).bind Owned.tag? = some 0)
   /-- What a value of a type holds in a slot is one of the type's elements, whether
   or not an offset selects the slot: a row's selector may name one that none does,
   as `next` of a window [TYPE-12, WIN-2] (L3). -/

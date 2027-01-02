@@ -26,6 +26,88 @@ open FormsProof HeldReferences StateProof StateProof.Growing StateProof.Extend
 variable {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
   {root : String} {ty : σ.Ty} {h : Held}
 
+/-- Each physical element is distinct from the base, even when the
+range has just one element. Coverage alone permits equality. -/
+def StrictRun (h : Held) : Prop :=
+  ∀ b es keys, h = .range b es keys → ∀ e ∈ es, b.toPlace ≠ e
+
+theorem StrictRun.slots {base tr : Option σ.Ty} (slots : TakesSlots σ base tr (some h)) :
+    StrictRun h := by
+  obtain ⟨t, _, b, es, ks, _, _, _, shape, each⟩ := slots
+  obtain rfl := Option.some.inj shape
+  intro rb ps keys eq
+  cases eq
+  intro p mem
+  obtain ⟨j, rfl⟩ := each p mem
+  intro same
+  have longer : b.path.length = (b.path ++ (σ.slotsPath t ++ [j])).length :=
+    congrArg (fun place : Place => place.path.length) same
+  simp only [List.length_append, List.length_cons, List.length_nil] at longer
+  omega
+
+theorem StrictRun.part {b : RunBase} {es keys kept : List Place} {l u : Int}
+    (source : StrictRun (.range b es keys))
+    (slots : kept = (es.drop l.toNat).take (u.toNat - l.toNat)) (selectors : List Place) :
+    StrictRun (.range (b.advance l.toNat) kept selectors) := by
+  subst kept
+  intro rb ps ks eq
+  cases eq
+  intro p mem
+  exact source b es _ rfl p (List.mem_of_mem_drop (List.mem_of_mem_take mem))
+
+/-- A direct interval records slot evidence. A parented interval
+takes its places from the actual input, before the new name exists. -/
+theorem StrictRun.interval (laws : StateLaws σ)
+    {name len lo hi : String} {parent : Option String} {path : SPath} {mode : RangeMode} {tr : σ.Ty} {e : Term}
+    (taken : ActTaken σ st v a a (.formRange name len root path tr (.interval mode lo hi parent) e))
+    (value : v.own name = some h)
+    (prior : ∀ ref, parent = some ref → ∀ g,
+      contentIn (evalAll σ v st) (st.canon ref) = some g → StrictRun g) : StrictRun h := by
+  cases parent with
+  | none =>
+    obtain ⟨_, _, _, slots, _⟩ := taken
+    obtain ⟨slots, _, _⟩ := slots (fun _ _ _ _ impossible => by cases impossible)
+    rw [value] at slots
+    exact StrictRun.slots slots
+  | some ref =>
+    obtain ⟨_, _, range, _⟩ := taken
+    obtain ⟨_, _, _, _, _, _, result, cells, _, _, _, _, _, selection, val, _⟩ := rangeAt_parts range
+    have eq := Option.some.inj (val.symm.trans value)
+    subst result
+    obtain ⟨b, es, ks, rfl, parentBase, whole, keys, l, u, content, rfl, _, _, _, _, _, slots⟩ :=
+      selectionAt_run (memo := evalAll σ v st) laws cells (fun none_ => by cases none_) selection
+    exact StrictRun.part (l := l) (u := u) (prior ref rfl _ content) slots ks
+
+theorem StrictRun.slice (laws : StateLaws σ)
+    {name len ref lo hi : String} {mode : RangeMode} {tr : σ.Ty} {e : Term}
+    (taken : ActTaken σ st v a a (.slice name len ref mode lo hi tr e))
+    (value : v.own name = some h)
+    (prior : ∀ g, contentIn (evalAll σ v st) (st.canon ref) = some g → StrictRun g) :
+    StrictRun h := by
+  obtain ⟨_, _, sliced, slots⟩ := taken
+  unfold sliceAt at sliced
+  dsimp only at sliced
+  split at sliced
+  · next target b es ks _ run =>
+    obtain ⟨tc, cells, run⟩ := Option.bind_eq_some_iff.1 run
+    simp only [Bool.and_eq_true] at sliced
+    have eq := Option.some.inj (value.symm.trans (sameHeld_eq sliced.1.2))
+    subst h
+    obtain ⟨b', es', ks', l, u, same, _, _, _, _, source⟩ := runPartOf_parts laws cells run
+    obtain ⟨baseEq, slotsEq, keysEq⟩ := Held.range.inj same
+    subst b'
+    subst es'
+    subst ks'
+    rcases source with ⟨parentBase, whole, content, rfl, _, sublist⟩ | ⟨content, _⟩
+    · exact StrictRun.part (l := l) (u := u) (prior _ content) sublist ks
+    · have physical := (slots (by
+        intro r ps keys bad
+        rw [content] at bad
+        cases bad)).1
+      rw [value] at physical
+      exact StrictRun.slots physical
+  · cases sliced
+
 def RunOrigins (st : State σ) (v : SValuation) (a : ArrivalAt σ) (root : String)
     (h : Held) (ty : σ.Ty) : Prop :=
   ∃ ver base, st.rootVer root = some ver ∧ st.tyOf ver = some base ∧

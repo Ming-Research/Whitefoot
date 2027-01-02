@@ -117,7 +117,7 @@ theorem address_at_edge {R : Reader} {src : SourceProgram} {m : Machine SourcePt
     rw [List.filterMap_append]
     exact List.mem_append_left _ inside
   refine ⟨?_, typed i member⟩
-  have wf := (KnownReferents.good_along (G := KnownReferents.sourceFixes (R.stateParams src))
+  have wf := (KnownReferents.good_along (G := KnownReferents.sourceFixes (R.params src) (R.source src) (R.stateParams src))
     pr.accepts pr.reads pr.laws (KnownReferents.source_sound pr.accepts pr.reads pr.laws)
     (KnownReferents.source_walks R src pr.accepts pr.reads pr.laws) hf _ initial _ [] _ transfer name rfl).1
   have ready := transfers_formed R src pr.accepts pr.reads _ initial _ transfer

@@ -1,0 +1,10 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn cell(rows: &Array<Array<u64, 4>, 4>, i: u64, j: u32) -> result: u64 reads(rows[i][j]) {
+  return cell(rows: rows, i: i, j: j);
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}

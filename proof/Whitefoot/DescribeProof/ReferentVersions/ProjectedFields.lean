@@ -221,6 +221,7 @@ theorem ParentFields.captured (laws : StateLaws σ)
         | saved => exact FieldsAt.run plain cap atBase type fit member
         | page =>
           simp only [RefTarget.fits, cap, atBase, type] at fit
+          replace fit := (Bool.and_eq_true_iff.mp fit).2
           split at fit
           · have slots := (of_decide_eq_true (Bool.and_eq_true_iff.mp fit).1).2.2
             apply FieldsAt.slot (idx := contentIndex memo) (parent := t.projection.bind (contentIn memo)) plain
@@ -232,6 +233,7 @@ theorem ParentFields.captured (laws : StateLaws σ)
           · cases fit
         | all =>
           simp only [RefTarget.fits, cap, atBase, type] at fit
+          replace fit := (Bool.and_eq_true_iff.mp fit).2
           have slots := of_decide_eq_true (Bool.and_eq_true_iff.mp fit).1
           apply FieldsAt.slot (idx := contentIndex memo) (parent := t.projection.bind (contentIn memo)) plain
           have present := List.mem_map_of_mem (f := t.slotAt σ (contentIndex memo) (some base)
@@ -241,6 +243,7 @@ theorem ParentFields.captured (laws : StateLaws σ)
           exact Option.isSome_iff_exists.mpr ⟨k, eq.symm⟩
         | segment =>
           simp only [RefTarget.fits, cap, atBase, type] at fit
+          replace fit := (Bool.and_eq_true_iff.mp fit).2
           exact FieldsAt.slot plain (Bool.and_eq_true_iff.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp fit).2 p member)).1
       · cases value
     · cases value

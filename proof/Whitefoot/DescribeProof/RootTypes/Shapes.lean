@@ -231,11 +231,11 @@ theorem arms_kids {s0 : Tree} (plain : s0.stmt.prod ≠ "stmt") :
   unfold armsOf matched
   rw [stmt_same plain] <;> rfl
 
-/-- Each binder of an arm is a binding of the function. -/
-theorem arm_binding {pos : SPos} {s0 : Tree}
+/-- The block of an arm binds the names of its binders. -/
+theorem arm_binds {s0 : Tree}
     (kind : (matched s0.stmt).prod = "match_stmt" ∨ (matched s0.stmt).prod = "value_match")
-    {k : Nat} {arm : Tree} (ha : (armsOf s0)[k]? = some arm) {p : String × String} (hp : p ∈ armBinders arm) :
-    Introduces s0 pos (p.2, binderName p.2 (pos ++ [k])) := by
+    {k : Nat} {arm : Tree} (ha : (armsOf s0)[k]? = some arm) :
+    k < (blocksOf s0).length ∧ bindsIn s0 k = (armBinders arm).map (·.2) := by
   have le : k < (armsOf s0).length := (List.getElem?_eq_some_iff.1 ha).1
   have blocks : (blocksOf s0).length = (armsOf s0).length := by
     have e : blocksOf s0 = formBlocks (matched s0.stmt) := by
@@ -256,13 +256,20 @@ theorem arm_binding {pos : SPos} {s0 : Tree}
     | some t =>
       rw [(value_right v).1]
       decide
-  refine .inr ⟨k, by rw [blocks]; exact le, ?_, rfl⟩
+  refine ⟨by rw [blocks]; exact le, ?_⟩
   unfold bindsIn
   dsimp only
   rw [ite_eq_right (by simpa using other.1), ite_eq_right (by simpa using other.2.1)]
   have same : armsOf s0.stmt = armsOf s0 := arms_kids other.2.2
-  rw [same, ha]
-  exact List.mem_map.2 ⟨p, hp, rfl⟩
+  rw [same, ha] <;> rfl
+
+/-- Each binder of an arm is a binding of the function. -/
+theorem arm_binding {pos : SPos} {s0 : Tree}
+    (kind : (matched s0.stmt).prod = "match_stmt" ∨ (matched s0.stmt).prod = "value_match")
+    {k : Nat} {arm : Tree} (ha : (armsOf s0)[k]? = some arm) {p : String × String} (hp : p ∈ armBinders arm) :
+    Introduces s0 pos (p.2, binderName p.2 (pos ++ [k])) := by
+  obtain ⟨block, binds⟩ := arm_binds kind ha
+  exact .inr ⟨k, block, by rw [binds]; exact List.mem_map.2 ⟨p, hp, rfl⟩, rfl⟩
 
 theorem arm_bound {f : SourceFn} {pos : SPos} (here : pos ∈ fnPositions f) {s0 : Tree} (hs : stmtAt f.body pos = some s0)
     (kind : (matched s0.stmt).prod = "match_stmt" ∨ (matched s0.stmt).prod = "value_match")

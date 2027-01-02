@@ -180,6 +180,7 @@ publish_runs = true
 # Windows or macOS and run hosted beside it. No hosted run takes the builder's
 # place: where it gives no verdict, the engine waits and asks it again.
 [ci.full.whole]
+receive = "take-build.yml"
 workflows = [
   "gate.yml",
   "io-hosts.yml",

@@ -1,0 +1,26 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn cell(rows: &Array<Array<u64, 4>, 4>, i: u64, j: u64) -> result: u64 reads(rows[i][j]) {
+  return cell(rows: rows, i: i, j: j);
+}
+
+fn boxed(values: &Box<Array<u64>>, at: u64) -> result: u64 reads(values.inner[at]) {
+  return boxed(values: values, at: at);
+}
+
+fn on_page(p: &Paged<u64>, k: u64, at: u64) -> result: u64 reads(p.len), reads(p.pages[k][at]) {
+  return on_page(p: p, k: k, at: at);
+}
+
+fn in_segment(s: &Segments<u64>, i: u64, lo: u64, hi: u64) -> result: u64 reads(s[i][lo..hi]) {
+  return in_segment(s: s, i: i, lo: lo, hi: hi);
+}
+
+fn in_run(run: &Run<u64>, lo: u64, hi: u64, at: u64) -> result: u64 reads(run[lo..hi][at]) {
+  return in_run(run: run, lo: lo, hi: hi, at: at);
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}

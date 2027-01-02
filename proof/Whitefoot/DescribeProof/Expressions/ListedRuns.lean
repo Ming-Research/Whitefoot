@@ -37,7 +37,7 @@ theorem OnEdge.runs_listed {R : Reader} {src : SourceProgram} {m : Machine Sourc
   have hf : f ∈ (R.source src).fns := List.mem_of_find?_eq_some fn
   have nameEq : (SPt.of frame.point).fn = f.name := (RootTypes.named_fn fn).symm
   have split := List.append_assoc done acts rest
-  obtain ⟨wf, good⟩ := good_along (G := sourceFixes (R.stateParams src)) accepts reads laws
+  obtain ⟨wf, good⟩ := good_along (G := sourceFixes (R.params src) (R.source src) (R.stateParams src)) accepts reads laws
     (source_sound accepts reads laws) (source_walks R src accepts reads laws) hf _ initial _ done _ transfer nameEq split
   obtain ⟨sig, entry, _, names, _⟩ := reads.entry f hf
   obtain ⟨_, _, _, _, placed, _⟩ := RootTypes.part_placed R src accepts reads laws hf

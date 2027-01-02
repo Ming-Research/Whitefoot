@@ -111,9 +111,9 @@ theorem path_write {F : Fixes} {A : Tree → Prop} (read : PathInput F rd A true
 theorem set_path (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
     (hs : stmtAt f.body q = some s0) (is : s0.stmt.prod = "set_stmt")
     (left : s0.stmt.kids.find? (·.prod == "place") = some target)
-    (names : RowNames sp f q m rd) (read : PathInput (sourceFixes sp f) rd (Operand f q m) true p)
+    (names : RowNames prm src sp f q m rd) (read : PathInput (sourceFixes prm src sp f) rd (Operand f q m) true p)
     (tokens : p.tokens.map (·.text) = target.tokens.map (·.text)) :
-    PathInput (sourceFixes sp f) rd (Operand f q m) false p := by
+    PathInput (sourceFixes prm src sp f) rd (Operand f q m) false p := by
   refine path_write read fun x hk r name => ?_
   have d := (stmt_derived reads hf hs).kid (List.mem_of_find?_eq_some left)
   have one : target.tokens.map (·.text) = [x.text] := by

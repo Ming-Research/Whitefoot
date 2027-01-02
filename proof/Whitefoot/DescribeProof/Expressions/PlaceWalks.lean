@@ -202,10 +202,11 @@ theorem Reached.later {prm : RowParams} {source : Source} {act : ActId} {st st' 
   · exact .inr ⟨ref, through, .inr ⟨base, es, ks, on.contents _ _ content, ElementSays.later on says⟩⟩
 
 /-- What a run is taken of, `above` being the steps of its base: the reference its last
-step reads, or one to the place found. -/
+step reads, or one to the place found. A base without a step is a place, so a run of the
+elements a run has is of neither: the row walks no such base. -/
 def BaseSays (prm : RowParams) (source : Source) (act : ActId) (at_ : PlaceAt) (above : List Tree) :
     Says (R.setting src) Held := fun st b v h =>
-  (∃ ref, belowSteps above = [] ∧ at_.through = some ref ∧ at_.path = [] ∧
+  (∃ ref, (above ≠ [] ∧ belowSteps above = []) ∧ at_.through = some ref ∧ at_.path = [] ∧
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h) ∨
     ∃ kp : KeyedPlace, h = kp.borrowed ∧ Reached prm source act at_ (belowSteps above) st b v kp
 
@@ -573,7 +574,7 @@ theorem base_taken (given : OperandPremises env start received m prior s f K fn 
       intro evs y y' c out taken left value alike stands1
       exact .here (x := (y, leftBelow fuel y)) (y := (y', leftBelow fuel y')) stands1 ⟨alike, left_alike alike fuel,
         Nat.le_succ_of_le (left_below fuel y)⟩
-        (.nil _ _ _) rfl fun v holds covers => .inl ⟨_, below, through, path, value v holds covers⟩
+        (.nil _ _ _) rfl fun v holds covers => .inl ⟨_, ⟨List.cons_ne_nil _ _, below⟩, through, path, value v holds covers⟩
     | cons t1 ts =>
       have each := steps_shapes gives
       have typed' : ∀ k ∈ t1 :: ts, ∀ a ∈ k.kids, a.prod = "atom" → ((q, written (atomExpr a)) ∈ typedExprs fn ∧ RowOrigin R src f fn rd q written a) :=

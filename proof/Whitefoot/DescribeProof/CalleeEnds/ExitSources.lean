@@ -63,10 +63,10 @@ theorem exit_record {R : Reader} {src : SourceProgram} (accepts : R.Accepts src)
     {st : State (R.setting src)} (at_ : stateAt (R.symbolic src) (R.derives src) p = some st) (fn : p.fn = f.name) :
     ExitRecord sig st := by
   have record := KnownReferents.recorded_states accepts reads laws hf entry p st at_ fn
-  obtain ⟨_, good⟩ := KnownReferents.good_states (G := KnownReferents.sourceFixes (R.stateParams src)) accepts reads
+  obtain ⟨_, good⟩ := KnownReferents.good_states (G := KnownReferents.sourceFixes (R.params src) (R.source src) (R.stateParams src)) accepts reads
     laws (KnownReferents.source_sound accepts reads laws) (KnownReferents.source_walks R src accepts reads laws)
     p st at_ f hf fn
-  have known := (KnownReferents.source_entry reads hf entry).known
+  have known := (KnownReferents.source_entry (prm := R.params src) (src := R.source src) reads hf entry).known
   refine ⟨record.wf.wellFormed, fun n hn => ?_, good.known.trans known, fun x ty hp => ?_⟩
   · exact (node?_mem (record.nodes n.name n
       (node?_of_mem (wf_parts (entryRoots_wellFormed laws formed)).1 hn))).1

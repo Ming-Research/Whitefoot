@@ -294,12 +294,14 @@ theorem AtFormals.versions (before : AtFormals st v P) (laws : StateLaws σ) (co
       rw [List.mem_singleton.mp there]
       exact mem
     have actual := captured laws cover formal root (params x inside r _ place d formal) capture
-    exact slots r d ty h _ mode (one x there r _ place (by rw [formal]; rfl)) valid holds b es ks (Option.some.inj (actual.symm.trans cap)) z.toNat q slot w value
+    exact (slots r d ty h _ mode (one x there r _ place (by rw [formal]; rfl)) valid holds b es ks
+      (Option.some.inj (actual.symm.trans cap)) w value).2 z.toNat q slot
   · intro _ _ _ _ _ t _ _ claimed _ _ _ _ d formal mode b es ks cap j q slot e w root value
     obtain ⟨ver, ty, h, found, _, capture, holds⟩ := before.current laws cover formal
     have same := Option.some.inj (found.symm.trans root)
     subst ver
-    exact slots t.root d ty h _ mode claimed.1 claimed.2 holds b es ks (Option.some.inj (capture.symm.trans cap)) j q slot w value
+    exact (slots t.root d ty h _ mode claimed.1 claimed.2 holds b es ks (Option.some.inj (capture.symm.trans cap)) w
+      value).2 j q slot
 
 end ReferentVersions
 end Kernel

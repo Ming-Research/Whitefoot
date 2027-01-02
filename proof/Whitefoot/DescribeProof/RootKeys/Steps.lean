@@ -297,7 +297,7 @@ theorem binding (start : WF st ∧ KnownReferents.Good (G f) st ∧ At (G f) st 
     (taken : ActsTaken (R.setting src) st pre a b prior out)
     {v : SValuation} (admit : out v) (cover : CoversUnder (R.setting src) (st.applyAll pre) b v)
     (hf : f ∈ (R.source src).fns) (fn : p.fn = f.name) {r root : String} {place : Place} {h : Held}
-    (refers : (G f).refers r root) (there : b.place r = some place) (get : b.store.get? place = some h)
+    (under : (G f).Under r root) (there : b.place r = some place) (get : b.store.get? place = some h)
     (present : ((st.applyAll pre).rootVer r).isSome = true)
     (valid : formalValid (st.applyAll pre) b root = true) :
     h.selectors = rootKeys (st.applyAll pre) b root := by
@@ -308,8 +308,8 @@ theorem binding (start : WF st ∧ KnownReferents.Good (G f) st ∧ At (G f) st 
   have held := along D.laws S walk wf g before formed pre post eq taken v admit cover
   obtain ⟨wt, gt⟩ := walk.good D.laws S wf g formed pre post eq
   obtain ⟨ver, hv⟩ := Option.isSome_iff_exists.1 present
-  refine (held r root ver refers hv h ?_).trans (keys_eq S wt gt cover refers valid)
-  rw [stored S wt gt cover ⟨root, refers⟩ hv, there]
+  refine (held r root ver under hv h ?_).trans (keys_eq S wt gt cover under valid)
+  rw [stored S wt gt cover under.whole hv, there]
   exact get
 
 end Paths

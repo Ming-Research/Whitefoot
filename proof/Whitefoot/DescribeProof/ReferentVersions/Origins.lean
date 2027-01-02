@@ -65,7 +65,7 @@ theorem SourceDestination.use {r : String} {d : FormalReads} {pre post : List (A
   obtain ⟨fn, member, name, bound | ⟨holder, _, point⟩⟩ := dest
   · obtain ⟨_, _, entry, _, placed, _⟩ := RootTypes.part_placed R src accepts know.reads know.laws member
     have names := KnownReferents.known_param know.reads member entry (RootTypes.entry_formed placed entry)
-    obtain ⟨wf, good⟩ := good_along (G := sourceFixes (R.stateParams src)) accepts know.reads know.laws
+    obtain ⟨wf, good⟩ := good_along (G := sourceFixes (R.params src) (R.source src) (R.stateParams src)) accepts know.reads know.laws
       (source_sound accepts know.reads know.laws) (source_walks R src accepts know.reads know.laws)
       member p st (pre ++ post) pre post listed name rfl
     rw [formal_known wf, good.known] at formal
@@ -89,7 +89,7 @@ theorem SourceUse.fixed {r : String} {d : FormalReads} {pre : List (Act (R.setti
     FixedUse (R := R) (src := src) st pre r d := by
   obtain ⟨fn, member, name, holder, points⟩ := use
   have sound := source_sound accepts know.reads know.laws
-  have along := good_along (G := sourceFixes (R.stateParams src)) accepts know.reads know.laws sound
+  have along := good_along (G := sourceFixes (R.params src) (R.source src) (R.stateParams src)) accepts know.reads know.laws sound
     (source_walks R src accepts know.reads know.laws) member p st (pre ++ post)
   obtain ⟨wf, good⟩ := along pre post listed name rfl
   rw [formal_known wf, good.known] at formal
@@ -100,7 +100,7 @@ theorem SourceUse.fixed {r : String} {d : FormalReads} {pre : List (Act (R.setti
   obtain ⟨w, g⟩ := along before (after ++ post) listed name (by rw [eq, List.append_assoc])
   rw [formal_known w, formal_known w, g.known]
   refine ⟨formal, g.passed _ passed, ?_⟩
-  cases found : (sourceFixes (R.stateParams src) fn).known.lookup d.parameter with
+  cases found : (sourceFixes (R.params src) (R.source src) (R.stateParams src) fn).known.lookup d.parameter with
   | none => rfl
   | some other => exact absurd (S.whole _ passed) (S.apart _ (StateProof.mem_of_lookup _ found))
 

@@ -34,7 +34,7 @@ theorem reading_inUse_and_path {q : PlaceAt} {name : String} {act : Act σ} (h :
     simp only [PlaceAt.reading, root, Option.some.injEq] at h
     subst h
     have listed : (⟨.root r, q.path⟩ : ActPath) ∈ q.paths := by simp [PlaceAt.paths, root]
-    refine ⟨⟨fun _ r' same => ?_, .inr ⟨_, List.mem_cons_self, _, listed, [], by simp [Act.place?]⟩,
+    refine ⟨⟨fun _ r' same => ?_, .inr ⟨_, listed, ActPath.UsedIn.head rfl⟩,
       fun none_ => absurd (root.symm.trans none_) (by simp)⟩, _, listed, rfl⟩
     rw [root] at same
     cases same
@@ -53,7 +53,7 @@ theorem reading_inUse_and_path {q : PlaceAt} {name : String} {act : Act σ} (h :
       subst h
       have listed : (⟨.through ref, q.path⟩ : ActPath) ∈ q.paths := by simp [PlaceAt.paths, through]
       refine ⟨⟨fun own => absurd (through.symm.trans own) (by simp),
-        .inr ⟨_, List.mem_cons_self, _, listed, [], by simp [Act.place?]⟩, fun _ ref' same => ?_⟩, _, listed, rfl⟩
+        .inr ⟨_, listed, ActPath.UsedIn.head rfl⟩, fun _ ref' same => ?_⟩, _, listed, rfl⟩
       rw [through] at same
       cases same
       cases known : st.placesKnown ref with

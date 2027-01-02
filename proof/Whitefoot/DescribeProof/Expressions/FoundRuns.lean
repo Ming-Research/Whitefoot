@@ -281,7 +281,10 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
     unfold State.referenceRange at range
     rw [Bool.and_eq_true, cells, type, refers] at range
     simp only [Option.any_some, Option.bind_some, elements] at range
-    exact (Option.any_eq_true _ _).1 range.2
+    obtain ⟨cell, stored, same⟩ := (Option.any_eq_true _ _).1 range.2
+    split at stored
+    · cases stored
+    · exact ⟨cell, stored, same⟩
   have valid : (parent.map st.canon).all (fun x => validReferenceSource st a (evalAll σ v st) x true) = true := by
     cases parent with
     | none => rfl

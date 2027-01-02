@@ -1039,6 +1039,12 @@ def RangeSource.within (src : RangeSource) (σ : StateSetting) (base : Option Pl
       (src.locs.any fun l => l.mode.isSome == run && src.placed σ l base parent ty w at_ p) &&
         (src.versionPath base parent p).all fun q => w.all (·.unmapped q)
 
+/-- Whether the place the target's path names is the base `b` of a run of storage: none of
+the path of `b` is left past it. The elements of an empty run do not show this. -/
+def RefTarget.startsAt (t : RefTarget) (σ : StateSetting) (idx : String → Option Int) (base : Option Place)
+    (parent : Option Held) (ty : Option σ.Ty) (b : RunBase) : Bool :=
+  !b.keyed && (t.past σ idx base parent ty b.toPlace).any (·.2.isEmpty)
+
 /-- Whether the place `p` lies below the one the target's path leads to in the
 content `w` of the root's version. The state forms a run where the version and
 the store lead alike (`leadsAlike`), so an element of a container whose slots
@@ -1055,7 +1061,8 @@ def RefTarget.led (t : RefTarget) (σ : StateSetting) (idx : String → Option I
 an interval are the slots from its lower endpoint up to its upper one, in
 order, or that part of the run, or of the slots of the place, that the
 reference it was taken through leads to; those of a page, a segment or
-the whole storage are slots there; the storage such a run is taken of is the one
+the whole storage are slots there, each run of storage starting at the place of
+the path (`RefTarget.startsAt`); the storage such a run is taken of is the one
 the path leads to in the root's version (`RefTarget.led`); those a key set selects are entries of the map,
 with the key sets both references carry and the set itself, in that order, which
 entries the set selected being asked where the run is formed (`mapEntriesAt`); and what a header saved lies at or below
@@ -1079,15 +1086,15 @@ def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : 
     | some (.ref p _), some l, some u =>
       decide (b = p.run.advance l.toNat ∧ 0 ≤ l ∧ l ≤ u ∧ es = (offsets l.toNat u.toNat).map fun k => p.below [Layout.slots, k])
     | _, _, _ => false
-  | .interval _ lo hi none, .range _ es _ =>
-    match idx lo, idx hi with
+  | .interval _ lo hi none, .range b es _ =>
+    t.startsAt σ idx base parent (tyOf t.ver) b && match idx lo, idx hi with
     | some l, some u =>
       decide (0 ≤ l ∧ l ≤ u ∧
         es.map (t.slotAt σ idx base parent (tyOf t.ver)) = (offsets l.toNat u.toNat).map some) &&
         es.all (t.led σ idx base (contentValue memo t.ver) (tyOf t.ver))
     | _, _ => false
-  | .page i, .range _ es _ =>
-    match σ.rangeCells, (tyOf t.ver).bind (fun ty => pathTy σ ty t.path), idx i with
+  | .page i, .range b es _ =>
+    t.startsAt σ idx base parent (tyOf t.ver) b && match σ.rangeCells, (tyOf t.ver).bind (fun ty => pathTy σ ty t.path), idx i with
     | some tc, some ty, some z =>
       let size := tc.pageSize ty
       let start := z.toNat * size
@@ -1095,11 +1102,13 @@ def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : 
         (offsets start (start + es.length)).map some) &&
         es.all (t.led σ idx base (contentValue memo t.ver) (tyOf t.ver))
     | _, _, _ => false
-  | .all, .range _ es _ =>
-    decide (es.map (t.slotAt σ idx base parent (tyOf t.ver)) = (offsets 0 es.length).map some) &&
-      es.all (t.led σ idx base (contentValue memo t.ver) (tyOf t.ver))
-  | .segment i, .range _ es _ =>
-    (if t.ownedRoot ∧ t.path = [] then
+  | .all, .range b es _ =>
+    t.startsAt σ idx base parent (tyOf t.ver) b &&
+      (decide (es.map (t.slotAt σ idx base parent (tyOf t.ver)) = (offsets 0 es.length).map some) &&
+        es.all (t.led σ idx base (contentValue memo t.ver) (tyOf t.ver)))
+  | .segment i, .range b es _ =>
+    t.startsAt σ idx base parent (tyOf t.ver) b &&
+    ((if t.ownedRoot ∧ t.path = [] then
       match σ.rangeCells, tyOf t.ver, contentValue memo t.ver, idx i with
       | some tc, some ty, some w, some z =>
         (tc.segmentExtent ty w z.toNat).any fun bounds =>
@@ -1108,7 +1117,7 @@ def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : 
       | _, _, _, _ => false
     else true) &&
     es.all fun p => (t.slotAt σ idx base parent (tyOf t.ver) p).isSome &&
-      t.led σ idx base (contentValue memo t.ver) (tyOf t.ver) p
+      t.led σ idx base (contentValue memo t.ver) (tyOf t.ver) p)
   | .entries map set, .range b es ks =>
     match contentIn memo map, contentIn memo set with
     | some (.ref p ms), some (.ref q ss) =>

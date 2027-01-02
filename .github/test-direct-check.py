@@ -786,6 +786,15 @@ print('b'*50000)"""
         return {case.get("name"): (case[0].tag, case[0].text or case[0].get("message"))
                 for case in root.iter("testcase")}, root
 
+    def test_only_a_formal_build_earns_the_transfer(self):
+        for needed in (False, True):
+            full = Mock(return_value="passed")
+            cases, root = self.judged(["proof.yml"], needed=Mock(return_value=(needed, "scope")),
+                                      full_proof=full, stage=Mock())
+            self.assertEqual(cases["proof.yml"][0], "system-out")
+            self.assertEqual(full.called, needed)
+            self.assertEqual(root.find("formal") is not None, needed)
+
     def test_a_script_that_cannot_choose_fails_its_check_alone(self):
         def jobs_of(check, q):
             if check == "gate.yml":

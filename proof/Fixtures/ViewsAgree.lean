@@ -18,10 +18,11 @@ open Kernel OwnFixture
 open Probe.Calls (Clause ent)
 
 /-- What chapter 9 reads of the fixtures' types: the steps `cells` gives them,
-a field written by its number. -/
+a field written by its number, and the range of `u64`, by which EFF-1 knows the
+name of a position. -/
 instance fixtureTypes : TypeSys T where
   rangeReferent := cells.run
-  intRange _ := none
+  intRange t := if t == "u64" then some (0, 18446744073709551615) else none
   variants _ := none
   resultParts _ := none
   step t s :=

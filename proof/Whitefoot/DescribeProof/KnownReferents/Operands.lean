@@ -55,15 +55,16 @@ inductive Operand (f : SourceFn) (q : SPos) (m : PartMove) : Tree → Prop
 
 /-- The names of a row include its temporary bindings. Both ways of looking
 up a referent avoid fixed bindings, also inside an atomic guard. -/
-structure RowNames (sp : SourceStateParams σ) (f : SourceFn) (q : SPos) (m : PartMove) (rd : ActReads σ) : Prop where
+structure RowNames (prm : RowParams) (src : Source) (sp : SourceStateParams σ) (f : SourceFn) (q : SPos)
+    (m : PartMove) (rd : ActReads σ) : Prop where
   names : ∃ index, ∀ x, rd.names.lookup x = (m.savedNames q index ++ scopeAt f q).lookup x
   atoms : HeldAtoms m.held
-  refers : ∀ r R, rd.referent r = some R → ¬(sourceFixes sp f).Whole R
-  place : ∀ r rp, rd.place r = some rp → ¬(sourceFixes sp f).Whole rp.root
+  refers : ∀ r R, rd.referent r = some R → ¬(sourceFixes prm src sp f).Whole R
+  place : ∀ r rp, rd.place r = some rp → ¬(sourceFixes prm src sp f).Whole rp.root
   measure : ∀ p b how, rd.measure p = some (b, how) → ∃ s, p.kids = b.kids ++ [s] ∧ isReferentStep s = false
-  fixed : ∀ r, (sourceFixes sp f).Whole r → rd.fixed r = true
+  fixed : ∀ r, (sourceFixes prm src sp f).Whole r → rd.fixed r = true
 
-theorem RowNames.scope (w : RowNames sp f q m rd) {y : String} (source : y.toList.head? ≠ some '#') :
+theorem RowNames.scope (w : RowNames prm src sp f q m rd) {y : String} (source : y.toList.head? ≠ some '#') :
     rd.names.lookup y = (scopeAt f q).lookup y := by
   obtain ⟨index, names⟩ := w.names
   rw [names, RootTypes.lookup_append]
@@ -108,17 +109,16 @@ theorem seen_offsets (atoms : HeldAtoms m.held) (seen : Seen f q (m.written p))
   refine ⟨atom ((written_prod atoms a).symm.trans lo), .atom ((written_prod atoms hi).symm.trans upper) ?_⟩
   exact tail.kid (List.mem_cons_of_mem _ List.mem_cons_self) (by rw [upper]; decide)
 
-theorem source_path (w : RowNames sp f q m rd) (seen : Seen f q (m.written p))
+theorem source_path (w : RowNames prm src sp f q m rd) (seen : Seen f q (m.written p))
     (use : throughReferent f q (m.written p) = true ∨ bare = true ∧ (m.written p).kids.length = 1) :
-    PathInput (sourceFixes sp f) rd (Operand f q m) bare p := by
+    PathInput (sourceFixes prm src sp f) rd (Operand f q m) bare p := by
   intro x steps hk
   obtain ⟨_, prods, shape, plain⟩ := place_shape w.atoms (seen.derived.imp fun _ h => h.fit) hk
   refine ⟨fun r hr known => ?_, seen_offsets w.atoms seen hk⟩
-  obtain ⟨R, points⟩ := known
   rw [w.scope plain] at hr
   rcases use with use | ⟨on, one⟩
   · right
-    have first := through_first (steps := steps.map m.written) use (by rw [shape] <;> rfl) hr (Points.known points)
+    have first := through_first (steps := steps.map m.written) use (by rw [shape] <;> rfl) hr (whole_known known)
     cases steps with
     | nil => cases first
     | cons s rest =>
@@ -132,20 +132,24 @@ variable (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
 include reads hf
 
 theorem held_clear {y : String} (q : SPos) (word : y.toList.head? = some '#') :
-    ¬(sourceFixes sp f).Whole (binderName y q) := by
-  rintro ⟨R, pos, point⟩
+    ¬(sourceFixes prm src sp f).Whole (binderName y q) := by
+  intro whole
+  obtain ⟨_, _, found⟩ := whole_place whole
   have head : (binderName y q).toList.head? = some '#' := by
     unfold binderName
     rw [String.toList_append, String.toList_append]
     cases hl : y.toList with
     | nil => rw [hl] at word; cases word
     | cons c l => rw [hl] at word; exact word
-  rw [RootTypes.held_referent (RootTypes.words reads hf) head] at point
-  cases point
+  have words := RootTypes.words reads hf
+  unfold referentPlaceAt referentWithin at found
+  obtain ⟨_, found⟩ := RootTypes.guarded found
+  rw [RootTypes.held_static words head, RootTypes.held_source words head] at found
+  cases found
 
 /-- A generated holding variable is no reference, so its move or read takes no whole a source binding. -/
-theorem held_path (w : RowNames sp f q m rd) {a : Tree} (held : m.held.lookup x.text = some a) :
-    PathInput (sourceFixes sp f) rd (Operand f q m) bare (.node "place" [.node "pbase" [.leaf x]]) := by
+theorem held_path (w : RowNames prm src sp f q m rd) {a : Tree} (held : m.held.lookup x.text = some a) :
+    PathInput (sourceFixes prm src sp f) rd (Operand f q m) bare (.node "place" [.node "pbase" [.leaf x]]) := by
   intro y ss hk
   cases hk
   refine ⟨fun r hr known => ?_, fun s hs => by cases hs⟩
@@ -156,8 +160,8 @@ theorem held_path (w : RowNames sp f q m rd) {a : Tree} (held : m.held.lookup x.
   cases hr
   exact absurd known (held_clear reads hf q (saveKey_head index (w.atoms _ (mem_of_lookup _ held)).1))
 
-theorem read_input (w : RowNames sp f q m rd) (seen : Seen f q (m.written p)) (is : (m.written p).prod = "place") :
-    PathInput (sourceFixes sp f) rd (Operand f q m) true p := by
+theorem read_input (w : RowNames prm src sp f q m rd) (seen : Seen f q (m.written p)) (is : (m.written p).prod = "place") :
+    PathInput (sourceFixes prm src sp f) rd (Operand f q m) true p := by
   have use := copied reads hf (seen.place is)
   obtain ⟨ks, eq⟩ := node_of is (by decide)
   have checked : ((m.written p).kids.length == 1 || throughReferent f q (m.written p)) = true := by
@@ -170,7 +174,7 @@ theorem read_input (w : RowNames sp f q m rd) (seen : Seen f q (m.written p)) (i
 
 /-- The name, shape and use conditions on a row give all five evaluations
 their input conditions. -/
-theorem source_inputs (w : RowNames sp f q m rd) : Inputs (sourceFixes sp f) rd (Operand f q m) := by
+theorem source_inputs (w : RowNames prm src sp f q m rd) : Inputs (sourceFixes prm src sp f) rd (Operand f q m) := by
   refine ⟨w.refers, w.place, fun x r hr y => ?_, w.measure, w.fixed, ?_, ?_, ?_⟩
   · obtain ⟨index, names⟩ := w.names
     rw [names, RootTypes.lookup_append] at hr
@@ -208,7 +212,7 @@ theorem source_inputs (w : RowNames sp f q m rd) : Inputs (sourceFixes sp f) rd 
       have hk : ks = [.leaf word, p] := hk
       subst ks
       have original : m.written (.node "atom" [.leaf word, p]) = .node "atom" [.leaf word, m.written p] →
-          PathInput (sourceFixes sp f) rd (Operand f q m) false p := by
+          PathInput (sourceFixes prm src sp f) rd (Operand f q m) false p := by
         intro eq
         rw [eq] at seen
         intro x steps kids

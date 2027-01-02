@@ -68,21 +68,10 @@ theorem calm_spares {act : Act σ} (calm : Calm F act) : Spares F act := by
     · exact away e he eq
 
 theorem Walks.spares {as : List (Act σ)} (h : Walks F as) : ∀ act ∈ as, Spares F act := by
-  induction h with
-  | nil => exact fun _ mem => by cases mem
-  | calm c _ ih =>
-    intro act mem
-    rcases List.mem_cons.1 mem with rfl | mem
-    · exact calm_spares c
-    · exact ih act mem
-  | pair c p _ ih =>
-    intro act mem
-    rcases List.mem_cons.1 mem with rfl | mem
-    · exact calm_spares c
-    · rcases List.mem_cons.1 mem with rfl | mem
-      · obtain ⟨_, _, _, _, rfl, _⟩ := p
-        exact ⟨(fun _ _ eq => nomatch eq), fun _ _ eq => nomatch eq⟩
-      · exact ih act mem
+  intro act mem
+  rcases h.kinds act mem with c | ⟨_, _, _, _, rfl⟩
+  · exact calm_spares c
+  · exact ⟨(fun _ _ eq => nomatch eq), fun _ _ eq => nomatch eq⟩
 
 theorem versioned {st : State σ} {r : String} {ty : σ.Ty} (h : st.rootTyOf r = some ty) :
     (st.rootVer r).isSome = true := by
@@ -217,11 +206,11 @@ theorem recorded_states (accepts : R.Accepts src) (reads : R.Reads src) (laws : 
     {f : SourceFn} (hf : f ∈ (R.source src).fns) {sig : EntrySig (R.setting src)}
     (entry : (R.stateParams src).entry f = some sig) :
     ∀ p st, stateAt (R.symbolic src) (R.derives src) p = some st → p.fn = f.name →
-      Recorded (sourceFixes (R.stateParams src) f) (entryRoots (R.setting src) sig) st := by
+      Recorded (sourceFixes (R.params src) (R.source src) (R.stateParams src) f) (entryRoots (R.setting src) sig) st := by
   intro p st h
   refine (RootTypes.code_induction (acceptedCodeFormed R src accepts reads)
     (fun p st => p.fn = f.name →
-      Recorded (sourceFixes (R.stateParams src) f) (entryRoots (R.setting src) sig) st)
+      Recorded (sourceFixes (R.params src) (R.source src) (R.stateParams src) f) (entryRoots (R.setting src) sig) st)
     (fun p _ st h came fn => ?_) p st h).2.2
   obtain ⟨i, mem⟩ := stated_entry reads h
   have I := (part_walks R src (source_walks R src accepts reads laws f hf) entry).1 _ (in_part reads hf mem fn)
@@ -261,10 +250,10 @@ theorem parameter_ordinary (accepts : R.Accepts src) (reads : R.Reads src) (laws
     {f : SourceFn} (hf : f ∈ (R.source src).fns) {p : SPt} {st : State (R.setting src)}
     (at_ : stateAt (R.symbolic src) (R.derives src) p = some st) (fn : p.fn = f.name) {x : String}
     (param : x ∈ f.params) : st.formal? x = none := by
-  obtain ⟨w, good⟩ := good_states (G := sourceFixes (R.stateParams src)) accepts reads laws
+  obtain ⟨w, good⟩ := good_states (G := sourceFixes (R.params src) (R.source src) (R.stateParams src)) accepts reads laws
     (source_sound accepts reads laws) (source_walks R src accepts reads laws) p st at_ f hf fn
   rw [formal_known w, good.known]
-  cases found : (sourceFixes (R.stateParams src) f).known.lookup x with
+  cases found : (sourceFixes (R.params src) (R.source src) (R.stateParams src) f).known.lookup x with
   | none => rfl
   | some d =>
     obtain ⟨_, _, entry, _, placed, _⟩ := RootTypes.part_placed R src accepts reads laws hf

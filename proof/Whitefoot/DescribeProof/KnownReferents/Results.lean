@@ -24,24 +24,25 @@ variable (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
 include reads hf
 
 theorem machine_clear (word : x ∈ RootTypes.machineWords) (q : SPos) :
-    ¬ (sourceFixes sp f).Whole (binderName x q) := by
-  rintro ⟨_, point⟩
-  exact RootTypes.machine_no_binding reads hf ⟨x, word, q, rfl⟩ (Points.bound reads hf point)
+    ¬ (sourceFixes prm src sp f).Whole (binderName x q) := by
+  intro whole
+  exact RootTypes.machine_no_binding reads hf ⟨x, word, q, rfl⟩ (whole_bound reads hf whole)
 
 theorem result_clear (hs : stmtAt f.body q = some s0) (is : s0.stmt.prod = "let_stmt")
     (part : k ∈ s0.stmt.kids) (kind : letParts.contains k.prod = true) (ne : "ordinary_let_rhs" ≠ k.prod)
-    (mem : x ∈ bindsAfter s0) : ¬ (sourceFixes sp f).Whole (binderName x q) := by
-  rintro ⟨_, point⟩
+    (mem : x ∈ bindsAfter s0) : ¬ (sourceFixes prm src sp f).Whole (binderName x q) := by
+  intro whole
   have site : AtStmt f (binderName x q) q := ⟨s0, x, hs, .inl ⟨mem, rfl⟩⟩
-  rcases Points.localOrigin reads hf point site hs with ⟨bad, _⟩ | ⟨_, init, _⟩
+  rcases whole_local reads hf whole site hs with bad | ⟨_, init⟩ | ⟨_, _, _, arm⟩
   · rw [is] at bad
     exact absurd bad (by decide)
-  obtain ⟨_, _, _, _, _, _, _, _, _, right, _⟩ := init
-  rw [let_alone (stmt_derived reads hf hs).self is part kind (by decide) ne] at right
-  cases right
+  · obtain ⟨_, _, _, _, _, _, _, _, _, right, _⟩ := init
+    rw [let_alone (stmt_derived reads hf hs).self is part kind (by decide) ne] at right
+    cases right
+  · exact absurd (RootTypes.binder_position arm) (by simp)
 
 theorem give_clear (init : enclosingInit f.body pos = some (q, x)) :
-    ¬ (sourceFixes sp f).Whole (binderName x q) := by
+    ¬ (sourceFixes prm src sp f).Whole (binderName x q) := by
   obtain ⟨s0, v, hs, form, binds⟩ := RootTypes.init_binding reads hf init
   obtain ⟨is, mem, kind⟩ := RootTypes.value_right form
   refine result_clear reads hf hs is mem (RootTypes.right_part _ kind) ?_ (by rw [binds]; exact List.mem_cons_self)
@@ -56,7 +57,7 @@ variable (hs : stmtAt f.body q = some s0) (b : Back s0 m s) (is : s.prod = "let_
 include hs b is
 
 theorem outcome_clear (prop : propagated? s = some e) (mem : x ∈ bindsAfter s) :
-    ¬ (sourceFixes sp f).Whole (binderName x q) := by
+    ¬ (sourceFixes prm src sp f).Whole (binderName x q) := by
   obtain ⟨rhs, right, _⟩ := Option.bind_eq_some_iff.1 prop
   have right0 := b.find right
   have part := List.mem_of_find?_eq_some right0
@@ -69,7 +70,7 @@ theorem outcome_clear (prop : propagated? s = some e) (mem : x ∈ bindsAfter s)
 
 theorem tuple_clear (tuple : (formOf s).any (·.2 == "tuple") = true)
     (call : s.kids.find? (·.prod == "call") = some c) (mem : x ∈ bindsAfter s) :
-    ¬ (sourceFixes sp f).Whole (binderName x q) := by
+    ¬ (sourceFixes prm src sp f).Whole (binderName x q) := by
   have call0 := b.find call
   rw [RootTypes.tuple_binds b is tuple] at mem
   exact result_clear reads hf hs (b.prod.symm.trans is) (List.mem_of_find?_eq_some call0)

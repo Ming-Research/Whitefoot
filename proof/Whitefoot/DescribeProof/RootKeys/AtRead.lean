@@ -18,13 +18,13 @@ variable {R : Reader} {src : SourceProgram} {f : SourceFn} {r root : String}
 
 /-- At either origin of an expression walk, a guard reads a newly
 declared state or the ordinary reading names the root throughout the run. -/
-theorem Paths.keysAt (D : Paths R src (sourceFixes (R.stateParams src)))
+theorem Paths.keysAt (D : Paths R src (sourceFixes (R.params src) (R.source src) (R.stateParams src)))
     {m : Machine SourcePt} {ms : List (Machine SourcePt)} {s : StrandId} {frame : Frame SourcePt}
     {st : State (R.setting src)} {a b : ArrivalAt (R.setting src)} {prior out : SValuation → Prop}
     {acts pre post : List (Act (R.setting src))}
     (stands : ∀ inputs, R.Standing src m ms s frame.readAct (SPt.of frame.point)
       (R.reading src m ms s frame) inputs →
-      Here R src (sourceFixes (R.stateParams src)) (SPt.of frame.point) (R.reading src m ms s frame) inputs)
+      Here R src (sourceFixes (R.params src) (R.source src) (R.stateParams src)) (SPt.of frame.point) (R.reading src m ms s frame) inputs)
     (origin : EdgeFrom R src m ms s frame st a prior)
     (mem : (SPt.of frame.point, some st, acts) ∈ (R.symbolic src).transfers (R.derives src))
     (eq : acts = pre ++ post) (taken : ActsTaken (R.setting src) st pre a b prior out)
@@ -40,7 +40,7 @@ theorem Paths.keysAt (D : Paths R src (sourceFixes (R.stateParams src)))
   have fn : (SPt.of frame.point).fn = f.name := (RootTypes.named_fn found).symm
   have start := D.edge_start stands origin hf fn
   rcases reading listed refers with points | ⟨guard, rfl⟩
-  · exact D.binding start mem eq taken admit cover hf fn points there get present valid
+  · exact D.binding start mem eq taken admit cover hf fn (.inl points) there get present valid
   obtain ⟨wf, g, _⟩ := start
   have binds := guard_transfer D.accepts D.reads found guard mem
   have formed := transfers_formed R src D.accepts D.reads _ _ _ mem
@@ -53,14 +53,14 @@ theorem Paths.keysAt (D : Paths R src (sourceFixes (R.stateParams src)))
     intro xs ys splitAt
     obtain ⟨wt, gt⟩ := good xs ys splitAt
     rw [formal_known wt, gt.known]
-    cases lookup : (sourceFixes (R.stateParams src) f).known.lookup
+    cases lookup : (sourceFixes (R.params src) (R.source src) (R.stateParams src) f).known.lookup
         (referentName (binderName x (frame.point.pos ++ [0]))) with
     | none => rfl
     | some d => exact absurd rfl (state_apart D.reads hf formal x _ _ (mem_of_lookup _ lookup))
   have localName : (st.applyAll pre).formal? (binderName x (frame.point.pos ++ [0])) = none := by
     obtain ⟨wt, gt⟩ := good pre post eq
     rw [formal_known wt, gt.known]
-    cases lookup : (sourceFixes (R.stateParams src) f).known.lookup (binderName x (frame.point.pos ++ [0])) with
+    cases lookup : (sourceFixes (R.params src) (R.source src) (R.stateParams src) f).known.lookup (binderName x (frame.point.pos ++ [0])) with
     | none => rfl
     | some d => exact absurd (formal _ (mem_of_lookup _ lookup)).2 (RootTypes.binder_no_referent _ _ _)
   obtain ⟨z, hv⟩ := Option.isSome_iff_exists.1 present
@@ -72,11 +72,11 @@ theorem Paths.keysAt (D : Paths R src (sourceFixes (R.stateParams src)))
 /-- Specialize the invariant at the frame of a row. The validity of
 the binding itself is supplied by the walk but is not needed for the
 equality once its version and content are known. -/
-theorem Paths.keeps (D : Paths R src (sourceFixes (R.stateParams src)))
+theorem Paths.keeps (D : Paths R src (sourceFixes (R.params src) (R.source src) (R.stateParams src)))
     {m : Machine SourcePt} {ms : List (Machine SourcePt)} {env : Env} {start : EntryStart}
     (stands : ∀ s act p a inputs, R.Standing src m ms s act p a inputs →
       ∀ st, R.stateAt src p = some st → ∀ v, inputs v → CoversUnder (R.setting src) st a v →
-        ByFunction R src (sourceFixes (R.stateParams src)) p st v a) :
+        ByFunction R src (sourceFixes (R.params src) (R.source src) (R.stateParams src)) p st v a) :
     KeepsRootKeys R src env start m ms := by
   intro s frame st a inputs origin acts pre post mem eq b out taken v admit cover f found
     tree rd fuel q w listed r root place h refers there _ get present valid

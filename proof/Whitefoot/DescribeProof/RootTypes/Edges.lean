@@ -418,6 +418,24 @@ def ArmStep (s : Tree) (pos : SPos) (v : String) (m : Option (Matched σ)) (afte
     ∀ p ∈ takes, ∃ b ∈ armBinders a, ∃ name take ver, m'.payload name t.text b.1 = some take ∧
       p = (take, .declare b.2 (binderName b.2 (pos ++ [k])) name ver))
 
+/-- `ArmStep`, with the version `N` gives each binder. -/
+def ArmNamed (s : Tree) (pos : SPos) (v : String) (m : Option (Matched σ)) (N : Nat → String → String)
+    (after steps : List (Act σ)) : Prop :=
+  ∃ a k pats n, (armsOf s)[k]? = some a ∧ (steps = .arm v pats k n :: after ∨
+    ∃ (m' : Matched σ) (t : Tok) (rest : List Tree) (takes : List (Act σ × Act σ)), m = some m' ∧
+    a.kids = .leaf t :: rest ∧
+    steps = .arm v pats k n :: (m'.hold ++ takes.map (·.1) ++ after ++ takes.map (·.2) ++ m'.drop) ∧
+    ∀ p ∈ takes, ∃ b ∈ armBinders a, ∃ name take, m'.payload name t.text b.1 = some take ∧
+      p = (take, .declare b.2 (binderName b.2 (pos ++ [k])) name (N k s!"version {b.2}")))
+
+theorem ArmNamed.step {s : Tree} {pos : SPos} {v : String} {m : Option (Matched σ)} {N : Nat → String → String}
+    {after steps : List (Act σ)} (h : ArmNamed s pos v m N after steps) : ArmStep s pos v m after steps := by
+  obtain ⟨a, k, pats, n, ha, plain | ⟨m', t, rest, takes, hm, kids, eq, all⟩⟩ := h
+  · exact ⟨a, k, pats, n, ha, .inl plain⟩
+  · refine ⟨a, k, pats, n, ha, .inr ⟨m', t, rest, takes, hm, kids, eq, fun p hp => ?_⟩⟩
+    obtain ⟨b, hb, name, take, pay, eq⟩ := all p hp
+    exact ⟨b, hb, name, take, _, pay, eq⟩
+
 theorem getD_made {α β : Type} {o : Option α} {F : α → Option (List β)} {x : β} (h : x ∈ (o.bind F).getD []) :
     ∃ a l, o = some a ∧ F a = some l ∧ x ∈ l := by
   cases o with
@@ -435,7 +453,7 @@ theorem getD_made {α β : Type} {o : Option α} {F : α → Option (List β)} {
       rw [e] at h
       exact ⟨a, l, rfl, e, h⟩
 
-theorem arm_steps {t : Tree} {pos : SPos} {v : String} {m : Option (Matched σ)} {pattern : Tree → Option ArmPattern}
+theorem arm_named {t : Tree} {pos : SPos} {v : String} {m : Option (Matched σ)} {pattern : Tree → Option ArmPattern}
     {A : Nat → String} {N : Nat → String → String} {after : List (Act σ)}
     {x : List (Act σ) × List String} (h : x ∈ (((armsOf t).mapM pattern).bind fun pats => (armsOf t).zipIdx.mapM fun (a, k) =>
       let blk := pos ++ [k]
@@ -444,9 +462,9 @@ theorem arm_steps {t : Tree} {pos : SPos} {v : String} {m : Option (Matched σ)}
       | none, _ :: _ => none
       | none, [] => some (fact :: after, [])
       | some m, _ => (bindPayloads m (N k) blk a after).map fun binds => (fact :: binds, (boundIn t k blk).map (·.2))).getD []) :
-    ArmStep t pos v m after x.1 ∧ (x.2 = [] ∨ ∃ k, x.2 = (boundIn t k (pos ++ [k])).map (·.2)) := by
+    ArmNamed t pos v m N after x.1 ∧ (x.2 = [] ∨ ∃ k, x.2 = (boundIn t k (pos ++ [k])).map (·.2)) := by
   obtain ⟨pats, l, _, made, mem⟩ := getD_made h
-  refine Formed.gives_mapM (P := fun x => ArmStep t pos v m after x.1 ∧
+  refine Formed.gives_mapM (P := fun x => ArmNamed t pos v m N after x.1 ∧
     (x.2 = [] ∨ ∃ k, x.2 = (boundIn t k (pos ++ [k])).map (·.2))) _ (fun ⟨a, k⟩ hy => ?_) l made x mem
   have hk : (armsOf t)[k]? = some a := List.mem_zipIdx_iff_getElem?.1 hy
   intro y e
@@ -467,9 +485,21 @@ theorem arm_steps {t : Tree} {pos : SPos} {v : String} {m : Option (Matched σ)}
       intro l made
       obtain ⟨take, pay, made⟩ := Option.bind_eq_some_iff.1 made
       cases made
-      exact ⟨(field, z), by rw [bound]; exact hz, _, take, _, pay, rfl⟩
+      exact ⟨(field, z), by rw [bound]; exact hz, _, take, pay, rfl⟩
     · cases hb
       exact ⟨a, k, pats, _, hk, .inl rfl⟩
+
+theorem arm_steps {t : Tree} {pos : SPos} {v : String} {m : Option (Matched σ)} {pattern : Tree → Option ArmPattern}
+    {A : Nat → String} {N : Nat → String → String} {after : List (Act σ)}
+    {x : List (Act σ) × List String} (h : x ∈ (((armsOf t).mapM pattern).bind fun pats => (armsOf t).zipIdx.mapM fun (a, k) =>
+      let blk := pos ++ [k]
+      let fact : Act σ := .arm v pats k (A k)
+      match m, armBinders a with
+      | none, _ :: _ => none
+      | none, [] => some (fact :: after, [])
+      | some m, _ => (bindPayloads m (N k) blk a after).map fun binds => (fact :: binds, (boundIn t k blk).map (·.2))).getD []) :
+    ArmStep t pos v m after x.1 ∧ (x.2 = [] ∨ ∃ k, x.2 = (boundIn t k (pos ++ [k])).map (·.2)) :=
+  ⟨(arm_named h).1.step, (arm_named h).2⟩
 
 /-- An arm of a match on a value the row holds. -/
 theorem held_steps (laws : StateLaws σ) (w : WF s) (quiet : Rootless acts) {t : Tree} {pos : SPos} {v h : String}

@@ -507,6 +507,55 @@ theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
   | element _ _ => cases hsel
   | entries _ _ => cases hsel
 
+/-- Even an empty selection records an offset in the selected storage. -/
+theorem selection_base (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.rangeCells = some tc) {s : Store}
+    {b : Place} {b' : RunBase} {ty : σ.Ty} {memo : List (String × Option Held)} {c : Capture}
+    {es ks keys : List Place} (hn : c.parent? = none)
+    (h : selectionAt tc s b ty (contentIn memo) c keys = some (.range b' es ks)) : ∃ k, b' = b.run.advance k := by
+  unfold selectionAt at h
+  split at h
+  case h_2 => cases h
+  next b1 es1 hsel =>
+  obtain ⟨rfl, rfl, _⟩ := Held.range.inj (Option.some.inj h)
+  cases c with
+  | interval mode lo hi parent =>
+    cases parent with
+    | none =>
+      obtain ⟨_, _, l, _, _, _, _, _, atBase, _⟩ := interval_run hl hcells hsel
+      exact ⟨l.toNat, atBase⟩
+    | some ref => cases hn
+  | page i =>
+    simp only [selectorPlaces] at hsel
+    obtain ⟨k, _, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+    obtain ⟨⟨n, hd, cp⟩, hdes, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+    obtain ⟨_, _, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+    simp only [selStep] at hsel
+    obtain ⟨⟨_, _, _⟩, _, he⟩ := Option.map_eq_some_iff.1 hsel
+    simp only [Sel.elems.injEq] at he
+    exact ⟨_, he.1.symm⟩
+  | segment i =>
+    simp only [selectorPlaces] at hsel
+    obtain ⟨_, _, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+    obtain ⟨k, _, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+    simp only [selStep] at hsel
+    split at hsel
+    · obtain ⟨⟨_, _⟩, _, he⟩ := Option.map_eq_some_iff.1 hsel
+      simp only [Sel.elems.injEq] at he
+      exact ⟨_, he.1.symm⟩
+    · cases hsel
+  | all =>
+    simp only [selectorPlaces] at hsel
+    obtain ⟨_, _, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+    simp only [selStep] at hsel
+    obtain ⟨⟨_, _, _⟩, _, he⟩ := Option.map_eq_some_iff.1 hsel
+    simp only [Sel.elems.injEq] at he
+    exact ⟨0, he.1.symm⟩
+  | plain => cases hsel
+  | formal _ => cases hsel
+  | saved _ => cases hsel
+  | element _ _ => cases hn
+  | entries _ _ => cases hn
+
 namespace ValueActs
 
 theorem intIn_eq (memo : List (String × Option Held)) : intIn memo = contentIndex memo := by
@@ -634,6 +683,7 @@ to the place the selector applies to. A part of another run needs no path. -/
 theorem fits_of_run {t : RefTarget} {v : SValuation} {memo : List (String × Option Held)}
     {tyOf : String → Option σ.Ty} {b : Place} {b' : RunBase} {ty : σ.Ty} {es ks : List Place}
     (hrun : SelectedRun σ memo b ty t.capture b' es)
+    (hstored : t.capture.parent? = none → ∃ k, b' = b.run.advance k)
     (hbase : (tyOf t.ver).bind (fun rt => pathTy σ rt t.path) = some ty)
     (hseg : ∀ i, t.capture = .segment i → t.ownedRoot = true → t.path = [] →
       ∃ tc w z l u, σ.rangeCells = some tc ∧ contentValue memo t.ver = some w ∧
@@ -670,18 +720,34 @@ theorem fits_of_run {t : RefTarget} {v : SValuation} {memo : List (String × Opt
     obtain ⟨k, rfl⟩ := h.2 p hm
     rw [hslot hp h.1 k]
     exact Bool.and_eq_true_iff.2 ⟨rfl, hled hp [Layout.slots, k]⟩
+  have hstart : t.capture.parent? = none → t.startsAt σ (contentIndex memo) (v.place t.root)
+      (t.projection.bind (contentIn memo)) (tyOf t.ver) b' = true := by
+    intro hp
+    have h1 := hpast hp []
+    rw [List.append_nil] at h1
+    obtain ⟨k, advanced⟩ := hstored hp
+    have h2 : t.past σ (contentIndex memo) (v.place t.root) (t.projection.bind (contentIn memo)) (tyOf t.ver)
+        b'.toPlace = some (ty, []) := by
+      rw [advanced]
+      exact h1
+    have plain : b'.keyed = false := by
+      rw [advanced, RunBase.advance_keyed]
+      rfl
+    unfold RefTarget.startsAt
+    rw [plain, h2]
+    rfl
   unfold RefTarget.fits
   dsimp only
   cases hcap : t.capture with
   | interval mode lo hi parent =>
-    rw [hcap] at hrun hslot hled
+    rw [hcap] at hrun hslot hled hstart
     cases parent with
     | none =>
       obtain ⟨l, u, hlo, hhi, h1, h2, h3, rfl⟩ := hrun
       dsimp only
       rw [hlo, hhi]
       dsimp only
-      refine Bool.and_eq_true_iff.2 ⟨decide_eq_true ⟨h1, h2, ?_⟩, List.all_eq_true.2 fun p hm => ?_⟩
+      refine Bool.and_eq_true_iff.2 ⟨hstart rfl, Bool.and_eq_true_iff.2 ⟨decide_eq_true ⟨h1, h2, ?_⟩, List.all_eq_true.2 fun p hm => ?_⟩⟩
       · rw [List.map_map]
         exact List.map_congr_left fun j _ => hslot rfl h3 j
       · obtain ⟨j, _, rfl⟩ := List.mem_map.1 hm
@@ -693,20 +759,20 @@ theorem fits_of_run {t : RefTarget} {v : SValuation} {memo : List (String × Opt
       dsimp only
       exact decide_eq_true ⟨rfl, h1, h2, h3, rfl⟩
   | page i =>
-    rw [hcap] at hrun hslot hled
+    rw [hcap] at hrun hslot hled hstart
     obtain ⟨tc, z, hc, hz, pos, slots, bound, shape⟩ := hrun
     dsimp only
     rw [hc, hbase, hz]
     dsimp only
-    refine Bool.and_eq_true_iff.2 ⟨decide_eq_true ⟨pos, bound, ?_⟩, List.all_eq_true.2 fun p hm => ?_⟩
+    refine Bool.and_eq_true_iff.2 ⟨hstart rfl, Bool.and_eq_true_iff.2 ⟨decide_eq_true ⟨pos, bound, ?_⟩, List.all_eq_true.2 fun p hm => ?_⟩⟩
     · conv => lhs; rw [shape, List.map_map]
       exact List.map_congr_left fun j _ => hslot rfl slots j
     · rw [shape] at hm
       obtain ⟨j, _, rfl⟩ := List.mem_map.1 hm
       exact hled rfl [Layout.slots, j]
   | segment i =>
-    rw [hcap] at hrun hall hslot
-    refine Bool.and_eq_true_iff.2 ⟨?_, hall rfl hrun⟩
+    rw [hcap] at hrun hall hslot hstart
+    refine Bool.and_eq_true_iff.2 ⟨hstart rfl, Bool.and_eq_true_iff.2 ⟨?_, hall rfl hrun⟩⟩
     split
     · next test =>
       obtain ⟨tc, w, z, l, u, hc, hw, hz, ext, shape⟩ := hseg i hcap test.1 test.2
@@ -721,9 +787,9 @@ theorem fits_of_run {t : RefTarget} {v : SValuation} {memo : List (String × Opt
         exact List.map_congr_left fun j _ => hslot rfl hrun.1 j)⟩
     · rfl
   | all =>
-    rw [hcap] at hrun hslot hled
+    rw [hcap] at hrun hslot hled hstart
     obtain ⟨slots, shape⟩ := hrun
-    refine Bool.and_eq_true_iff.2 ⟨decide_eq_true ?_, List.all_eq_true.2 fun p hm => ?_⟩
+    refine Bool.and_eq_true_iff.2 ⟨hstart rfl, Bool.and_eq_true_iff.2 ⟨decide_eq_true ?_, List.all_eq_true.2 fun p hm => ?_⟩⟩
     · conv => lhs; rw [shape, List.map_map]
       exact List.map_congr_left fun j _ => hslot rfl slots j
     · rw [shape] at hm
@@ -925,7 +991,7 @@ theorem rangeAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {a : A
       RefTarget.led ⟨[], root, ver, path.canonical st.canon, selector.canonical st.canon, st.projectionOf root, none,
         false, false, (st.formal? root).isNone⟩ σ (contentIndex (evalAll σ v st)) (v.place root) (contentValue (evalAll σ v st) ver)
         (st.tyOf ver) ⟨b.root, b.path ++ r⟩ = true from
-    fits_of_run (b := b) (ty := baseTy) hrun hbase seg (fun hn r => (key hn r).1) fun hn r => (key hn r).2
+    fits_of_run (b := b) (ty := baseTy) hrun (fun hn => selection_base hl hcells hn hg) hbase seg (fun hn r => (key hn r).1) fun hn r => (key hn r).2
   intro hn
   have hf := hform (canonical_parent hn)
   obtain ⟨rt, hrt, hpt⟩ := Option.bind_eq_some_iff.1 hbase

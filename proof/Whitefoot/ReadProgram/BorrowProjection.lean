@@ -120,13 +120,15 @@ theorem TypesRead.runs
     (f : SourceFn) (hf : f ∈ (src).fns) (x : SPos × Tree) (hx : x ∈ typedExprs f)
     (run : RunBorrow) (ty : MT) (form : borrowedRun x.2 = some run) (read : (sp).exprTy f x.1 x.2 = some ty) :
     ∃ target base, I.chapterSetting.referent ty = some target ∧ (sp).exprTy f x.1 (placeExpr run.base) = some base ∧
-      (I.chapterSetting.element target).isSome = true ∧ I.chapterSetting.element target = I.chapterSetting.element base := by
+      (I.chapterSetting.element target).isSome = true ∧ I.chapterSetting.element target = I.chapterSetting.element base ∧
+        I.chapterSetting.entryElement target = none := by
   obtain ⟨paged,el,t,rfl,base,keys,elem,mode⟩ := ranges f hf x hx run ty form read
-  refine ⟨.owned (.run paged el),.owned t,rfl,base,?_,?_⟩
+  refine ⟨.owned (.run paged el),.owned t,rfl,base,?_,?_,?_⟩
   · cases paged <;> exact mode
   · change I.element (.owned (.run paged el)) = I.element (.owned t)
     have right : I.element (.owned t) = partMode el := by simp [ChapterInput.element,keys,elem]
     rw [right]
     cases paged <;> rfl
+  · cases paged <;> rfl
 
 end Kernel.ReadProgram.Laws

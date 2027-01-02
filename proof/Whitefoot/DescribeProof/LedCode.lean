@@ -300,7 +300,7 @@ theorem PathInputs.of_transfer {R : Reader} {src : SourceProgram} {p : SPt}
     (_covers : CoversUnder (R.setting src) (initial.applyAll pre) b v) :
     PathInputs f initial pre later v := by
   have sources := transfer_sources reads laws hf transfer fn
-  have along := walked_along (G := sourceFixes (R.stateParams src)) accepts reads laws
+  have along := walked_along (G := sourceFixes (R.params src) (R.source src) (R.stateParams src)) accepts reads laws
     (source_sound accepts reads laws) (source_walks R src accepts reads laws) hf p initial (pre ++ later ++ tail)
   obtain ⟨⟨wf, _⟩, walk⟩ := along [] _ transfer fn rfl
   obtain ⟨⟨after, good⟩, _⟩ := along pre (later ++ tail) transfer fn (List.append_assoc _ _ _)

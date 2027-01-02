@@ -568,6 +568,24 @@ theorem part_inside (ty el : MT) (a : Owned) (s : ObservationStep) (p : Path) (t
   rw [slotPath_array no]
   rfl
 
+/-- An array's storage holds no variant, and neither does the list of its elements. -/
+theorem plain_tags (ty el : MT) (a : Owned) (typed : secondCaseTyped a ty = true) :
+    ((∃ f i, secondCaseStateSetting.field ty f = some (i, el)) → a.tag? = some 0) ∧
+    (secondCaseStateSetting.element ty = some el → ∀ (k : Nat) (r : Path) (i : Nat) (s : Path),
+      secondCaseStateSetting.toRelSetting.slotPath ty k = r ++ i :: s → (a.at? r).bind Owned.tag? = some 0) := by
+  refine ⟨fun ⟨_, _, field⟩ => (by cases field), fun element k r i s split_ => ?_⟩
+  obtain ⟨_, ps, _, plain, _, rfl, _⟩ := typed_array typed element
+  rw [slotPath_array plain] at split_
+  cases r with
+  | nil => rfl
+  | cons x r =>
+    obtain ⟨rfl, rest⟩ := List.cons.inj split_
+    cases r with
+    | nil => rfl
+    | cons y r =>
+      have none_ := (List.cons.inj rest).2
+      simp at none_
+
 theorem slot_inside (ty el : MT) (a : Owned) (z n : Int) (_ : secondCaseTyped a ty = true)
     (_ : secondCaseStateSetting.element ty = some el) (_ : secondCaseStateSetting.selectsElement ty = true)
         (h : secondCaseStateSetting.measure ty "len" a = some n)
@@ -1012,6 +1030,8 @@ theorem laws : StateLaws secondCaseStateSetting where
   entries_no_field := fun _ _ _ _ => rfl
   int_no_referent := fun _ _ => rfl
   int_no_element := fun _ _ => rfl
+  int_no_range := fun _ _ _ h => nomatch h
+  range_element := fun _ _ _ _ h => nomatch h
   int_no_field := fun _ _ _ => rfl
   int_no_payload := fun _ _ _ _ => rfl
   referent_plain := referent_plain
@@ -1020,6 +1040,7 @@ theorem laws : StateLaws secondCaseStateSetting where
   parts_distinct := parts_distinct
   part_present := part_present
   part_inside := part_inside
+  plain_tags := plain_tags
   slots_typed := slots_typed
   entries_typed := fun _ _ _ _ _ _ h => nomatch h
   slot_inside := slot_inside

@@ -58,7 +58,7 @@ theorem prefix_on_transfer {R : Reader} {src : SourceProgram}
       ∀ i ∈ front.subscripts, OffsetAt st done v i) :
     Addressed b.store (placeUnder (R.setting src) (st.applyAll done) v r path)
       (formalPlace (R.setting src) (st.applyAll done) v b r path) := by
-  have wf := (good_along (G := sourceFixes (R.stateParams src)) accepts reads laws
+  have wf := (good_along (G := sourceFixes (R.params src) (R.source src) (R.stateParams src)) accepts reads laws
     (source_sound accepts reads laws) (source_walks R src accepts reads laws) hf p st _ []
     (done ++ uses ++ rest) transfer fn rfl).1
   have well : st.WellFormed = true := Extend.wellFormed_iff.2 wf

@@ -64,7 +64,7 @@ theorem lengths_counted {R : Reader} {src : SourceProgram} {m : Machine SourcePt
   have whole : (before ++ .lengthOf n x :: (later ++ after)).filter (fun _ => true) =
       before ++ .lengthOf n x :: (later ++ after) := List.filter_eq_self.mpr fun _ _ => rfl
   obtain ⟨rd, prior, inside, tail, rfl, kept, ops, walk⟩ :=
-    located (fun _ => true) (fun _ h => nomatch h) know.laws entry (by rw [whole]; exact formed)
+    (located (fun _ => true) (fun _ h => nomatch h)).2 know.laws entry (by rw [whole]; exact formed)
       before (later ++ after) n x whole
   obtain ⟨_, _, _, _, pre, acts, length, gives, rfl⟩ := walk inside tail n x rfl
   have keeps : KeepsCounts initial (prior ++ pre) := KeepsCounts.append kept (KeepsCounts.operands (acts := pre)

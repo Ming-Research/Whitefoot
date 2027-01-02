@@ -339,7 +339,7 @@ theorem capture_from_whole_write {σ : StateSetting} {row : List RowEntry} {aliv
       fun q hq => (Bool.and_eq_true_iff.mp (List.all_eq_true.mp each q hq)).1, el, element, ?_⟩
     intro q hq
     obtain ⟨i, slot⟩ := List.getElem?_of_mem hq
-    obtain ⟨z, atSlot⟩ := Option.isSome_iff_exists.mp (value.filled tracked b es ks rfl i q slot w found)
+    obtain ⟨z, atSlot⟩ := Option.isSome_iff_exists.mp ((value.filled tracked b es ks rfl w found).2 i q slot)
     have current := agrees [i] q ⟨whole, i, rfl, slot⟩
     rw [found, Option.bind_some] at current
     exact ⟨z, current.symm.trans atSlot, StateProof.typedHeld_of_typed laws (typed i z atSlot)⟩

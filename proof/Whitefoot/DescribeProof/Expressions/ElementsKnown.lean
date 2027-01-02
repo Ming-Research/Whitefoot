@@ -78,9 +78,9 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {written : Tree → Tree}
 
 /-- The places a reference to a run leads to start in it at each cut of a place's later
-acts, and a place the code knows it to be is of a run. -/
+acts, and a place the code knows it to be, with every subscript, is of a run. -/
 theorem elements_known (given : OperandPremises env start received m prior s f K fn rd q written)
-    (H : RunsHeld R src m prior s f fn rd q written) {p : Tree} {name : String} {fuel : Nat}
+    (H : RunTargets R src m prior s f fn rd q written) {p : Tree} {name : String} {fuel : Nat}
     {before as later : List (Act (R.setting src))} {at_ : PlaceAt} {st : State (R.setting src)}
     {b c : ArrivalAt (R.setting src)} {held out : SValuation → Prop} {ref : String} {rb : RunBase} {es ks : List Place}
     (is : p.prod = "place") (walked : WalkedOn R src f fn rd q written p)
@@ -92,13 +92,13 @@ theorem elements_known (given : OperandPremises env start received m prior s f K
         some (.range rb es ks)) :
     (∀ t ∈ at_.paths, RunsAt (st.applyAll before) as c out es t.base) ∧
       ((∃ v, out v ∧ CoversUnder (R.setting src) (st.applyAll before) c v) → at_.root = none →
-        ∀ rp, at_.referent = some rp → rp.run = true) := by
+        ∀ rp, at_.referent = some rp → rp.path.contains (.index "*") = false → rp.run = true) := by
   have cut : MadeCut R src m prior s f fn rd q written p at_ ref as later (st.applyAll before) c out :=
     ⟨is, walked, through, name, fuel, before, st, b, held, found, makes, edge, placed, taken, rfl⟩
   have rootless : Formed.Rootless (before ++ as) := (Formed.walks_rootless rd fuel).place _ _ _ found
   have empties := (operands_empty rd fuel).place _ _ _ found
-  refine ⟨fun t mem pre rest c1 mid split_ taken1 v holds covers => ?_, fun ⟨v, holds, covers⟩ none_ rp known =>
-    H.place cut none_ known v holds covers rb es ks (content v holds covers)⟩
+  refine ⟨fun t mem pre rest c1 mid split_ taken1 v holds covers => ?_, fun ⟨v, holds, covers⟩ none_ rp known named =>
+    known_place given H cut none_ known named v holds covers rb es ks (content v holds covers)⟩
   subst split_
   have edge1 : OnEdge R src m prior s f (pre ++ (rest ++ later)) (st.applyAll before) c out := by
     rw [← List.append_assoc]
@@ -133,7 +133,7 @@ theorem elements_known (given : OperandPremises env start received m prior s f K
       cases goes
       first
         | (show ((st.applyAll before).targetsOf (st.applyAll before).nodes.length ref).any (·.capture.isRun) = true
-           exact List.any_eq_true.2 (H.run cut v1 holds1 covers1 rb es ks content1))
+           exact List.any_eq_true.2 (H cut v1 holds1 covers1 rb es ks content1))
         | (unfold runElements
            dsimp only
            rw [content1])
