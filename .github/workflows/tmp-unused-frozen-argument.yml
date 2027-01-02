@@ -1,0 +1,55 @@
+name: tmp-unused-frozen-argument
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Write the programs
+        run: |
+          mkdir -p "$RUNNER_TEMP/p"
+          cat > "$RUNNER_TEMP/p/unused.wf" <<'WF'
+          fn replace(x: &u8, y: &Frozen<u8>, fresh: Frozen<u8>) -> result: unit writes(y) {
+            set y^ = move fresh;
+            return unit;
+          }
+
+          fn main() -> status: std::process::ExitStatus pure {
+            let h = frozen_new::<u8>(value: 7_u8);
+            let fresh = frozen_new::<u8>(value: 9_u8);
+            replace(x: &h.inner, y: &h, fresh: move fresh);
+            let byte = h.inner;
+            return std::process::exit_status(code: byte);
+          }
+          WF
+          cat > "$RUNNER_TEMP/p/used.wf" <<'WF'
+          fn replace(x: &u8, y: &Frozen<u8>, fresh: Frozen<u8>) -> result: u8 reads(x), writes(y) {
+            let seen = x^;
+            set y^ = move fresh;
+            return seen;
+          }
+
+          fn main() -> status: std::process::ExitStatus pure {
+            let h = frozen_new::<u8>(value: 7_u8);
+            let fresh = frozen_new::<u8>(value: 9_u8);
+            let byte = replace(x: &h.inner, y: &h, fresh: move fresh);
+            return std::process::exit_status(code: byte);
+          }
+          WF
+      - name: Build the compiler
+        run: perl .github/run-check.pl build cargo build --manifest-path compiler/Cargo.toml --locked --offline --bin whitefootc
+      - name: Check both programs
+        run: |
+          bin=$(find compiler/target target -name whitefootc -type f 2>/dev/null | head -1)
+          for p in unused used; do
+            echo "== $p"
+            s=0; "$bin" --check "$RUNNER_TEMP/p/$p.wf" 2>&1 || s=$?
+            echo "exit $s"
+          done
