@@ -482,6 +482,9 @@ import Fixtures.Review2358Evaluation
 import Fixtures.Review2358Mixed
 import Fixtures.Review2358Reader
 import Fixtures.MemberPayloads
+import Fixtures.MemberPayloadShapesTesting
+import Fixtures.MemberPayloadFaultsTesting
+import Fixtures.JoinAgreementTesting
 import Fixtures.MemberSupport
 import Fixtures.MemberWrites
 import Fixtures.MemberReading
