@@ -23,10 +23,10 @@
 # named files (junit.py lean-files).
 #
 # The check has failed already. This changes no verdict: it prints and exits 0,
-# also where the host cannot mount or Lean cannot write a module. It takes at
-# most 300 seconds, WHITEFOOT_PROOF_PAST_SECONDS where set. On red checks of
-# 2026-12-31 that rebuilt up to some hundred modules it took 20 to 50 seconds; where
-# thousands follow from the failed one it shows what it reached.
+# also where the host cannot mount or Lean cannot write a module. It stops once no
+# module more had an error for 300 seconds, WHITEFOOT_PROOF_PAST_SECONDS where set,
+# and after six times that in any case: where errors are still found, each saves a
+# check, and where none is, thousands of modules may follow for nothing.
 set -u
 logs=$1
 shift
@@ -108,7 +108,19 @@ sudo -n unshare --mount --pid --fork --kill-child --mount-proc bash -c '
     cd "$1" && user=$3 group=$4 && shift 4 && exec setpriv --reuid="$user" --regid="$group" --init-groups "$@"
 ' past "$PWD/proof" "$past" "$(id -u)" "$(id -g)" \
     env -i "${environment[@]}" PAST_REAL="$real" PAST_WRITER="$here/proof-past.lean" PAST_ERRORS="$past/errors" \
-    timeout "${WHITEFOOT_PROOF_PAST_SECONDS:-300}" "$past/lean/bin/lake" build "${targets[@]}" > "$past/log" 2>&1
+    bash -c '
+        quiet=$1 count=0 since=0
+        shift
+        "$@" &
+        while kill -0 $! 2> /dev/null; do
+            sleep 1
+            now=$(ls "$PAST_ERRORS" | wc -l)
+            [ "$now" -eq "$count" ] || { count=$now; since=$SECONDS; }
+            # What still runs ends with this, the first process of its namespace.
+            [ $((SECONDS - since)) -lt "$quiet" ] && [ "$SECONDS" -lt $((6 * quiet)) ] || exit 124
+        done
+        wait $!
+    ' past "${WHITEFOOT_PROOF_PAST_SECONDS:-300}" "$past/lean/bin/lake" build "${targets[@]}" > "$past/log" 2>&1
 status=$?
 if [ "$status" -eq 125 ]; then
     echo "proof-past: this host cannot lay a build over the kept one: $(tail -1 "$past/log")"
