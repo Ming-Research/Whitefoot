@@ -12,8 +12,8 @@ function. EFF-2 gives it of each function with a body: every declared entry is
 at or above an access the body exhibits, and such an access is cut before the
 first position that is no value parameter. Nothing here reads an execution.
 
-That such a parameter is an integer is no consequence of these judgments:
-neither EFF-1's check of a row nor EFF-2's reads the type of a position.
+That such a parameter is an integer is a question of its own: no theorem here uses
+the type of a position.
 -/
 
 @[expose] public section

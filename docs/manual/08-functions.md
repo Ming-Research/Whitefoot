@@ -11,11 +11,11 @@
 能过：直接传度量只读它自己的路径。
 
 ```whitefoot
-fn same(x: u64) -> result: u64 pure {
+fn same(x: u64) -> r: u64 pure {
   return x;
 }
 
-fn head(r: &Ring<u64, 8>) -> result: u64 reads(r.head) {
+fn head(r: &Ring<u64, 8>) -> out: u64 reads(r.head) {
   return same(x: r^.head);
 }
 
@@ -35,8 +35,12 @@ fn peek(n: &u64) -> r: u64 writes(n) {
 被拒：没声明这次度量读取。
 
 ```whitefoot reject EFF-2
-fn head(r: &Ring<u64, 8>) -> result: u64 pure {
-  return r^.head;
+fn same(x: u64) -> r: u64 pure {
+  return x;
+}
+
+fn head(r: &Ring<u64, 8>) -> out: u64 pure {
+  return same(x: r^.head);
 }
 ```
 
@@ -91,7 +95,7 @@ struct Stats {
 }
 
 fn record(stats: &Stats) -> out: unit reads(stats.total), writes(stats.count) {
-  set stats^.count = stats^.total;
+  set stats^.count = stats^.count +wrap stats^.total;
   return unit;
 }
 ```
@@ -105,7 +109,7 @@ struct Stats {
 }
 
 fn record(stats: &Stats) -> out: unit writes(stats.count), reads(stats.total) {
-  set stats^.count = stats^.total;
+  set stats^.count = stats^.count +wrap stats^.total;
   return unit;
 }
 ```
@@ -119,7 +123,7 @@ struct Stats {
 }
 
 fn record(stats: &Stats) -> out: unit reads(stats.count), reads(stats.total), writes(stats.count) {
-  set stats^.count = stats^.total;
+  set stats^.count = stats^.count +wrap stats^.total;
   return unit;
 }
 ```
@@ -168,8 +172,7 @@ struct Cell {
 }
 
 fn send(source: &Cell, dst: &Cell) -> out: unit reads(source.value), writes(dst.value) {
-  let v = source^.value;
-  set dst^.value = v;
+  set dst^.value = source^.value;
   return unit;
 }
 
@@ -189,8 +192,7 @@ struct Cell {
 }
 
 fn send(source: &Cell, dst: &Cell) -> out: unit reads(source.value), writes(dst.value) {
-  let v = source^.value;
-  set dst^.value = v;
+  set dst^.value = source^.value;
   return unit;
 }
 
@@ -213,8 +215,7 @@ fn copy_to(values: &Array<u8, 4>, i: u64, j: u64) -> out: unit reads(values[i]),
   requires i < 4_u64;
   requires j < 4_u64;
 } {
-  let old = values^[i];
-  set values^[j] = old;
+  set values^[j] = values^[i];
   return unit;
 }
 
@@ -232,8 +233,7 @@ fn copy_to(values: &Array<u8, 4>, i: u64, j: u64) -> out: unit reads(values[i]),
   requires i < 4_u64;
   requires j < 4_u64;
 } {
-  let old = values^[i];
-  set values^[j] = old;
+  set values^[j] = values^[i];
   return unit;
 }
 
@@ -599,16 +599,16 @@ interface Keep {
   };
 }
 
-fn stay(slot: &u64) -> stayed: unit pure {
+fn stay(slot: &u64) -> r: unit pure {
   return unit;
 }
 
-fn zero(slot: &u64) -> stayed: unit writes(slot) {
+fn zero(slot: &u64) -> r: unit writes(slot) {
   set slot^ = 0_u64;
   return unit;
 }
 
-binding NoPromise : Keep {
+binding K : Keep {
   keep = stay;
 }
 ```
@@ -622,16 +622,16 @@ interface Keep {
   };
 }
 
-fn stay(slot: &u64) -> stayed: unit pure {
+fn stay(slot: &u64) -> r: unit pure {
   return unit;
 }
 
-fn zero(slot: &u64) -> stayed: unit writes(slot) {
+fn zero(slot: &u64) -> r: unit writes(slot) {
   set slot^ = 0_u64;
   return unit;
 }
 
-binding NoPromise : Keep {
+binding K : Keep {
   keep = zero;
 }
 ```
