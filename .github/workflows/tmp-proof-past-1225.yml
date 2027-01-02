@@ -1,0 +1,52 @@
+name: tmp-proof-past-1225
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  past:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 230
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+          cp "$GITHUB_WORKSPACE/.github/proof-sources.pl" "$RUNNER_TEMP/proof-start.pl"
+      - name: Restore the kept module timings
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-none
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+      - name: Choose the kept build
+        id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl "$RUNNER_TEMP/proof-start.pl" select "$CONFIG" fast
+      - name: Restore the kept build
+        if: ${{ steps.start.outputs.key != '' }}
+        uses: ./.github/actions/proof-restore
+        with:
+          key: ${{ steps.start.outputs.key }}
+          anchor: ${{ steps.start.outputs.anchor }}
+          use: fast
+      - name: Compile on past the modules with errors
+        env:
+          WHITEFOOT_PROOF_PAST_SECONDS: 12000
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs" proof/.lake
+          echo "proof-build 1" > "$RUNNER_TEMP/logs/stages"
+          : > "$RUNNER_TEMP/logs/proof-build.log"
+          bash .github/proof-past.sh "$RUNNER_TEMP/logs"
