@@ -167,29 +167,3 @@ theorem moved {pos : SPos} {nm : String → String} {m : PartMove}
     exact .operand rfl
 
 end Kernel.DescribeProof.ProjectionStages
-
-namespace Kernel.DescribeProof
-
-/-- The held operands of a part move may already have installed several
-bindings. The exact prefix before the projection is enough, including
-on an edge that drops leaves or adds other steps after the move. -/
-theorem OperandPremises.projected_in_move {R : Reader} {src : SourceProgram}
-    {m : Machine SourcePt} {past : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
-    {env : Env} {start : EntryStart} {received : start.Formed} {Q : Type} {E : Prop}
-    {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)}
-    {q : SPos} {written : Tree → Tree}
-    (given : OperandPremises env start received m past s f K fn rd q written) (name : String)
-    {initial : State (R.setting src)} {entry cut : ArrivalAt (R.setting src)}
-    {inputs out : SValuation → Prop} {before after generated : List (Act (R.setting src))}
-    {fuel : Nat} {pos : SPos} {nm : String → String} {move : PartMove}
-    (made : partMoveActs rd fuel pos move nm = some generated)
-    (within : before.Sublist generated)
-    (listed : (SPt.of f.point, some initial, before ++ after) ∈ (R.symbolic src).transfers (R.derives src))
-    (origin : EdgeFrom R src m past s f initial entry inputs)
-    (taken : ActsTaken (R.setting src) initial before entry cut inputs out)
-    (admitted : ∃ v, out v ∧ CoversUnder (R.setting src) (initial.applyAll before) cut v) :
-    cut.store.root? (.binding f.readAct ("%" ++ name ++ " base")) = none :=
-  (given.projected_after_local name listed origin taken
-    (fun a mem => ProjectionStages.moved made a (within.subset mem)) admitted).2
-
-end Kernel.DescribeProof

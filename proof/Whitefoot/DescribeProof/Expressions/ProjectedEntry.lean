@@ -25,14 +25,6 @@ theorem projected_binding (name : String) :
     rw [String.toList_append, List.reverse_append,
       show " base".toList.reverse = ['e', 's', 'a', 'b', ' '] by decide] <;> rfl
 
-/-- Distinct operand names, including those of a nested endpoint and
-its enclosing slice, cannot acquire the same projection name. -/
-theorem projected_binding_inj {x y : String} (eq : "%" ++ x ++ " base" = "%" ++ y ++ " base") :
-    x = y := by
-  have same := congrArg String.toList eq
-  rw [String.toList_append, String.toList_append (s := "%" ++ y)] at same
-  exact (String.append_right_inj "%").mp (String.toList_injective (List.append_cancel_right same))
-
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
   {s : StrandId} {f : Frame SourcePt}

@@ -82,26 +82,6 @@ theorem projected_local_step {act : Act (R.setting src)}
       exact apart.write reads mem laws wf covers placed first at_ into put
         (projected_root_names accepts reads laws mem here edge) empty
 
-theorem local_prefix_empty (accepts : R.Accepts src) (reads : R.Reads src)
-    (laws : StateLaws (R.setting src)) (mem : fn ∈ (R.source src).fns) (here : f.point.fn = fn.name)
-    (apart : ProjectedApart R src m past s f)
-    {later : List (Act (R.setting src))}
-    (edge : Kernel.OnEdge R src m past s f (acts ++ later) S a inputs)
-    (taken : ActsTaken (R.setting src) S acts a b inputs out)
-    (steps : ∀ act ∈ acts, LocalInstallation act)
-    (admitted : ∃ v, out v ∧ CoversUnder (R.setting src) (S.applyAll acts) b v)
-    (placed : RootsPlaced R src m past s f a)
-    (empty : a.store.root? (.binding f.readAct ("%" ++ name ++ " base")) = none) :
-    RootsPlaced R src m past s f b ∧ b.store.root? (.binding f.readAct ("%" ++ name ++ " base")) = none := by
-  induction acts generalizing S a inputs with
-  | nil => cases taken; exact ⟨placed, empty⟩
-  | cons act acts ih =>
-    obtain ⟨mid, vals, head, tail⟩ := taken_split [act] taken
-    obtain ⟨next, vacant⟩ := projected_local_step accepts reads laws mem here apart
-      (acts := acts ++ later) edge head (acts_back taken admitted).1 (steps act List.mem_cons_self) placed empty
-    exact ih (projected_next (acts := acts ++ later) edge head) tail
-      (fun x hx => steps x (List.mem_cons_of_mem _ hx)) admitted next vacant
-
 /-- The in-place call changes history after evaluating the arguments.
 Neither operation changes the assignment of names to places. -/
 theorem projected_entry_placements (reads : R.Reads src)
@@ -114,29 +94,5 @@ theorem projected_entry_placements (reads : R.Reads src)
     obtain ⟨v, held, covers, _⟩ := fromCall.1
     have same := (acts_back taken ⟨v, held, covers⟩).2.2.2
     exact fun r => .inl (same r (FormsProof.unplaced (WaysKept.call_operands reads into).rootless r))
-
-theorem OperandPremises.projected_after_local {env : Env} {start : EntryStart}
-    {received : start.Formed} {Q : Type} {E : Prop}
-    {K : Walking (R.setting src) Q f.readAct E} {rd : ActReads (R.setting src)}
-    {q : SPos} {written : Tree → Tree}
-    (given : OperandPremises env start received m past s f K fn rd q written) (name : String)
-    {later : List (Act (R.setting src))}
-    (listed : (SPt.of f.point, some S, acts ++ later) ∈ (R.symbolic src).transfers (R.derives src))
-    (origin : EdgeFrom R src m past s f S a inputs)
-    (taken : ActsTaken (R.setting src) S acts a b inputs out)
-    (steps : ∀ act ∈ acts, LocalInstallation act)
-    (admitted : ∃ v, out v ∧ CoversUnder (R.setting src) (S.applyAll acts) b v) :
-    RootsPlaced R src m past s f b ∧ b.store.root? (.binding f.readAct ("%" ++ name ++ " base")) = none := by
-  obtain ⟨_, _, prem⟩ := given.premises
-  obtain ⟨v, hv, _⟩ := (acts_back taken admitted).1
-  have begin_ : Kernel.OnEdge R src m past s f (acts ++ later) S a inputs :=
-    ⟨S, a, [], [], inputs, by simpa using listed, rfl, origin, .nil _ _ _⟩
-  have found := given.fn_
-  unfold Source.fn? at found
-  have matchesName := List.find?_some found
-  have here : fn.name = f.point.fn := eq_of_beq matchesName
-  exact local_prefix_empty prem.accepts prem.reads prem.laws (List.mem_of_find?_eq_some found)
-    here.symm given.projectedApart begin_ taken steps admitted (projected_entry_placements prem.reads origin ⟨v, hv⟩)
-    (edge_keep_empty prem.reads origin ⟨v, hv⟩ (given.projectedEmpty name))
 
 end Kernel.DescribeProof

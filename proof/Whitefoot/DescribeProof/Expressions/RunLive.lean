@@ -232,18 +232,6 @@ theorem StrictBindings.atJoin (was : StrictBindings S v) (laws : StateLaws σ)
 
 end
 
-/-- The valid holder supplies both the placement and the stored
-reference at this cut. No search by equality of referents is needed. -/
-theorem StrictInput.of_holder (wf : S.WellFormed = true) (held : S.holdersOf name ≠ [])
-    (stored : ∀ v, inputs v → CoversUnder σ S a v → ∀ r ∈ S.holdersOf name, ∀ p,
-      a.place r.1 = some p → σ.refValid a.history p.root = true →
-      ∀ g, a.store.get? p = some g → StrictRun g) : StrictInput S a inputs name := by
-  intro v hv cv valid g content _
-  have same := canon_of_has wf (Iterations.has_of_content content)
-  obtain ⟨r, mem, p, place, live, value⟩ :=
-    heldReferenceValid_source (PassedLive.holder_valid_of valid same held) held
-  exact stored v hv cv r mem p place live g ((sameHeld_eq value).trans content)
-
 /-- The arguments of a call may consume owners. Any range still
 present when its continuation starts was stored at the same place
 when the frame started the row. -/

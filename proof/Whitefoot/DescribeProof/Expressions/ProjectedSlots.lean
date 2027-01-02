@@ -184,22 +184,4 @@ theorem edge_keep_empty {initial : State (R.setting src)} {entry : ArrivalAt (R.
     have kept := operands_keep_empty (a := R.reading src m past s f) (r := r) taken (WaysKept.call_operands reads into).operands ⟨v, held, covers⟩ empty
     exact kept
 
-/-- A projection reached after operands only, starting either at the
-point or at its continuation. No condition on later uses is needed. -/
-theorem OperandPremises.projected_after_operands {Q : Type} {E : Prop}
-    {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)}
-    {q : SPos} {written : Tree → Tree}
-    (given : OperandPremises env start received m past s f K fn rd q written) (name : String)
-    {initial : State (R.setting src)} {entry cut : ArrivalAt (R.setting src)}
-    {inputs out : SValuation → Prop} {before : List (Act (R.setting src))}
-    (origin : EdgeFrom R src m past s f initial entry inputs)
-    (taken : ActsTaken (R.setting src) initial before entry cut inputs out)
-    (ops : OperandActs before)
-    (admitted : ∃ v, out v ∧ CoversUnder (R.setting src) (initial.applyAll before) cut v) :
-    cut.store.root? (.binding f.readAct ("%" ++ name ++ " base")) = none := by
-  obtain ⟨u, held, _⟩ := (acts_back taken admitted).1
-  obtain ⟨_, _, prem⟩ := given.premises
-  exact operands_keep_empty taken ops admitted
-    (edge_keep_empty prem.reads origin ⟨u, held⟩ (given.projectedEmpty name))
-
 end Kernel.DescribeProof
