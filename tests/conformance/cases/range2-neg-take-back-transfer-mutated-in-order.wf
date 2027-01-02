@@ -7,6 +7,7 @@ fn transfer(source: &Slots<Block, 1>, destination: &Slots<Block, 1>) -> result: 
   requires destination^.len == 0_u64;
   requires forall old_parent(k in 0_u64..source^.len): source^[k].parent == 0_u32;
   ensures forall new_parent(k in 0_u64..destination^.len): destination^[k].parent == 0_u32;
+  ensures destination^.cap == entry(destination)^.cap;
 } {
   let taken = take_back(window: source);
   set taken.parent = 1_u32;

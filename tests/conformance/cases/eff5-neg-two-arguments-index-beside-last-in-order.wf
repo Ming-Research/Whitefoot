@@ -4,6 +4,7 @@ alias exit_status = std::process::exit_status;
 fn churn(source: &Slots<u64, 8>, target: &Slots<u64, 8>, i: u64) -> result: u64 reads(source[i]), writes(target.last), writes(target.len), writes(target.next) contract {
   requires i < source^.len;
   requires 2_u64 <= target^.len;
+  ensures target^.cap == entry(target)^.cap;
 } {
   doc "Reads source[i], takes two elements back from target, appends one, and reads source[i] again. One writes(target.last) covers both take_back calls, so target.last stands for both slots they empty.";
   let before = source^[i];

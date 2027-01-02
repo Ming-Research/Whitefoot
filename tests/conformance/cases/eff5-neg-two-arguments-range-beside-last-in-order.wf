@@ -5,6 +5,7 @@ fn churn(source: &Slots<u64, 8>, target: &Slots<u64, 8>, lo: u64, hi: u64) -> re
   requires lo < hi;
   requires hi <= source^.len;
   requires 2_u64 <= target^.len;
+  ensures target^.cap == entry(target)^.cap;
 } {
   doc "Reads the first element of source[lo..hi], takes two elements back from target, appends one, and reads that element again. One writes(target.last) covers both take_back calls, so target.last stands for both slots they empty.";
   let run = &source^[lo..hi];

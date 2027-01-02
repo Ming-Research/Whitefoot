@@ -3,7 +3,9 @@ struct Stack {
   invariant nonempty(stack): stack.slots.len >= 1_u64;
 }
 
-fn replace_last(stack: &Stack, value: u64) -> result: unit writes(stack.slots.last), writes(stack.slots.len), writes(stack.slots.next) {
+fn replace_last(stack: &Stack, value: u64) -> result: unit writes(stack.slots.last), writes(stack.slots.len), writes(stack.slots.next) contract {
+  ensures stack^.slots.cap == entry(stack)^.slots.cap;
+} {
   let old = take_back(window: &stack^.slots);
   place_back(window: &stack^.slots, value: value);
   return unit;

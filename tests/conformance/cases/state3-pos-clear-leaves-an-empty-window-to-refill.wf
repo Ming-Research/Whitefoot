@@ -2,6 +2,7 @@ fn refill(window: &Slots<Slots<u64, 4>, 8>, row: Slots<u64, 4>) -> result: unit 
   requires window^.len == 2_u64;
   requires window^[1_u64].len == 3_u64;
   requires row.len == 1_u64;
+  ensures window^.cap == entry(window)^.cap;
 } {
   doc "The clearing row leaves no element, so the row placed after it is row 0 and the window holds one row.";
   clear(window: window);

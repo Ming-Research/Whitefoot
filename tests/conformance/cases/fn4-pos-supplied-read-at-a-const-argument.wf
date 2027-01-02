@@ -16,7 +16,9 @@ fn apply<fn act(v: &Array<Slots<u64, 4>, 8>, out: &u64) -> result: unit writes(o
   return unit;
 }
 
-fn top(v: &Array<Slots<u64, 4>, 8>) -> result: unit pure {
+fn top(v: &Array<Slots<u64, 4>, 8>) -> result: unit pure contract {
+  requires v^[3_u64].len <= 18446744073709551615_u64;
+} {
   apply::<fn note::<3>>(v: v);
   return unit;
 }

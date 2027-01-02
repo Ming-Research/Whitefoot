@@ -5,6 +5,7 @@ fn replace_last_size(window: &Slots<u64, 8>, value: u64) -> size: u64 writes(win
   requires window^.len > 0_u64;
   ensures size >= 1_u64;
   ensures window^.len == size;
+  ensures window^.cap == entry(window)^.cap;
 } {
   doc "Takes and replaces the last value and publishes the nonempty exit length through its result.";
   let old = take_back(window: window);

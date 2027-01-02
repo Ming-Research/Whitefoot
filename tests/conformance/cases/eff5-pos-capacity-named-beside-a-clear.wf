@@ -1,0 +1,16 @@
+fn drain(w: &Slots<u64, 4>) -> result: unit writes(w.filled), writes(w.len) contract {
+  ensures w^.cap == entry(w)^.cap;
+} {
+  clear(window: w);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let w = slots_new::<u64, 4>();
+  place_back(window: &w, value: 7_u64);
+  drain(w: &w);
+  if w.len == 0_u64 {
+    return std::process::exit_status(code: 0_u8);
+  }
+  return std::process::exit_status(code: 1_u8);
+}

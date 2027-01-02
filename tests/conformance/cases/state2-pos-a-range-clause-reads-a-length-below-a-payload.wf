@@ -9,7 +9,10 @@ fn within(hs: &Array<Held, 1>) -> result: unit pure contract {
   return unit;
 }
 
-fn probe(a: &Array<Held, 1>, b: &Array<Held, 1>, f1: Bool, f2: Bool, f3: Bool) -> result: unit pure {
+fn probe(a: &Array<Held, 1>, b: &Array<Held, 1>, f1: Bool, f2: Bool, f3: Bool) -> result: unit pure contract {
+  requires forall small_a(k in 0_u64..1_u64) when a^[0_u64] is One: a^[0_u64].One.window.len <= 18446744073709551615_u64;
+  requires forall small_b(k in 0_u64..1_u64) when b^[0_u64] is One: b^[0_u64].One.window.len <= 18446744073709551615_u64;
+} {
   let r = a;
   if f1 {
     set r = b;

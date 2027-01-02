@@ -26,7 +26,9 @@ fn redo_row_write_of_a_run(w: &[Slot]) -> result: unit writes(w) contract {
   return unit;
 }
 
-fn redo_row_write_of_the_filled_part(w: &Slots<Slot, 4>) -> result: unit writes(w.filled), writes(w.len) {
+fn redo_row_write_of_the_filled_part(w: &Slots<Slot, 4>) -> result: unit writes(w.filled), writes(w.len) contract {
+  ensures w^.cap == entry(w)^.cap;
+} {
   clear(window: w);
   return unit;
 }

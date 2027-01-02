@@ -5,6 +5,7 @@ fn replace_last_report(window: &Slots<u64, 8>, value: u64) -> (previous: u64, si
   requires window^.len > 0_u64;
   ensures size >= 1_u64;
   ensures window^.len == size;
+  ensures window^.cap == entry(window)^.cap;
 } {
   doc "Returns the replaced value and the nonempty exit length as separate result ordinals.";
   let old = take_back(window: window);

@@ -8,7 +8,9 @@ fn need(xs: &Array<u64, 4>, n: u64) -> result: unit pure contract {
   return unit;
 }
 
-fn caller(xs: &Array<u64, 4>, cell: Shared<Cell>) -> result: unit pure waits {
+fn caller(xs: &Array<u64, 4>, cell: Shared<Cell>) -> result: unit pure waits contract {
+  requires forall held(k in 0_u64..0_u64): xs^[k] < 4_u64;
+} {
   let n = 0_u64;
   let r = &n;
   atomic c = &cell {

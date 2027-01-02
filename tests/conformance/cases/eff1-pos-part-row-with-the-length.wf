@@ -1,10 +1,15 @@
-fn drain(w: &Slots<u64, 4>) -> result: unit writes(w.filled), writes(w.len) {
+fn drain(w: &Slots<u64, 4>) -> result: unit writes(w.filled), writes(w.len) contract {
+  ensures w^.cap == entry(w)^.cap;
+} {
   clear(window: w);
   return unit;
 }
 
-fn both<fn visit(w: &Slots<u64, 4>) -> result: unit writes(w.filled), writes(w.len)>(a: &Slots<u64, 4>, b: &Slots<u64, 4>) -> result: unit writes(a.filled), writes(a.len), writes(b.len), writes(b.next) contract {
+fn both<fn visit(w: &Slots<u64, 4>) -> result: unit writes(w.filled), writes(w.len) contract {
+  ensures w^.cap == entry(w)^.cap;
+}>(a: &Slots<u64, 4>, b: &Slots<u64, 4>) -> result: unit writes(a.filled), writes(a.len), writes(b.len), writes(b.next) contract {
   requires b^.len < b^.cap;
+  ensures a^.cap == entry(a)^.cap;
 } {
   place_back(window: b, value: 7_u64);
   visit(w: a);
