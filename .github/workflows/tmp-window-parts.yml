@@ -1,0 +1,11 @@
+name: tmp-window-parts
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: perl .github/run-check.pl build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --bin whitefootc
+      - run: python3 research/investigations/effect-row-window-parts/probe.py "$PWD/compiler/target/gate/whitefootc" "$RUNNER_TEMP/probe"
