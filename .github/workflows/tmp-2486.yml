@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 env:
-  BEFORE: de01df68e9e4cabd3e8cd1d70c8662be3221b007
+  BEFORE: ee5a6bd0bec2b9494ac0f2fc04619167fe4381ec
 jobs:
   compare:
     runs-on: ubuntu-24.04
@@ -66,6 +66,7 @@ jobs:
           - { name: pinned, target: --lib, filter: 'driver::pinned_repairs::' }
           - { name: semantic, target: --lib, filter: 'semantic::tests::' }
           - { name: driver, target: --lib, filter: 'driver::rule_tests::' }
+          - { name: rest, target: --lib, filter: '', more: '-- --skip driver::pinned_repairs:: --skip semantic::tests:: --skip driver::rule_tests::' }
           - { name: documents, target: --test corpus, filter: 'doc_examples::' }
     steps:
       - uses: actions/checkout@v4
@@ -76,7 +77,7 @@ jobs:
           sh .github/host-toolchain.sh start clang
           cargo fetch --locked --manifest-path compiler/Cargo.toml
           sh .github/host-toolchain.sh wait clang | tail -2
-          WHITEFOOT_CHECK_TIMEOUT=3600 perl .github/run-check.pl "tmp-${{ matrix.name }}" cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --no-fail-fast ${{ matrix.target }} '${{ matrix.filter }}' > "$RUNNER_TEMP/o" 2>&1; code=$?
+          WHITEFOOT_CHECK_TIMEOUT=3600 perl .github/run-check.pl "tmp-${{ matrix.name }}" cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --no-fail-fast ${{ matrix.target }} ${{ matrix.filter }} ${{ matrix.more }} > "$RUNNER_TEMP/o" 2>&1; code=$?
           grep -A14 '^error' "$RUNNER_TEMP/o" | head -120
-          sed -n '/^failures:/,$p' "$RUNNER_TEMP/o" | cut -c1-1500 | head -400
+          sed -n '/^failures:/,$p' "$RUNNER_TEMP/o" | cut -c1-1200 | head -2500
           grep '^test result' "$RUNNER_TEMP/o"; exit $code
