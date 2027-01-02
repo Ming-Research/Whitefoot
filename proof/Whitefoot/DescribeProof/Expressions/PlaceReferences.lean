@@ -268,7 +268,7 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
   have mem := (walkedOn_steps given cut.cut.is cut.cut.walked kids).2 above step more rfl range
   have origin := origin_range cut.cut.walked.2 cut.cut.is kids
   have same : st = st0.applyAll (init ++ [act]) := by rw [State.applyAll_append]; exact eq
-  subst st
+  subst same
   exact run_origins given runTargets live fuel (RootTypes.RunStart.of_place found kids each) range borrowed mem origin ran
     full placed (prefixTaken.append last) holds covers content type refers one
 

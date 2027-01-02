@@ -198,7 +198,7 @@ theorem RunActsOf.of_spot (given : OperandPremises env start received m prior s 
       rw [List.append_assoc]
     rw [isH]
     exact ⟨p1, ver, base0, t, W, part, k ++ more, storage_kept after (formals rp.root) own0 A.placed here1 A.version A.type
-      (walk_join (walk0 _) part0 walk) (by rw [rel_at?_append, part0, Option.bind_some]; exact there) typed
+      (FormsProof.walk_join (walk0 _) part0 walk) (by rw [rel_at?_append, part0, Option.bind_some]; exact there) typed
       (offsetsOf offsets)⟩
   | some d =>
     have one_ := (RootTypes.formed_cons (edgeT.formed prem.accepts prem.reads prem.laws).2).1

@@ -1099,7 +1099,7 @@ private theorem nested_run (given : OperandPremises env start received m prior s
     · exact descent strict known
   · intro S0 entry pre0 inputs same begun
     subst same
-    rw [← State.applyAll_append] at wf ok remaining used
+    rw [← State.applyAll_append S0 pre0 (bs ++ ls ++ us)] at wf ok remaining used
     rw [← List.append_assoc pre0]
     refine parts.forms.live_input prem.laws (begun.append first) wf ok remaining safe ?_ used divides
     intro parent from_

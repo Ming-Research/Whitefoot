@@ -212,6 +212,7 @@ theorem referent_shape {σ : StateSetting} {rd : ActReads σ} {name : String} {f
       · obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
         obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
         obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+        obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
         cases found
         obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 known
         exact .inl rfl

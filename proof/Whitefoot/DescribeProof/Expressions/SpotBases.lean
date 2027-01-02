@@ -378,7 +378,7 @@ theorem spot_holds (given : OperandPremises env start received m prior s f K fn 
     | none =>
       obtain ⟨W, k, whole, _, walk0, part⟩ := A.walk fixed formal here
       exact own_judged given cut placed formal holds covers A.placed whole A.version A.type
-        (walk_join (walk0 _) part walk) (by rw [rel_at?_append, part, Option.bind_some]; exact there)
+        (FormsProof.walk_join (walk0 _) part walk) (by rw [rel_at?_append, part, Option.bind_some]; exact there)
     | some d' =>
       have got : ownedAt c.store ⟨q0.root, q0.path ++ d⟩ = some U :=
         owned_of_get (get_part (ownedAt_get here) there)
