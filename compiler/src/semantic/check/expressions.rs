@@ -31,6 +31,7 @@ use super::write_admission::WriteAdmission;
 use super::{
     CheckStop, Checker, Constructor, EffectSet, FunctionSignature, LocalBinding, TypedExpression,
 };
+use calls::infix_integer_operation;
 
 /// A target layout names declarations across module boundaries. Its
 /// qualified spellings must never enter a source diagnostic's memo.
@@ -2132,36 +2133,8 @@ impl<'unit> DeclarationInventory<'unit> {
         let [terminal] = self.tree.direct_token_indices(operator)? else {
             return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
         };
-        Ok(match self.tree.token_bytes(*terminal)? {
-            b"+" => CheckedIntegerOperation::AddExact,
-            b"+defined" => CheckedIntegerOperation::AddDefined,
-            b"+wrap" => CheckedIntegerOperation::AddWrap,
-            b"+checked" => CheckedIntegerOperation::AddChecked,
-            b"+sat" => CheckedIntegerOperation::AddSaturating,
-            b"-" => CheckedIntegerOperation::SubtractExact,
-            b"-defined" => CheckedIntegerOperation::SubtractDefined,
-            b"-wrap" => CheckedIntegerOperation::SubtractWrap,
-            b"-checked" => CheckedIntegerOperation::SubtractChecked,
-            b"-sat" => CheckedIntegerOperation::SubtractSaturating,
-            b"*" => CheckedIntegerOperation::MultiplyExact,
-            b"*defined" => CheckedIntegerOperation::MultiplyDefined,
-            b"*wrap" => CheckedIntegerOperation::MultiplyWrap,
-            b"*checked" => CheckedIntegerOperation::MultiplyChecked,
-            b"*sat" => CheckedIntegerOperation::MultiplySaturating,
-            b"/" => CheckedIntegerOperation::DivideExact,
-            b"/defined" => CheckedIntegerOperation::DivideDefined,
-            b"/checked" => CheckedIntegerOperation::DivideChecked,
-            b"%" => CheckedIntegerOperation::RemainderExact,
-            b"%defined" => CheckedIntegerOperation::RemainderDefined,
-            b"%checked" => CheckedIntegerOperation::RemainderChecked,
-            b"==" => CheckedIntegerOperation::Equal,
-            b"!=" => CheckedIntegerOperation::NotEqual,
-            b"<" => CheckedIntegerOperation::Less,
-            b"<=" => CheckedIntegerOperation::LessEqual,
-            b">" => CheckedIntegerOperation::Greater,
-            b">=" => CheckedIntegerOperation::GreaterEqual,
-            _ => return Err(SemanticCompilerFailure::InvalidCanonicalTree.into()),
-        })
+        infix_integer_operation(self.tree.token_bytes(*terminal)?)
+            .ok_or_else(|| SemanticCompilerFailure::InvalidCanonicalTree.into())
     }
     /// The `borrow_expr` that is the complete written content of `expression`,
     /// if any: the position [OWN-14] names for the returned reborrow.

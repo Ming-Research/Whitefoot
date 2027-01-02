@@ -4,15 +4,15 @@
 //! only places below the enclosing function's reference parameters that this
 //! function names [EFF-5].
 
-use super::contract_reads::{ContractReadPath, ContractReadStep, position_goal};
+use super::contract_reads::{ContractReadPath, ContractReadStep, position_goal, row_call_steps};
 use super::*;
 use crate::semantic::constant_conversion::integer_value;
 use crate::semantic::goal::{
     GoalDatum, GoalExpression, GoalOperation, GoalProjection, formal_offset_projections,
 };
 use crate::semantic::model::{
-    CheckedEffectStep, CheckedExpression, CheckedIntegerOperation, CheckedNumericType,
-    CheckedStatePath, IntegerType,
+    CheckedCallOffset, CheckedCallStep, CheckedEffectStep, CheckedIntegerOperation,
+    CheckedNamedPlace, CheckedStatePath,
 };
 use crate::semantic::places::{
     CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, Places,
@@ -141,6 +141,8 @@ impl NamedStep {
 struct NamedPath {
     parameter: usize,
     steps: Vec<NamedStep>,
+    /// `steps` with the value each offset has at the function's entry.
+    stated: Option<Vec<CheckedCallStep>>,
     /// The clause reads further below `steps`, at a position they cannot
     /// state, so the path names no place at `steps` itself.
     stop: Option<SemanticUnsupported>,
@@ -153,7 +155,8 @@ pub(super) struct BoundaryNames(Vec<NamedPath>);
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Naming {
     Named,
-    /// The checker cannot tell whether two positions hold one value.
+    /// Only the values two positions hold tell whether they are one, or a
+    /// path that may name the place ends where it cannot state the rest.
     Unsettled(Option<SemanticUnsupported>),
     Unnamed,
 }
@@ -164,26 +167,9 @@ impl Naming {
         match (self, other) {
             (Self::Named, _) | (_, Self::Named) => Self::Named,
             (Self::Unnamed, one) | (one, Self::Unnamed) => one,
-            (one, _) => one,
+            (Self::Unsettled(one), Self::Unsettled(other)) => Self::Unsettled(one.or(other)),
         }
     }
-}
-
-/// The value a position of a place inside a body holds.
-enum Held {
-    Known(Position),
-    /// A value read or computed in the body, which may be the one a kept read
-    /// of the contract has at the call.
-    Unsettled,
-}
-
-/// The positions inside one position: `positions` gives the goals of those a
-/// call's contract reads select at, and `goals` the ones met so far, over the
-/// enclosing function's parameters.
-#[derive(Default)]
-struct Inside<'p> {
-    positions: &'p [(CapturedValue, GoalExpression)],
-    goals: Vec<GoalExpression>,
 }
 
 /// How far a place read from its root down follows the paths of a boundary.
@@ -230,7 +216,7 @@ impl BoundaryNames {
     }
 
     /// The reading one step further; `same` says whether a step of a path is
-    /// that step, and `None` where the checker cannot tell.
+    /// that step, and `None` where only the values they select by tell.
     fn step(&self, reading: &mut Reading, same: impl Fn(&NamedStep, bool) -> Option<bool>) {
         if reading.naming == Naming::Named {
             return;
@@ -252,11 +238,28 @@ impl BoundaryNames {
         self.end(reading);
     }
 
+    /// The places these paths name, for the values of their offsets to say
+    /// whether one is at or above another place.
+    pub(super) fn stated(&self) -> Result<Vec<CheckedNamedPlace>, CheckStop> {
+        self.0
+            .iter()
+            .filter(|path| path.stop.is_none())
+            .map(|path| {
+                Ok(CheckedNamedPlace {
+                    parameter: u32::try_from(path.parameter)
+                        .map_err(|_| SemanticCompilerFailure::CounterOverflow)?,
+                    steps: path.stated.clone(),
+                })
+            })
+            .collect()
+    }
+
     /// The places `depth` steps down at which some path goes on below.
     pub(super) fn cut_at(mut self, depth: usize) -> Self {
         self.0.retain_mut(|path| {
             let below = path.steps.len() > depth;
             path.steps.truncate(depth);
+            path.stated = None;
             path.stop = None;
             below
         });
@@ -416,6 +419,7 @@ impl Checker<'_, '_> {
                     .iter()
                     .map(|step| signature.named_row_step(*step))
                     .collect::<Result<_, _>>()?,
+                stated: row_call_steps(signature, &path.steps),
                 stop: None,
             });
         }
@@ -498,6 +502,7 @@ impl Checker<'_, '_> {
         Ok(NamedPath {
             parameter: signature.ordinal(read.root)?,
             steps,
+            stated: self.types.contract_call_steps(read, signature, node),
             stop,
         })
     }
@@ -636,41 +641,23 @@ impl Checker<'_, '_> {
     }
 
     /// For each reference parameter of `function` that a path of `places` is
-    /// rooted at, whether `names` names every such path. `positions` gives the
-    /// goals of the positions a call's contract reads select at.
+    /// rooted at, whether `names` names every such path, as far as the steps
+    /// written alone tell.
     pub(super) fn naming_of_places(
         &self,
         function: &FunctionSignature,
         names: &BoundaryNames,
         places: &Places,
-        positions: &[(CapturedValue, GoalExpression)],
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Vec<(usize, Naming)> {
         let same_position = |named: &Position, at: CapturedValue| {
-            match (named, self.held_position(function, at, positions, bindings)) {
-                (named, Held::Known(held)) => {
-                    // A const of the callee that is left here has an argument
-                    // computed from this function's own (`awaits_instance`).
-                    let foreign =
-                        |declaration| function.substitution.const_argument(declaration).is_none();
-                    if held.consts().into_iter().any(foreign) {
-                        return None;
-                    }
-                    match (named, &held) {
-                        // The positions inside a sum are numbered in the order
-                        // its terms are written, so two that differ may still
-                        // be one.
-                        (Position::Sum(_, one), Position::Sum(_, other))
-                            if *named != held && !(one.is_empty() && other.is_empty()) =>
-                        {
-                            None
-                        }
-                        _ => Some(*named == held),
-                    }
-                }
-                (Position::Read(..) | Position::Sum(..), Held::Unsettled) => None,
-                (_, Held::Unsettled) => Some(false),
-            }
+            let held = self.plain_position(function, at, bindings)?;
+            let plain = |position: &Position| {
+                matches!(position, Position::Parameter(_) | Position::Fixed(_))
+            };
+            // A const of the callee that is left here may hold any value.
+            let foreign = |declaration| function.substitution.const_argument(declaration).is_none();
+            (plain(named) && !held.consts().into_iter().any(foreign)).then(|| *named == held)
         };
         let readings = places
             .rebuilt(
@@ -746,407 +733,47 @@ impl Checker<'_, '_> {
             .position(|parameter| parameter.declaration == declaration)
     }
 
-    /// The value `at` holds, in the terms of `function`'s parameters at its
-    /// call.
-    fn held_position(
+    /// The literal, const or value parameter of `function` whose value at its
+    /// call `at` is, where the capture alone says so.
+    fn plain_position(
         &self,
         function: &FunctionSignature,
         at: CapturedValue,
-        positions: &[(CapturedValue, GoalExpression)],
         bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Held {
+    ) -> Option<Position> {
         if let Some(term) = fixed(at) {
-            return Held::Known(Position::Fixed(term));
+            return Some(Position::Fixed(term));
         }
-        if let Some(parameter) = self.captured_parameter(at, bindings)
-            && let Ok(ordinal) = function.ordinal(parameter)
-        {
-            return Held::Known(Position::Parameter(ordinal as u32));
-        }
-        if let CapturedTerm::Binding(binding) | CapturedTerm::Superseded(binding) = at.term {
-            let current = matches!(at.term, CapturedTerm::Binding(_))
-                && bindings
-                    .values()
-                    .any(|local| local.binding == binding && local.call_value);
-            if (current || self.body.call_value_captures.contains(&at.capture))
-                && let Some(goal) = self.body.call_state_values.get(&binding)
-            {
-                return Held::Known(goal_position(goal.clone(), Vec::new()));
-            }
-            return Held::Unsettled;
-        }
-        if let CapturedTerm::Place(place) = at.term {
-            let place = self.types.captured_places.get(place);
-            return self
-                .call_state_place(
-                    function,
-                    &place,
-                    CheckedType::Integer(IntegerType::U64),
-                    bindings,
-                )
-                .map_or(Held::Unsettled, |datum| {
-                    Held::Known(goal_position(datum, Vec::new()))
-                });
-        }
-        let mut inside = Inside {
-            positions,
-            goals: Vec::new(),
-        };
-        positions
-            .iter()
-            .find(|(captured, _)| *captured == at)
-            .and_then(|(_, goal)| self.call_state_goal(function, goal, &mut inside, bindings))
-            .map_or(Held::Unsettled, |goal| {
-                Held::Known(goal_position(goal, inside.goals))
-            })
-    }
-
-    /// The value of type `ty` at `place`, over `function`'s parameters, where
-    /// it still is what it was at `function`'s call.
-    fn call_state_place(
-        &self,
-        function: &FunctionSignature,
-        place: &ResolvedPlace,
-        ty: CheckedType,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Option<GoalExpression> {
-        let PlaceRoot::Binding(root) = place.root else {
-            return None;
-        };
-        let projections = place
-            .path
-            .iter()
-            .map(|step| match *step {
-                PlaceStep::Field(field) => Some(GoalProjection::Field(field)),
-                PlaceStep::Deref => Some(GoalProjection::Deref),
-                PlaceStep::Payload { variant, field } => {
-                    Some(GoalProjection::Payload { variant, field })
-                }
-                PlaceStep::Measure(measure) => Some(GoalProjection::Measure(measure)),
-                PlaceStep::Index(at) => Some(GoalProjection::Subscript(at)),
-                _ => None,
-            })
-            .collect::<Option<Vec<_>>>()?;
-        self.call_state_datum(
-            function,
-            root,
-            projections,
-            ty,
-            &mut Inside::default(),
-            bindings,
-        )
-    }
-
-    /// Records, for the `let` of `binding`, the value `expression` gives it
-    /// where that is one over `function`'s parameters at its call. Whether the
-    /// binding still holds it is its [`LocalBinding::call_value`], which the
-    /// result sets.
-    pub(super) fn note_call_state_value(
-        &mut self,
-        function: &FunctionSignature,
-        binding: BindingId,
-        expression: &CheckedExpression,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> bool {
-        let value = self.call_state_value(function, expression, bindings);
-        let known = value.is_some();
-        match value {
-            Some(goal) => self.body.call_state_values.insert(binding, goal),
-            None => self.body.call_state_values.remove(&binding),
-        };
-        known
-    }
-
-    /// The integer `expression` gives, over `function`'s parameters at its
-    /// call: a constant, a value read below a parameter, one a `let` gave
-    /// before, and the exact arithmetic and the conversions without a domain
-    /// of these.
-    fn call_state_value(
-        &self,
-        function: &FunctionSignature,
-        expression: &CheckedExpression,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Option<GoalExpression> {
-        let CheckedType::Integer(_) = expression.ty() else {
-            return None;
-        };
-        let value = |expression| self.call_state_value(function, expression, bindings);
-        match expression {
-            CheckedExpression::Constant(value) | CheckedExpression::NamedConstant { value, .. } => {
-                Some(GoalExpression::Datum(GoalDatum::Literal(value.clone())))
-            }
-            CheckedExpression::Binding { binding, ty, .. } => self.call_state_datum(
-                function,
-                *binding,
-                Vec::new(),
-                *ty,
-                &mut Inside::default(),
-                bindings,
-            ),
-            CheckedExpression::ContainerMeasure { measure, root } => {
-                let mut place = root.proof_place();
-                if place.path.last() != Some(&PlaceStep::Measure(*measure)) {
-                    place.path.push(PlaceStep::Measure(*measure));
-                }
-                self.call_state_place(function, &place, expression.ty(), bindings)
-            }
-            CheckedExpression::DerefAddressed {
-                binding, ty, proof, ..
-            } => {
-                let place = match proof {
-                    Some(proof) => proof.clone(),
-                    None => ResolvedPlace::binding(*binding),
-                };
-                self.call_state_place(function, &place, *ty, bindings)
-            }
-            CheckedExpression::Project {
-                binding,
-                fields,
-                ty,
-                ..
-            } => {
-                let mut place = ResolvedPlace::binding(*binding);
-                place.path = fields.iter().copied().map(PlaceStep::Field).collect();
-                self.call_state_place(function, &place, *ty, bindings)
-            }
-            CheckedExpression::ReadStorage { root, .. } => {
-                self.call_state_place(function, &root.proof_place(), expression.ty(), bindings)
-            }
-            CheckedExpression::NumericConversion {
-                source: CheckedNumericType::Integer(source),
-                destination: CheckedNumericType::Integer(destination),
-                value: converted,
-                ..
-            } if source == destination || source.converts_totally_to(*destination) => {
-                value(converted)
-            }
-            CheckedExpression::IntegerOperation {
-                operation:
-                    operation @ (CheckedIntegerOperation::AddExact
-                    | CheckedIntegerOperation::SubtractExact
-                    | CheckedIntegerOperation::MultiplyExact),
-                operand_type,
-                arguments,
-                result,
-                ..
-            } => Some(GoalExpression::Operation {
-                row: GoalOperation::Integer {
-                    operation: *operation,
-                    operand_type: *operand_type,
-                },
-                type_arguments: Vec::new(),
-                const_arguments: Vec::new(),
-                result: *result,
-                arguments: arguments.iter().map(value).collect::<Option<_>>()?,
-            }),
-            _ => None,
-        }
-    }
-
-    /// `goal`, formed in the body, over `function`'s parameters, where every
-    /// place it reads still holds what it held at `function`'s call.
-    fn call_state_goal(
-        &self,
-        function: &FunctionSignature,
-        goal: &GoalExpression,
-        inside: &mut Inside<'_>,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Option<GoalExpression> {
-        // [MSR-1] a measure an actual reads is the read a contract states.
-        if let GoalExpression::Operation {
-            row:
-                GoalOperation::ContainerMeasure {
-                    measure,
-                    constant: None,
-                    ..
-                },
-            result,
-            arguments,
-            ..
-        } = goal
-            && let [
-                GoalExpression::Datum(GoalDatum::Place {
-                    root, projections, ..
-                }),
-            ] = arguments.as_slice()
-        {
-            let mut projections = projections.clone();
-            projections.push(GoalProjection::Measure(*measure));
-            return self.call_state_datum(function, *root, projections, *result, inside, bindings);
-        }
-        match goal {
-            GoalExpression::Datum(GoalDatum::Place {
-                root,
-                projections,
-                ty,
-                ..
-            }) => {
-                self.call_state_datum(function, *root, projections.clone(), *ty, inside, bindings)
-            }
-            GoalExpression::Datum(GoalDatum::Literal(_) | GoalDatum::NamedConst { .. }) => {
-                Some(goal.clone())
-            }
-            GoalExpression::Datum(_) => None,
-            GoalExpression::Operation {
-                row,
-                type_arguments,
-                const_arguments,
-                result,
-                arguments,
-            } => Some(GoalExpression::Operation {
-                row: *row,
-                type_arguments: type_arguments.clone(),
-                const_arguments: const_arguments.clone(),
-                result: *result,
-                arguments: arguments
-                    .iter()
-                    .map(|argument| self.call_state_goal(function, argument, inside, bindings))
-                    .collect::<Option<_>>()?,
-            }),
-        }
-    }
-
-    /// The position `at` a read inside another position selects at, numbered
-    /// as [`position_goal`] numbers the ones of a boundary's own clause, its
-    /// goal joining those `inside`. A sum is left unsettled: two sums of the
-    /// same values may be written in different orders.
-    fn call_state_position(
-        &self,
-        function: &FunctionSignature,
-        at: CapturedValue,
-        inside: &mut Inside<'_>,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Option<CapturedValue> {
-        let CaptureId::ContractRead { call, .. } = at.capture else {
-            return None;
-        };
-        let positions = inside.positions;
-        let (_, goal) = positions.iter().find(|(captured, _)| *captured == at)?;
-        let GoalExpression::Datum(_) = goal else {
-            return None;
-        };
-        let goal = self.call_state_goal(function, goal, inside, bindings)?;
-        let position = u32::try_from(inside.goals.len()).ok()?;
-        let captured = CapturedValue::new(
-            CaptureId::ContractRead { call, position },
-            CapturedTerm::Opaque,
-        );
-        inside.goals.push(goal);
-        Some(captured)
-    }
-
-    fn call_state_datum(
-        &self,
-        function: &FunctionSignature,
-        root: BindingId,
-        mut projections: Vec<GoalProjection>,
-        ty: CheckedType,
-        inside: &mut Inside<'_>,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Option<GoalExpression> {
-        if projections.is_empty()
-            && let Some(value) = self.body.call_state_values.get(&root)
-            && bindings
-                .values()
-                .any(|local| local.binding == root && local.call_value)
-        {
-            return Some(value.clone());
-        }
-        let (ordinal, parameter) =
-            function
-                .parameters
-                .iter()
-                .enumerate()
-                .find(|(_, parameter)| {
-                    bindings
-                        .get(&parameter.declaration)
-                        .is_some_and(|local| local.binding == root)
-                })?;
-        for projection in &mut projections {
-            match projection {
-                GoalProjection::Deref
-                | GoalProjection::Field(_)
-                | GoalProjection::Payload { .. }
-                | GoalProjection::Measure(_) => {}
-                GoalProjection::Subscript(at) => {
-                    *projection = if let Some(term) = fixed(*at) {
-                        GoalProjection::Subscript(CapturedValue::new(
-                            CaptureId::ValueDetermined,
-                            term,
-                        ))
-                    } else if let Some(parameter) = self.captured_parameter(*at, bindings) {
-                        GoalProjection::FormalSubscript {
-                            ordinal: function.ordinal(parameter).ok()? as u32,
-                        }
-                    } else {
-                        GoalProjection::Subscript(
-                            self.call_state_position(function, *at, inside, bindings)?,
-                        )
-                    };
-                }
-                _ => return None,
-            }
-        }
-        let call_value = bindings[&parameter.declaration].call_value;
-        if parameter.mode.is_reference() {
-            // A write a path to here made at an overlapping place [OWN-7] may
-            // have changed what this one held at the call, and the row names
-            // every such write [EFF-2]. A `set` that rebinds the parameter
-            // writes no storage, so no row names it [REF-1]: where the body
-            // has one, only `call_value` says that none has run.
-            if !call_value
-                && (self
-                    .body
-                    .rebound_declarations
-                    .contains(&parameter.declaration)
-                    || function.declared_effects.writes.iter().any(|path| {
-                        path.root == parameter.declaration
-                            && write_overlaps(&path.steps, &projections)
-                    }))
-            {
-                return None;
-            }
-            projections.insert(0, GoalProjection::Deref);
-        } else if !call_value {
-            return None;
-        }
-        Some(GoalExpression::Datum(GoalDatum::Parameter {
-            ordinal: u32::try_from(ordinal).ok()?,
-            projections,
-            ty,
-        }))
+        let parameter = self.captured_parameter(at, bindings)?;
+        let ordinal = u32::try_from(function.ordinal(parameter).ok()?).ok()?;
+        Some(Position::Parameter(ordinal))
     }
 }
 
-/// Whether a write of `written` may change what the place `read` below the same
-/// parameter holds: neither selects a part the other leaves out [OWN-7].
-fn write_overlaps(written: &[CheckedEffectStep], read: &[GoalProjection]) -> bool {
-    for (written, read) in written.iter().zip(read) {
-        match (written, read) {
-            (CheckedEffectStep::Deref, GoalProjection::Deref) => {}
-            (CheckedEffectStep::Field(one), GoalProjection::Field(other)) => {
-                if one != other {
-                    return false;
+/// Whether a step of a contract read, as a call states it, selects by a const
+/// generic of the callee that is left there: its argument is computed from
+/// `function`'s own consts, so its value is known only at an instance
+/// (`NamedStep::awaits_instance`).
+pub(super) fn awaits_instance(function: &FunctionSignature, steps: &[CheckedCallStep]) -> bool {
+    let mut consts = Vec::new();
+    for step in steps {
+        let offsets = match step {
+            CheckedCallStep::Index(offset) | CheckedCallStep::Page(offset) => vec![offset],
+            CheckedCallStep::Range { start, end } => vec![start, end],
+            _ => continue,
+        };
+        for offset in offsets {
+            if let CheckedCallOffset::Computed { goal, captures } = offset {
+                goal_consts(goal, &mut consts);
+                for (_, goal) in captures {
+                    goal_consts(goal, &mut consts);
                 }
             }
-            (
-                CheckedEffectStep::Payload { variant, field },
-                GoalProjection::Payload {
-                    variant: other_variant,
-                    field: other_field,
-                },
-            ) if variant == other_variant => {
-                if field != other_field {
-                    return false;
-                }
-            }
-            (CheckedEffectStep::Measure(one), GoalProjection::Measure(other)) => {
-                return one.support_word() == other.support_word();
-            }
-            _ => return true,
         }
     }
-    true
+    consts
+        .into_iter()
+        .any(|declaration| function.substitution.const_argument(declaration).is_none())
 }
 
 fn captured_constant(at: CapturedValue) -> Result<Position, CheckStop> {

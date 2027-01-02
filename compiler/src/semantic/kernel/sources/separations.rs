@@ -1,12 +1,15 @@
 //! The judgments of places the structural checker leaves to a proof
 //! [EFF-5, OP-11, REF-2, OP-10], each answered once over the places the
-//! state gives its two sides.
+//! state gives its two sides; and whether a function names each place its
+//! callee's contract reads [EFF-5], which asks for one value and no proof.
 //!
 //! A judgment is answered where its places met: before the call or the write that reads or writes
 //! them, or, for what a call leaves of a window, after the call, where what it ensures holds. One
 //! it does not prove keeps one pair of places that is open, the first its walk met, which its
 //! rejection names. The records of a judgment, one for each pair of paths the front end lists, take
 //! its answer once the walk is over: a record is proved where each of its judgments is.
+
+use std::cell::RefCell;
 
 use super::contracts::{Binder, started};
 use super::derivation::Derivation;
@@ -22,31 +25,40 @@ use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::meeting::{self, Answers, Failing, Found, Question};
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
-    DomainSide, Read, Root, Shared, Step as ReadStep, Sum, Version,
+    Application, DomainSide, Read, Root, SelectedRow, Shared, Step as ReadStep, Sum, Version,
 };
 use crate::semantic::kernel::state::sides::Side;
 use crate::semantic::kernel::state::values::{Step, ValueId};
 use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{
-    CheckedCallAccess, CheckedCallOffset, CheckedCallSeparation, CheckedCallStep, CheckedFunction,
-    CheckedIntegerOperation, CheckedPreservation, CheckedReferenceEvent, CheckedReferenceHolder,
-    CheckedSeparationJudgment, CheckedValue, IntegerType,
+    CheckedCallAccess, CheckedCallOffset, CheckedCallSeparation, CheckedCallStep,
+    CheckedConversionMode, CheckedFunction, CheckedIntegerOperation, CheckedNamedPlace,
+    CheckedNumericType, CheckedPreservation, CheckedReferenceEvent, CheckedReferenceHolder,
+    CheckedSeparationJudgment, CheckedType, CheckedValue, IntegerType,
 };
 use crate::semantic::obligations::ObligationFamily;
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
 use crate::semantic::place_render::PlaceSelector;
-use crate::semantic::places::{CapturedTerm, CapturedValue};
+use crate::semantic::places::{CapturedTerm, CapturedValue, WindowPart};
 
 /// What each judgment of the function came to, by its number; `None` for one
 /// no reachable point answers.
 pub(crate) type Judged = Vec<Option<Result<Settled, Unsupported>>>;
 
-/// A judgment's answer, and where it is not proved one pair of places that
-/// is open, which its rejection names.
+/// A judgment's answer, and where it is not proved what its rejection names.
 #[derive(Clone, Debug)]
 pub(crate) struct Settled {
     pub(crate) answer: Answer,
-    pub(crate) open: Option<OpenPair>,
+    pub(crate) open: Option<Unsettled>,
+}
+
+/// What a rejection of a judgment names.
+#[derive(Clone, Debug)]
+pub(crate) enum Unsettled {
+    /// One pair of places that is open.
+    Pair(OpenPair),
+    /// One place the function names no path at or above.
+    Unnamed(OpenPlace),
 }
 
 /// A pair of places a judgment does not prove to stand as its rule asks.
@@ -109,10 +121,21 @@ pub(crate) fn judge(
             "separation {number} is not the function's"
         )));
     };
-    let answered = match posed(state, point, &separation.judgment)? {
+    let decided = match &separation.judgment {
+        CheckedSeparationJudgment::Named { read, named, .. } => {
+            passed_on(walk, state, point, read, named)?
+        }
+        judgment => match posed(state, point, judgment)? {
+            None => None,
+            Some(posed) => {
+                let (outcome, open) = decide(walk, state, derivation, point, &posed)?;
+                Some((outcome, open.map(Unsettled::Pair)))
+            }
+        },
+    };
+    let answered = match decided {
         None => Err(Unsupported::UnresolvedPlace(separation.site.clone())),
-        Some(posed) => {
-            let (outcome, open) = decide(walk, state, derivation, point, &posed)?;
+        Some((outcome, open)) => {
             let goal = Goal {
                 claim: Claim::Separation(number),
                 assuming: Vec::new(),
@@ -205,48 +228,202 @@ fn open_pair(
         form,
         shown,
     } = failing;
-    let mut place = |(root, steps): (IrRootId, Vec<Step>)| -> Result<OpenPlace, StateFailure> {
-        let root = match state.form().analysis.roots[root.index()].key {
-            IrRootKey::Storage(root) => root,
-            IrRootKey::Holder(binding) => CheckedPlaceRoot::Binding(binding),
-        };
-        let mut selectors = Vec::with_capacity(steps.len());
-        for step in steps.into_iter().take(shown.unwrap_or(usize::MAX)) {
-            let mut text = |value| payloads::spell(walk, state, at, value);
-            let selector = match step {
-                Step::Field(field) => PlaceSelector::Field(field),
-                Step::Payload { variant, field } => PlaceSelector::Payload { variant, field },
-                Step::Deref => PlaceSelector::Deref,
-                Step::Index(value) | Step::Key(value) => PlaceSelector::Index(text(value)?),
-                Step::Entries(set) => PlaceSelector::Entries(text(set)?),
-                Step::Page(value) => PlaceSelector::Page(text(value)?),
-                Step::Range { start, end } => PlaceSelector::Range(text(start)?, text(end)?),
-                Step::All => PlaceSelector::All,
-                Step::Part { part, .. } => PlaceSelector::Part(part),
-                Step::Measure(measure) => PlaceSelector::Measure(measure),
-                // What lies below unknown steps, or the number of a variant,
-                // has no type to name a further step by.
-                Step::Tail(_) => {
-                    selectors.push(PlaceSelector::Descendant(None));
-                    break;
-                }
-                Step::Tag => break,
-            };
-            selectors.push(selector);
-        }
-        Ok(OpenPlace {
-            root,
-            steps: selectors,
-        })
-    };
+    let shown = shown.unwrap_or(usize::MAX);
     Ok(OpenPair {
-        left: place(left)?,
-        right: place(right)?,
+        left: open_place(walk, state, at, left, shown)?,
+        right: open_place(walk, state, at, right, shown)?,
         form,
         one_argument: pair.one_argument,
         borrow_offset: pair.borrow_offset,
         key_sets: matches!(pair.question, Question::Prefix { key_sets: true, .. }),
     })
+}
+
+/// The place at the first `shown` of `steps` below `root`, with each value it
+/// selects by spelled at `at`.
+fn open_place(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    at: Point,
+    (root, steps): (IrRootId, Vec<Step>),
+    shown: usize,
+) -> Result<OpenPlace, StateFailure> {
+    let root = match state.form().analysis.roots[root.index()].key {
+        IrRootKey::Storage(root) => root,
+        IrRootKey::Holder(binding) => CheckedPlaceRoot::Binding(binding),
+    };
+    let mut selectors = Vec::with_capacity(steps.len());
+    for step in steps.into_iter().take(shown) {
+        let mut text = |value| payloads::spell(walk, state, at, value);
+        let selector = match step {
+            Step::Field(field) => PlaceSelector::Field(field),
+            Step::Payload { variant, field } => PlaceSelector::Payload { variant, field },
+            Step::Deref => PlaceSelector::Deref,
+            Step::Index(value) | Step::Key(value) => PlaceSelector::Index(text(value)?),
+            Step::Entries(set) => PlaceSelector::Entries(text(set)?),
+            Step::Page(value) => PlaceSelector::Page(text(value)?),
+            Step::Range { start, end } => PlaceSelector::Range(text(start)?, text(end)?),
+            Step::All => PlaceSelector::All,
+            Step::Part { part, .. } => PlaceSelector::Part(part),
+            Step::Measure(measure) => PlaceSelector::Measure(measure),
+            // What lies below unknown steps, or the number of a variant,
+            // has no type to name a further step by.
+            Step::Tail(_) => {
+                selectors.push(PlaceSelector::Descendant(None));
+                break;
+            }
+            Step::Tag => break,
+        };
+        selectors.push(selector);
+    }
+    Ok(OpenPlace {
+        root,
+        steps: selectors,
+    })
+}
+
+/// How far a path of a contract read follows the places a function names.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+enum Followed {
+    /// A named place is at or above it, or it is below no reference parameter.
+    Named,
+    /// The places of the set numbered `named` agree with its first `depth` steps.
+    Open { depth: usize, named: usize },
+    /// It goes through steps no value of the state fixes.
+    Unknown,
+}
+
+/// Whether each place `read` reads at the call, below a reference parameter of
+/// the function, lies at or below one of `named` [EFF-5], with the first that
+/// does not; `None` where a place is not known.
+///
+/// Two positions are one where they hold the same value [OWN-7, STATE-3]: no
+/// fact is asked.
+fn passed_on(
+    walk: &mut Walk<'_>,
+    state: &mut State<'_>,
+    point: Point,
+    read: &CheckedCallAccess,
+    named: &[CheckedNamedPlace],
+) -> Result<Option<(Outcome, Option<Unsettled>)>, StateFailure> {
+    let function = walk.context.function;
+    let made = next_call(state, point)?;
+    let Some(read) = accessed(state, &made, read, true)?.flatten() else {
+        return Ok(None);
+    };
+    let Some(entry) = payloads::entry_point(state) else {
+        return Ok(None);
+    };
+    let own = Supplier::Entry {
+        function,
+        at: entry,
+    };
+    let mut roots = Vec::new();
+    for parameter in &function.parameters {
+        if parameter.mode.is_reference() {
+            let Some((root, _)) = state.parameter_place(parameter.binding, &[])? else {
+                return Ok(None);
+            };
+            roots.push(root);
+        }
+    }
+    let mut places = Vec::with_capacity(named.len());
+    for place in named {
+        let parameter = function
+            .parameters
+            .get(place.parameter as usize)
+            .ok_or_else(|| StateFailure("a named place is of no parameter".to_owned()))?;
+        let Some(steps) = &place.steps else {
+            return Ok(None);
+        };
+        let Some(below) = below(state, &own, steps)? else {
+            return Ok(None);
+        };
+        let Some(place) = state.parameter_place(parameter.binding, &below)? else {
+            return Ok(None);
+        };
+        places.push(place);
+    }
+    // The sets of named places some path agrees with so far, each once.
+    let sets = RefCell::new(Vec::<Vec<usize>>::new());
+    let open = |depth: usize, set: Vec<usize>| {
+        if set.iter().any(|at| places[*at].1.len() == depth) {
+            return Followed::Named;
+        }
+        let mut sets = sets.borrow_mut();
+        let named = sets
+            .iter()
+            .position(|known| *known == set)
+            .unwrap_or_else(|| {
+                sets.push(set);
+                sets.len() - 1
+            });
+        Followed::Open { depth, named }
+    };
+    let at_root = |root: IrRootId| {
+        if !roots.contains(&root) {
+            return Followed::Named;
+        }
+        open(
+            0,
+            (0..places.len())
+                .filter(|at| places[*at].0 == root)
+                .collect(),
+        )
+    };
+    let one_below = |above: Followed, step: Step| match above {
+        Followed::Open { .. } if matches!(step, Step::Tail(_)) => Followed::Unknown,
+        Followed::Open { depth, named } => {
+            let set = sets.borrow()[named]
+                .iter()
+                .copied()
+                .filter(|at| {
+                    let steps = &places[*at].1;
+                    steps
+                        .get(depth)
+                        .is_some_and(|named| selects_it(*named, step, steps.len() == depth + 1))
+                })
+                .collect();
+            open(depth + 1, set)
+        }
+        settled => settled,
+    };
+    let graph = state.places();
+    let ends = graph.ends(read.node, &at_root, &one_below);
+    let unnamed = graph.first_ending(read.node, &at_root, &one_below, &|end| {
+        matches!(end, Followed::Open { .. })
+    });
+    let Some(unnamed) = unnamed else {
+        return Ok((!ends.contains(&Followed::Unknown)).then_some((Outcome::Proved, None)));
+    };
+    // A position only the callee's clauses read has their text.
+    let at = made.before;
+    payloads::name_called_reads(walk, state, at, Some((at.block.index(), at.index)))?;
+    let place = open_place(walk, state, at, (unnamed.root, unnamed.steps), usize::MAX)?;
+    Ok(Some((
+        Outcome::Open {
+            undecided: Vec::new(),
+        },
+        Some(Unsettled::Unnamed(place)),
+    )))
+}
+
+/// Whether the step `named` of a named place selects what `step` does, or, as
+/// its `last`, all of it: a path that ends at the filled part names every page
+/// [EFF-2], and a measure is named by the word that supports it [EFF-1].
+fn selects_it(named: Step, step: Step, last: bool) -> bool {
+    match (named, step) {
+        (Step::Part { part: one, .. }, Step::Part { part: other, .. }) => one == other,
+        (Step::Measure(one), Step::Measure(other)) => one.support_word() == other.support_word(),
+        (
+            Step::Part {
+                part: WindowPart::Filled,
+                ..
+            },
+            Step::Page(_),
+        ) => last,
+        _ => named == step,
+    }
 }
 
 /// The argument whose places `access` goes through, which another entry of
@@ -272,6 +449,9 @@ fn posed(
 ) -> Result<Option<Posed>, StateFailure> {
     let mut pairs = Vec::new();
     match judgment {
+        CheckedSeparationJudgment::Named { .. } => Err(StateFailure(
+            "the names of a place are no pair of places".to_owned(),
+        )),
         CheckedSeparationJudgment::Call {
             exchange,
             left: first,
@@ -368,7 +548,7 @@ fn posed(
                     !matches!(step, CheckedCallStep::Part(_) | CheckedCallStep::Measure(_))
                 })
                 .collect::<Vec<_>>();
-            let Some(below) = below(state, &made, window)? else {
+            let Some(below) = below(state, &Supplier::Call(&made), window)? else {
                 return Ok(None);
             };
             let position = *argument as usize;
@@ -455,7 +635,7 @@ fn accessed(
             let Some(steps) = steps else {
                 return Ok(None);
             };
-            let Some(below) = below(state, made, steps)? else {
+            let Some(below) = below(state, &Supplier::Call(made), steps)? else {
                 return Ok(None);
             };
             state
@@ -477,11 +657,51 @@ fn accessed(
     })
 }
 
-/// The values the call gives the offsets of `steps`; `None` where one has
+/// What gives the offsets of a place below a callable's parameter their
+/// values.
+enum Supplier<'f> {
+    /// A call of the callable, before it.
+    Call(&'f Made<'f>),
+    /// The callable itself, at its entry.
+    Entry {
+        function: &'f CheckedFunction,
+        at: Point,
+    },
+}
+
+impl Supplier<'_> {
+    /// Whether the parameter at `position` is a reference.
+    fn referent(&self, position: u32) -> Option<bool> {
+        let position = position as usize;
+        match self {
+            Self::Call(made) => Some(made.call.arguments.get(position)?.reference.is_some()),
+            Self::Entry { function, .. } => {
+                Some(function.parameters.get(position)?.mode.is_reference())
+            }
+        }
+    }
+
+    const fn binder(&self) -> Binder<'_> {
+        match self {
+            Self::Call(made) => Binder::Call {
+                call: made.call,
+                before: made.before,
+                after: made.after,
+                results: None,
+            },
+            Self::Entry { at, .. } => Binder::Body {
+                at: *at,
+                results: None,
+            },
+        }
+    }
+}
+
+/// The values `supplier` gives the offsets of `steps`; `None` where one has
 /// none.
 fn below<'s>(
     state: &mut State<'_>,
-    made: &Made<'_>,
+    supplier: &Supplier<'_>,
     steps: impl IntoIterator<Item = &'s CheckedCallStep>,
 ) -> Result<Option<Vec<Step>>, StateFailure> {
     let mut below = Vec::new();
@@ -493,10 +713,10 @@ fn below<'s>(
                 variant: *variant,
                 field: *field,
             }),
-            CheckedCallStep::Index(offset) => supplied(state, made, offset)?.map(Step::Index),
-            CheckedCallStep::Page(offset) => supplied(state, made, offset)?.map(Step::Page),
-            CheckedCallStep::Range { start, end } => supplied(state, made, start)?
-                .zip(supplied(state, made, end)?)
+            CheckedCallStep::Index(offset) => supplied(state, supplier, offset)?.map(Step::Index),
+            CheckedCallStep::Page(offset) => supplied(state, supplier, offset)?.map(Step::Page),
+            CheckedCallStep::Range { start, end } => supplied(state, supplier, start)?
+                .zip(supplied(state, supplier, end)?)
                 .map(|(start, end)| Step::Range { start, end }),
             CheckedCallStep::Part(part) => Some(Step::Part {
                 part: *part,
@@ -512,28 +732,36 @@ fn below<'s>(
     Ok(Some(below))
 }
 
-/// The value the call gives `offset`.
+/// A read, at the state a requirement reads, of `steps` below `root`.
+const fn at_entry(root: Root, steps: Vec<ReadStep>) -> Read {
+    Read {
+        root,
+        steps,
+        version: Version::Entry,
+        domain: DomainSide::ProvedBefore,
+    }
+}
+
+/// The value `supplier` gives `offset`.
 fn supplied(
     state: &mut State<'_>,
-    made: &Made<'_>,
+    supplier: &Supplier<'_>,
     offset: &CheckedCallOffset,
 ) -> Result<Option<ValueId>, StateFailure> {
+    let binder = supplier.binder();
     match offset {
-        CheckedCallOffset::Argument(position) => {
-            match made.call.arguments.get(*position as usize) {
+        CheckedCallOffset::Argument(position) => match supplier {
+            Supplier::Call(made) => match made.call.arguments.get(*position as usize) {
                 Some(argument) => state.class(argument.value).map(Some),
                 None => Ok(None),
+            },
+            Supplier::Entry { .. } => {
+                binder.resolve(state, &at_entry(Root::Parameter(*position), Vec::new()))
             }
-        }
+        },
         CheckedCallOffset::Computed { goal, captures } => {
-            let Some(sum) = computed(made.call, goal, captures) else {
+            let Some(sum) = computed(supplier, goal, captures) else {
                 return Ok(None);
-            };
-            let binder = Binder::Call {
-                call: made.call,
-                before: made.before,
-                after: made.after,
-                results: None,
             };
             let (reads, constant) = sum.parts();
             let mut terms = Vec::with_capacity(reads.len());
@@ -553,18 +781,12 @@ fn supplied(
     }
 }
 
-/// An offset of a callee's contract as an affine sum of reads at its entry.
+/// An offset of a contract as an affine sum of reads at the entry it is of.
 fn computed(
-    call: &IrAnalysisCall,
+    supplier: &Supplier<'_>,
     goal: &GoalExpression,
     captures: &[(CapturedValue, GoalExpression)],
 ) -> Option<Sum<Read>> {
-    let entry = |root, steps| Read {
-        root,
-        steps,
-        version: Version::Entry,
-        domain: DomainSide::ProvedBefore,
-    };
     match goal {
         GoalExpression::Datum(GoalDatum::Literal(CheckedValue::Integer { ty, bits })) => {
             Some(Sum::constant(Num::from(
@@ -574,7 +796,7 @@ fn computed(
         GoalExpression::Datum(GoalDatum::Literal(CheckedValue::ConstGeneric {
             declaration,
             ty,
-        })) => Some(Sum::term(entry(
+        })) => Some(Sum::term(at_entry(
             Root::ConstGeneric(*declaration, *ty),
             Vec::new(),
         ))),
@@ -585,7 +807,7 @@ fn computed(
         }) => {
             let mut projections = projections.iter();
             let mut steps = Vec::with_capacity(projections.len());
-            if call.arguments.get(*ordinal as usize)?.reference.is_some() {
+            if supplier.referent(*ordinal)? {
                 let Some(GoalProjection::Deref) = projections.next() else {
                     return None;
                 };
@@ -593,13 +815,13 @@ fn computed(
             }
             let captured = |value: &CapturedValue| {
                 if let Some((_, goal)) = captures.iter().find(|(captured, _)| captured == value) {
-                    return computed(call, goal, captures);
+                    return computed(supplier, goal, captures);
                 }
                 match value.term {
                     CapturedTerm::Literal(value) => {
                         Some(Sum::constant(Num::from(i128::from(value))))
                     }
-                    CapturedTerm::Const(declaration) => Some(Sum::term(entry(
+                    CapturedTerm::Const(declaration) => Some(Sum::term(at_entry(
                         Root::ConstGeneric(declaration, IntegerType::U64),
                         Vec::new(),
                     ))),
@@ -623,44 +845,76 @@ fn computed(
                         steps.push(ReadStep::Index(Shared::new(captured(value)?.linear())));
                     }
                     GoalProjection::FormalSubscript { ordinal } => {
-                        let offset = Sum::term(entry(Root::Parameter(*ordinal), Vec::new()));
+                        let offset = Sum::term(at_entry(Root::Parameter(*ordinal), Vec::new()));
                         steps.push(ReadStep::Index(Shared::new(offset.linear())));
                     }
                     _ => return None,
                 }
             }
-            Some(Sum::term(entry(Root::Parameter(*ordinal), steps)))
+            Some(Sum::term(at_entry(Root::Parameter(*ordinal), steps)))
         }
-        GoalExpression::Operation {
-            row: GoalOperation::Integer { operation, .. },
-            arguments,
-            ..
-        } => {
-            let [left, right] = arguments.as_slice() else {
-                return None;
-            };
-            let (left, right) = (
-                computed(call, left, captures)?,
-                computed(call, right, captures)?,
-            );
-            let plus = |scale: i128| {
-                let mut sum = left.clone();
-                sum.add_scaled(&right, &Num::from(scale));
-                sum
-            };
-            match operation {
-                CheckedIntegerOperation::AddExact => Some(plus(1)),
-                CheckedIntegerOperation::SubtractExact => Some(plus(-1)),
-                CheckedIntegerOperation::MultiplyExact => {
-                    match (left.as_constant(), right.as_constant()) {
-                        (Some(scale), _) => Some(right.scaled(scale)),
-                        (_, Some(scale)) => Some(left.scaled(scale)),
-                        (None, None) => None,
+        GoalExpression::Operation { row, arguments, .. } => {
+            let operands = arguments
+                .iter()
+                .map(|argument| computed(supplier, argument, captures))
+                .collect::<Option<Vec<_>>>()?;
+            let (family, types) = match row {
+                GoalOperation::Integer {
+                    operation,
+                    operand_type,
+                } => {
+                    if let [left, right] = operands.as_slice()
+                        && let Some(sum) = affine(*operation, left, right)
+                    {
+                        return Some(sum);
                     }
+                    (operation.spelling(), vec![*operand_type])
                 }
-                _ => None,
-            }
+                GoalOperation::NumericConversion {
+                    mode: CheckedConversionMode::Exact,
+                    source: CheckedNumericType::Integer(source),
+                    destination: CheckedNumericType::Integer(destination),
+                } => (
+                    "cvt",
+                    vec![
+                        CheckedType::Integer(*source),
+                        CheckedType::Integer(*destination),
+                    ],
+                ),
+                _ => return None,
+            };
+            let applied = Application {
+                row: SelectedRow { family, types },
+                operands: operands.iter().map(Sum::linear).collect(),
+            };
+            Some(Sum::term(at_entry(
+                Root::Apply(Shared::new(applied)),
+                Vec::new(),
+            )))
         }
+        _ => None,
+    }
+}
+
+/// The sum `operation` gives of two sums, where its exact result is one.
+fn affine(
+    operation: CheckedIntegerOperation,
+    left: &Sum<Read>,
+    right: &Sum<Read>,
+) -> Option<Sum<Read>> {
+    let plus = |scale: i128| {
+        let mut sum = left.clone();
+        sum.add_scaled(right, &Num::from(scale));
+        sum
+    };
+    match operation {
+        CheckedIntegerOperation::AddExact => Some(plus(1)),
+        CheckedIntegerOperation::SubtractExact => Some(plus(-1)),
+        CheckedIntegerOperation::MultiplyExact => match (left.as_constant(), right.as_constant()) {
+            (Some(scale), _) => Some(right.scaled(scale)),
+            (_, Some(scale)) => Some(left.scaled(scale)),
+            (None, None) => None,
+        },
         _ => None,
     }
 }

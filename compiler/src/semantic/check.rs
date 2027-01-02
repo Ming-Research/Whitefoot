@@ -326,8 +326,7 @@ struct LocalBinding {
     /// when it may overlap one of them. Every copy of this state shares it.
     handle_watch: Option<std::rc::Rc<references::HandleWatch>>,
     /// [EFF-1] whether this binding is a parameter holding the value its call
-    /// passed on every path to here, or a local variable holding the one
-    /// [`BodyChecker::call_state_values`] has for it. An index names a row's index parameter
+    /// passed on every path to here. An index names a row's index parameter
     /// only while it does, since a row evaluates that parameter once at the
     /// call. A write of the binding ends it, and a join or loop header holds
     /// it only when every incoming edge does. For a reference parameter it is
@@ -755,11 +754,6 @@ struct BodyChecker {
     /// name the row's index parameter whatever later writes and joins do.
     /// Every retry starts empty.
     call_value_captures: HashSet<super::places::CaptureId>,
-    /// [EFF-5] the value a `let` gave its binding, over the function's
-    /// parameters at its call, where it has one: what an index passed on
-    /// through that binding selects at. The binding still holds it while its
-    /// [`LocalBinding::call_value`] says so. Every retry starts empty.
-    call_state_values: HashMap<BindingId, super::goal::GoalExpression>,
     /// Resolved origins established by this structural function attempt.
     /// Every retry starts fresh; only its complete final walk is published.
     reference_origins: Vec<Places>,

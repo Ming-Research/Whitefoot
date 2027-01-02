@@ -129,6 +129,12 @@ fn a_judgment_of_a_place_the_state_does_not_name_is_listed_as_unresolved() {
                     steps: None,
                 };
             }
+            CheckedSeparationJudgment::Named { read, .. } => {
+                *read = CheckedCallAccess::Below {
+                    argument: 0,
+                    steps: None,
+                };
+            }
             CheckedSeparationJudgment::Preserved { holder, .. } => {
                 *holder = CheckedReferenceHolder::Variable(BindingId(u32::MAX));
             }

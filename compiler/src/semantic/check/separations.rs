@@ -14,9 +14,10 @@ use std::rc::Rc;
 use super::super::goal::{GoalExpression, GoalProjection};
 use super::super::model::{
     BindingId, CheckedArgumentWindow, CheckedCallAccess, CheckedCallSeparation,
-    CheckedCallSeparationPositions, CheckedCallStep, CheckedPreservation, CheckedReferenceEvent,
-    CheckedReferenceHolder, CheckedReferencePreservationUse, CheckedSeparation,
-    CheckedSeparationJudgment, CheckedSeparationOccasion, EventNames, NamedBinding,
+    CheckedCallSeparationPositions, CheckedCallStep, CheckedNamedPlace, CheckedPreservation,
+    CheckedReferenceEvent, CheckedReferenceHolder, CheckedReferencePreservationUse,
+    CheckedSeparation, CheckedSeparationJudgment, CheckedSeparationOccasion, EventNames,
+    NamedBinding,
 };
 use super::super::place_graph::Side;
 use super::super::places::compare::{
@@ -178,6 +179,14 @@ pub(super) enum OpenRule {
         left: ComparedEntry,
         rights: Vec<ComparedEntry>,
     },
+    /// Whether the function names each place one read of the callee's contract
+    /// reads below its own reference parameters [EFF-5].
+    Named {
+        read: CheckedCallAccess,
+        named: Vec<CheckedNamedPlace>,
+        callee: String,
+        repair: &'static str,
+    },
     /// A demanded preservation of a reference at a use [REF-2].
     Preserved {
         preservation: Rc<Preservation>,
@@ -207,6 +216,18 @@ impl OpenPairs {
                 exchange: *exchange,
                 left: left.stated.clone(),
                 rights: rights.iter().map(|right| right.stated.clone()).collect(),
+                names: self.names.clone(),
+            },
+            OpenRule::Named {
+                read,
+                named,
+                callee,
+                repair,
+            } => CheckedSeparationJudgment::Named {
+                read: read.clone(),
+                named: named.clone(),
+                callee: callee.clone(),
+                repair: *repair,
                 names: self.names.clone(),
             },
             OpenRule::Preserved { preservation, .. } => CheckedSeparationJudgment::Preserved {
@@ -469,6 +490,13 @@ impl TypeContext<'_> {
                     });
                 }
             }
+            // It compares no two paths, so its one question has no text of any.
+            OpenRule::Named { .. } => questions.push(question(
+                CheckedSeparationOccasion::Call,
+                (Vec::new(), None),
+                String::new(),
+                String::new(),
+            )),
             OpenRule::Preserved {
                 preservation,
                 used,

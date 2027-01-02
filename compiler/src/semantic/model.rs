@@ -10,9 +10,9 @@ pub(crate) use atomic::{CheckedStateParts, CheckedStateWrite, CheckedTarget, fir
 pub(crate) use mentions::{FunctionMentions, expression_children};
 pub(crate) use separation::{
     CheckedArgumentWindow, CheckedCallAccess, CheckedCallOffset, CheckedCallSeparation,
-    CheckedCallStep, CheckedPreservation, CheckedReferenceEvent, CheckedReferenceHolder,
-    CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
-    CheckedSeparationOccasion, EventNames, NamedBinding,
+    CheckedCallStep, CheckedNamedPlace, CheckedPreservation, CheckedReferenceEvent,
+    CheckedReferenceHolder, CheckedReferencePreservationUse, CheckedSeparation,
+    CheckedSeparationJudgment, CheckedSeparationOccasion, EventNames, NamedBinding,
 };
 pub(crate) use subscript::CheckedPlaceSubscript;
 

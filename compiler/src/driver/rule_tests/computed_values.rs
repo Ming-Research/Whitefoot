@@ -4,7 +4,7 @@
 //! of the operation a body computes it with, which still owes its domain
 //! [OP-17].
 
-use super::contract_subscript_corners::Expected::{Accepted, Rejected, Stops};
+use super::contract_subscript_corners::Expected::{Accepted, Rejected};
 use super::contract_subscript_corners::assert_verdicts;
 use super::refusals::module_verdict_of;
 use super::requirement_subscripts::{decided, field};
@@ -709,6 +709,7 @@ fn a_read_through_a_rebound_parameter_is_not_the_value_its_contract_names() {
         )
     };
     let (referent, length) = ("p^", "w^.len");
+    let refused = Rejected("EFF-5", "");
     let programs = [
         (
             "a referent read before",
@@ -726,41 +727,110 @@ fn a_read_through_a_rebound_parameter_is_not_the_value_its_contract_names() {
             "a referent read after",
             referent,
             "  set p = &zero;\n  let spot = p^;\n  return need(v: v, at: spot);\n",
-            Stops,
+            refused,
         ),
         (
             "a length read after",
             length,
             "  set w = &other;\n  let spot = w^.len;\n  return need(v: v, at: spot);\n",
-            Stops,
+            refused,
         ),
         (
             "a referent passed after",
             referent,
             "  set p = &zero;\n  return need(v: v, at: p^);\n",
-            Stops,
+            refused,
         ),
         (
             "a length passed after",
             length,
             "  set w = &other;\n  return need(v: v, at: w^.len);\n",
-            Stops,
+            refused,
         ),
         (
             "rebound on one path",
             referent,
             "  if f {\n    set p = &zero;\n  }\n  let spot = p^;\n  return need(v: v, at: spot);\n",
-            Stops,
+            refused,
         ),
         (
             "rebound in an earlier iteration",
             referent,
             "  for (k in 0_u64..2_u64) {\n    let spot = p^;\n    if spot < 8_u64 {\n      let seen = need(v: v, at: spot);\n    }\n    set p = &zero;\n  }\n  return 0_u64;\n",
-            Stops,
+            refused,
         ),
     ]
     .map(|(name, named, body, expected)| (name, source(named, body), expected));
     assert_verdicts(&programs);
+}
+
+/// [EFF-5, OWN-7] a position names a place by the value it holds: the one a
+/// join gives where every path gives it the same, and the result of an
+/// operation that is no sum, in a clause, in the body, or in both.
+#[test]
+fn a_position_names_a_place_by_its_value_however_it_was_computed() {
+    let source = |named: &str, body: &str| {
+        format!(
+            "fn need(v: &Array<u64, 8>, at: u64) -> r: u64 pure contract {{\n  requires at < 8_u64;\n  requires v^[at] <= 18446744073709551615_u64;\n}} {{\n  return 0_u64;\n}}\n\nfn low(v: &Array<u64, 8>, small: u8) -> r: u64 pure contract {{\n  define wide = cvt::<u8, u64>(small);\n  define at = iand(wide, 3_u64);\n  requires at < 8_u64;\n  requires v^[at] <= 18446744073709551615_u64;\n}} {{\n  return 0_u64;\n}}\n\nfn probe(v: &Array<u64, 8>, i: u64, small: u8, f: Bool) -> r: u64 pure contract {{\n  define wide = cvt::<u8, u64>(small);\n  define at = {named};\n  requires i < 8_u64;\n  requires at < 8_u64;\n  requires v^[at] <= 18446744073709551615_u64;\n}} {{\n{body}}}\n"
+        )
+    };
+    let refused = Rejected("EFF-5", "");
+    let joined = |other: &str| {
+        format!(
+            "  let spot = 0_u64;\n  if f {{\n    set spot = i;\n  }} else {{\n    set spot = {other};\n  }}\n  return need(v: v, at: spot);\n"
+        )
+    };
+    let masked = |mask: &str| {
+        format!(
+            "  let spot = iand(i, {mask});\n  if spot < 8_u64 {{\n    let seen = need(v: v, at: spot);\n  }}\n  return 0_u64;\n"
+        )
+    };
+    let given = "  return low(v: v, small: small);\n";
+    let programs = [
+        (
+            "one value on both paths",
+            "i + 0_u64",
+            joined("i"),
+            Accepted,
+        ),
+        ("two values", "i + 0_u64", joined("1_u64"), refused),
+        (
+            "a mask in the body",
+            "iand(i, 3_u64)",
+            masked("3_u64"),
+            Accepted,
+        ),
+        ("another mask", "iand(i, 3_u64)", masked("1_u64"), refused),
+        (
+            "a mask in both clauses",
+            "iand(wide, 3_u64)",
+            given.to_owned(),
+            Accepted,
+        ),
+        (
+            "another mask in the clause",
+            "iand(wide, 1_u64)",
+            given.to_owned(),
+            refused,
+        ),
+    ]
+    .map(|(name, named, body, expected)| (name, source(named, &body), expected));
+    assert_verdicts(&programs);
+}
+
+/// [EFF-5] a contract read at a position an operation computes is compared
+/// with what another argument writes as any read is.
+#[test]
+fn a_read_at_a_computed_position_meets_another_argument_s_write() {
+    let source = |target: &str| {
+        format!(
+            "fn put(v: &Array<u64, 8>, i: u64, x: &u64) -> r: unit writes(x) contract {{\n  define at = iand(i, 3_u64);\n  requires at < 8_u64;\n  requires v^[at] <= 18446744073709551615_u64;\n}} {{\n  set x^ = 0_u64;\n  return unit;\n}}\n\nfn probe(i: u64) -> r: unit pure {{\n  let v = array_filled::<u64, 8>(value: 1_u64);\n  let other = 0_u64;\n  let at = iand(i, 3_u64);\n  if at < 8_u64 {{\n    put(v: &v, i: i, x: &{target});\n  }}\n  return unit;\n}}\n"
+        )
+    };
+    assert_verdicts(&[
+        ("another root", source("other"), Accepted),
+        ("the run read", source("v[5_u64]"), Rejected("EFF-5", "")),
+    ]);
 }
 
 /// [REL-6] a requirement a call does not prove names the subscript as its

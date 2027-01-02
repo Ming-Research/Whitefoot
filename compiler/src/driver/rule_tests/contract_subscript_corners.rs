@@ -5,7 +5,6 @@
 //! beside one that breaks the one fact it rests on.
 
 use super::{MAIN, judge, span};
-use crate::CompilationFailureKind;
 use crate::semantic::decisions::{Decision, decisions};
 
 #[derive(Clone, Copy, Debug)]
@@ -15,10 +14,8 @@ pub(super) enum Expected {
     /// Rejected under the rule at the source text, wherever it is where the
     /// text is empty.
     Rejected(&'static str, &'static str),
-    /// Stopped as an unsupported capability.
-    Stops,
 }
-use Expected::{Accepted, Rejected, Stops};
+use Expected::{Accepted, Rejected};
 
 /// What is wrong with the specification's verdict on `items`, if anything.
 fn wrong(items: &str, expected: Expected) -> Option<String> {
@@ -34,7 +31,6 @@ fn wrong(items: &str, expected: Expected) -> Option<String> {
                 && failure.source_coordinate().is_some()
                 && (cited.is_empty() || &source[span(failure)] == cited)
         }
-        (Stops, Err(failure)) => failure.kind() == CompilationFailureKind::Unsupported,
         _ => false,
     };
     let text = verdict
@@ -614,7 +610,11 @@ fn a_written_row_meets_the_inner_read_of_a_nested_requirement() {
             another_row,
             Rejected("EFF-5", ""),
         ),
-        ("the row is written before the call", written_before, Stops),
+        (
+            "the row is written before the call",
+            written_before,
+            Rejected("EFF-5", ""),
+        ),
         (
             "one literal row",
             source(nested, false, false, "0_u64", "0_u64"),
@@ -815,7 +815,6 @@ fn no_shape_of_a_nested_measure_offset_ends_the_compiler() {
             let right = match (expected, &verdict) {
                 (Accepted, Ok(Ok(()))) => true,
                 (Rejected(rule, _), Ok(Err(failure))) => failure.rule_id() == Some(rule),
-                (Stops, Ok(Err(failure))) => failure.kind() == CompilationFailureKind::Unsupported,
                 _ => false,
             };
             if !right {

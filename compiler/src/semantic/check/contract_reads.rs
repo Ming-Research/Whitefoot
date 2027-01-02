@@ -3,17 +3,21 @@
 //! argument. No body, runtime effect, reference invalidation or caller fact
 //! depends on these.
 
+use super::expressions::calls::{infix_integer_operation, named_integer_operation};
 use super::*;
 use crate::semantic::goal::{GoalDatum, GoalExpression, GoalOperation, GoalProjection};
 use crate::semantic::kernel::invariant::limit::CarriedSet;
 use crate::semantic::kernel::invariant::{Subject, carried_reads, positions};
 use crate::semantic::kernel::number::Num;
-use crate::semantic::kernel::relation::{Formed, Linear, Read, Root, Selected, Step, Version};
+use crate::semantic::kernel::relation::{
+    Application, Formed, Linear, Read, Root, Selected, SelectedRow, Step, Version,
+};
 use crate::semantic::kernel::sources::contracts::{Contract, clause_reads, read_reads};
 use crate::semantic::kernel::state::Types;
 use crate::semantic::kernel::state::facts::relation_keys;
 use crate::semantic::model::{
-    CheckedCallOffset, CheckedCallStep, CheckedEffectStep, CheckedMeasure, IntegerType,
+    CheckedCallOffset, CheckedCallStep, CheckedConversionMode, CheckedEffectStep, CheckedMeasure,
+    CheckedNumericType, IntegerType,
 };
 use crate::semantic::places::{CaptureId, CapturedTerm, CapturedValue, PlaceStep, ResolvedPlace};
 use crate::semantic::{SemanticUnsupported, UnsupportedSemanticFeature};
@@ -62,6 +66,12 @@ pub(super) enum ContractPosition {
     Sum {
         terms: Vec<(i128, ContractPosition)>,
         constant: i128,
+    },
+    /// The integer, of type `result`, that an operation no sum states gives.
+    Applied {
+        row: GoalOperation,
+        result: CheckedType,
+        operands: Vec<ContractPosition>,
     },
 }
 
@@ -474,8 +484,8 @@ impl Checker<'_, '_> {
     /// The position `offset` selects, where the footprint states it with its
     /// value at the call: a literal, a const generic or a value parameter, and
     /// in a requirement, which reads the state at the call, an integer below a
-    /// parameter, or a measure there, at positions stated in the same way; and
-    /// a sum of these. A longer path or a sum below a page is not stated.
+    /// parameter, or a measure there, at positions stated in the same way, and
+    /// an integer operation over these; and a sum of these. A longer path or a sum below a page is not stated.
     fn stated_position(
         &self,
         signature: &FunctionSignature,
@@ -531,6 +541,11 @@ impl Checker<'_, '_> {
                 )));
             }
             Root::Parameter(ordinal) => ordinal,
+            Root::Apply(ref application)
+                if read.steps.is_empty() && !page && matches!(state, ClauseState::Entry) =>
+            {
+                return self.applied_position(signature, state, application);
+            }
             _ => return Ok(None),
         };
         let parameter = signature
@@ -602,6 +617,58 @@ impl Checker<'_, '_> {
 }
 
 impl Checker<'_, '_> {
+    /// The position given by `application`, an integer operation or conversion
+    /// over positions stated in the same way.
+    fn applied_position(
+        &self,
+        signature: &FunctionSignature,
+        state: ClauseState,
+        application: &Application,
+    ) -> Result<Option<ContractReadStep>, CheckStop> {
+        let SelectedRow { family, types } = &application.row;
+        let (row, result) = match types.as_slice() {
+            [ty @ CheckedType::Integer(_)] => {
+                let Some(operation) = named_integer_operation(family)
+                    .or_else(|| infix_integer_operation(family.as_bytes()))
+                else {
+                    return Ok(None);
+                };
+                let row = GoalOperation::Integer {
+                    operation,
+                    operand_type: *ty,
+                };
+                (row, *ty)
+            }
+            [
+                CheckedType::Integer(source),
+                ty @ CheckedType::Integer(destination),
+            ] if *family == "cvt" => {
+                let row = GoalOperation::NumericConversion {
+                    mode: CheckedConversionMode::Exact,
+                    source: CheckedNumericType::Integer(*source),
+                    destination: CheckedNumericType::Integer(*destination),
+                };
+                (row, *ty)
+            }
+            _ => return Ok(None),
+        };
+        let mut operands = Vec::with_capacity(application.operands.len());
+        for operand in &application.operands {
+            let step = self.stated_position(signature, state, operand, false)?;
+            let Some(operand) = step.and_then(|step| self.position_of(signature, &step)) else {
+                return Ok(None);
+            };
+            operands.push(operand);
+        }
+        Ok(Some(ContractReadStep::Computed(
+            ContractPosition::Applied {
+                row,
+                result,
+                operands,
+            },
+        )))
+    }
+
     /// The position given by the integer of type `ty` that `steps` select below
     /// the parameter `ordinal`.
     fn computed_position(
@@ -725,7 +792,7 @@ impl Checker<'_, '_> {
                     .collect::<Option<_>>()?;
                 CapturedTerm::Place(self.types.captured_places.intern(read))
             }
-            ContractPosition::Sum { .. } => return None,
+            ContractPosition::Sum { .. } | ContractPosition::Applied { .. } => return None,
         };
         Some(CapturedValue::new(CaptureId::ValueDetermined, term))
     }
@@ -894,6 +961,20 @@ pub(super) fn position_goal(
             }
             value
         }
+        ContractPosition::Applied {
+            row,
+            result,
+            operands,
+        } => GoalExpression::Operation {
+            row: *row,
+            type_arguments: Vec::new(),
+            const_arguments: Vec::new(),
+            result: *result,
+            arguments: operands
+                .iter()
+                .map(|operand| position_goal(operand, signature, call, next, pending))
+                .collect::<Option<_>>()?,
+        },
     })
 }
 
@@ -917,7 +998,9 @@ fn position_projection(
         ContractPosition::ConstGeneric { declaration, .. } => {
             known(CapturedTerm::Const(*declaration))
         }
-        ContractPosition::Read { .. } | ContractPosition::Sum { .. } => {
+        ContractPosition::Read { .. }
+        | ContractPosition::Sum { .. }
+        | ContractPosition::Applied { .. } => {
             let goal = position_goal(at, signature, call, next, pending)?;
             let captured = CapturedValue::new(
                 CaptureId::ContractRead {

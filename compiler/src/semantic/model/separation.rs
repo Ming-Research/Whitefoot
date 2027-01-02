@@ -86,6 +86,27 @@ pub(crate) enum CheckedSeparationJudgment {
         /// What the event did, as a rejection says it.
         happened: &'static str,
     },
+    /// Each place a read of the callee's contract reads below a reference
+    /// parameter of the function lies at or below one of `named` [EFF-5]:
+    /// their positions are the same values [OWN-7].
+    Named {
+        read: CheckedCallAccess,
+        /// The places the function's row and contract name at its own call.
+        named: Vec<CheckedNamedPlace>,
+        callee: String,
+        repair: &'static str,
+        /// What a rejection names the place no name covers by.
+        names: EventNames,
+    },
+}
+
+/// A place a function's row or contract names: the one `steps` below what its
+/// reference parameter names, each offset a value at the function's entry;
+/// `None` where a step has no form that gives it one.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct CheckedNamedPlace {
+    pub(crate) parameter: u32,
+    pub(crate) steps: Option<Vec<CheckedCallStep>>,
 }
 
 /// What holds a reference whose validity is judged, or reads a value whose

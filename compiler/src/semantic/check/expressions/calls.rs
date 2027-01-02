@@ -82,6 +82,42 @@ pub(in crate::semantic::check) fn named_integer_operation(
     })
 }
 
+/// [OP-7] the integer row an infix operator's token spells.
+pub(in crate::semantic::check) fn infix_integer_operation(
+    token: &[u8],
+) -> Option<CheckedIntegerOperation> {
+    Some(match token {
+        b"+" => CheckedIntegerOperation::AddExact,
+        b"+defined" => CheckedIntegerOperation::AddDefined,
+        b"+wrap" => CheckedIntegerOperation::AddWrap,
+        b"+checked" => CheckedIntegerOperation::AddChecked,
+        b"+sat" => CheckedIntegerOperation::AddSaturating,
+        b"-" => CheckedIntegerOperation::SubtractExact,
+        b"-defined" => CheckedIntegerOperation::SubtractDefined,
+        b"-wrap" => CheckedIntegerOperation::SubtractWrap,
+        b"-checked" => CheckedIntegerOperation::SubtractChecked,
+        b"-sat" => CheckedIntegerOperation::SubtractSaturating,
+        b"*" => CheckedIntegerOperation::MultiplyExact,
+        b"*defined" => CheckedIntegerOperation::MultiplyDefined,
+        b"*wrap" => CheckedIntegerOperation::MultiplyWrap,
+        b"*checked" => CheckedIntegerOperation::MultiplyChecked,
+        b"*sat" => CheckedIntegerOperation::MultiplySaturating,
+        b"/" => CheckedIntegerOperation::DivideExact,
+        b"/defined" => CheckedIntegerOperation::DivideDefined,
+        b"/checked" => CheckedIntegerOperation::DivideChecked,
+        b"%" => CheckedIntegerOperation::RemainderExact,
+        b"%defined" => CheckedIntegerOperation::RemainderDefined,
+        b"%checked" => CheckedIntegerOperation::RemainderChecked,
+        b"==" => CheckedIntegerOperation::Equal,
+        b"!=" => CheckedIntegerOperation::NotEqual,
+        b"<" => CheckedIntegerOperation::Less,
+        b"<=" => CheckedIntegerOperation::LessEqual,
+        b">" => CheckedIntegerOperation::Greater,
+        b">=" => CheckedIntegerOperation::GreaterEqual,
+        _ => return None,
+    })
+}
+
 impl<'unit> Checker<'_, 'unit> {
     pub(in crate::semantic::check) fn check_call(
         &mut self,

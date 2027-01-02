@@ -50,6 +50,7 @@ pub(super) fn separation_sites(function: &CheckedFunction) -> [HashMap<&NodePath
     for (index, separation) in (0..).zip(&function.separations) {
         let sites = match &separation.judgment {
             CheckedSeparationJudgment::Call { .. }
+            | CheckedSeparationJudgment::Named { .. }
             | CheckedSeparationJudgment::Preserved {
                 bound: CheckedPreservation::Prefix { .. },
                 ..

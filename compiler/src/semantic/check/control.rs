@@ -720,8 +720,6 @@ impl<'unit> Checker<'_, 'unit> {
         if !contract_definition && let Some(reference) = &reference {
             self.body.record_reference(binding, reference);
         }
-        let call_value = !contract_definition
-            && self.note_call_state_value(context.function, binding, &value.expression, bindings);
         let local = LocalBinding {
             binding,
             declaration: declaration_id,
@@ -734,7 +732,7 @@ impl<'unit> Checker<'_, 'unit> {
             reference,
             refinement_witnesses: Vec::new(),
             handle_watch: None,
-            call_value,
+            call_value: false,
         };
         // [STATE-1] a range-reference variable bound to a bare range-reference
         // variable is a range alias identified through that source.

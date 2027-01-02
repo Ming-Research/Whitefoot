@@ -26,13 +26,14 @@ use super::super::super::super::places::{
     CaptureId, CapturedTerm, CapturedValue, Listing, PlaceRoot, PlaceStep, Places, ResolvedPlace,
     WindowPart, overlaps_at_every_position,
 };
-use super::super::super::boundary_names::{BoundaryNames, Naming};
+use super::super::super::boundary_names::{BoundaryNames, Naming, awaits_instance};
 use super::super::super::contract_reads::{ContractReadStep, position_goal, row_call_steps};
 use super::super::super::ensures::parameter_has_exit_state;
 use super::super::super::generics::{
     GenericArgument, GenericParameterKey, HEAP_ALLOCATING_PRELUDE_FUNCTIONS,
 };
 use super::super::super::references::InvalidationEvent;
+use super::super::super::repairs;
 use super::super::super::separations::{
     ComparedEntry, EventSite, OpenPairs, OpenRule, call_comparison,
 };
@@ -1300,7 +1301,9 @@ impl<'unit> Checker<'_, 'unit> {
     /// else, so they would not see the read, whatever this call writes.
     ///
     /// The row itself is judged by [EFF-2], so a pass that collects the
-    /// accesses a row should name asks nothing here.
+    /// accesses a row should name asks nothing here. Where only the values two
+    /// positions hold tell whether they are one [OWN-7], the read is recorded
+    /// for the state to answer, which has the value each holds.
     fn check_contract_reads_passed_on(
         &mut self,
         context: FunctionContext<'_, '_>,
@@ -1340,18 +1343,20 @@ impl<'unit> Checker<'_, 'unit> {
             let Some(boundary) = &names else {
                 return Err(SemanticCompilerFailure::InvalidResolution.into());
             };
-            let naming = self.naming_of_places(
-                function,
-                boundary,
-                &read.place,
-                &read.contract_indices,
-                bindings,
+            let foreign = matches!(
+                &read.stated,
+                CheckedCallAccess::Below { steps: Some(steps), .. }
+                    if awaits_instance(function, steps)
             );
-            for (parameter, naming) in naming {
+            let mut open = false;
+            for (parameter, naming) in
+                self.naming_of_places(function, boundary, &read.place, bindings)
+            {
                 match (naming, &read.stop) {
                     (Naming::Named, _) => {}
-                    (Naming::Unsettled(stop), _) => {
-                        unsettled.get_or_insert(stop);
+                    (Naming::Unsettled(None), None) if !foreign => open = true,
+                    (Naming::Unsettled(stop), other) => {
+                        unsettled.get_or_insert(stop.or_else(|| other.clone()));
                     }
                     (Naming::Unnamed, Some(stop)) => {
                         unsettled.get_or_insert(Some(stop.clone()));
@@ -1367,6 +1372,25 @@ impl<'unit> Checker<'_, 'unit> {
                         );
                     }
                 }
+            }
+            if open {
+                let named = boundary.stated()?;
+                // Which of several places is the unnamed one is not known
+                // here, and the callee's own clause names any of them.
+                let repair = match read.place.single() {
+                    Some(place) => self.unpassed_read_repair(context, node, &place, bindings)?,
+                    None => repairs::STATE_CONTRACT_READ,
+                };
+                self.body.open_pairs.push(OpenPairs {
+                    site: self.types.declarations.tree.path(node)?.clone(),
+                    names: self.types.event_names([&read.place], bindings),
+                    rule: OpenRule::Named {
+                        read: read.stated.clone(),
+                        named,
+                        callee: callee.name.clone(),
+                        repair,
+                    },
+                });
             }
         }
         match unsettled {
@@ -1394,19 +1418,12 @@ impl<'unit> Checker<'_, 'unit> {
             .find(|place| {
                 self.reference_parameter(function, place.root, bindings) == Some(parameter)
                     && self
-                        .naming_of_places(
-                            function,
-                            names,
-                            &self.types.places.one(place),
-                            &read.contract_indices,
-                            bindings,
-                        )
+                        .naming_of_places(function, names, &self.types.places.one(place), bindings)
                         .iter()
                         .all(|(_, naming)| *naming == Naming::Unnamed)
             })
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        let mechanical_fix =
-            self.unpassed_read_repair(context, node, (&unnamed, parameter), read, bindings)?;
+        let mechanical_fix = self.unpassed_read_repair(context, node, &unnamed, bindings)?;
         self.types.declarations.issue_node(
             SemanticRule::Eff5,
             node,
@@ -1428,12 +1445,13 @@ impl<'unit> Checker<'_, 'unit> {
         &mut self,
         context: FunctionContext<'_, '_>,
         node: NodeId,
-        (unnamed, parameter): (&ResolvedPlace, usize),
-        read: &SubstitutedEntry,
+        unnamed: &ResolvedPlace,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<&'static str, CheckStop> {
-        use super::super::super::repairs;
         let function = context.function;
+        let parameter = self
+            .reference_parameter(function, unnamed.root, bindings)
+            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
         let row = &function.declared_effects;
         let place = self.types.places.one(unnamed);
         for (entries, repair) in [
@@ -1444,7 +1462,7 @@ impl<'unit> Checker<'_, 'unit> {
                 .boundary_names(node, function, &[entries.as_slice()], &[])?
                 .cut_at(unnamed.path.len());
             if self
-                .naming_of_places(function, &above, &place, &read.contract_indices, bindings)
+                .naming_of_places(function, &above, &place, bindings)
                 .iter()
                 .any(|(_, naming)| *naming == Naming::Named)
             {

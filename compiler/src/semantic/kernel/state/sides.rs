@@ -20,6 +20,7 @@ use crate::ir::{
     IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId, IrRootKey, IrStep,
     IrValueId,
 };
+use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType};
 use crate::semantic::place_graph::PlaceId;
 
@@ -155,6 +156,30 @@ impl State<'_> {
             leaf: leaf(named)
                 && !matches!(below.last(), Some(Step::Part { .. } | Step::Measure(_))),
         }))
+    }
+
+    /// The one place at `below` what the reference parameter `binding` names at
+    /// the function's entry; `None` where the state has none.
+    pub(crate) fn parameter_place(
+        &mut self,
+        binding: BindingId,
+        below: &[Step],
+    ) -> Result<Option<(IrRootId, Vec<Step>)>, StateFailure> {
+        let Some(root) = self.root_of(IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)))
+        else {
+            return Ok(None);
+        };
+        let Some((_, mut named)) = whole(Some(self.root_node(root)?)) else {
+            return Ok(None);
+        };
+        let mut steps = Vec::with_capacity(below.len());
+        for step in below {
+            let (step, under) =
+                self.convert_step(named, Raw::given(*step), Subscripts::Classes, None)?;
+            steps.push(step);
+            named = under;
+        }
+        Ok(Some((root, steps)))
     }
 
     /// The place the by-value argument `value` is read or moved from, and,

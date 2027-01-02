@@ -718,7 +718,7 @@ impl TypeContext<'_> {
     }
 
     /// The rejection of a judgment of places the checker does not prove [EFF-5, OP-11, REF-2], by
-    /// the pair of them it kept as open.
+    /// the pair of them it kept as open, or by the place the function does not name.
     fn separation_issue(
         &self,
         function: &CheckedFunction,
@@ -736,10 +736,26 @@ impl TypeContext<'_> {
             Some(Some(Ok(settled))) => settled.open.as_ref().ok_or(missing)?,
             _ => return Err(missing.into()),
         };
-        let kind = match &judgment.judgment {
-            CheckedSeparationJudgment::Call {
-                exchange, names, ..
-            } => SemanticIssueKind::UndischargedCallSeparation {
+        let kind = match (&judgment.judgment, open) {
+            (
+                CheckedSeparationJudgment::Named {
+                    callee,
+                    repair,
+                    names,
+                    ..
+                },
+                separations::Unsettled::Unnamed(place),
+            ) => SemanticIssueKind::UnpassedContractRead {
+                unnamed: self.render_open_place(place, names)?,
+                callee: callee.clone(),
+                mechanical_fix: *repair,
+            },
+            (
+                CheckedSeparationJudgment::Call {
+                    exchange, names, ..
+                },
+                separations::Unsettled::Pair(open),
+            ) => SemanticIssueKind::UndischargedCallSeparation {
                 residual: open.form.render(
                     &self.render_open_place(&open.left, names)?,
                     &self.render_open_place(&open.right, names)?,
@@ -753,7 +769,10 @@ impl TypeContext<'_> {
                 }
                 .to_owned(),
             },
-            CheckedSeparationJudgment::Preserved { happened, .. } => {
+            (
+                CheckedSeparationJudgment::Preserved { happened, .. },
+                separations::Unsettled::Pair(open),
+            ) => {
                 let ObligationSubject::Source {
                     family: ObligationFamily::ReferencePreservation(query),
                     ..
@@ -773,6 +792,7 @@ impl TypeContext<'_> {
                 };
                 unpreserved_use(used, event)
             }
+            _ => return Err(missing.into()),
         };
         Ok(SemanticIssue {
             rule: record.rule,
