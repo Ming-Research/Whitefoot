@@ -2243,6 +2243,9 @@ NAMED
     [[ "$key" == fast-proof-v3-Linux-cfg-*-partial-* ]] && grep -qx false "$work/named-key" || fail "passed as whole: $key"
     divided_times
     [ "$(perl "$sources" classify "$work/next" Sub/Left.lean Sub/Right.lean)" = '30.000 +Sub.Left +Sub.Right' ] || fail 'the next check counted a kept module'
+    sed -i.bak '/ Sub\/Right/d' proof/whitefoot-times && rm proof/whitefoot-times.bak
+    [ "$(perl "$sources" classify "$work/next" Sub/Left.lean Sub/Right.lean)" = '- +Sub.Left +Sub.Right' ] || fail 'a named file with no previous time has an estimate'
+    divided_times
     GITHUB_OUTPUT="$work/named-out" perl "$sources" share "$key" 8 31 "$work/named-base" Sub/Right.lean > "$work/named-share"
     grep -q 'estimated at 30 s, under 31 s' "$work/named-share" || fail "the named estimate: $(cat "$work/named-share")"
     rm -rf proof/.lake .github
