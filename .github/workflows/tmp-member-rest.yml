@@ -70,7 +70,7 @@ jobs:
           persist-credentials: false
       - name: Take the Lean sources of this side
         run: |
-          cp .github/run-check.pl "$RUNNER_TEMP/"
+          cp .github/run-check.pl .github/time-budgets.txt "$RUNNER_TEMP/"
           if [ "${{ matrix.side }}" = before ]; then commit=$BEFORE; else commit=$AFTER; fi
           git checkout --quiet --detach "$commit"
           echo "tree=$(git rev-parse "$commit:proof")" | tee -a "$GITHUB_ENV"
@@ -90,9 +90,24 @@ jobs:
       - name: Write the comparison program
         working-directory: proof
         run: |
-          # Only the modules the program imports are built, which a precompiled library would not allow.
-          sed -i 's/precompileModules := true/precompileModules := false/' lakefile.lean
-          grep -q 'precompileModules := false' lakefile.lean
+          # A program that imports a precompiled library links all of it, so the library keeps
+          # only the modules this program imports.
+          python3 - <<'PY'
+          import os, re
+          def file(m): return m.replace('.', '/') + '.lean'
+          seen, rest = set(), ['Whitefoot.ReadProgram.Parallel.Defs', 'Fixtures.ProgramSource']
+          while rest:
+              m = rest.pop()
+              if m in seen or not os.path.isfile(file(m)): continue
+              seen.add(m)
+              rest += re.findall(r'^(?:public )?(?:meta )?import (?:all )?(\S+)', open(file(m)).read(), re.M)
+          seen = sorted(seen); print(len(seen), 'modules')
+          parts = ['#[' + ', '.join('.one `' + m for m in seen[i:i + 50]) + ']' for i in range(0, len(seen), 50)]
+          text = open('lakefile.lean').read()
+          old = 'globs := #[.one `Whitefoot, .andSubmodules `Fixtures]'
+          assert text.count(old) == 1
+          open('lakefile.lean', 'w').write(text.replace(old, 'globs := ' + ' ++\n    '.join(parts)))
+          PY
           printf '\nlean_exe sitecompare where\n  root := `SiteCompare\n' >> lakefile.lean
           cat > SiteCompare.lean <<'LEAN'
           import Whitefoot.ReadProgram.Parallel.Defs
@@ -178,7 +193,7 @@ jobs:
           LEAN
       - name: Build what the program imports
         working-directory: proof
-        run: perl "$RUNNER_TEMP/run-check.pl" imports lake build Whitefoot.ReadProgram.Parallel.Defs Fixtures.ProgramSource
+        run: perl "$RUNNER_TEMP/run-check.pl" imports lake build Whitefoot:shared
         env:
           WHITEFOOT_CHECK_TIMEOUT: 16000
       - uses: actions/upload-artifact@v7
