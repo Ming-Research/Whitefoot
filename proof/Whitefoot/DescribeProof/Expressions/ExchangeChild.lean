@@ -215,18 +215,8 @@ theorem exchange_plain_address (laws : StateLaws σ) (wf : S.WellFormed = true) 
   have known : ∀ y ∈ parent.typedPlaces ty, y.1.covers p = true →
       ExchangeStarts (contentIndex (evalAll σ v S)) (t.path ++ rest) parent y.1 → A y.1 y.2 := by
     intro y mem over start
-    by_cases empty : t.path = []
-    · rw [empty] at first typed
-      have eqt : ty = rty := Option.some.inj typed
-      cases parent with
-      | owned _ => cases mem
-      | range _ _ _ => simp [selectedPlace] at first
-      | ref e ks' =>
-        have eqe : e = q0 := Option.some.inj first
-        rw [eqt, eqe] at mem
-        exact exchange_anchor led (settled.places y mem) over
-    · exact exchange_anchor led (settled.base empty base old ty parent hp hr ht hb y mem
-        ⟨q0, List.mem_singleton_self _, exchange_starts_cover first start⟩) over
+    exact exchange_anchor led (settled.base base old ty parent hp hr ht hb y mem
+      ⟨q0, .inl (List.mem_singleton_self _), exchange_starts_cover first start⟩) over
   rw [← placeAtPath_val places memo] at was
   cases proj : S.projectionOf t.root with
   | none =>

@@ -300,6 +300,30 @@ theorem LocalRoot.ofMap (laws : StateLaws σ) {a : ArrivalAt σ} (cover : Covers
 def lengthPart (st : State σ) (par ver : String) (tg : RefTarget) : RefTarget :=
   { tg with ver, capture := .element par [.field "len"], projection := st.projectionOf tg.root, entriesLength := true }
 
+/-- What a root's paths start from and lies above a part of a selected map is above the map. -/
+private theorem parent_over_map {p q m x : Place} {baseTy : σ.Ty} {parent : Held}
+    (stand : Stand σ st v tg.root p baseTy parent) (known : pathPlace σ st v s tg p baseTy parent = some q)
+    (over : q.covers m = true) (inside : (!(st.projectionOf tg.root).isSome || parent.holds m) = true)
+    (below : m.covers x = true) {y : Place} (mem : y ∈ heldPlaces parent) (up : y.covers x = true) :
+    y.covers m = true := by
+  rcases stand.kind with ⟨_, ks, rfl⟩ | ⟨c, b, es, ks, proj, rfl, apart⟩
+  · rw [List.mem_singleton.1 mem]
+    unfold pathPlace at known
+    by_cases nil : tg.path = []
+    · rw [ite_eq_left (List.isEmpty_iff.2 nil)] at known
+      rw [Option.some.inj known]
+      exact over
+    rw [ite_eq_right fun e => nil (List.isEmpty_iff.1 e)] at known
+    exact covers_through (selected_covers known) over
+  · rw [proj] at inside
+    obtain ⟨w, hw, above⟩ := List.any_eq_true.1 (show (es.any fun z : Place => z.covers m) = true from inside)
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hw
+    obtain ⟨j, hj⟩ := List.mem_iff_getElem?.1 (show y ∈ es from mem)
+    have same := placesApart_index apart hi hj (covers_through above below) up
+    rw [same, hj] at hi
+    rw [Option.some.inj hi]
+    exact above
+
 /-- The length of a run of entries whose map the function itself reaches. -/
 theorem LocalLength.ofRun (laws : StateLaws σ) {a : ArrivalAt σ} (cover : CoversUnder σ st a v) {word : EntriesWord}
     {es : List Place} (settled : Settled σ st v s A tg (.range ⟨word.map, none⟩ es word.keys) ty)
@@ -373,15 +397,16 @@ theorem LocalLength.ofRun (laws : StateLaws σ) {a : ArrivalAt σ} (cover : Cove
       | slot _ _ h => rw [laws.int_no_element] at h; cases h
       | entry _ _ h => rw [laws.int_no_entry] at h; cases h
   · exact fun _ _ _ => .inr ⟨rfl, by simp [underLengths], word.place, word.keys, rfl⟩
-  · intro ne p' ver' b' parent' hp' hr' ht' hb' y mem up
+  · intro p' ver' b' parent' hp' hr' ht' hb' y mem up
     obtain ⟨x, hx, up⟩ := up
-    rw [List.mem_singleton.1 hx] at up
-    exact base_placed settled (stand_of cover hp' hr' ht' hb') hr' ne (by
-      obtain rfl := Option.some.inj (hp.symm.trans hp')
-      obtain rfl := Option.some.inj (hr.symm.trans hr')
-      obtain rfl := Option.some.inj (ht.symm.trans ht')
-      obtain rfl := Option.some.inj (hb.symm.trans hb')
-      exact known) (z := word.map) (List.mem_singleton.2 rfl) over below mem up
+    have eq : x = word.place := hx.elim List.mem_singleton.1 List.mem_singleton.1
+    rw [eq] at up
+    obtain rfl := Option.some.inj (hp.symm.trans hp')
+    obtain rfl := Option.some.inj (hr.symm.trans hr')
+    obtain rfl := Option.some.inj (ht.symm.trans ht')
+    obtain rfl := Option.some.inj (hb.symm.trans hb')
+    exact settled.base p k b parent hp hr ht hb y mem ⟨word.map, .inl (List.mem_singleton.2 rfl),
+      parent_over_map stand known over inside (ov_covers_below _ _) (places_held mem) up⟩
   · intro _ _ _ _ eq
     simp [underLengths] at eq
   · intro _ _ _ eq

@@ -501,9 +501,9 @@ theorem projected_at_cut {σ : StateSetting} {T : State σ} {u : SValuation} {b 
     (settled : Settled σ T u b.store A t g ty) (free : t.writable = true) (rooted : T.formalsRooted = true) :
     HasEntry T → TypedAt T u b → (∀ d, T.formal? t.root = some d → d.writes ≠ []) →
       ProjectedPaths T u b t g ty := by
-  intro entry was authority d formal ne
+  intro entry was authority d formal _
   have writes := authority d formal
-  exact ⟨projected_copy_paths laws cover al settled formal rooted writes free ne,
+  exact ⟨projected_copy_paths laws cover al settled formal rooted writes free,
     fun holder _ _ cap type => (capture_from_holder laws entry cover al was rooted formal holder cap type).1⟩
 
 /-- The target uses the whole original cell. Its holder may now have
@@ -572,6 +572,9 @@ theorem edge_write_paths (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (content : contentIn (evalAll (R.setting src) v S) (S.canon ref) = some g)
     (typed : (S.tyOf (S.canon ref)).bind (R.setting src).referent = some ty) :
     ReferentThere (R.setting src) a.store ty g ∧
+    (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root,
+      LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2) ∧
+    (∀ d, S.formal? t.root = some d → d.writes ≠ []) ∧
     (S.holdersOf ref ≠ [] → ProjectedPaths S v a t g ty) ∧
     ((∀ d, S.formal? t.root = some d → ¬ EmptyCapture a d →
         (formalValid S a t.root = true ∧ S.passedKept t.root = true) ∨ WholeCopy S a d t g ty ∨
@@ -603,7 +606,17 @@ theorem edge_write_paths (covered : RunsCovered) (formed : AcceptedCodeFormed)
     obtain ⟨tg, only, settled⟩ := tracked_name canon tracked content type refers write.2
     obtain rfl := (List.cons.inj (only.symm.trans one)).1
     exact projected_at_cut h.laws cover al settled writes write.1.2 entry was authority
-  refine ⟨there, projected, ?_⟩
+  refine ⟨there, ?_, authority, projected, ?_⟩
+  · cases formal : S.formal? t.root with
+    | none => exact ordinary_from_target h.laws cover al target spots formal ordinary
+    | some d =>
+      have permitted := authority d formal
+      intro x hx
+      rcases number_reference_paths h.laws entry.1 cover al (StateProof.has_of_tyOf type)
+          valid resolves write.2 one content type refers writes x hx with ⟨_, leads⟩ | ⟨_, other, found, empty⟩
+      · exact leads d formal write.1.2 permitted
+      obtain rfl := Option.some.inj (formal.symm.trans found)
+      exact (permitted empty).elim
   intro casesAt
   apply paths_from_target h.laws entry cover al was target spots ordinary write.1.2
   intro d formal nonempty

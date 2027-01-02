@@ -96,8 +96,8 @@ theorem LocalLength.put {A : Place → σ.Ty → Prop} {tg : RefTarget} {h : Hel
   obtain ⟨l, none_, settled⟩ := was.saved
   refine ⟨was.mark, was.other, (length_put was.mark was.other was.hit laws al led edit kept off ?_).1,
     was.outside, was.recorded, fun z eq => ?_, l, none_, settled_put laws al led edit spares settled⟩
-  · exact fun ne r ver u g hp hr ht hb z hz over =>
-      settled.base ne r ver u g hp hr ht hb z hz ⟨w.place, List.mem_cons_self, over⟩
+  · exact fun _ r ver u g hp hr ht hb z hz over =>
+      settled.base r ver u g hp hr ht hb z hz ⟨w.place, .inl List.mem_cons_self, over⟩
   · obtain rfl := MapPaths.held_inj (show z.held = w.held from eq)
     refine wordlike_put led edit beside ?_
     intro above

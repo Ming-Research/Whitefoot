@@ -200,9 +200,39 @@ theorem entry_tracked (laws : StateLaws σ) (beside : WordsApart σ) (ha : Entry
   have placed := entry_placed laws beside ha cover hp at_ held ref (given _ _ _ at_ held ref)
   refine ⟨paramTarget σ sig x, ?_, entry_targetAt laws ha cover hp ref at_ held place captured _,
     fun u mem => (placed u mem).1, fun u mem word => .inl ⟨_, (entry_formal ha.1 hp).2, (placed u mem).2 word⟩,
-    fun ne => (ne rfl).elim, ?_, entry_fixed laws ha cover args hp at_ held ref place captured⟩
+    ?_, ?_, entry_fixed laws ha cover args hp at_ held ref place captured⟩
   · rw [entry_ref_targets ha.1 hp ref]
     rfl
+  · intro pos ver base parent atPos root baseTy from_ y mem _
+    change v.place (referentName x) = some pos at atPos
+    rw [cover.2.1, place] at atPos
+    obtain rfl := Option.some.inj atPos
+    change (entryRoots σ sig).rootVer (referentName x) = some ver at root
+    rw [entryRoots_rootVer_ref ha.1 hp] at root
+    obtain rfl := Option.some.inj root
+    have n : (⟨entryVerName (referentName x), .ver .base, ty⟩ : SNode σ) ∈ (entryRoots σ sig).nodes :=
+      entryRoots_node_of ha.1 hp (by simp [paramNodes, ref])
+    obtain rfl := Option.some.inj (baseTy.symm.trans (entry_tyOf laws ha.1 n))
+    change parentIn _ ((entryRoots σ sig).projectionOf (referentName x)) _ = some parent at from_
+    rw [param_projection (entry_formal ha.1 hp).2] at from_
+    have value := (entry_content laws ha.1 v node).symm.trans (entryRoots_root_content ha v cover hp at_ held)
+    refine (placed y ?_).1
+    cases mode : sig.ranges.lookup x with
+    | some mode' =>
+      rw [mode] at from_
+      obtain rfl := Option.some.inj (from_.symm.trans value)
+      exact mem
+    | none =>
+      rw [mode] at from_ captured
+      change some (Held.ref _ _) = some parent at from_
+      obtain rfl := Option.some.inj from_
+      cases h with
+      | owned => cases captured
+      | range => simp [captureTyped] at captured
+      | ref =>
+        simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at captured
+        rw [← captured.1.2]
+        exact mem
   · intro par way sourceTy g cap
     simp only [paramTarget] at cap
     cases hm : (formalReads σ sig x).mode <;> rw [hm] at cap <;> cases cap

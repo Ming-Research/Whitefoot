@@ -79,13 +79,13 @@ theorem TracksEither.base (track : TracksEither st v s A x)
   · obtain ⟨target, one, settled⟩ := ordinary h u ty content typed ref known
     rw [one, List.mem_singleton] at mem
     subst tg
-    exact settled.base nonempty
+    exact fun p ver b par hp hr ht hb y hy ⟨z, hz, up⟩ => settled.base p ver b par hp hr ht hb y hy ⟨z, .inl hz, up⟩
   · exact (nonempty (((number u ty typed ref known).2 tg mem).1.1)).elim
   · obtain ⟨target, one, localLength⟩ := here h u ty content typed ref known
     rw [one, List.mem_singleton] at mem
     subst tg
     obtain ⟨_, _, settled⟩ := localLength.saved
-    exact settled.base nonempty
+    exact fun p ver b par hp hr ht hb y hy ⟨z, hz, up⟩ => settled.base p ver b par hp hr ht hb y hy ⟨z, .inl hz, up⟩
 
 theorem TracksEither.selected (track : TracksEither st v s A x) (laws : StateLaws σ)
     {h : Held} {u ty : σ.Ty} (content : contentIn (evalAll σ v st) x = some h)

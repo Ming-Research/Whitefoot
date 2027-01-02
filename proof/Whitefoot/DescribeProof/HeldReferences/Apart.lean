@@ -111,8 +111,9 @@ theorem settled_off {r : Root} {s t : Store} (agree : AgreeOff r s t) {st : Stat
   · intro b over _ here
     rw [agree.owned (above b over)]
     exact here
-  · intro ne p ver baseTy parent hp hr hty hb y hy over
-    exact placed y (above _ over) (was.base ne p ver baseTy parent hp hr hty hb y hy over)
+  · rintro p ver baseTy parent hp hr hty hb y hy ⟨x, hx, over⟩
+    exact placed y (fun e => off x hx ((covers_iff.1 over).1.trans e))
+      (was.base p ver baseTy parent hp hr hty hb y hy ⟨x, hx, over⟩)
   · intro par way sourceTy g hc hrt hg y hy over
     exact placed y (above _ over) (was.source par way sourceTy g hc hrt hg y hy over)
 
