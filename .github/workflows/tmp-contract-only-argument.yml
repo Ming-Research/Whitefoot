@@ -1,0 +1,122 @@
+name: tmp-contract-only-argument
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Write the programs
+        run: |
+          mkdir -p "$RUNNER_TEMP/p"
+          cat > "$RUNNER_TEMP/p/handle_moved_to_callee.wf" <<'WF'
+          fn sink(z: Frozen<Array<u8, 1>>) -> result: unit pure {
+            return unit;
+          }
+
+          fn f(x: &u8, z: Frozen<Array<u8, 1>>) -> result: unit pure contract {
+            requires x^ <= 255_u8;
+          } {
+            sink(z: move z);
+            return unit;
+          }
+
+          fn g(r: &Array<u8, 1>, z: Frozen<Array<u8, 1>>) -> result: unit pure {
+            f(x: &r^[0_u64], z: move z);
+            return unit;
+          }
+
+          fn main() -> status: std::process::ExitStatus pure {
+            let a = array_filled::<u8, 1>(value: 7_u8);
+            let b = array_filled::<u8, 1>(value: 9_u8);
+            let h = frozen_new::<Array<u8, 1>>(value: a);
+            let other = frozen_new::<Array<u8, 1>>(value: b);
+            g(r: &h.inner, z: move h);
+            return std::process::exit_status(code: 0_u8);
+          }
+          WF
+          cat > "$RUNNER_TEMP/p/reference_kept_over_other_parameter.wf" <<'WF'
+          fn sink(z: Frozen<Array<u8, 1>>) -> result: unit pure {
+            return unit;
+          }
+
+          fn f(x: &u8, z: Frozen<Array<u8, 1>>) -> result: unit pure contract {
+            requires x^ <= 255_u8;
+          } {
+            sink(z: move z);
+            return unit;
+          }
+
+          fn g(r: &Array<u8, 1>, z: Frozen<Array<u8, 1>>) -> result: unit pure {
+            f(x: &r^[0_u64], z: move z);
+            return unit;
+          }
+
+          fn p(q: &Frozen<Array<u8, 1>>, w: &Frozen<Array<u8, 1>>, fresh: Frozen<Array<u8, 1>>) -> result: unit writes(w) {
+            let old = move fresh;
+            let r = &q^.inner;
+            swap(first: w, second: &old);
+            g(r: r, z: move old);
+            return unit;
+          }
+
+          fn main() -> status: std::process::ExitStatus pure {
+            let a = array_filled::<u8, 1>(value: 7_u8);
+            let b = array_filled::<u8, 1>(value: 9_u8);
+            let h = frozen_new::<Array<u8, 1>>(value: a);
+            let other = frozen_new::<Array<u8, 1>>(value: b);
+            p(q: &h, w: &h, fresh: move other);
+            return std::process::exit_status(code: 0_u8);
+          }
+          WF
+          cat > "$RUNNER_TEMP/p/same_with_read.wf" <<'WF'
+          fn sink(z: Frozen<Array<u8, 1>>) -> result: unit pure {
+            return unit;
+          }
+
+          fn f(x: &u8, z: Frozen<Array<u8, 1>>) -> result: unit pure contract {
+            requires x^ <= 255_u8;
+          } {
+            sink(z: move z);
+            return unit;
+          }
+
+          fn g(r: &Array<u8, 1>, z: Frozen<Array<u8, 1>>) -> result: unit pure {
+            f(x: &r^[0_u64], z: move z);
+            return unit;
+          }
+
+          fn p(q: &Frozen<Array<u8, 1>>, w: &Frozen<Array<u8, 1>>, fresh: Frozen<Array<u8, 1>>) -> result: unit reads(q.inner) writes(w) {
+            let old = move fresh;
+            let r = &q^.inner;
+            swap(first: w, second: &old);
+            let byte = r^[0_u64];
+            g(r: r, z: move old);
+            return unit;
+          }
+
+          fn main() -> status: std::process::ExitStatus pure {
+            let a = array_filled::<u8, 1>(value: 7_u8);
+            let b = array_filled::<u8, 1>(value: 9_u8);
+            let h = frozen_new::<Array<u8, 1>>(value: a);
+            let other = frozen_new::<Array<u8, 1>>(value: b);
+            p(q: &h, w: &h, fresh: move other);
+            return std::process::exit_status(code: 0_u8);
+          }
+          WF
+      - name: Build the compiler
+        run: perl .github/run-check.pl build cargo build --manifest-path compiler/Cargo.toml --locked --bin whitefootc
+      - name: Check the programs
+        run: |
+          bin=$(find compiler/target target -name whitefootc -type f 2>/dev/null | head -1)
+          for p in "$RUNNER_TEMP"/p/*.wf; do
+            echo "== $(basename "$p")"
+            s=0; "$bin" --check "$p" 2>&1 || s=$?
+            echo "exit $s"
+          done
