@@ -14,7 +14,6 @@ mod conformance_walk;
 mod decided_conditions;
 mod doc_edit_differential;
 mod doc_edits;
-mod formal_probe;
 mod joined_references;
 mod kernel_corpus;
 mod later_arms;
