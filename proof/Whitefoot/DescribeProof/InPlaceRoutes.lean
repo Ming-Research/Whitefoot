@@ -144,7 +144,8 @@ theorem continuing_calls {R : Reader} {src : SourceProgram}
       exact RootTypes.second_unstaged _ _ _ _
     rcases remaining with ⟨ret, one⟩ | ⟨passed, failed, decoded⟩
     · obtain ⟨pi, rd, fuel, opened, stmt, scope, read⟩ :=
-        open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed moved
+        open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed
+          (second_choice here.stands here.named phase listed moved (here.listed h.accepts h.reads).1)
       have path := decl
       rw [← here.named] at path
       have atRow := (here.row row.row ordinary).resolve_right (by simp [phase, afterPartMove])
@@ -174,7 +175,7 @@ theorem continuing_calls {R : Reader} {src : SourceProgram}
   · obtain ⟨_, read, shape⟩ :=
       single_row here.caller here.fn_ here.stands phase moved kind one decl inside g.readAct
     obtain ⟨pi, opened⟩ := open_first (prm := R.params src) (sp := R.stateParams src) here.caller here.fn_
-      here.stands phase (by simp [listStage?, kind, one]) moved
+      here.stands phase (by simp [listStage_eq, kind, one]) moved
     have stmt := (opened.first phase).1
     exact saved_return h covered formed free known parts so reads ready arrives row here plain others writes
       opened (by rw [stmt]; exact kind) (by rw [stmt]; exact one) decl inside op (by rw [stmt]; exact read)
@@ -184,7 +185,7 @@ theorem continuing_calls {R : Reader} {src : SourceProgram}
     obtain ⟨_, read, shape⟩ := propagating_source here.caller here.fn_ here.stands phase moved kind
       (form kind) noValue children other passed decl inside g.readAct
     obtain ⟨pi, opened⟩ := open_first (prm := R.params src) (sp := R.stateParams src) here.caller here.fn_
-      here.stands phase (by simp [listStage?, kind]) moved
+      here.stands phase (by simp [listStage_eq, kind]) moved
     have stmt := (opened.first phase).1
     have outcome := propagation_outcome h.reads here.mem (here.listed h.accepts h.reads).2.2
       here.stands kind passed decl typed
@@ -246,7 +247,8 @@ theorem second_return_ends {R : Reader} {src : SourceProgram}
     rw [phase, here.named]
     exact RootTypes.second_unstaged _ _ _ _
   obtain ⟨pi, rd, fuel, opened, stmt, scope, read⟩ :=
-    open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed moved
+    open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed
+      (second_choice here.stands here.named phase listed moved (here.listed h.accepts h.reads).1)
   have path := decl
   rw [← here.named] at path
   have atRow := (here.row row (fun _ eq => nomatch eq)).resolve_right (by simp [phase, afterPartMove])

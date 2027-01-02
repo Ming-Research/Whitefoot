@@ -118,16 +118,16 @@ theorem binding_row {σ : StateSetting} {prm : RowParams} {sp : SourceStateParam
         .write (Place.binding act (binderName x dest)) value (bindingEdge prm fn pt act dest) := by
   dsimp only
   have listed : listStage? prm source pt.fn s0.stmt pt.phase = none := by
-    rcases binds.kind with kind | kind <;> simp [listStage?, kind]
+    rcases binds.kind with kind | kind <;> simp [listStage_eq, kind]
   obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
   refine ⟨statement_row caller named stands listed moved, ?_, ?_⟩
-  · simp [statementRead, info, stmt, scope, listed, moved, fuels]
+  · rcases binds.kind with kind | kind <;> simp [statementRead, info, stmt, scope, listed, moved, fuels, stagedList?, kind]
   have same : fn.name = pt.fn := by simpa using List.find?_some named
   rw [same] at decl
   obtain ⟨call, object, library⟩ := operation_path decl inside
   obtain ⟨spawn, noStart, _⟩ := operation_unmarked decl inside
   unfold sourceRowOf sourceRowWith
-  simp only [caller, named, info, stmt, scope, listed, moved]
+  simp only [caller, named, info, stmt, scope, listed, statementMove_none moved]
   obtain ⟨name, pos, ph, site⟩ := pt
   obtain rfl : ph = 0 := phase
   cases binds with
@@ -135,8 +135,11 @@ theorem binding_row {σ : StateSetting} {prm : RowParams} {sp : SourceStateParam
     simp only [stmtRow, early0, stmt, kind, init, expr, call, object, library, scope, fuels,
       Nat.reduceBEq, Bool.or_self, Bool.false_eq_true, ↓reduceIte] <;> rfl
   | ordinary _ _ _ _ kind form noValue kids right expr =>
+    have ends : savedOperandEnds posInfo fn pos (scopeAt fn pos) = [] := by
+      dsimp only at info scope
+      simp [savedOperandEnds, info, scope]
     simp only [stmtRow, early0, stmt, kind, form, noValue, kids, right, expr, call, spawn, object, library, noStart,
-      next, scope, fuels, Nat.zero_ne_one, beq_iff_eq, ↓reduceIte] <;> rfl
+      next, scope, fuels, ends, Nat.zero_ne_one, beq_iff_eq, ↓reduceIte] <;> rfl
 
 theorem binding_edges {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
     {src : Source} {fn : SourceFn} {pt : SourcePt} {stmt : Tree}

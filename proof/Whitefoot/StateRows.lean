@@ -41,12 +41,19 @@ are those the row gives its walks. -/
 def statementRead (prm : RowParams) (src : Source) (f : SourceFn) (pt : SourcePt) :
     Option (Tree × List (String × String) × Nat) := do
   let pi ← posInfo f pt.pos
-  let stmt ← match listStage? prm src pt.fn pi.stmt pt.phase with
-    | some (es, i, _) => es[i]?.map fun e => Tree.node "return_stmt" [e]
-    | none => some pi.stmt
-  match partMove? pi.scope stmt with
-  | none => return (stmt, pi.scope, pi.fuel)
-  | some m => return (m.stmt, m.names pt.pos ++ pi.scope, pi.fuel)
+  match listStage? prm src pt.fn pi.stmt pt.phase with
+  | some (es, i, _) =>
+    let e ← es[i]?
+    let item := listedItem pi.scope i e
+    match item.move? with
+    | none => return (.node "return_stmt" [e], pi.scope, pi.fuel)
+    | some m => return (m.stmt, item.names pt.pos m ++ pi.scope, pi.fuel)
+  | none =>
+    -- Collection and cleanup consume slots without evaluating an expression.
+    if (stagedList? prm src pt.fn pi.stmt).isSome then none else
+    match partMove? pi.scope pi.stmt with
+    | none => return (pi.stmt, pi.scope, pi.fuel)
+    | some m => return (m.stmt, m.names pt.pos ++ pi.scope, pi.fuel)
 
 /-- The signature of a declared function, as a call of it reads it
 (`CallInfo.sig`) and is compared by (`callCompared`): a parameter is a

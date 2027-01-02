@@ -68,7 +68,7 @@ theorem call_keeps (premises : DescribePremises w permits program env start rece
     (stageAt : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, second))
     (item : es[i]? = some e)
     (form : ValueRow (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point)
-      f.point.pos s0.stmt e second stmt rd written value gone)
+      f.point.pos s0.stmt e i second stmt rd written value gone)
     (calls : (callOf (R.params program) (R.source program) value).isSome = true ∨
       (instanceOf? (R.params program) (R.source program) f.point.fn none value).isSome = true)
     (ran : execRow strand.reach (Code.rowAt (R.code program) f.point f.act) m.store [] = .ok t events ctl) :
@@ -89,7 +89,8 @@ theorem call_keeps (premises : DescribePremises w permits program env start rece
     cases form with
     | direct => exact sc
     | held move moves later =>
-      exact (SourceNames.heldNames (SourceNames.partMove_plain sc (SourceNames.single single) moves).2.1
+      let entry := listedItem (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point).names i e
+      exact (SourceNames.listedNames entry (SourceNames.partMove_plain sc (SourceNames.single single) moves).2.1
         f.point.pos).append sc
   have straight : strand.reach.redirect = [] := here.reach_plain
   have plain := (reached_plain premises free reach).store
@@ -105,10 +106,10 @@ theorem call_keeps (premises : DescribePremises w permits program env start rece
         rd.names pi.fuel g as [listSlot f.act i] (some next)) m.store [] = .ok t events ctl := by
       cases form with
       | direct none_ =>
-        simp only [item, none_, called] at ran
+        simp only [item, listedItem, none_, called] at ran
         exact ⟨_, ran⟩
       | held move moves later =>
-        simp only [item, moves, later, ↓reduceIte, called] at ran
+        simp only [item, listedItem, moves, later, ↓reduceIte, ListedItem.evaluated, called] at ran
         exact ⟨_, ran⟩
     obtain ⟨next, run⟩ := run
     unfold callRow withArgs at run
@@ -133,10 +134,10 @@ theorem call_keeps (premises : DescribePremises w permits program env start rece
           rd.names pi.fuel target as (listSlot f.act i) (some next)) m.store [] = .ok t events ctl := by
         cases form with
         | direct none_ =>
-          simp only [item, none_, called, inst] at ran
+          simp only [item, listedItem, none_, called, inst] at ran
           exact ⟨_, ran⟩
         | held move moves later =>
-          simp only [item, moves, later, ↓reduceIte, called, inst] at ran
+          simp only [item, listedItem, moves, later, ↓reduceIte, ListedItem.evaluated, called, inst] at ran
           exact ⟨_, ran⟩
       obtain ⟨next, run⟩ := run
       unfold targetRow at run

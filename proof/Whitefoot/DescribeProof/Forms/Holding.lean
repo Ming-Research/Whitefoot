@@ -283,7 +283,7 @@ theorem held_operand_borrows {w : Witness R} {permits : HostPermits} (borrows : 
     {names : List (String × String)} {ops : List (String × Tree)} {next : Row SourcePt}
     (source : ∃ fn pi stmt move, (R.source src).fn? f.point.fn = some fn ∧ posInfo fn f.point.pos = some pi ∧
       HeldStatement (R.params src) (R.source src) f.point pi stmt ∧ partMove? names stmt = some move ∧
-      pi.scope = names ∧ pi.fuel = fuel ∧ move.held = ops)
+      pi.scope = names ∧ pi.fuel = fuel ∧ (move.saved (heldIndex (R.params src) (R.source src) f.point pi)).held = ops)
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (holdAll (R.params src) (R.source src) f.readAct names fuel f.point.pos ops next) m.store [])
     (ends : RowEnds (fun ctl => ∀ (Ty : Type) (n : Node Ty), ctl.waitingBinder n = []) RowFine next) :

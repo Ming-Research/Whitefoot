@@ -358,7 +358,7 @@ theorem set_row {pt : SourcePt} {f : SourceFn} {pi : PosInfo} {x r : String} {e 
 and makes no object: it writes the value to the binding. -/
 theorem let_row {pt : SourcePt} {f : SourceFn} {pi : PosInfo} {a x b d : Tok} {e : Tree}
     (shape : pi.stmt = .node "let_stmt" [.leaf a, .leaf x, .leaf b, .node "ordinary_let_rhs" [e, .leaf d]])
-    (expr : e.prod = "expr") (value : valueForm? pi.stmt = none) (first : pt.phase = 0)
+    (found : info f pt.pos = some pi) (expr : e.prod = "expr") (value : valueForm? pi.stmt = none) (first : pt.phase = 0)
     (tuple : ∀ r, formOf pi.stmt ≠ some (r, "tuple")) (parts : ∀ r, formOf pi.stmt ≠ some (r, "destructure"))
     (call : callOf prm src e = none) (spawn : spawnOf prm src e = none) (object : objectOf prm src e = none)
     (instance_ : instanceOf? prm src pt.fn none e = none)
@@ -374,7 +374,8 @@ theorem let_row {pt : SourcePt} {f : SourceFn} {pi : PosInfo} {a x b d : Tok} {e
   have right' : (Tree.node "ordinary_let_rhs" [e, .leaf d]).kids = [e, .leaf d] := rfl
   simp only [stmtRow, first, prod, value, beq_self_eq_true, ↓reduceIte, show ¬ leavePhase 0 ≤ 0 from by decide,
     show ((0 : Nat) == 1) = false from rfl, Bool.false_eq_true]
-  simp only [kids, rhs, right', right, call, spawn, object, instance_, started]
+  have ends : savedOperandEnds info f pt.pos pi.scope = [] := by simp [savedOperandEnds, found]
+  simp only [kids, rhs, right', right, call, spawn, object, instance_, started, ends]
 
 /-- One operation over what a whole binding holds and an operand, in either
 order. -/

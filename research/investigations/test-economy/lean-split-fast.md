@@ -740,3 +740,17 @@ each other's parts: some 27 large ones at once would fill 500 machines, make oth
 jobs queue and take up to 3,200 requests an hour for their waits. That is accepted,
 since in those two hours at most 311 jobs were held. The listing of every other
 unfinished run, 32 requests in one trial, is gone.
+
+## Eight machines where they are short (2027-01-02)
+
+At 01:13 UTC, 16 minutes after the limit on held jobs was gone, GitHub ran 176 jobs of
+the two repositories and 81 waited, up to 304 s; of the running ones 125 were parts of
+fast checks. The jobs made from 01:00 to 01:10 waited 121 s in the median, those of the
+hour before 3 s. So GitHub gives about 176 machines at once, near the 172 of
+2026-12-31, and the hour before was close to it: 178 ran at 00:51. About 35 of the
+jobs were of three trials sent at 00:59.
+
+A wait of its own first job tells a check that machines are short, without asking for
+any other run. From 15 s on it takes eight machines: one rebuild compiled in 1,074 s on
+eight and 718 s on sixteen (`lean-machine-speeds.md`), which is 8,592 s of machines
+against 11,488 s. 15 s is above the 3 s that a job waits while machines are free.

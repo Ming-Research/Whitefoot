@@ -93,7 +93,7 @@ def allEven (src : Source) : Bool :=
 theorem no_stage {src : Source} {caller : String} {pi : PosInfo} (h : simple pi = true) (ph : Nat) :
     listStage? params src caller pi.stmt ph = none := by
   have single := (Bool.and_eq_true_iff.mp h).1
-  unfold listStage?
+  rw [listStage_eq]
   rcases Bool.or_eq_true_iff.mp single with other | one
   · exact ite_eq_right fun is => bne_iff_ne.mp other (eq_of_beq is)
   · have few : ¬ 2 ≤ (pi.stmt.kids.filter (·.prod == "expr")).length := Nat.not_le.mpr (of_decide_eq_true one)

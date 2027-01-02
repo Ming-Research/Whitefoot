@@ -49,8 +49,9 @@ inductive RowStart (s : Tree) : Tree → Prop
 none where the stage ends a part's owner first. -/
 def listedExpr (scope : List (String × String)) (es : List Tree) (i : Nat) (second : Bool) : Option Tree :=
   es[i]?.bind fun e =>
-    match partMove? scope (.node "return_stmt" [e]) with
+    let item := listedItem scope i e
+    match item.move? with
     | none => some e
-    | some m => if second then some ((rowExprs m.stmt).headD e) else none
+    | some m => if second then some (item.evaluated m) else none
 
 end Kernel.DescribeProof

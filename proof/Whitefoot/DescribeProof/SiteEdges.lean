@@ -327,8 +327,8 @@ theorem opens_call {R : Reader} {src : SourceProgram} (reads : R.Reads src) {s :
     (member : MemberStatement (R.params src) (R.source src) s f pt.pos s0) : (R.symbolic src).opens pt = [] := by
   refine opens_none reads fn fun e he => ?_
   have listed : listStage? (R.params src) (R.source src) f.name s0.stmt pt.phase = none := by
-    simp [listStage?, member.kind]
-  simp only [symEdgesOf, member.at_, listed, member.whole] at he
+    simp [listStage_eq, member.kind]
+  simp only [symEdgesOf, member.at_, listed, statementMove_none member.whole] at he
   rcases phase with phase | phase
   · exact stmtEdges_closed phase member.kind e he
   · exact release_closed phase member.kind e he

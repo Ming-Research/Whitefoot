@@ -419,7 +419,7 @@ private theorem listRow_ends {es : List Tree} {i : Nat} {second : Bool} (stands 
       rw [scope_] at chosen
       exact ⟨t, es, i, second, e, stands, stage, item, .inr ⟨v, chosen, delivers⟩⟩
     unfold listRow
-    simp only [item]
+    simp only [item, listedItem, ListedItem.evaluated, ListedItem.resume]
     cases moves : partMove? pi.scope (.node "return_stmt" [e]) with
     | none =>
       rw [moves] at done
@@ -450,7 +450,7 @@ theorem sourceRow_stage (fn : src.fn? p.fn = some f) (plain : p.caller = none) :
       simp only [sourceRowWith, plain, fn, hi, stage]
       exact (listRow_ends at' scope (by rw [← stmt]; exact stage)).mono fun _ => .inr
     | none =>
-      cases moves : partMove? pi.scope pi.stmt with
+      cases moves : statementMove? prm src p.fn pi.scope pi.stmt with
       | none =>
         simp only [sourceRowWith, plain, fn, hi, stage, moves]
         exact (stmtRow_avoids fn at' (by rw [stmt]) next_).mono fun _ => .inl
@@ -462,7 +462,7 @@ theorem sourceRow_stage (fn : src.fn? p.fn = some f) (plain : p.caller = none) :
             (p := { p with phase := if p.phase = afterPartMove then 0 else p.phase })
             (pi := { pi with stmt := m.stmt, scope := m.names p.pos ++ pi.scope }) fn at'
             (by
-              have carried : SourceStarts.Carries pi.scope pi.stmt m.stmt := .inr ⟨m, moves, rfl⟩
+              have carried : SourceStarts.Carries pi.scope pi.stmt m.stmt := .inr ⟨m, statementMove_some moves, rfl⟩
               rw [← stmt]
               exact carried.prod.symm) next_
           simp only [sourceRowWith, plain, fn, hi, stage, moves, ite_eq_right zero]
