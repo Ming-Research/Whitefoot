@@ -4,7 +4,7 @@
 //! of the operation a body computes it with, which still owes its domain
 //! [OP-17].
 
-use super::contract_subscript_corners::Expected::{Accepted, Rejected};
+use super::contract_subscript_corners::Expected::{Accepted, Rejected, Stops};
 use super::contract_subscript_corners::assert_verdicts;
 use super::refusals::module_verdict_of;
 use super::requirement_subscripts::{decided, field};
@@ -695,6 +695,71 @@ fn a_function_names_the_place_it_passes_on_at_a_computed_index() {
         Accepted,
     )])
     .collect::<Vec<_>>();
+    assert_verdicts(&programs);
+}
+
+/// [EFF-5, REF-1] what a reference parameter reads is the value the contract
+/// names only until a `set` rebinds the parameter, on any path to the read and
+/// in an earlier iteration too. A value read before keeps its name.
+#[test]
+fn a_read_through_a_rebound_parameter_is_not_the_value_its_contract_names() {
+    let source = |named: &str, body: &str| {
+        format!(
+            "fn need(v: &Array<u64, 8>, at: u64) -> r: u64 pure contract {{\n  requires at < 8_u64;\n  requires v^[at] <= 18446744073709551615_u64;\n}} {{\n  return 0_u64;\n}}\n\nfn probe(v: &Array<u64, 8>, p: &u64, w: &Slots<u64, 7>, f: Bool) -> r: u64 reads(p), reads(w.len) contract {{\n  define at = {named};\n  requires at < 8_u64;\n  requires v^[at] <= 18446744073709551615_u64;\n}} {{\n  let first = p^;\n  let second = w^.len;\n  let zero = 0_u64;\n  let other = slots_new::<u64, 7>();\n{body}}}\n"
+        )
+    };
+    let (referent, length) = ("p^", "w^.len");
+    let programs = [
+        (
+            "a referent read before",
+            referent,
+            "  let spot = p^;\n  set p = &zero;\n  return need(v: v, at: spot);\n",
+            Accepted,
+        ),
+        (
+            "a length read before",
+            length,
+            "  let spot = w^.len;\n  set w = &other;\n  return need(v: v, at: spot);\n",
+            Accepted,
+        ),
+        (
+            "a referent read after",
+            referent,
+            "  set p = &zero;\n  let spot = p^;\n  return need(v: v, at: spot);\n",
+            Stops,
+        ),
+        (
+            "a length read after",
+            length,
+            "  set w = &other;\n  let spot = w^.len;\n  return need(v: v, at: spot);\n",
+            Stops,
+        ),
+        (
+            "a referent passed after",
+            referent,
+            "  set p = &zero;\n  return need(v: v, at: p^);\n",
+            Stops,
+        ),
+        (
+            "a length passed after",
+            length,
+            "  set w = &other;\n  return need(v: v, at: w^.len);\n",
+            Stops,
+        ),
+        (
+            "rebound on one path",
+            referent,
+            "  if f {\n    set p = &zero;\n  }\n  let spot = p^;\n  return need(v: v, at: spot);\n",
+            Stops,
+        ),
+        (
+            "rebound in an earlier iteration",
+            referent,
+            "  for (k in 0_u64..2_u64) {\n    let spot = p^;\n    if spot < 8_u64 {\n      let seen = need(v: v, at: spot);\n    }\n    set p = &zero;\n  }\n  return 0_u64;\n",
+            Stops,
+        ),
+    ]
+    .map(|(name, named, body, expected)| (name, source(named, body), expected));
     assert_verdicts(&programs);
 }
 
