@@ -622,7 +622,7 @@ impl Checker<'_, '_> {
             PlaceSuffix::Dereference => {
                 let place = types.declarations.tree.parent(at)?.ok_or(invalid)?;
                 let kind = SemanticIssueKind::MissingDereference {
-                    mechanical_fix: types.caret_on_value_repair(at, ty)?,
+                    mechanical_fix: types.caret_on_value_repair(at, ty, !value)?,
                 };
                 return Ok(types
                     .declarations

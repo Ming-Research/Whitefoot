@@ -530,6 +530,210 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#],
     },
+    // [TYPE-7] `^` after a run of `Box` elements that is read.
+    RepairPair {
+        name: "caret-box-run-read.wf",
+        rejected: br#"fn probe(xs: &[Box<u64>]) -> result: u64 reads(xs) contract {
+  requires 0_u64 < xs^.len;
+} {
+  let v = xs^^[0_u64].inner;
+  return v;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "TYPE-7",
+        sentences: &[
+            "]: MissingDereference\n",
+            "\n  mechanical_fix: delete the `^` and write `xs^[0_u64]`: `^` applies only to a reference\n",
+        ],
+        repaired: &[br#"fn probe(xs: &[Box<u64>]) -> result: u64 reads(xs) contract {
+  requires 0_u64 < xs^.len;
+} {
+  let v = xs^[0_u64].inner;
+  return v;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [TYPE-7] `^` after a run of `Box` elements in a clause.
+    RepairPair {
+        name: "caret-box-run-clause.wf",
+        rejected: br#"fn probe(xs: &[Box<u64>]) -> result: unit pure contract {
+  requires 0_u64 < xs^^.len;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "TYPE-7",
+        sentences: &[
+            "]: MissingDereference\n",
+            "\n  mechanical_fix: delete the `^` and write `xs^.len`: `^` applies only to a reference\n",
+        ],
+        repaired: &[br#"fn probe(xs: &[Box<u64>]) -> result: unit pure contract {
+  requires 0_u64 < xs^.len;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [TYPE-7] `^` after a run of `Box` elements a reference is formed in.
+    RepairPair {
+        name: "caret-box-run-borrowed.wf",
+        rejected: br#"fn look(value: &u64) -> result: u64 reads(value) {
+  return value^;
+}
+
+fn probe(xs: &[Box<u64>]) -> result: u64 reads(xs) contract {
+  requires 0_u64 < xs^.len;
+} {
+  let v = look(value: &xs^^[0_u64].inner);
+  return v;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "TYPE-7",
+        sentences: &[
+            "]: MissingDereference\n",
+            "\n  mechanical_fix: delete the `^` and write `xs^[0_u64]`: `^` applies only to a reference\n",
+        ],
+        repaired: &[br#"fn look(value: &u64) -> result: u64 reads(value) {
+  return value^;
+}
+
+fn probe(xs: &[Box<u64>]) -> result: u64 reads(xs) contract {
+  requires 0_u64 < xs^.len;
+} {
+  let v = look(value: &xs^[0_u64].inner);
+  return v;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [TYPE-7] `^` after a run of `Box` elements whose element is borrowed.
+    RepairPair {
+        name: "caret-box-run-element-borrowed.wf",
+        rejected: br#"fn look(value: &Box<u64>) -> result: u64 reads(value) {
+  return value^.inner;
+}
+
+fn probe(xs: &[Box<u64>]) -> result: u64 reads(xs) contract {
+  requires 0_u64 < xs^.len;
+} {
+  let v = look(value: &xs^^[0_u64]);
+  return v;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "TYPE-7",
+        sentences: &[
+            "]: MissingDereference\n",
+            "\n  mechanical_fix: delete the `^` and write `xs^[0_u64]`: `^` applies only to a reference\n",
+        ],
+        repaired: &[br#"fn look(value: &Box<u64>) -> result: u64 reads(value) {
+  return value^.inner;
+}
+
+fn probe(xs: &[Box<u64>]) -> result: u64 reads(xs) contract {
+  requires 0_u64 < xs^.len;
+} {
+  let v = look(value: &xs^[0_u64]);
+  return v;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [TYPE-7] `^` after a segment of `Box` elements.
+    RepairPair {
+        name: "caret-box-segment-read.wf",
+        rejected: br#"fn probe(s: &Segments<Box<u64>>) -> result: u64 reads(s) contract {
+  requires 0_u64 < s^.len;
+  requires 0_u64 < s^[0_u64].len;
+} {
+  let v = s^[0_u64]^[0_u64].inner;
+  return v;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "TYPE-7",
+        sentences: &[
+            "]: MissingDereference\n",
+            "\n  mechanical_fix: delete the `^` and write `s^[0_u64]`: `^` applies only to a reference\n",
+        ],
+        repaired: &[br#"fn probe(s: &Segments<Box<u64>>) -> result: u64 reads(s) contract {
+  requires 0_u64 < s^.len;
+  requires 0_u64 < s^[0_u64].len;
+} {
+  let v = s^[0_u64][0_u64].inner;
+  return v;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [TYPE-7] `^` after a page of `Box` elements.
+    RepairPair {
+        name: "caret-box-page-read.wf",
+        rejected: br#"fn probe(w: &Paged<Box<u64>>) -> result: u64 reads(w) contract {
+  requires 0_u64 < w^.pages.len;
+  requires 0_u64 < w^.pages[0_u64].len;
+} {
+  let v = w^.pages[0_u64]^[0_u64].inner;
+  return v;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "TYPE-7",
+        sentences: &[
+            "]: MissingDereference\n",
+            "\n  mechanical_fix: delete the `^` and write `w^.pages[0_u64]`: `^` applies only to a reference\n",
+        ],
+        repaired: &[br#"fn probe(w: &Paged<Box<u64>>) -> result: u64 reads(w) contract {
+  requires 0_u64 < w^.pages.len;
+  requires 0_u64 < w^.pages[0_u64].len;
+} {
+  let v = w^.pages[0_u64][0_u64].inner;
+  return v;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
     // [OWN-1] a value used after the match that moved it.
     RepairPair {
         name: "own1-neg-use-after-move.wf",

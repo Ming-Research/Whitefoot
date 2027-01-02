@@ -976,7 +976,9 @@ impl<'unit> Checker<'_, 'unit> {
             .parent(caret)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         if !inner.mode.is_reference() {
-            let mechanical_fix = self.types.caret_on_value_repair(caret, inner.ty)?;
+            let mechanical_fix =
+                self.types
+                    .caret_on_value_repair(caret, inner.ty, inner.range_referent)?;
             return self.types.declarations.issue_node(
                 SemanticRule::Type7,
                 place,
@@ -1076,10 +1078,12 @@ impl<'unit> TypeContext<'unit> {
     /// [TYPE-7] the repair of the referent step `caret` written after a value
     /// of type `ty` that is no reference: the written place without that step,
     /// or, where the value is a `Box`, with its content's field in its place.
+    /// A `run` of elements is no `Box`, whatever its element type `ty` is.
     pub(in crate::semantic::check) fn caret_on_value_repair(
         &self,
         caret: NodeId,
         ty: CheckedType,
+        run: bool,
     ) -> Result<String, CheckStop> {
         let tree = &self.declarations.tree;
         let place = tree
@@ -1095,7 +1099,7 @@ impl<'unit> TypeContext<'unit> {
             return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
         };
         let cell = match ty {
-            CheckedType::Nominal(nominal) => {
+            CheckedType::Nominal(nominal) if !run => {
                 matches!(self.nominal(nominal)?.kind, CheckedNominalKind::Box { .. })
             }
             _ => false,
@@ -1124,7 +1128,7 @@ impl<'unit> TypeContext<'unit> {
                     .parent(suffix)?
                     .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?,
                 SemanticIssueKind::MissingDereference {
-                    mechanical_fix: self.caret_on_value_repair(suffix, ty)?,
+                    mechanical_fix: self.caret_on_value_repair(suffix, ty, false)?,
                 },
             );
         }

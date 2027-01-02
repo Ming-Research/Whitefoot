@@ -1319,7 +1319,7 @@ impl<'unit> Checker<'_, 'unit> {
         {
             let mechanical_fix = self
                 .types
-                .caret_on_value_repair(written_suffixes[0], root_type)?;
+                .caret_on_value_repair(written_suffixes[0], root_type, false)?;
             return self.types.declarations.issue_node(
                 SemanticRule::Type7,
                 place_node,
