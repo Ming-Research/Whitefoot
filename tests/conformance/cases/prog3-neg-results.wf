@@ -1,0 +1,3 @@
+fn main() -> (a: std::process::ExitStatus, b: std::process::ExitStatus) pure {
+  return std::process::exit_status(code: 0_u8), std::process::exit_status(code: 0_u8);
+}

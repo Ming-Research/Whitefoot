@@ -719,8 +719,8 @@ theorem savedFailureJoinRow (code : SourceCodeK) (pt : SourcePt) (act : ActId) (
     (noMove : partMove? pi.scope pi.stmt = none) :
     Code.rowAt code pt act = .finish (.join { pt with phase := 9 }) := by
   change sourceRowOf code.params code.source posInfo pt act = _
-  have stage : listStage? code.params code.source pt.fn pi.stmt pt.phase = none := by simp [listStage?, kind]
-  simp only [sourceRowOf, sourceRowWith, plain, fn, pos, stage, noMove]
+  have stage : listStage? code.params code.source pt.fn pi.stmt pt.phase = none := by simp [listStage_eq, kind]
+  simp only [sourceRowOf, sourceRowWith, plain, fn, pos, stage, statementMove_none noMove]
   simp only [stmtRow, phase, kind, show ¬ leavePhase 0 ≤ 14 from by decide, starts, ↓reduceIte] <;> simp [plain]
 
 #print axioms savedFailureJoinRow

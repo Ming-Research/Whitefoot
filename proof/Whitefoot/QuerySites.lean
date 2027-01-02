@@ -20,7 +20,7 @@ variable {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {u : SValuation}
   {T : Type} {b : Body T} {j : Nat} {act : ActId} {val v : Valuation} {tc : TypeCells T}
 
 /-- What makes a translated question say what its answer means: the value of
-each offset the question compares, and the storage its bound measures. It
+each offset the question compares, and the storage it reads. It
 names the term the translation chose, so finding a term is no evidence. -/
 def Evidence (tc : TypeCells T) (b : Body T) (j : Nat) (st : State σ) (a : ArrivalAt σ) (act : ActId)
     (val v : Valuation) (term : Sym → Option Term) : Query T → Prop
@@ -31,7 +31,44 @@ def Evidence (tc : TypeCells T) (b : Body T) (j : Nat) (st : State σ) (a : Arri
   | .ltPageCount tag i p => OffsetValue st a (term i) (v i) ∧
       ∃ (ty : σ.Ty) (base : Base tc b j st p ty) (q : Place) (w : Owned) (n : Nat),
         Visit base a act val (.one q) ∧ PageCell σ ty tc tag ∧ StorageWord σ ty a.store q w n
+  | .variant p _ => ∃ (ty : σ.Ty) (base : Base tc b j st p ty) (q : Place) (w : Owned),
+      Visit base a act val (.one q) ∧ a.store.get? q = some (.owned w)
   | _ => True
+
+/-- A positive tag test reads the aggregate at the visited place. The
+visit supplies the location and the store supplies the value independently
+of the ordinal the question asks for. -/
+theorem variantComparison (pt : AtPoint st a u) (formation : Formation b j st a act val)
+    (keys : KeyVals val v) {path : RPlace T} {ty : σ.Ty} {base : Base tc b j st path ty}
+    {q w k} (visit : Visit base a act val (.one q)) (get : a.store.get? q = some (.owned w))
+    {o : Obligation} (tr : variantObligation σ k (placeTerm b j st path) = some o) :
+    Checked st a u o ((Query.variant path k).holds tc v a.store act = true) := by
+  cases hp : placeTerm b j st path with
+  | none => simp [hp, variantObligation] at tr
+  | some pair =>
+    obtain ⟨t, ot⟩ := pair
+    obtain ⟨sameType, read, selected⟩ := Base.read pt.cover formation keys visit hp
+    subst ot
+    cases hv : σ.variants ty with
+    | none => simp [hp, variantObligation, hv] at tr
+    | some vs =>
+      cases hn : vs[k]? with
+      | none => simp [hp, variantObligation, hv, hn] at tr
+      | some name =>
+        simp only [hp, variantObligation, hv, hn] at tr
+        split at tr
+        · next test =>
+          cases tr
+          obtain ⟨reads, sources⟩ := relationReads pt (.isV t false name)
+            ⟨read.operand.now, fun _ _ => trivial⟩ read.operand.rooted
+          refine ⟨reads, sources, fun holds => ?_⟩
+          obtain ⟨c, atTerm, loc⟩ := read.cursor
+          have tag := holds (by simp)
+          have value := loc.valueAt get
+          simp [Holds, evalRel, variantOperand, test.1, atTerm, value, holdsVariant, hv, test.2] at tag
+          cases w <;> simp [Owned.tag?] at tag
+          simpa [Query.holds, selected, get] using tag
+        · cases tr
 
 /-- One analysis of the questions serves every choice of terms. -/
 theorem checkedBy (pt : AtPoint st a u) (formation : Formation b j st a act val) (keys : KeyVals val v)
@@ -66,6 +103,9 @@ theorem checkedBy (pt : AtPoint st a u) (formation : Formation b j st a act val)
   | ltPageCount tag i p =>
     obtain ⟨offset, _, _, _, _, _, visit, cell, word⟩ := evidence
     exact pageComparison pt formation keys offset visit cell word tr
+  | variant p k =>
+    obtain ⟨_, _, _, _, visit, get⟩ := evidence
+    exact variantComparison pt formation keys visit get tr
   | _ => cases tr
 
 /-- As in Ev.capturesSymbol, a substituted effect is not an operand. -/
@@ -156,42 +196,6 @@ structure RowReads (sites : Sites tc b j st answers) (a : ArrivalAt σ) (act : A
   variants : ∀ p k h, ∃ q w, Visit (sites.variantBase p k h).2 a act val (.one q) ∧
     a.store.get? q = some (.owned w)
 
-omit [DecidableEq T] in
-/-- A positive tag test reads the aggregate at the visited place. The
-visit supplies the location and the store supplies the value independently
-of the ordinal the question asks for. -/
-theorem variantComparison (pt : AtPoint st a u) (formation : Formation b j st a act val)
-    (keys : KeyVals val v) {path : RPlace T} {ty : σ.Ty} {base : Base tc b j st path ty}
-    {q w k} (visit : Visit base a act val (.one q)) (get : a.store.get? q = some (.owned w))
-    {o : Obligation} (tr : variantObligation σ k (placeTerm b j st path) = some o) :
-    Checked st a u o ((Query.variant path k).holds tc v a.store act = true) := by
-  cases hp : placeTerm b j st path with
-  | none => simp [hp, variantObligation] at tr
-  | some pair =>
-    obtain ⟨t, ot⟩ := pair
-    obtain ⟨sameType, read, selected⟩ := Base.read pt.cover formation keys visit hp
-    subst ot
-    cases hv : σ.variants ty with
-    | none => simp [hp, variantObligation, hv] at tr
-    | some vs =>
-      cases hn : vs[k]? with
-      | none => simp [hp, variantObligation, hv, hn] at tr
-      | some name =>
-        simp only [hp, variantObligation, hv, hn] at tr
-        split at tr
-        · next test =>
-          cases tr
-          obtain ⟨reads, sources⟩ := relationReads pt (.isV t false name)
-            ⟨read.operand.now, fun _ _ => trivial⟩ read.operand.rooted
-          refine ⟨reads, sources, fun holds => ?_⟩
-          obtain ⟨c, atTerm, loc⟩ := read.cursor
-          have tag := holds (by simp)
-          have value := loc.valueAt get
-          simp [Holds, evalRel, variantOperand, test.1, atTerm, value, holdsVariant, hv, test.2] at tag
-          cases w <;> simp [Owned.tag?] at tag
-          simpa [Query.holds, selected, get] using tag
-        · cases tr
-
 theorem checkedAt (pt : AtPoint st a u) {sites : Sites tc b j st answers} (row : RowReads sites a act val)
     {q : Query T} (listed : sites.listed q) {o : Obligation} (tr : q.toObligation b j st = some o)
     (keys : KeyVals val v) : Checked st a u o (q.holds tc v a.store act = true) := by
@@ -221,8 +225,9 @@ theorem checkedAt (pt : AtPoint st a u) {sites : Sites tc b j st answers} (row :
     obtain ⟨q, w, n, visit, word⟩ := row.pages _ _ _ (sites.pagePosition tag i p pos)
     exact ⟨offset i offsets, _, _, q, w, n, visit, sites.pageCell tag i p pos, word⟩
   | variant p k =>
-    obtain ⟨_, _, visit, get⟩ := row.variants p k pos
-    exact variantComparison pt row.formation keys visit get tr
+    refine checkedBy pt row.formation keys ?_ tr
+    obtain ⟨q, w, visit, get⟩ := row.variants p k pos
+    exact ⟨_, _, q, w, visit, get⟩
   | _ => cases tr
 
 /-- Static provenance of the reader's affirmative obligation answers.

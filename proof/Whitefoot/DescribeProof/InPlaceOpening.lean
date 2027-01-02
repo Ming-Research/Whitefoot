@@ -45,6 +45,8 @@ theorem opening_source {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
   obtain ⟨_, _, _, read, _⟩ := point.row
   unfold statementRead at read
   simp only [info, Option.bind_eq_bind, Option.bind_some, unstaged, Option.pure_def] at read
+  split at read
+  · cases read
   rw [scope, same] at read
   obtain ⟨ed, edge, c, called⟩ := operation_edge reads here passes
   have sited : f.point.phase = 5 ∨ (∃ s, CallEdges.Rowed fn f.point s0 s) ∨
@@ -85,7 +87,7 @@ theorem give_destination {R : Reader} {src : SourceProgram} {m : Machine SourceP
   | some p => exact ⟨p.1, p.2, rfl⟩
   | none =>
     have listed : listStage? (R.params src) (R.source src) f.point.fn stmt.stmt f.point.phase = none := by
-      simp [listStage?, kind]
+      simp [listStage_eq, kind]
     obtain ⟨_, same, read⟩ :=
       statement_row_exact (sp := R.stateParams src) here.caller here.fn_ here.stands listed moved
     have test : testKind? stmt.stmt = none := by simp [testKind?, valueForm?, kind]

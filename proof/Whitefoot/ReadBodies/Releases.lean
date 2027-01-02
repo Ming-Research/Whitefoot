@@ -64,20 +64,67 @@ def fieldPath : List (StepR Ty) → Option (List Nat)
   | .field i :: rest | .payload _ i :: rest => (fieldPath rest).map (i :: ·)
   | _ => none
 
+/-- Sibling paths and types in node, initialization and operand order. -/
+def savingReleases (tc : TypeCells Ty) (b : ReadBody Ty) (js : List Nat) : List (Loc Ty × Ty) :=
+  js.flatMap fun j =>
+    let c : Ctx Ty := { tc, pr := fun _ _ => false, body := b.body, node := j }
+    (((b.body.nodes[j]?).map (·.evs)).getD []).flatMap fun
+      | .init _ s => s.leaves.flatMap (leafSiblings c)
+      | _ => []
+
+def savingWalk (tc : TypeCells Ty) (act : ActId) : Loc Ty × Ty → Option (Place × (Owned → List ObjId))
+  | (.path ⟨.binding x, steps⟩, t) =>
+    (fieldPath steps).map fun path => (⟨.binding act x, path⟩, releaseWalk tc t)
+  | _ => none
+
 /-- What is left of the bindings a point moves parts out of, in the order it
 is released [WIN-3]. -/
 def ReadBodies.remaining (r : ReadBodies Ty) (tc : TypeCells Ty) (pt : SourcePt) (act : ActId) :
     Option (List (Place × (Owned → List ObjId))) := do
   let (b, js) ← r.nodesOf pt
-  let left := js.flatMap fun j =>
-    let c : Ctx Ty := { tc, pr := fun _ _ => false, body := b.body, node := j }
-    (((b.body.nodes[j]?).map (·.evs)).getD []).flatMap fun
-      | .init _ s => s.leaves.flatMap (leafSiblings c)
-      | _ => []
-  left.mapM fun (l, t) =>
-    match l with
-    | .path ⟨.binding x, steps⟩ => (fieldPath steps).map fun path => (⟨.binding act x, path⟩, releaseWalk tc t)
-    | _ => none
+  (savingReleases tc b js).mapM (savingWalk tc act)
+
+private theorem walks_ordered {α β : Type} {f : α → Option β} {xs : List α} {ys : List β}
+    (h : xs.mapM f = some ys) :
+    ys.length = xs.length ∧ ∀ k : Nat, ys[k]? = xs[k]?.bind f := by
+  induction xs generalizing ys with
+  | nil =>
+    have eq : ys = [] := by simpa using h.symm
+    subst ys
+    simp
+  | cons x xs ih =>
+    rw [List.mapM_cons] at h
+    cases first : f x with
+    | none => rw [first] at h; cases h
+    | some y =>
+      cases rest : xs.mapM f with
+      | none => rw [first, rest] at h; cases h
+      | some tail =>
+        rw [first, rest] at h
+        have eq : y :: tail = ys := Option.some.inj h
+        subst ys
+        obtain ⟨len, atK⟩ := ih rest
+        refine ⟨by simp only [List.length_cons, len], ?_⟩
+        intro k
+        cases k with
+        | zero => exact first.symm
+        | succ k => exact atK k
+
+/-- The saving row requests one walk per release from its actual nodes.
+The indexed equation fixes the path and the entire type-derived function,
+including the owner's final walk after its siblings. -/
+theorem ReadBodies.remaining_ordered {r : ReadBodies Ty} {tc : TypeCells Ty} {pt : SourcePt}
+    {act : ActId} {ws : List (Place × (Owned → List ObjId))}
+    (h : r.remaining tc pt act = some ws) :
+    ∃ b js, r.nodesOf pt = some (b, js) ∧ ws.length = (savingReleases tc b js).length ∧
+      ∀ k : Nat, ws[k]? = (savingReleases tc b js)[k]?.bind (savingWalk tc act) := by
+  unfold ReadBodies.remaining at h
+  cases nodes : r.nodesOf pt with
+  | none => rw [nodes] at h; cases h
+  | some pair =>
+    obtain ⟨b, js⟩ := pair
+    rw [nodes] at h
+    exact ⟨b, js, rfl, walks_ordered (xs := savingReleases tc b js) (f := savingWalk tc act) h⟩
 
 /-- What the target of the assignment at a point holds [WIN-4]: nothing where
 it is a complete dead binding [SET-1] or a reference variable, which the

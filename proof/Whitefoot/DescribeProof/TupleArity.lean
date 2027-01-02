@@ -192,8 +192,8 @@ theorem tuple_call (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
       exact RootTypes.tuple_names (s0 := t.stmt) (by rw [self]; exact R) (by rw [self]; exact kind0)
         (by rw [self]; exact shape)
     · have held : m ∈ heldMoves prm src f pt.pos pt.phase := by
-        rw [RootTypes.unstaged_held stands stage, moved]
-        exact List.mem_cons_self
+        rw [RootTypes.unstaged_held stands stage]
+        simp [statementMove?, stagedList?, kind0, moved]
       obtain ⟨c0, there0, found0⟩ : ∃ c0 ∈ t.stmt.kids, c0.prod = "call" := by
         have carries : SourceStarts.Carries (scopeAt f pt.pos) t.stmt m.stmt := .inr ⟨m, moved, rfl⟩
         have sides := carries.sides kind0

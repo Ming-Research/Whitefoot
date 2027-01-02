@@ -222,6 +222,7 @@ def variantObligation (σ : StateSetting) (k : Nat) : Option (Term × σ.Ty) →
       | none => none
     | none => none
   | none => none
+
 /-- The obligation a question is at a node, with `term` giving the term of a
 captured symbol. The base of a bound is read in the node's own state. -/
 def Query.translate (term : Sym → Option Term) (b : Body T) (j : Nat) (st : State σ) : Query T → Option Obligation
@@ -232,7 +233,7 @@ def Query.translate (term : Sym → Option Term) (b : Body T) (j : Nat) (st : St
   | .leLen i p => lenObligation σ .le (term i) (placeTerm b j st p)
   | .ltPageCount _ i p => pageCountObligation σ (term i) (placeTerm b j st p)
   | .pageFilled .. => none
-  | .variant .. => none
+  | .variant p k => variantObligation σ k (placeTerm b j st p)
   | .apart .. => none
 
 -- spec OWN-7 18ea38e63dd9d22d
@@ -251,9 +252,7 @@ before the node (`symTerm`), and #762 supplies them. A variant question
 tests the named variant of the translated place. Part L6's `rowApart`
 answers `apart`. -/
 def Query.toObligation (b : Body T) (j : Nat) (st : State σ) (q : Query T) : Option Obligation :=
-  match q with
-  | .variant p k => variantObligation σ k (placeTerm b j st p)
-  | _ => q.translate (symTerm b j st) b j st
+  q.translate (symTerm b j st) b j st
 
 /-- The value of a state a captured symbol is: a loop head's identity as its
 summary holds it, and a symbol formed at the node as the value its binding

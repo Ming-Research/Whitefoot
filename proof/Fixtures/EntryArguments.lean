@@ -7,14 +7,12 @@ import Whitefoot.TypeProof.Segments
 import Whitefoot.ViewsAgree
 
 /-!
-# Entries that receive arguments (PROG-3)
+# Local argument binding and machine starts
 
-Programs whose entry has parameters, run from starts that bind them
-(`EntryStart`): one reads a number, one reads and writes the storage of the
-entry's caller, and four show where the handles of a start end or stay. Then
-starts no caller establishes, each of which `EntryStart.Formed` or the typing
-of `StartFormed` refuses, and the conformance case whose `main` takes two `Args`, which `lake exe runs`
-reads from its source (`labelRepeatedProblems`).
+These frames exercise ordinary functions and malformed starts independently
+of program admission. In particular, a borrowed window is never a process
+argument [PROG-3]. The two `Args` of the conformance helper are bound by
+`labelRepeatedProblems` in a local frame.
 -/
 
 namespace OwnFixture.EntryArguments
@@ -967,7 +965,7 @@ example : ¬ EntryRealized (P := Pt) (⟨copiesNumber, copiesFrom (lent "k") len
     lentWord [] (List.mem_cons_of_mem _ List.mem_cons_self)
   exact absurd part.typed (by decide +kernel)
 
-/-! ## The conformance case whose entry takes two `Args` -/
+/-! ## The conformance case whose helper takes two `Args` -/
 
 /-- The one value of an opaque type with no fields, as `Args` is
 (`HasType.fieldless`). -/
@@ -978,7 +976,10 @@ source with both parameters bound to a normal end, if it does not. -/
 def labelRepeatedProblems (text : String) : List String :=
   match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
   | .derived tree _ =>
-    let code := Fixture.codeOf (readSource tree)
+    -- Exercise the helper as a local machine frame with the two owned arguments.
+    let src := readSource tree
+    let code := Fixture.codeOf { src with fns := src.fns.map fun f =>
+      if f.name == "test" then { f with name := "main" } else f }
     let start : EntryStart := { args := [("args", .owned noParts), ("again", .owned noParts)] }
     let m : Machine SourcePt := startWith code start
     let bound := ["args", "again"].all fun x => m.store.root? (.binding start.act x) == some (.owned noParts)

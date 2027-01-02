@@ -32,14 +32,11 @@ structure ListLanding (f : SourceFn) (pt : SourcePt) (xs : List Tree) (i : Nat)
   continues : ed.exit = none
   destination : ed.dst = { pt with phase := afterListed xs.length i }
   passed : ed.passed = []
-  leaves : ∃ held, (held = [] ∨ ∃ e m, xs[i]? = some e ∧
-      partMove? (scopeAt f pt.pos) (.node "return_stmt" [e]) = some m ∧ held = m.names pt.pos) ∧
-    c.after = held.map (fun x => Act.leave x.2) ++
-      (leavingRootsBy posInfo f pt.pos pt.phase ed.dst.pos ed.dst.phase []).map Act.leave
+  leaves : c.after = (leavingRootsBy posInfo f pt.pos pt.phase ed.dst.pos ed.dst.phase []).map Act.leave
 
 private theorem list_edge_lands {rd : ActReads σ} {fuel : Nat} {e : Tree} {dc : DeclaredCall σ}
     (caller : pt.caller = none) (stands : stmtAt f.body pt.pos = some t)
-    (scope : rd.names = scopeAt f pt.pos) (listed : listedExpr rd.names xs i second = some e)
+    (listed : listedExpr rd.names xs i second = some e)
     (decl : declaredCall? prm sp src f.name e = some dc)
     (edge : ed ∈ listEdges prm sp src f pt rd fuel xs i second) (called : ed.call = some c) :
     ListLanding f pt xs i ed c := by
@@ -47,11 +44,8 @@ private theorem list_edge_lands {rd : ActReads σ} {fuel : Nat} {e : Tree} {dc :
   unfold listEdges
   extract_lets nm value
   intro edge
-  have finish : ∀ (reads : ActReads σ) (held : List (String × String)),
-      (held = [] ∨ ∃ x m, xs[i]? = some x ∧ partMove? (scopeAt f pt.pos) (.node "return_stmt" [x]) = some m ∧
-        held = m.names pt.pos) →
-      ed ∈ value reads e (held.map fun x => Act.leave x.2) → ListLanding f pt xs i ed c := by
-    intro reads held parts mem
+  have finish : ∀ reads : ActReads σ, ed ∈ value reads e → ListLanding f pt xs i ed c := by
+    intro reads mem
     simp only [value, decl] at mem
     split at mem
     · rename_i given
@@ -66,17 +60,19 @@ private theorem list_edge_lands {rd : ActReads σ} {fuel : Nat} {e : Tree} {dc :
           toString pt.pos ++ "." ++ toString pt.phase ++ " result"
         rw [String.append_assoc, show " " ++ "result" = " result" by decide]
       refine ⟨(info_result given).trans resultName, RootTypes.info_each (P := fun a => argumentAct a = true)
-        (argument_walks reads fuel).atom given, rfl, ?_, rfl, held, parts, rfl⟩
+        (argument_walks reads fuel).atom given, rfl, ?_, rfl, rfl⟩
       simp only [caller]
     · cases mem
   obtain ⟨x, there, listed⟩ := Option.bind_eq_some_iff.mp listed
+  dsimp only [listedItem, ListedItem.evaluated] at listed
   rw [there] at edge
+  dsimp only [listedItem, ListedItem.evaluated] at edge
   cases whole : partMove? rd.names (.node "return_stmt" [x]) with
   | none =>
     simp only [whole, Option.some.injEq] at listed
     subst e
     simp only [whole] at edge
-    exact finish rd [] (.inl rfl) edge
+    exact finish rd edge
   | some m =>
     cases second with
     | false => simp [whole] at listed
@@ -84,8 +80,7 @@ private theorem list_edge_lands {rd : ActReads σ} {fuel : Nat} {e : Tree} {dc :
       simp only [whole, ↓reduceIte, Option.some.injEq] at listed
       subst e
       simp only [whole, ↓reduceIte] at edge
-      exact finish { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) }
-        (m.names pt.pos) (.inr ⟨x, m, there, by rw [← scope]; exact whole, rfl⟩) edge
+      exact finish { rd with names := m.savedNames pt.pos (some i) ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) } edge
 
 /-- The phase used by listedValues is the one that evaluates the call.
 An odd phase has a preceding move, and the first element starts at zero. -/
@@ -94,11 +89,12 @@ theorem listed_phase {x e : Tree}
     (stands : stmtAt f.body pt.pos = some t)
     (stage : listStage? prm src f.name t.stmt pt.phase = some (xs, i, second))
     (listed : listedExpr (scopeAt f pt.pos) xs i second = some e) (there : xs[i]? = some x) :
-    (if (partMove? (scopeAt f pt.pos) (.node "return_stmt" [x])).isSome then 20 + 2 * i + 1
-     else if i = 0 then 0 else 20 + 2 * i) = pt.phase := by
+    (listedItem (scopeAt f pt.pos) i x).produces = pt.phase := by
+  dsimp only [listedItem, ListedItem.produces, ListedItem.resume]
   have idx : i = if pt.phase = 0 then 0 else (pt.phase - 20) / 2 := (RootTypes.stage_next stage).1
   unfold listedExpr at listed
   rw [there, Option.bind_some] at listed
+  dsimp only [listedItem] at listed
   cases move : partMove? (scopeAt f pt.pos) (.node "return_stmt" [x]) with
   | none =>
     simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
@@ -147,7 +143,7 @@ theorem stage_call_lands (caller : pt.caller = none) (stands : stmtAt f.body pt.
   obtain ⟨e, dc, listed, decl, _⟩ := (symEdges_stage stands stage edge).2.1 c called
   unfold symEdgesOf at edge
   simp only [stands, stage] at edge
-  have land := list_edge_lands caller stands rfl listed decl edge called
+  have land := list_edge_lands caller stands listed decl edge called
   refine ⟨land, fun live source => ?_⟩
   obtain ⟨_, rfl, _⟩ := stage_facts stage
   obtain ⟨x, there, declared⟩ := original

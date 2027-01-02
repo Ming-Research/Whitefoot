@@ -272,8 +272,8 @@ theorem no_exits (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (stands 
   obtain ⟨e, he, atPos, ends⟩ := ending_at reads hf hx (beq_iff_eq.1 sameFn)
   have here := atPos.trans (beq_iff_eq.1 samePos)
   have listed : listStage? (R.params src) (R.source src) fn.name s0.stmt e.src.phase = none := by
-    simp [listStage?, ret]
-  simp only [symEdgesOf, here, stands, listed, moved] at he
+    simp [listStage_eq, ret]
+  simp only [symEdgesOf, here, stands, listed, statementMove_none moved] at he
   rw [stmtEdges_continue _ _ _ _ _ ret passed e he] at ends
   cases ends
 
@@ -650,7 +650,7 @@ theorem plain_slots (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (fn_ 
       rw [here, stands] at at_
       cases at_
       have is : pi.stmt = s0.stmt := by rw [← eq]
-      simp [listStage?, is, ret]) act)
+      simp [listStage_eq, is, ret]) act)
     have named : e.dst.fn = fn.name := (by simpa using List.find?_some fn' : fn.name = e.dst.fn).symm
     revert begins
     generalize Code.rowAt (R.code src) e.dst act = row

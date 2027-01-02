@@ -117,14 +117,14 @@ theorem explained_source {act : ActId} (calls : CallsDeclareWaits prm src = true
       refine stmtRow_called.mono fun ctl h => ?_
       rw [same, named] at h
       exact explained_stmt calls texts hf at' fits carries phase ctl h
-    cases moved : partMove? pi.scope pi.stmt with
+    cases moved : statementMove? prm src p.fn pi.scope pi.stmt with
     | none => exact statement rfl (.inl st) id
     | some m =>
       dsimp only
       split
       · exact holdRow_scope fun _ => True.intro
       · rw [st] at moved
-        refine statement rfl (.inr ⟨m, moved, rfl⟩) ?_
+        refine statement rfl (.inr ⟨m, statementMove_some moved, rfl⟩) ?_
         change (if p.phase = afterPartMove then 0 else p.phase) = 14 → p.phase = 14
         split <;> omega
 

@@ -363,14 +363,9 @@ theorem listed_result (h : DescribePremises w permits src env start received) (c
       a2.sameBut b ∧ Arrivals.TakenResult R src m prior s f (S.applyAll (walkLeaves e c.after).2).readMeasures
         (walkLeaves e c.after).1 b out := by
   have beforeCall := soFar_before so row.before
-  have reach := newest_reached beforeCall.execution
   obtain ⟨none_, out, took, taken⟩ := take_list_result h known free covered so ready arrives stage
     (by rw [frame, resumes]) row live source listed at_ kept post argued
-    (Others.keeps_arrivals (h.lands free beforeCall.execution) covered beforeCall) here land reads
-    (fun _ _ name _ moves held _ => by
-      rw [← here.own]
-      exact HeldReferents.names_unselected h free reach here.ready here.at_ row.row moves name held)
-    follow
+    (Others.keeps_arrivals (h.lands free beforeCall.execution) covered beforeCall) here land reads follow
   intro S
   rw [none_]
   exact ⟨a2, out, took, ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, taken⟩

@@ -41,7 +41,7 @@ theorem ResultName.unnamed {σ : StateSetting} {src : Source} {prm : RowParams} 
     rfl)
   rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, _, rfl⟩ | ⟨v, hv, q, rfl⟩
   · refine word (off _ ?_)
-    rw [held_chars]
+    rw [slotWord_chars]
     simp
   · rcases binding_root reads hf bind with param | ⟨y, q, rfl, kind⟩
     · exact param_binder reads hf param _ _

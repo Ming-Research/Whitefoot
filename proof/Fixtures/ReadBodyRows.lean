@@ -1,5 +1,6 @@
 import Fixtures.ReadBodies
 import Whitefoot.ReadBodies.Releases
+import Whitefoot.ReadBodies.Scopes
 import Whitefoot.Attempts
 
 /-!
@@ -131,7 +132,95 @@ private def nestedCaptures : Option (List Sym × List (List Sym) × Bool) := do
 #eval expectEq "nested operands keep their occurrence numbers across statements"
   nestedCaptures (some ([0, 1, 2], [[], [], [1]], true))
 
+#eval expectEq "a part moved in one arm leaves the same scope at the join"
+  (verdictOf heldInBranch) []
+
+/-- Remove the sole saved operand from its exit, keeping every source
+binding and the original control graph. The other arm has no such save. -/
+private def missingOperandEnd : Option (Nat × Bool) := do
+  let inp ← inputsOf heldInBranch
+  let r ← (readBodies inp).toOption
+  let held := fun (x : String) => x.startsWith "#held"
+  let names := r.prog.flatMap fun b => b.nodes.flatMap fun n => n.evs.flatMap fun
+    | .scopeExit ss => ss.flatten.filter held
+    | _ => []
+  let changed := r.prog.map fun b => { b with nodes := b.nodes.map fun n =>
+    { n with evs := n.evs.map fun
+      | .scopeExit ss => .scopeExit (ss.filter fun xs => !xs.any held)
+      | ev => ev } }
+  guard (!changed.all (eventScopes inp.tc))
+  return (names.length, scopesClosed inp.tc (fun _ _ _ => true) changed)
+
+#eval expectEq "omitting the saved operand exit breaks the branch join"
+  missingOperandEnd (some (1, false))
+
+/-- Start at the typed function with distinct boxes in all four fields.
+The machine's final values expose both the widths and the order. -/
+private def boxResults (helpers params results body : String) (whole : Bool := false) :
+    Option (List (Nat × Int)) := do
+  let inp ← inputsOf ("struct Two { left: Box<u64>; right: Box<u8>; } " ++ helpers ++
+    "fn f(p: Two, q: " ++ params ++ ") -> (" ++ results ++ ") pure { return " ++ body ++ "; }")
+  let r ← (readBodies inp).toOption
+  guard (checkOwnership inp.tc inRange r.prog).isEmpty
+  guard (scopesClosed inp.tc inRange r.prog)
+  let fn ← inp.src.fn? "f"
+  let box := fun (bits : Nat) (n : Int) => Owned.agg true 0 (.full (.int bits false n) .nil)
+  let pair := fun a b => Owned.agg false 0 (.full (box 64 a) (.full (box 8 b) .nil))
+  let start : EntryStart := { args := [("p", .owned (pair 11 22)),
+    ("q", .owned (if whole then box 8 44 else pair 33 44))] }
+  let code : SourceCodeK := { source := inp.src, params := r.params inp.tc inp.prm }
+  let last ← (FirstCaseProbe.picked code {} 100 (Machine.startAt (entryOf fn) [] start)).getLast?
+  let values ← last.ended
+  values.mapM fun
+    | .owned (.agg true 0 (.full (.int bits false n) .nil)) => some (bits, n)
+    | _ => none
+
+private def boxCalls :=
+  "fn g(a: Box<u64>) -> result: Box<u64> pure { return move a; } " ++
+  "fn h(a: Box<u8>) -> result: Box<u8> pure { return move a; } "
+
+#eval expectEq "direct box results"
+  (boxResults "" "Two" "x: Box<u64>, y: Box<u8>" "move p.left, move q.right")
+  (some [(64, 11), (8, 44)])
+
+#eval expectEq "the first box survives the second call"
+  (boxResults boxCalls "Two" "x: Box<u64>, y: Box<u8>" "g(a: move p.left), h(a: move q.right)")
+  (some [(64, 11), (8, 44)])
+
+#eval expectEq "reversed box calls preserve source order"
+  (boxResults boxCalls "Two" "x: Box<u8>, y: Box<u64>" "h(a: move q.right), g(a: move p.left)")
+  (some [(8, 44), (64, 11)])
+
+#eval expectEq "same callee and type retain distinct box origins"
+  (boxResults boxCalls "Two" "x: Box<u64>, y: Box<u64>" "g(a: move q.left), g(a: move p.left)")
+  (some [(64, 33), (64, 11)])
+
+#eval expectEq "a direct box survives a later call"
+  (boxResults boxCalls "Two" "x: Box<u8>, y: Box<u64>" "move q.right, g(a: move p.left)")
+  (some [(8, 44), (64, 11)])
+
+#eval expectEq "a whole box after a partial move"
+  (boxResults boxCalls "Box<u8>" "x: Box<u64>, y: Box<u8>" "g(a: move p.left), h(a: move q)" true)
+  (some [(64, 11), (8, 44)])
+
+#eval expectEq "a direct item after a call"
+  (boxResults boxCalls "Two" "x: Box<u64>, y: Box<u8>" "g(a: move p.left), move q.right")
+  (some [(64, 11), (8, 44)])
+
+private def moveParts (body : String) := withMain
+  ("struct Two { left: Shared<u64>; right: Shared<u8>; } " ++ body)
+  ("let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u8>(value: 2_u8); " ++
+   "let c = shared_new::<u64>(value: 3_u64); let d = shared_new::<u8>(value: 4_u8); " ++
+   "let p = Two(left: move a, right: move b); let q = Two(left: move c, right: move d); " ++
+   "let (x, y) = f(p: move p, q: move q);")
+
 def programs : List (String × String) := [
+  ("two parts returned directly", moveParts
+    "fn f(p: Two, q: Two) -> (x: Shared<u64>, y: Shared<u8>) pure { return move p.left, move q.right; }"),
+  ("two parts passed to successive calls", moveParts
+    ("fn g(a: Shared<u64>) -> result: Shared<u64> pure { return move a; } " ++
+     "fn h(a: Shared<u8>) -> result: Shared<u8> pure { return move a; } " ++
+     "fn f(p: Two, q: Two) -> (x: Shared<u64>, y: Shared<u8>) pure { return g(a: move p.left), h(a: move q.right); }")),
   ("nested selectors after rebinding", nestedText),
   ("reference base before offset", withMain
     "fn f(p: &Array<u64, 2>, r: &u64) -> result: u64 reads(p), reads(r) { return p^[r^]; }"
@@ -186,6 +275,12 @@ def programs : List (String × String) := [
   ("a match on an integer", withMain
       "fn f(a: u64) -> result: u64 pure { match a { 0_u64 => { return 1_u64; } else => { } } return a; }"
     "let x = f(a: 0_u64); let y = f(a: 1_u64);"),
+  ("a fresh partial move at each loop iteration", withMain
+    ("struct Two { left: Shared<u64>; right: Shared<u8>; } " ++
+     "fn f(n: u64) -> result: unit pure { for (i in 0_u64 .. n) { " ++
+     "let a = shared_new::<u64>(value: i); let b = shared_new::<u8>(value: 2_u8); " ++
+     "let p = Two(left: move a, right: move b); let l = move p.left; } return unit; }")
+    "f(n: 2_u64);"),
   ("a counted loop", withMain
       "fn f(n: u64) -> result: u64 pure { let s = 0_u64; for (i in 0_u64 .. n) { set s = s +wrap i; } return s; }"
     "let x = f(n: 2_u64);"),
@@ -259,6 +354,19 @@ def programs : List (String × String) := [
   ("a self-tail call", withMain ("fn f(a: u64) -> result: u64 pure { if a < 1_u64 { return a; } " ++
       "let b = a -wrap 1_u64; return musttail f(a: b); }")
     "let x = f(a: 2_u64);"),
+  ("a part moved by a self-tail call", withMain
+    ("struct Two { left: Shared<u64>; right: Shared<u8>; } " ++
+     "fn f(n: u64, h: Shared<u64>) -> result: Shared<u64> pure { if n < 1_u64 { return move h; } " ++
+     "let b = shared_new::<u8>(value: 2_u8); let p = Two(left: move h, right: move b); " ++
+     "let m = n -wrap 1_u64; return musttail f(n: m, h: move p.left); }")
+    "let a = shared_new::<u64>(value: 1_u64); let x = f(n: 2_u64, h: move a);"),
+  ("a part returned beside a handle operation", withMain
+    ("struct Two { left: Shared<u64>; right: Shared<u8>; } " ++
+     "fn f(c: &Shared<u64>, p: Two) -> (x: Shared<u64>, y: Shared<u64>) reads(c) " ++
+     "{ return move p.left, shared_share::<u64>(shared: c); }")
+    ("let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u8>(value: 2_u8); " ++
+     "let c = shared_new::<u64>(value: 3_u64); let p = Two(left: move a, right: move b); " ++
+     "let (x, y) = f(c: &c, p: move p);")),
   ("a rebound reference", withMain ("fn f(a: u64) -> result: u64 pure { let b = a; let c = a; let r = &b; " ++
       "if a < 1_u64 { set r = &c; } return r^; }")
     "let x = f(a: 0_u64); let y = f(a: 1_u64);"),
@@ -288,6 +396,122 @@ def unrun : List (String × String) :=
 
 #eval expectNone "rows that differ from the nodes read from the source" <| programs.flatMap fun (what, text) =>
   ((compared text).filter fun d => !unrun.contains (what, d)).map fun d => s!"{what}: {d}\n"
+
+/-- Use the numbered events alone to certify the exits, then transfer
+the result to the ownership analysis. -/
+private def certifiedScopes (inp : Inputs Ty) : Option Bool := do
+  let r ← (readBodies inp).toOption
+  if clean : (checkOwnership inp.tc inRange r.prog).isEmpty then
+    if events : r.prog.all (eventScopes inp.tc) then
+      have proof := scopes_of_events (r := r) (tc := inp.tc) (pr := inRange)
+        (List.isEmpty_iff.mp clean) events
+      return (⟨scopesClosed inp.tc inRange r.prog, proof⟩ : { ok : Bool // ok = true }).val
+    else return false
+  else return false
+
+#eval expectEq "saved operand joins certified from events"
+  ((inputsOf heldInBranch).bind certifiedScopes) (some true)
+
+#eval expectEq "loop, tail and list exits certified from events"
+  (["a fresh partial move at each loop iteration", "a self-tail call", "a part moved by a self-tail call",
+    "a part returned beside a handle operation"].map fun label =>
+    (programs.lookup label).bind fun text => (inputsFrom (headText ++ text)).bind certifiedScopes)
+  [some true, some true, some true, some true]
+
+/-- A part moved in the block of an atomic statement. The statement ends the
+block's bindings, the saved operand among them, and then completes. -/
+private def partInAtomic : Option (Inputs Ty) := do
+  let inp ← inputsFrom (headText ++
+    "struct Two { left: Shared<u64>; right: Shared<u8>; } " ++
+    "fn f(c: Shared<u64>, p: Two) -> result: unit pure waits { " ++
+    "atomic v = &c { let l = move p.left; set v^ = 1_u64; } return unit; } " ++
+    "fn main() -> status: ExitStatus pure waits { " ++
+    "let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u8>(value: 2_u8); " ++
+    "let c = shared_new::<u64>(value: 3_u64); let p = Two(left: move a, right: move b); " ++
+    "f(c: move c, p: move p); return exit_status(code: 0_u8); }")
+  -- The one handle is a `Shared`, so the statement may write its state.
+  return { inp with prm := { inp.prm with
+    readOnlyTarget := fun _ _ i => if i == 0 then some false else none
+    settles := fun _ _ i => if i == 0 then some false else none } }
+
+#eval expectNone "a part moved in an atomic statement that completes"
+  (partInAtomic.elim ["no program"] (comparedAt (.int 64 false) ·))
+
+#eval expectEq "atomic exits certified from events" (partInAtomic.bind certifiedScopes) (some true)
+
+/-- Inspect the ownership pass at entry to each row. A spent operand
+stays in scope while the corresponding result becomes live. -/
+private def stagedLives (b : ReadBody Ty) (life : LifePass) : Option (List (List String × List String)) :=
+  [0, 21, 22, 23, 17].mapM fun phase => do
+    let j ← b.points.lookup ([0], phase)
+    let s ← (life.ins[j]?).bind id
+    let hidden := fun (x : String) => x.startsWith "#held" || x.startsWith "#list"
+    return (s.scope.filter hidden, s.live.filter hidden)
+
+private def stagedLifetime : Option Bool := do
+  let text ← programs.lookup "two parts passed to successive calls"
+  let inp ← inputsFrom (headText ++ text)
+  let r ← (readBodies inp).toOption
+  let b ← (r.parts.lookup "f").bind id
+  let x := "#held0@[0]@[0]"
+  let y := "#held0@[1]@[0]"
+  let f ← inp.src.fn? "f"
+  let stmt ← stmtAt f.body [0]
+  guard (stagedList? inp.prm inp.src f.name stmt.stmt).isSome
+  let expected := [([], []), ([x], [x]), ([x, "#list0"], ["#list0"]),
+    ([x, "#list0", y], ["#list0", y]), ([x, "#list0", y, "#list1"], ["#list0", "#list1"])]
+  guard ((← stagedLives b b.life) == expected)
+  let j ← b.points.lookup ([0], 21)
+  let n ← b.body.nodes[j]?
+  let changed := fun ev =>
+    let nodes := b.body.nodes.set j { n with evs := n.evs ++ [ev] }
+    stagedLives b (lifeOf { b.body with nodes })
+  let early ← changed (.scopeExit [[x]])
+  let lost ← changed (.scopeExit [["#list0"]])
+  return early != expected && lost != expected
+
+#eval expectEq "spent operands stay in scope and results stay live through packing"
+  stagedLifetime (some true)
+
+/-- Each walk sees the store left by its predecessors. In particular the
+owner is empty by the time its own release follows its last sibling. -/
+private def walkedHandles (st : Store) :
+    List (Place × (Owned → List ObjId)) → Option (List (List ObjId))
+  | [] => some []
+  | (p, walk) :: rest => do
+    let some (.owned v) := st.get? p | none
+    let next ← st.put p none
+    return walk v :: (← walkedHandles next rest)
+
+/-- The two saving rows release distinct siblings, then their empty owners.
+Changing the walk list must fail even if the same handles would be released. -/
+private def siblingWalks : Option Bool := do
+  let text ← programs.lookup "two parts passed to successive calls"
+  let inp ← inputsFrom (headText ++ text)
+  let r ← (readBodies inp).toOption
+  let act : ActId := ([], 0)
+  let p := Place.binding act "p"
+  let q := Place.binding act "q"
+  let pair := fun (a b : Nat) => Held.owned (.agg false 0
+    (.full (.handle ([], a)) (.full (.handle ([], b)) .nil)))
+  let initial : Store := { roots := [(p.root, pair 11 22), (q.root, pair 33 44)], acts := [act] }
+  let st ← initial.put (p.below [0]) none
+  let st ← st.put (q.below [1]) none
+  let atPhase := fun phase => r.remaining inp.tc { fn := "f", pos := [0], phase } act
+  let first ← atPhase 0
+  let second ← atPhase 22
+  for ph in [21, 23, 17] do
+    guard (← atPhase ph).isEmpty
+  let matchesSave := fun root field id (ws : List (Place × (Owned → List ObjId))) =>
+    ws.map Prod.fst == [Place.below root [field], root] &&
+      walkedHandles st ws == some [[([], id)], []]
+  let left := matchesSave p 1 22
+  let right := matchesSave q 0 33
+  return left first && right second && !left (first.drop 1) &&
+    !left (first ++ first) && !left second && !right first && !right second.reverse
+
+#eval expectEq "only the two saves release siblings, once each"
+  siblingWalks (some true)
 
 /-- A loop that nothing leaves: the run is cut after its steps, and what comes
 after the call is not run. -/
@@ -410,6 +634,46 @@ def differences (what : String) (change : Ev Ty → List (Ev Ty)) : List String 
 #eval expectEq "swapped arguments" (differences "a call of two bindings" fun
   | .call f args ws dests t => [.call f args.reverse ws dests t]
   | e => [e]) ["f [1] 0: [accessesHeld, accessesMatch]"]
+/-! The list `g(a: move p.left), h(a: move q.right)` saves, calls and
+collects. Each control takes one thing from the wrong item or phase, and the
+row at the phase named must differ from its node. -/
+
+/-- Read the binding `y` wherever an event uses the binding `x`. -/
+private def usingOther (x y : String) : Ev Ty → Ev Ty
+  | .init z (.leaf (.use p s)) => .init z (.leaf (.use (other p) s))
+  | .ret ss r => .ret (ss.map fun
+      | .leaf (.use p s) => .leaf (.use (other p) s)
+      | v => v) r
+  | .call f args ws ds t => .call f (args.map fun
+      | .own (.use p s) => .own (.use (other p) s)
+      | a => a) ws ds t
+  | e => e
+where
+  other (p : RPlace Ty) : RPlace Ty := if p.root == .binding x then { p with root := .binding y } else p
+
+private def listDiffersAt (phase : Nat) (change : Ev Ty → Ev Ty) : Bool :=
+  (differences "two parts passed to successive calls" fun e => [change e]).any
+    (·.startsWith s!"f [0] {phase}: ")
+
+#guard (differences "two parts passed to successive calls" fun e => [e]).isEmpty
+-- the operand that the other call saved
+#guard listDiffersAt 21 (usingOther "#held0@[0]@[0]" "#held0@[1]@[0]")
+#guard listDiffersAt 23 (usingOther "#held0@[1]@[0]" "#held0@[0]@[0]")
+-- the result of the neighboring item, when it is delivered and when it is collected
+#guard listDiffersAt 21 fun
+  | .call f args ws ["#list0"] t => .call f args ws ["#list1"] t
+  | e => e
+#guard listDiffersAt 17 (usingOther "#list0" "#list1")
+-- a result claimed by the row that only saves
+#guard listDiffersAt 0 fun
+  | .init "#held0@[0]@[0]" v => .init "#list0" v
+  | e => e
+-- another field, of another type, saved as the operand
+#guard listDiffersAt 0 fun
+  | .init "#held0@[0]@[0]" (.leaf (.use p s)) =>
+    .init "#held0@[0]@[0]" (.leaf (.use { p with steps := [.field 1] } s))
+  | e => e
+
 -- a length taken from the type, which reads nothing of the array
 #eval expectEq "a length read on one side" (differences "the length of an owned array" fun
   | .init x (.leaf (.use p s)) =>

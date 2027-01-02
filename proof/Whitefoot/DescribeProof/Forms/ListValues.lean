@@ -8,8 +8,8 @@ public import Whitefoot.DescribeProof.HeldReferents
 # Ordinary expressions in a staged return (#2122)
 
 The expression names its result by the stage, even if its operands
-were held on an earlier row. The edge appends the leaves of exactly
-those operands.
+were held on an earlier row. The expression spends the saved values while their
+bindings stay in scope through collection.
 -/
 
 @[expose] public section
@@ -138,22 +138,25 @@ theorem ordinary_row {rd : ActReads (R.setting program)}
     (stageAt : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, second))
     (item : es[i]? = some e)
     (form : ValueRow (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point)
-      f.point.pos s0.stmt e second stmt rd written value gone)
+      f.point.pos s0.stmt e i second stmt rd written value gone)
     (undeclared : declaredCall? (R.params program) (R.stateParams program) (R.source program) fn.name value = none)
     (object : objectOf (R.params program) (R.source program) value = none)
     (inside : (f.point.pos, written value) ∈ typedExprs fn)
     (name : (listedValues (R.params program) (R.stateParams program) (R.source program) fn.name f.point.pos (scopeAt fn f.point.pos) es)[i]? =
       some (stageName f.point "value")) :
     Continues R program env m prior s f strand ∧
-      WritesValue R program env m s f strand i es.length (rd.exprTy value) := by
+      WritesValue R program env m s f strand i es.length (rd.exprTy value) ∧
+      ∀ t evs ctl, execRow strand.reach (Code.rowAt (R.code program) f.point f.act) m.store [] = .ok t evs ctl →
+        ∀ z ∈ gone, (R.reading program m prior s f).place z = some (.binding f.readAct z) ∧
+          referentBinding z = none ∧ Unselected (m.emit s (evs.map RowEvent.toEvKind)).trace (.binding f.readAct z) := by
   obtain ⟨is, from_⟩ := stage_phase stageAt
   have phase := from_
   unfold leavePhase at phase
   rcases here.source_or_blocked (by unfold runLeavePhase; omega) jumps with ⟨ordinary, row⟩ | blocked
   rotate_left
-  · refine ⟨blocked _ _, ?_⟩
-    intro t events ctl ran
-    exact ((blocked (fun _ _ _ => False) False).ok ran).elim
+  · refine ⟨blocked _ _, ?_, ?_⟩
+    all_goals intro t events ctl ran
+    all_goals exact ((blocked (fun _ _ _ => False) False).ok ran).elim
   obtain ⟨pi, info, stmtEq, scope, fuels, _⟩ := position_info here.stands
   have atReads := here.atReads ordinary premises expressions writes (form.reads here.stands here.named here.caller stageAt item)
   let fuel := s0.stmt.tokens.length * 4 + 8
@@ -175,28 +178,26 @@ theorem ordinary_row {rd : ActReads (R.setting program)}
   have made : ∃ acts x,
       exprActs (R.params program) (R.stateParams program) (R.source program) rd (R.setting program).truth fuel
         (stageName f.point "value") value = some (acts, x) ∧
-      edge.acts = acts ++ gone.map .leave ∧
+      edge.acts = acts ++ ([] : List String).map .leave ∧
       edge.dst = { f.point with phase := afterListed es.length i } ∧ edge.call = none ∧ edge.exit = none := by
     unfold listEdges at mem
     dsimp only [base] at mem
     cases form with
     | direct none_ =>
-      simp only [item, none_, undeclared, object] at mem
+      simp only [item, listedItem, none_, undeclared, object] at mem
       split at mem
       · next gives =>
         rw [edgeAt] at mem
         obtain rfl := List.mem_singleton.1 mem
-        exact ⟨_, _, gives, rfl, rfl, rfl, rfl⟩
+        exact ⟨_, _, gives, (List.append_nil _).symm, rfl, rfl, rfl⟩
       · cases mem
     | held move moves later =>
-      simp only [item, moves, later, ↓reduceIte, undeclared, object] at mem
+      simp only [item, listedItem, moves, later, ↓reduceIte, ListedItem.evaluated, undeclared, object] at mem
       split at mem
       · next gives =>
         rw [edgeAt] at mem
         obtain rfl := List.mem_singleton.1 mem
-        refine ⟨_, _, gives, ?_, rfl, rfl, rfl⟩
-        rw [List.map_map]
-        rfl
+        exact ⟨_, _, gives, (List.append_nil _).symm, rfl, rfl, rfl⟩
       · cases mem
   obtain ⟨acts, x, gives, eq, dst, noCall, noExit⟩ := made
   obtain rfl := expr_named gives
@@ -213,23 +214,26 @@ theorem ordinary_row {rd : ActReads (R.setting program)}
     dsimp only [base]
     cases form with
     | direct none_ =>
-      simp only [item, none_, call, instance_, object, fuels, fuel, here.caller]
+      simp only [item, listedItem, none_, call, instance_, object, fuels, fuel, here.caller]
     | held move moves later =>
-      simp only [item, moves, later, ↓reduceIte, call, instance_, object, fuels, fuel, here.caller]
+      simp only [item, listedItem, moves, later, ↓reduceIte, ListedItem.evaluated, call, instance_, object, fuels, fuel, here.caller]
   have origin := (form.source here premises.reads stageAt item).origin atReads.reads
-  refine value_takes premises free reach others here atReads stageAt item name inside origin gives steps ?_
-    member eq dst noCall noExit closed
-  -- No reference goes into the held bindings that the edge lets leave.
+  have result := value_takes (gone := []) premises free reach others here atReads stageAt item name inside origin gives steps
+    (by intro _ _ _ _ z mem; cases mem) member eq dst noCall noExit closed
+  refine ⟨result.1, result.2, ?_⟩
   intro t events ctl ran z mem
   cases form with
   | direct => cases mem
   | held move moves later =>
-    unfold PartMove.names at mem
+    unfold ListedItem.names at mem
     rw [List.map_map] at mem
     obtain ⟨⟨y, tree⟩, there, rfl⟩ := List.mem_map.1 mem
+    obtain ⟨n, at_⟩ := List.getElem?_of_mem there
+    have slot : RootTypes.Slot (binderName (listedKey i y) f.point.pos) :=
+      ⟨(n, some i), f.point.pos, congrArg (fun word => binderName (listedKey i word) f.point.pos)
+        (RootTypes.partMove_numbered moves n (y, tree) at_)⟩
     exact ⟨reading_place (binder_own _ _), binder_own _ _,
-      HeldReferents.names_unselected premises free reach here.ready here.at_ ran moves (y, binderName y f.point.pos)
-        (List.mem_map.2 ⟨(y, tree), there, rfl⟩)⟩
+      HeldReferents.row_unselected premises free reach here.ready here.at_ ran slot⟩
 
 open DescribeProof.RootTypes
 
@@ -262,7 +266,7 @@ theorem ordinary_source {rd : ActReads (R.setting program)}
     (stageAt : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, second))
     (item : es[i]? = some e)
     (form : ValueRow (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point)
-      f.point.pos s0.stmt e second stmt rd written value gone)
+      f.point.pos s0.stmt e i second stmt rd written value gone)
     (undeclared : declaredCall? (R.params program) (R.stateParams program) (R.source program) fn.name e = none)
     (object : objectOf (R.params program) (R.source program) value = none) :
     rd.exprTy value = (R.stateParams program).exprTy fn f.point.pos e ∧
@@ -309,7 +313,7 @@ theorem object_arity {rd : ActReads (R.setting program)} {op : ObjectOp} {args :
     (stageAt : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, second))
     (item : es[i]? = some e)
     (form : ValueRow (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point)
-      f.point.pos s0.stmt e second stmt rd written value gone)
+      f.point.pos s0.stmt e i second stmt rd written value gone)
     (object : objectOf (R.params program) (R.source program) value = some (op, args)) :
     ∃ a, args = [a] := by
   have nonempty := (here.listed accepts reads).1
@@ -325,15 +329,15 @@ theorem object_arity {rd : ActReads (R.setting program)} {op : ObjectOp} {args :
   cases args with
   | nil =>
     cases form with
-    | direct none_ => simp [listEdges, item, none_, undeclared, object] at nonempty
-    | held move moves later => exact (nonempty (by simp only [listEdges, item, moves, later, ↓reduceIte, undeclared, object])).elim
+    | direct none_ => simp [listEdges, item, listedItem, none_, undeclared, object] at nonempty
+    | held move moves later => exact (nonempty (by simp only [listEdges, item, listedItem, moves, later, ↓reduceIte, ListedItem.evaluated, undeclared, object])).elim
   | cons a tail =>
     cases tail with
     | nil => exact ⟨a, rfl⟩
     | cons b rest =>
       cases form with
-      | direct none_ => simp [listEdges, item, none_, undeclared, object] at nonempty
-      | held move moves later => exact (nonempty (by simp only [listEdges, item, moves, later, ↓reduceIte, undeclared, object])).elim
+      | direct none_ => simp [listEdges, item, listedItem, none_, undeclared, object] at nonempty
+      | held move moves later => exact (nonempty (by simp only [listEdges, item, listedItem, moves, later, ↓reduceIte, ListedItem.evaluated, undeclared, object])).elim
 
 /-- A direct stage outside calls has no held bindings to retire. -/
 theorem direct_noncall_row
@@ -350,7 +354,7 @@ theorem direct_noncall_row
     (plain : partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = none) :
     Continues R program env m prior s f strand := by
   let base := actReads (R.params program) (R.stateParams program) (R.source program) fn f.point
-  have form : ValueRow base f.point.pos s0.stmt e second s0.stmt base id e [] := .direct plain
+  have form : ValueRow base f.point.pos s0.stmt e i second s0.stmt base id e [] := .direct plain
   cases object : objectOf (R.params program) (R.source program) e with
   | some pair =>
     obtain ⟨op, args⟩ := pair
@@ -378,8 +382,8 @@ theorem value_filled
     fun _ _ _ jump => here.ordinary_step premises free reach
       ((stepBy_started (R.started program start received) env m s).trans step) jump
   let base := actReads (R.params program) (R.stateParams program) (R.source program) fn f.point
-  have form : ValueRow base f.point.pos s0.stmt e second s0.stmt base id e [] := .direct plain
+  have form : ValueRow base f.point.pos s0.stmt e i second s0.stmt base id e [] := .direct plain
   obtain ⟨_, inside, name⟩ := ordinary_source here premises.accepts premises.reads premises.laws stageAt item form undeclared object
-  exact (ordinary_row premises free reach others here expressions writes jumps stageAt item form undeclared object inside name).2 t events ctl ran m1 st1 step found
+  exact (ordinary_row premises free reach others here expressions writes jumps stageAt item form undeclared object inside name).2.1 t events ctl ran m1 st1 step found
 
 end Kernel.FormsProof.ListStage

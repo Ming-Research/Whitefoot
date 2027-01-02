@@ -273,7 +273,8 @@ private def stageChecks (pick : Choice) : Option (List (Option Nat × Bool) × B
   let src ← sourceOf staged
   let fn ← src.fn? "pair"
   let prm := reading pick
-  let [whole] := heldMoves prm src fn [6] 17 | none
+  let pi ← posInfo fn [6]
+  let whole ← partMove? pi.scope pi.stmt
   return ((heldRows prm src fn [6]).map fun (ph, m) => (ph, sameCells pick src m), sameCells pick src whole)
 
 #guard stageChecks (secondBorrow "#held2") == some ([(some 21, true), (some 23, true)], false)

@@ -8,6 +8,6 @@ fn spin() -> made: Option<Zeroes> pure {
   }
 }
 
-fn main() -> code: i32 pure {
+fn test() -> code: i32 pure {
   return 0_i32;
 }

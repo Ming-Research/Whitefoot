@@ -233,7 +233,7 @@ theorem names_unselected (h : DescribePremises w permits src env start received)
   obtain ⟨⟨z, a⟩, held, rfl⟩ := List.mem_map.1 mem
   obtain ⟨i, at_⟩ := List.getElem?_of_mem held
   exact row_unselected h free reach ready found ran
-    ⟨i, f.point.pos, congrArg (binderName · f.point.pos) (RootTypes.partMove_numbered moved i (z, a) at_)⟩
+    ⟨(i, none), f.point.pos, congrArg (binderName · f.point.pos) (RootTypes.partMove_numbered moved i (z, a) at_)⟩
 
 #print axioms recorded
 #print axioms row_unselected

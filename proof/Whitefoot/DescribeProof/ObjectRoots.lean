@@ -243,8 +243,8 @@ theorem symEdges_seven_root {prm : RowParams} {sp : SourceStateParams σ} {src :
     ∀ e ∈ symEdgesOf prm sp src f pt, ∀ x target, (x, target) ∈ atomicTargets s0.stmt →
       LetsRoot (rootOf pt.pos x) e := by
   intro e he
-  have listed : listStage? prm src f.name s0.stmt pt.phase = none := by simp [listStage?, kind]
-  simp only [symEdgesOf, stands, listed, Opening.whole_atomic kind] at he
+  have listed : listStage? prm src f.name s0.stmt pt.phase = none := by simp [listStage_eq, kind]
+  simp only [symEdgesOf, stands, listed, statementMove_none (Opening.whole_atomic kind)] at he
   obtain ⟨name, pos, ph, caller⟩ := pt
   dsimp only at seven he ⊢
   subst seven
@@ -290,8 +290,8 @@ theorem symEdges_opens {prm : RowParams} {sp : SourceStateParams σ} {src : Sour
     ∀ e ∈ symEdgesOf prm sp src f pt, ∃ xs v ty site ys,
       Formed.Plain xs ∧ e.acts = xs ++ .atomic (rootOf pt.pos x) v ty site :: ys := by
   intro e he
-  have listed : listStage? prm src f.name s0.stmt pt.phase = none := by simp [listStage?, kind]
-  simp only [symEdgesOf, stands, listed, Opening.whole_atomic kind] at he
+  have listed : listStage? prm src f.name s0.stmt pt.phase = none := by simp [listStage_eq, kind]
+  simp only [symEdgesOf, stands, listed, statementMove_none (Opening.whole_atomic kind)] at he
   obtain ⟨name, pos, ph, caller⟩ := pt
   dsimp only at phase stands he ⊢
   subst phase

@@ -74,7 +74,8 @@ def afterWriter : Bool :=
 theorem domainAfterWriter : afterWriter = true := by decide +kernel
 
 theorem base : wrong.TrustedBase (fun _ => True) program env {} where
-  entry := (trusted zeroDivision_checked empty_startFormed).entry
+  frozen := noFrozenObjects rfl
+  entry := (trusted zeroDivision_checked empty_startFormed (noFrozenObjects rfl)).entry
   host := {
     histories := fun _ _ => True.intro
     outcomes := by

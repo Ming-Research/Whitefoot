@@ -274,9 +274,9 @@ theorem second_moves {p : SourcePt} (second : p.phase = afterPartMove) (at_ : st
     cases moves : partMove? (scopeAt f e.src.pos) t.stmt with
     | some _ => rfl
     | none =>
-      have list : listStage? prm src f.name t.stmt e.src.phase = none := by simp [listStage?, kind]
+      have list : listStage? prm src f.name t.stmt e.src.phase = none := by simp [listStage_eq, kind]
       unfold symEdgesOf at here
-      simp only [at_, list, moves] at here
+      simp only [at_, list, statementMove_none moves] at here
       have prod : prodAt f.body e.src.pos = some t.stmt.prod := by simp [prodAt, at_]
       exact absurd second (RootTypes.stmtEdges_land prm sp src t.stmt _ _ prod e here exit).2.2.1
 
@@ -296,7 +296,9 @@ theorem start_of_join {q p : SourcePt} (at_ : stmtAt f.body q.pos = some t) (bin
   dsimp only at at_ samePos five begins next unmoved moved
   subst samePos five
   have kind : t.stmt.prod = "let_stmt" := spawnBinding_prod binds
-  have list : ∀ ph, listStage? prm src f.name t.stmt ph = none := fun ph => by simp [listStage?, kind]
+  have list : ∀ ph, listStage? prm src f.name t.stmt ph = none := fun ph => by simp [listStage_eq, kind]
+  have ordinary : statementMove? prm src f.name (scopeAt f pos') t.stmt = partMove? (scopeAt f pos') t.stmt := by
+    simp [statementMove?, stagedList?, kind]
   cases moves : partMove? (scopeAt f pos') t.stmt with
   | none =>
     obtain rfl : phase' = 0 := by
@@ -308,14 +310,14 @@ theorem start_of_join {q p : SourcePt} (at_ : stmtAt f.body q.pos = some t) (bin
     obtain ⟨a, y, b, c, shape, _, form, marked⟩ := binding_shape binds
     rw [shape] at form
     unfold symEdgesOf at he
-    simp only [at_, list, moves] at he
+    simp only [at_, list, ordinary, moves] at he
     rw [shape] at he
     obtain ⟨exit, call, acts, r, s, called, given⟩ := joined_edge form marked he
     obtain ⟨e0, mem, exit0, _, info0, start, same⟩ := started_edge (name := name') (caller := caller') form marked next
       given
     refine ⟨exit, call, called, e0, ?_, exit0, acts, info0, start, same⟩
     unfold symEdgesOf
-    simp only [at_, list, moves]
+    simp only [at_, list, ordinary, moves]
     rw [shape]
     exact mem
   | some m =>
@@ -332,14 +334,14 @@ theorem start_of_join {q p : SourcePt} (at_ : stmtAt f.body q.pos = some t) (bin
     have second0 : (afterPartMove == 0) = false := rfl
     have second : (afterPartMove == afterPartMove) = true := rfl
     unfold symEdgesOf at he
-    simp only [at_, list, moves, no0, no11, Bool.false_eq_true, ↓reduceIte] at he
+    simp only [at_, list, ordinary, moves, no0, no11, Bool.false_eq_true, ↓reduceIte] at he
     rw [shape] at he
     obtain ⟨exit, call, acts, r, s, called, given⟩ := joined_edge form marked he
     obtain ⟨e0, mem, exit0, call0, info0, start, same⟩ := started_edge (name := name') (caller := caller') form marked
       next given
     refine ⟨exit, call, called, ?_⟩
     unfold symEdgesOf
-    simp only [at_, list, moves, second0, second, Bool.false_eq_true, ↓reduceIte]
+    simp only [at_, list, ordinary, moves, second0, second, Bool.false_eq_true, ↓reduceIte]
     rw [shape]
     refine ⟨_, List.mem_map.2 ⟨e0, mem, rfl⟩, ?_⟩
     simp only [call0]

@@ -562,4 +562,36 @@ theorem entriesIndependent : EntriesIndependent := by
   simp only [composes, composeEntries, verdicts_eq p es pr sel ho, List.map_cons, List.map_nil,
     List.all_cons, List.all_nil, ended, List.flatMap_cons, List.flatMap_nil, conditions]
 
+/-- Recover the signature from the same declaration the signature stage
+read. This also covers a private function the build selects by name. -/
+theorem check_processSignature {α : Type} {pr : Params} {fuel : Nat} {sel : Select}
+    {others : List ModuleJudgment} {checks : InstanceChecks α} {supplied : DeclRef → Bool}
+    {p : Program} {selected : Option DeclRef} (hs : SelectsByContent sel)
+    (ha : check pr fuel sel others checks supplied p selected = .accept)
+    {r : DeclRef} (chosen : r ∈ entryCandidates p selected)
+    {m : ModId} {f : FileId} {d : DeclView} (decl : entryDeclaration p r = some (m, f, d)) :
+    processSignature pr p m f d = true := by
+  simp only [check] at ha
+  split at ha <;> try contradiction
+  split at ha <;> try contradiction
+  rename_i passed
+  unfold unitVerdicts at passed
+  dsimp only at passed
+  split at passed
+  · contradiction
+  rename_i quiet
+  have empty := (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp ((hs.2.2 _).mp quiet)).1).2
+  unfold entrySignatureReports at empty
+  have clean := List.map_eq_nil_iff.mp empty
+  cases fit : processSignature pr p m f d with
+  | true => rfl
+  | false =>
+    have report : ∃ a, entrySignatureFailure pr p r = some a := by
+      simp [entrySignatureFailure, decl, fit]
+    obtain ⟨a, found⟩ := report
+    have mem : a ∈ (entryCandidates p selected).filterMap (entrySignatureFailure pr p) :=
+      List.mem_filterMap.mpr ⟨r, chosen, found⟩
+    rw [clean] at mem
+    contradiction
+
 end Kernel.Modules

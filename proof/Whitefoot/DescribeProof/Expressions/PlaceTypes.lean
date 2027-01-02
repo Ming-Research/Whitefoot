@@ -105,29 +105,30 @@ theorem reading_slots (reads : StateReading source prm sp bound) (hf : fn ∈ so
         cases is
         have all := held_reads (body_derived reads hf) hs hm
         have atoms : HeldAtoms mv.held := fun x hx => ⟨(all x hx).1, (all x hx).2.1⟩
+        let index := saveIndex prm source fn pt.pos (SPt.of pt).phase
         refine ⟨mv, atoms, rfl, fun x r word scope => ?_, fun x a r held scope => ?_⟩
         case refine_2 =>
-          have scope : (mv.names pt.pos ++ scopeAt fn pt.pos).lookup x = some r := scope
+          have scope : (mv.savedNames pt.pos index ++ scopeAt fn pt.pos).lookup x = some r := scope
           rw [lookup_append] at scope
-          unfold PartMove.names at scope
-          rw [lookup_names, held] at scope
-          have same : binderName x pt.pos = r := Option.some.inj scope
+          unfold PartMove.savedNames at scope
+          rw [lookup_saved_names, held] at scope
+          have same : binderName (saveKey index x) pt.pos = r := Option.some.inj scope
           rw [← same]
           exact held_referent (words reads hf) (by
-            have head : x.toList.head? = some '#' := (atoms _ (mem_of_lookup _ held)).1
+            have head := saveKey_head index (atoms _ (mem_of_lookup _ held)).1
             unfold binderName
             rw [String.toList_append, String.toList_append]
-            cases hl : x.toList with
+            cases hl : (saveKey index x).toList with
             | nil =>
               rw [hl] at head
               cases head
             | cons c l =>
               rw [hl] at head
               exact head)
-        have scope : (mv.names pt.pos ++ scopeAt fn pt.pos).lookup x = some r := scope
+        have scope : (mv.savedNames pt.pos index ++ scopeAt fn pt.pos).lookup x = some r := scope
         rw [lookup_append] at scope
-        unfold PartMove.names at scope
-        rw [lookup_names, not_held atoms word] at scope
+        unfold PartMove.savedNames at scope
+        rw [lookup_saved_names, not_held atoms word] at scope
         have scope : (scopeAt fn pt.pos).lookup x = some r := scope
         exact ⟨scope, scope_root here scope⟩
       · split at listed

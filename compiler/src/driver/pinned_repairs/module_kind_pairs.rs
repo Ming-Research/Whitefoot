@@ -235,7 +235,7 @@ entry main = pkg::main;
         sentences: &[],
         repaired: &[&[(
             "modules.wfg",
-            b"pkg: [];
+            b"pkg: [std::process];
 
 entry main = pkg::main;
 ",
@@ -250,7 +250,7 @@ entry main = pkg::main;
         sentences: &[],
         repaired: &[&[(
             "modules.wfg",
-            b"pkg: [];
+            b"pkg: [std::process];
 
 entry main = pkg::main;
 ",
@@ -603,6 +603,27 @@ fn main() -> status: ExitStatus pure {
         library: &[],
         rule: "MOD-9",
         sentences: &[],
+        repaired: &[&[(
+            "module.wfm",
+            br#"alias ExitStatus = std::process::ExitStatus;
+
+public fn main() -> status: ExitStatus pure doc "Runs the program.";
+"#,
+        )]],
+    },
+    ModulePair {
+        name: "probe-entry-function-generic",
+        case: "mod9-neg-private-entry",
+        rejected: &[(
+            "module.wfm",
+            br#"alias ExitStatus = std::process::ExitStatus;
+
+public fn main<T: drop>() -> status: ExitStatus pure doc "Runs the program.";
+"#,
+        )],
+        library: &[],
+        rule: "MOD-9",
+        sentences: &["]: EntryFunctionGeneric\n"],
         repaired: &[&[(
             "module.wfm",
             br#"alias ExitStatus = std::process::ExitStatus;

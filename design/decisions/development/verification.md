@@ -421,7 +421,8 @@ The job that joins a divided fast Lean build starts with the parts, restores the
 - replaced: Starting it once all parts had ended was on main; the overseer changed it for the owner, because it then prepared for 142 s in the median before it could join anything, though a machine now waits with the parts (data: `research/investigations/test-economy/lean-split-fast.md`).
 
 ### decision wide-fast-lean-checks-build-on-the-machines-that-are-free
-A fast Lean build estimated at 600 s or more is divided over sixteen machines, unless its first job waited 300 s for one.
+A fast Lean build estimated at 600 s or more is divided over sixteen machines, eight if its first job waited 15 s for one, and is left to one from 300 s on.
+- replaced: Sixteen whenever the wait was under 300 s was on main; the overseer changed it for the owner, because 81 jobs then waited, the median 121 s, while 176 ran, and eight machines take a quarter less machine time (data: `research/investigations/test-economy/lean-split-fast.md`).
 - replaced: Fewer machines and then one from 300 fast jobs on was on main; the overseer changed it for the owner, because it kept three builds on one machine for over 34 minutes while no job waited 81 s (data: `research/investigations/test-economy/lean-split-fast.md`).
 - replaced: Trying eight machines first was on main; the overseer changed it for the owner, because one rebuild compiled in 1,074 s on eight and 718 s on sixteen with the same exchange (data: `research/investigations/test-economy/lean-machine-speeds.md`).
 - replaced: Trying six machines first was on main; the overseer changed it for the owner, because with each module made once three real checks are estimated at 806, 698 and 893 s on eight against 911, 790 and 1,032 s on six.

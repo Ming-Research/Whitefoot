@@ -259,11 +259,11 @@ theorem CalleePoint.row {c : SiteCode} {pt : SourcePt} {f : SourceFn} {pi : PosI
   cases (show who = none from role)
   have fn_ : c.base.source.fn? fn = some f := fn_
   have info : posInfo f pos = some pi := info
-  have stage : listStage? c.base.params c.base.source fn pi.stmt 0 = none := by simp [listStage?, stays]
+  have stage : listStage? c.base.params c.base.source fn pi.stmt 0 = none := by simp [listStage_eq, stays]
   have base : sourceRowOf c.base.params c.base.source posInfo { fn, pos, phase := 0, caller := none } act =
       stmtRow (fun q _ => q) c.base.params c.base.source posInfo { fn, pos, phase := 0, caller := none } act f pi := by
     unfold sourceRowOf sourceRowWith
-    simp only [fn_, info, stage, unmoved]
+    simp only [fn_, info, stage, statementMove_none unmoved]
   show c.rowAt _ act = _
   simp only [SiteCode.rowAt, site]
   unfold SiteCode.plainRow

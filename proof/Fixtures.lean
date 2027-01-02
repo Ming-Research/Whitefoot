@@ -602,6 +602,7 @@ import Fixtures.SuppliedCallStates
 import Fixtures.ThirdCase
 import Fixtures.SuppliedCallTesting
 import Fixtures.CalleeNames
+import Fixtures.EntryExhaustion
 import Fixtures.SuppliedTables
 import Fixtures.CallEntry
 import Fixtures.AppendHistory
@@ -728,6 +729,7 @@ import Fixtures.ReadBodyLaunches
 import Fixtures.PreparedReferenceShapesTesting
 import Fixtures.ReadBodyRows
 import Fixtures.HeldOffsetRows
+import Fixtures.ReturnedPartsTesting
 import Fixtures.ReadBodyTypes
 import Fixtures.ProgramAccess
 import Fixtures.ProgramCallables
@@ -872,6 +874,7 @@ import Fixtures.ProgramAliasesDefs
 import Fixtures.ProgramAliases
 import Fixtures.ProgramFileTypes
 import Fixtures.ProgramEntryPoints
+import Fixtures.ProcessStorage
 import Fixtures.ProgramRanges
 import Fixtures.ProgramWindows
 import Fixtures.ProgramBorrows

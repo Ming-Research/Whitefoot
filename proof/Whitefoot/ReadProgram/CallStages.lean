@@ -14,6 +14,11 @@ public import Whitefoot.TreeEquality
 
 namespace Kernel
 
+/-- An item that holds operands is evaluated on its second row. -/
+private theorem moved_produces {scope : List (String × String)} {i : Nat} {e : Tree} {m : PartMove}
+    (moved : partMove? scope (.node "return_stmt" [e]) = some m) : (listedItem scope i e).produces = 21 + 2 * i := by
+  simp only [ListedItem.produces, ListedItem.resume, listedItem, moved, Option.isSome_some, ↓reduceIte] <;> omega
+
 private theorem held_item {prm : RowParams} {src : Source} {f : SourceFn} {pos : SPos}
     {s e : Tree} {es : List Tree} {i : Nat} {m : PartMove}
     (here : stmtAt f.body pos = some s)
@@ -27,7 +32,8 @@ private theorem held_item {prm : RowParams} {src : Source} {f : SourceFn} {pos :
   obtain ⟨move, moved, found⟩ := Option.bind_eq_some_iff.mp found
   obtain ⟨phase, same⟩ := Prod.mk.inj (Option.some.inj found)
   have index : k = i := by
-    have eq := Option.some.inj phase
+    have eq : (listedItem (scopeAt f pos) k original).produces = 21 + 2 * i := Option.some.inj phase
+    rw [moved_produces moved] at eq
     omega
   subst k
   rw [item] at atK
@@ -130,6 +136,7 @@ theorem written_list_evaluation {prm : RowParams} {src : Source} {f : SourceFn} 
   refine ⟨item, ?_⟩
   unfold DescribeProof.listedExpr
   rw [item, Option.bind_some]
+  dsimp only [listedItem]
   rcases how with ⟨rfl, _, plain, rfl⟩ | ⟨rfl, _, m, held, row, _⟩
   · rw [plain]
   · rw [held]
@@ -184,8 +191,11 @@ private theorem held_lookup {prm : RowParams} {src : Source} {f : SourceFn} {pos
   | none =>
     have mem : (some (21 + 2 * i), m) ∈ heldRows prm src f pos := by
       simp only [heldRows, here, start]
-      exact List.mem_filterMap.mpr ⟨i, List.mem_range.mpr (List.getElem?_eq_some_iff.mp item).1,
-        by simp [item, held]⟩
+      refine List.mem_filterMap.mpr ⟨i, List.mem_range.mpr (List.getElem?_eq_some_iff.mp item).1, ?_⟩
+      change (es[i]?.bind fun e => (listedItem (scopeAt f pos) i e).move?.bind fun m =>
+        some (some (listedItem (scopeAt f pos) i e).produces, m)) = _
+      rw [item, Option.bind_some, show (listedItem (scopeAt f pos) i e).move? = some m from held,
+        Option.bind_some, moved_produces held]
     apply False.elim
     apply List.find?_eq_none.mp got _ mem
     simp
@@ -217,7 +227,7 @@ theorem live_list_written {σ : StateSetting} {prm : RowParams} {sp : SourceStat
   have start : listStage? prm src f.name s.stmt 0 = some (es, 0, false) := by
     have active := facts.2.2.2
     rw [facts.2.1]
-    unfold listStage? at active ⊢
+    rw [listStage_eq] at active ⊢
     rw [ite_eq_left (beq_iff_eq.mpr facts.1)] at active ⊢
     dsimp only at active ⊢
     split at active
@@ -228,7 +238,9 @@ theorem live_list_written {σ : StateSetting} {prm : RowParams} {sp : SourceStat
   have eval := listed
   unfold listedExpr at eval
   obtain ⟨e, item, eval⟩ := Option.bind_eq_some_iff.mp eval
+  dsimp only [listedItem, ListedItem.evaluated] at eval
   have time := CallLanding.listed_phase live source here stage listed item
+  dsimp only [listedItem, ListedItem.produces, ListedItem.resume] at time
   have written := RootTypes.row_written (RootTypes.root_of (RootTypes.stmt_derived reads hf here))
     (e := e) (by rw [SourceStarts.return_rows facts.1, ← facts.2.1]; exact List.mem_of_getElem? item)
   have one : rowExprs (.node "return_stmt" [e]) = [e] := by
@@ -321,6 +333,7 @@ theorem live_list_operands {σ : StateSetting} {prm : RowParams} {sp : SourceSta
   obtain ⟨e, item, found⟩ := live_list_written reads hf live source here stage listed
   unfold listedExpr at listed
   rw [item, Option.bind_some] at listed
+  dsimp only [listedItem] at listed
   cases move : partMove? (scopeAt f pt.pos) (.node "return_stmt" [e]) with
   | none =>
     rw [move] at listed

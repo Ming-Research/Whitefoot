@@ -49,7 +49,7 @@ theorem Here.second_passed (h : Here R src m prior s f strand fn s0 st0 inputs) 
     · exact (by decide : ("" : String) ≠ "place")
     · rw [prod]
       decide
-  have back := second_back root (h.held_atoms reads none_ moves) moves apart
+  have back := second_back root (h.held_atoms reads none_ (by simp [stagedList?, kind]) moves) moves apart
   obtain ⟨rhs, found, expr⟩ := Option.bind_eq_some_iff.1 passed
   have right := back.find found
   have inner := back.inner (by rw [found_prod found]; decide) (by rw [found_prod found]; decide) expr

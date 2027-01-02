@@ -923,6 +923,18 @@ theorem partMove_plain {scope : List (String × String)} {s : Tree} {m : PartMov
     refine ⟨?_, kept.2, names⟩
     exact node fun k hk => kid (withRowExprs h kept.1) hk
 
+theorem listedSaving (item : ListedItem) {m : PartMove} (h : ∀ a ∈ m.held, OpenName a.1) :
+    ∀ a ∈ (item.saving m).held, OpenName a.1 := by
+  intro e he
+  obtain ⟨a, ha, rfl⟩ := List.mem_map.mp he
+  exact binder_open (h a ha) [item.index]
+
+theorem listedNames (item : ListedItem) {m : PartMove} (h : ∀ a ∈ m.held, OpenName a.1) (pos : SPos) :
+    ScopePlain (item.names pos m) := by
+  intro e he
+  obtain ⟨a, ha, rfl⟩ := List.mem_map.mp he
+  exact binder_open (binder_open (h a ha) [item.index]) pos
+
 theorem heldNames {m : PartMove} (h : ∀ a ∈ m.held, OpenName a.1) (pos : SPos) :
     ScopePlain (m.names pos) := by
   intro e he

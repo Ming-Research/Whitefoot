@@ -786,8 +786,8 @@ theorem listEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
   extract_lets nm value
   have after : Goes f pt (some ((pt.pos, afterListed es.length i), [])) := by
     refine goes_own ?_ ?_ ?_ ?_ ?_ <;> unfold afterListed <;> split <;> omega
-  have hValue : ∀ rd e leaves, One f pt 0 (value rd e leaves) := by
-    intro rd e leaves
+  have hValue : ∀ rd e, One f pt 0 (value rd e) := by
+    intro rd e
     simp only [value]
     split
     · split
@@ -802,10 +802,11 @@ theorem listEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       · exact one_nil
   split
   · exact one_nil
-  · split
-    · exact hValue _ _ _
+  · dsimp only [listedItem, ListedItem.resume]
+    split
+    · exact hValue _ _
     · split
-      · exact hValue _ _ _
+      · exact hValue _ _
       · split
         · exact one_mk (goes_own (by omega) (by omega) (by omega) (by omega) (by omega))
         · exact one_nil
@@ -851,6 +852,7 @@ theorem symEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
         rw [shape] at form ⊢
         exact SourceStarts.letCall_binding form marked
       · rename_i m moved
+        have moved := statementMove_some moved
         have same : m.stmt.prod = s0.stmt.prod := partMove_prod moved
         have binds := partMove_binds (f := f) at' moved
         split

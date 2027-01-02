@@ -2089,8 +2089,8 @@ public import Whitefoot.EntryRegions
 public import Whitefoot.LaunchViewsProof
 public import Whitefoot.SourceLaunches
 public import Whitefoot.SourceCellHandles
-public import Whitefoot.EntryBindings
 public import Whitefoot.EntryHandleTypes
+public import Whitefoot.EntryBindings
 public import Whitefoot.EntryOccurrences
 public import Whitefoot.EntryWritePlaces
 public import Whitefoot.CreationTypes
@@ -3502,6 +3502,7 @@ public import Whitefoot.DescribeProof.RootTypes.Names
 public import Whitefoot.DescribeProof.RootTypes.Operands
 public import Whitefoot.DescribeProof.RootTypes.Referents
 public import Whitefoot.DescribeProof.RootTypes.Restored
+public import Whitefoot.DescribeProof.RootTypes.BindingKeys
 public import Whitefoot.DescribeProof.RootTypes.Roots
 public import Whitefoot.DescribeProof.RootTypes.Arrive
 public import Whitefoot.DescribeProof.RootTypes.Wants
@@ -3698,6 +3699,7 @@ public import Whitefoot.ReadBodies.Exprs
 public import Whitefoot.ReadBodies.Launches
 public import Whitefoot.ReadBodies.Life
 public import Whitefoot.ReadBodies.Releases
+public import Whitefoot.ReadBodies.Scopes
 public import Whitefoot.ReadBodies.Stmts
 public import Whitefoot.ReadBodies.Types
 public import Whitefoot.ReadProgram.Applications
@@ -3760,6 +3762,7 @@ public import Whitefoot.ReadProgram.ParameterExits
 public import Whitefoot.ReadProgram.InventoryChecks
 public import Whitefoot.ReadProgram.CellLaws
 public import Whitefoot.ReadProgram.AnswerSources
+public import Whitefoot.TreeEquality
 public import Whitefoot.ReadProgram.Diagnostics
 public import Whitefoot.ReadProgram.Signatures
 public import Whitefoot.ReadProgram.Targets

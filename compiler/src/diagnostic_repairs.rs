@@ -8,6 +8,30 @@ pub(crate) use reserved_names::{reserved_name_fix, source_word};
 
 use crate::syntax::LayoutDifference;
 
+/// [PROG-3] one change for each part of an entry's signature that does not
+/// fit, and nothing when every part does.
+pub(crate) fn entry_signature_repair(
+    nongeneric: bool,
+    parameters_fit: bool,
+    result_fits: bool,
+) -> Option<String> {
+    let changes = [
+        (nongeneric, "remove the generic parameters"),
+        (
+            parameters_fit,
+            "take no parameters, or one `std::process::Inputs` by value",
+        ),
+        (
+            result_fits,
+            "return exactly one `std::process::ExitStatus`, built with `std::process::exit_status`",
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(fits, change)| (!fits).then_some(change))
+    .collect::<Vec<_>>();
+    (!changes.is_empty()).then(|| changes.join("; "))
+}
+
 /// The mark that opens a described value.
 pub(crate) const DESCRIBED_OPEN: char = '\u{2039}';
 /// The mark that closes a described value.
@@ -226,7 +250,7 @@ pub(crate) const ALIAS_FIX: &str = "replace the import with an `alias` declarati
 
 pub(crate) const ENTRY_FIX: &str = "remove `entry` before `fn`; declare the entry in the module graph file, for example `entry app = pkg::main;` [GRAM-2, MOD-1]";
 
-pub(crate) const GRAPH_FIX: &str = "write graph declarations as `package name = \"location\";`, then module rows `module_path: [dependency_path, ...];`, then entries `entry name = module_path;`; examples are `package util = \"../util\";`, `pkg::geometry: [];`, and `entry app = pkg::geometry::main;` [GRAM-2]";
+pub(crate) const GRAPH_FIX: &str = "write graph declarations as `package name = \"location\";`, then module rows `module_path: [dependency_path, ...];`, then entries `entry name = module_path;`; examples are `package util = \"../util\";`, `pkg::geometry: [std::process];`, and `entry app = pkg::geometry::main;` [GRAM-2]";
 
 /// GRAM-9's repairs for body expressions and contract definition initializers.
 pub(crate) const GRAM9_BODY_FIX: &str = "a `call` or `construct` in an atom position does not derive [GRAM-9]: bind the inner call with its own preceding `let` in this body and write that binder in the atom position — `let inner = f(x: 0_u64); let outer = g(y: inner);`";

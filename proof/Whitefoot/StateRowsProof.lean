@@ -105,18 +105,19 @@ private theorem read_operand {prm : RowParams} {src : Source} {f : SourceFn} {pt
   refine ⟨pi, found, ?_⟩
   split at read
   · rename_i es i second stage
-    obtain ⟨raw, picked, read⟩ := Option.bind_eq_some_iff.mp read
-    obtain ⟨e, at_, rfl⟩ := Option.map_eq_some_iff.mp picked
+    obtain ⟨e, at_, read⟩ := Option.bind_eq_some_iff.mp read
+    dsimp only [listedItem] at read
     refine ⟨.node "return_stmt" [e], List.mem_cons_of_mem _ (List.mem_map.mpr ⟨e, ?_, rfl⟩), ?_⟩
     · have eq : es = pi.stmt.kids.filter (·.prod == "expr") := by
-        unfold listStage? at stage
+        rw [listStage_eq] at stage
         dsimp only at stage
         repeat' split at stage
         all_goals cases stage <;> rfl
       rw [← eq]
       exact List.mem_of_getElem? at_
     · split at read <;> rename_i h <;> cases read <;> simp [h]
-  · simp only [Option.bind_some] at read
+  · split at read
+    · cases read
     refine ⟨pi.stmt, List.mem_cons_self, ?_⟩
     split at read <;> rename_i h <;> cases read <;> simp [h]
 

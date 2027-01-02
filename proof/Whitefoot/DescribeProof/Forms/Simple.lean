@@ -241,6 +241,99 @@ theorem declares {done : List (Act (R.setting src))} {origin : Option (ArrivalAt
   exact ⟨⟨own, place.trans (reading_place own), (value w holds covers).1.symm, rfl⟩,
     (value w holds covers).2⟩
 
+/-- A direct binding can end the saved operands on the same machine
+transition as the lexical roots. The second row supplies the matching
+symbolic edge, whose leaves are ordered lexical first. -/
+abbrev OpeningWent (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (s : StrandId) (f : Frame SourcePt) (st0 : State (R.setting src)) (inputs : SValuation → Prop)
+    (r : StrandReach) (es : List (SymEdge (R.setting src))) (ends : List String)
+    (t : Store) (events : List RowEvent) (c : Control SourcePt) : Prop :=
+  Went R src m prior s f st0 inputs r es t events c ∨
+  ends ≠ [] ∧ ∃ e ∈ es, e.call = none ∧ e.exit = none ∧
+    ∀ e' : SymEdge (R.setting src), e'.call = none → e'.exit = none →
+      e'.acts = e.acts ++ ends.reverse.map Act.leave → e'.dst = e.dst →
+      (∀ x ∈ ends, referentBinding x = none) →
+      Went R src m prior s f st0 inputs r [e'] t events c
+
+variable (R src m prior s f st0 inputs strand fn) in
+abbrev OpeningTakes (pt : SourcePt) (pi : PosInfo) (rd : ActReads (R.setting src)) (fuel : Nat)
+    (t : Store) (acc : List RowEvent) : Prop :=
+  Does strand.reach
+    (OpeningWent R src m prior s f st0 inputs strand.reach
+      (stmtEdges (R.params src) (R.stateParams src) (R.source src) fn pt pi.stmt rd fuel)
+      (savedOperandEnds posInfo fn pt.pos rd.names))
+    (R.SiteReached src)
+    (stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo pt f.readAct fn pi) t acc
+
+theorem opening_of_takes {pt : SourcePt} {t : Store}
+    (h : Takes R src m prior s f st0 inputs strand fn pt pi rd fuel t acc) :
+    OpeningTakes R src m prior s f st0 inputs strand fn pt pi rd fuel t acc :=
+  ⟨fun _ _ _ ok => .inl (h.1 _ _ _ ok), h.2⟩
+
+private theorem binding_goes_saved {pt : SourcePt} {done : List (Act (R.setting src))}
+    {target : Option Arrival} {ends : List String}
+    (row : AtPoint R src m s f st0 strand fn pt pi rd fuel)
+    (within : Within done) (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
+    (along : Along R src m prior s f st0 inputs done a held)
+    (valid : ValidAs m s f.readAct acc (st0.applyAll done) a) :
+    Does strand.reach (OpeningWent R src m prior s f st0 inputs strand.reach
+      (mkEdge fn pt [] 0 target done none []) ends) (R.SiteReached src)
+      (edge (fun q _ => q) (R.params src) posInfo fn f.readAct pt.pos pt.phase [] target [] ends) a.store acc := by
+  by_cases empty : ends = []
+  · subst ends
+    have h := row.goes (origin := none) (k := 0) (target := target) (owns := []) within places along valid
+    exact ⟨fun _ _ _ ok => .inl (h.1 _ _ _ ok), h.2⟩
+  unfold edge
+  cases h : target.map (throughCompletion fn.body pt.pos pt.phase) with
+  | none => exact does_outside fun owner => absurd owner normalExit_apart
+  | some q =>
+    obtain ⟨⟨pos, phase⟩, passed⟩ := q
+    let gone := leavingRootsBy posInfo fn pt.pos pt.phase pos phase []
+    let e : SymEdge (R.setting src) :=
+      { src := pt, k := 0, dst := { fn := pt.fn, pos, phase }, passed, acts := done ++ gone.map Act.leave }
+    have mem : e ∈ mkEdge fn pt [] 0 target done none [] := by
+      unfold mkEdge
+      rw [h]
+      exact List.mem_singleton.2 rfl
+    simp only [List.nil_append]
+    split
+    · rename_i nil _
+      exact absurd (List.append_eq_nil_iff.1 nil).1 empty
+    · refine does_finish (.inr ⟨empty, e, mem, rfl, rfl, ?_⟩)
+      intro e' call exit acts dst bound
+      have order : e'.acts = done ++ (gone ++ ends.reverse).map Act.leave := by
+        rw [acts, List.map_append, ← List.append_assoc]
+      have owed : leftOwed strand.reach (st0.applyAll e'.acts) f.readAct
+          (.scopeExit (ends ++ gone) ((R.params src).release { fn := fn.name, pos := pt.pos, phase := pt.phase }
+            f.readAct gone) ({ fn := fn.name, pos, phase } : SourcePt)) = [] := by
+        unfold leftOwed
+        refine owed_first strand.reach (names := ends ++ gone) (first := []) (rel := (R.params src).release
+          { fn := fn.name, pos := pt.pos, phase := pt.phase } f.readAct gone)
+          (fun _ hx => by cases hx) fun x hx => ?_
+        obtain ⟨n, hn, eq⟩ := row.released _ _ x hx
+        refine ⟨n, List.mem_append_right ends hn, by rw [eq]; rfl, fun y hy same => ?_⟩
+        rw [order] at hy
+        exact (left_roots hy).2 (List.mem_append_left _ (same ▸ hn))
+      refine ⟨e', List.mem_singleton_self _, call, exit, opens_leaves within.unopened order,
+        done, [], [], ends ++ gone, [], a, held, ?_⟩
+      exact {
+        acts := ⟨_, order, List.perm_append_comm.trans ((List.reverse_perm ends).append_right gone)⟩
+        early := fun _ hx => (within.leaves hx).elim
+        leaves := fun _ root _ eq => (within.leaves (root := root) (by rw [eq]; simp)).elim
+        bound := by
+          intro x hx
+          change x ∈ ends ++ gone at hx
+          exact (List.mem_append.1 hx).elim (bound x) fun hg => (row.bindings pos phase x hg).1
+        extras := fun _ hx => by cases hx
+        leads := by
+          rw [dst]
+          change Leads [] _ { fn := pt.fn, pos, phase } _
+          rw [row.named]
+          exact .inr ⟨_, rfl⟩
+        hidden := fun _ hx => by cases hx
+        along, places
+        left := by rw [owed]; exact .same valid [] }
+
 theorem let_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "let_stmt") (form : formOf pi.stmt = none) (noValue : valueForm? pi.stmt = none)
     (noOutcome : propagated? pi.stmt = none) {k : Tree} {x : Tok} {rest : List Tree}
@@ -254,7 +347,7 @@ theorem let_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
     (noStart : instanceOf? (R.params src) (R.source src) name (some "spawn") e = none)
     (bindings : BindingRows R src m f strand)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
-    Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
+    OpeningTakes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have here : fn.name = name := row.named.symm
   have started : startedCall? (R.params src) (R.source src) name e = none := by
     unfold startedCall?
@@ -279,7 +372,7 @@ theorem let_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
         (acts ++ [.declare x.text (binderName x.text pos) v s!"{pos}.{0} {"version"}"]) :=
       onEdge_of_made (fun e mem => row.listed e (by rw [edges]; exact mem)) (by rw [← edges]; exact row.some_)
         (plain_append (expr_rootless gives).plain (plain_cons rfl plain_nil))
-    unfold Takes
+    unfold OpeningTakes
     have stood := begun.stood
     revert stood
     rw [edges]
@@ -294,7 +387,7 @@ theorem let_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
     refine does_write row.writes row.ready row.at_ row.plain along edge_ trivial
       (fun _ => declares along (binder_own _ _) fun v holds covers =>
         ⟨(value v holds covers).1, (value v holds covers).2 given⟩) stood fun c last acc along' stood _ kept => ?_
-    exact row.goes (within_append (expr_rootless gives).within (within_one rfl))
+    exact binding_goes_saved row.toAtPoint (within_append (expr_rootless gives).within (within_one rfl))
       (fun r => (congrFun kept r).trans (row.places along edge_.before (expr_rootless gives) r)) along' stood.valid
 
 end Simple
