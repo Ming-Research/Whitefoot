@@ -302,7 +302,7 @@ theorem holdOperand_numbered {held : List (String × Tree)} (n : Numbered held) 
           intro offset
           dsimp only
           split
-          · next dots hi close =>
+          · next dots hi close _ =>
             have upper := holdAs_numbered (scope := scope) (ended := ended) (as := readOf) offset hi
             revert upper
             generalize holdAs readOf scope ended held₁ hi = two
