@@ -1,4 +1,4 @@
-const LIMIT: u64 = 4_u64;
+const limit: u64 = 4_u64;
 
 fn need(n: u64) -> result: unit pure contract {
   requires n < 5_u64;
@@ -14,8 +14,8 @@ fn act(n: u64) -> r: u64 pure contract {
 }
 
 fn apply<fn op(n: u64) -> r: u64 pure contract {
-  requires n <= LIMIT;
-  ensures r <= LIMIT;
+  requires n <= limit;
+  ensures r <= limit;
 }>() -> result: unit pure {
   let x = op(n: 1_u64);
   let y = op(n: 5_u64);

@@ -9,6 +9,8 @@ formal of several results, a member's const parameter and an overlap site add.
 
 namespace Kernel.ReadProgram.Fixtures.FormalReader
 
+open Kernel.Modules.Fixtures.Forms (demand)
+
 #eval reads "constMember, refused" (other constMember "ensures r <= 5_u64;"
   "ensures r <= 7_u64;") ["bindings"]
 #eval reads "twoResultsMember, refused" (other twoResultsMember "  ensures a <= 3_u64;
@@ -61,7 +63,7 @@ fn main() -> result: unit pure {
 
 /-- Two calls side by side through a formal whose contract names a constant of the
 module. Both are judged by that contract. -/
-def limited : String := "const LIMIT: u64 = 4_u64;
+def limited : String := "const limit: u64 = 4_u64;
 
 fn need(n: u64) -> result: unit pure contract {
   requires n < 5_u64;
@@ -77,8 +79,8 @@ fn act(n: u64) -> r: u64 pure contract {
 }
 
 fn apply<fn op(n: u64) -> r: u64 pure contract {
-  requires n <= LIMIT;
-  ensures r <= LIMIT;
+  requires n <= limit;
+  ensures r <= limit;
 }>() -> result: unit pure {
   let x = op(n: 1_u64);
   let y = op(n: 2_u64);
@@ -223,21 +225,13 @@ fn main() -> result: unit pure {
 #eval reads "listTypes, refused" (other listTypes "(lo: u8, hi: u64)"
   "(lo: u64, hi: u8)") ["modules"]
 
-/-- A member's clauses on a const parameter hold together for some value of it
+/-- A member's promises on a const parameter hold together for some value of it
 [CALL-6]. No value satisfies the second pair. -/
 def constClauses : String := "interface Cap<const k: u64> {
   fn op(n: u64) -> r: u64 pure contract {
-    requires n < k;
-    requires n >= 3_u64;
+    ensures r < k;
+    ensures r >= 3_u64;
   };
-}
-
-fn act(n: u64) -> r: u64 pure {
-  return n;
-}
-
-binding Nine : Cap<9> {
-  op = act;
 }
 
 fn main() -> result: unit pure {
@@ -246,8 +240,8 @@ fn main() -> result: unit pure {
 "
 
 #eval reads "constClauses" constClauses
-#eval reads "constClauses, refused" (other constClauses "requires n >= 3_u64;"
-  "requires n >= k;") ["invariants"]
+#eval reads "constClauses, refused" (other constClauses "ensures r >= 3_u64;"
+  "ensures r >= k;") ["invariants"]
 
 /-- A const parameter of a narrow type. -/
 def narrowConst : String := "interface Cap<const k: u8> {
@@ -280,36 +274,34 @@ fn main() -> result: unit pure {
 /-! Two statements that may overlap are judged by the row the formal declares
 [PAR-1, FN-5]. The function bound to it writes nothing in each program. -/
 
-/-- Whether the second and the third statement of `apply` are in one run. -/
+/-- Whether the third and the fourth statement of `apply` are in one run. -/
 def overlaps (text : String) : Bool :=
-  let a := ProgramReader.R (bundle text)
   let p := bundle text
+  let a := ProgramReader.R p
   (sitesOf (a.params p) (a.source p)).any fun s =>
-    "apply".isPrefixOf s.fn && s.form == .run && s.positions.contains [1] && s.positions.contains [2]
+    "apply".isPrefixOf s.fn && s.form == .run && s.positions.contains [2] && s.positions.contains [3]
 
 /-- A call through a formal of this row, and a second statement. -/
 def sideBySide (row second : String) : String := "fn act(p: &u64) -> r: unit pure {
   return unit;
 }
 
-fn apply<fn op(p: &u64) -> r: unit " ++ row ++ ">(v: &u64, w: &u64) -> result: u64 reads(v), reads(w)" ++
-  (if row == "pure" then "" else ", writes(v), writes(w)") ++ " {
-  let z = 3_u64;
-  op(p: v);
+fn apply<fn op(p: &u64) -> r: unit " ++ row ++ ">() -> result: unit pure {
+  let v = 1_u64;
+  let w = 2_u64;
+  op(p: &v);
   " ++ second ++ "
-  return z;
+  return unit;
 }
 
 fn main() -> result: unit pure {
-  let v = 1_u64;
-  let w = 2_u64;
-  let x = apply::<fn act>(v: &v, w: &w);
+  let x = apply::<fn act>();
   return unit;
 }
 "
 
-#eval demand <| [("pure", "op(p: v);", true), ("writes(p)", "op(p: w);", true), ("writes(p)", "op(p: v);", false),
-    ("writes(p)", "let y = v^;", false), ("writes(p)", "let y = w^;", true), ("pure", "let y = v^;", true)].filterMap
+#eval demand <| [("pure", "op(p: &v);", true), ("writes(p)", "op(p: &w);", true), ("writes(p)", "op(p: &v);", false),
+    ("writes(p)", "let y = v;", false), ("writes(p)", "let y = w;", true), ("pure", "let y = v;", true)].filterMap
   fun (row, second, expected) => if overlaps (sideBySide row second) == expected then none else
     some s!"{row}, {second}: overlap is not {expected}\n"
 
