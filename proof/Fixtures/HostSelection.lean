@@ -116,22 +116,32 @@ def readBy (read : SourceProgram → Parallel) (p : SourceProgram) : Reader :=
     hostArguments := fun q => (read q).hostRoots
     inputTy := fun q => (read q).inputType }
 
-/-- The reader `R p` at the program `p`, which it reads once. Each field of
-`reader` reads the whole program again at every use. -/
-def readOnce (p : SourceProgram) : Reader :=
-  let r := project (inputs p none 64) p
-  readBy (fun _ => r) p
-
 theorem readBy_project (p : SourceProgram) : readBy (project (inputs p none 64)) p = R p := rfl
 
-/-- The checks of `p` use the reading of no other program. -/
-theorem readBy_checks (read : SourceProgram → Parallel) (p : SourceProgram) :
-    functionChecks (readBy (fun _ => read p) p) p = functionChecks (readBy read p) p := rfl
+deriving instance DecidableEq for SourceProgram
 
-theorem readOnce_checks (p : SourceProgram) :
-    functionChecks (readOnce p) p = functionChecks (R p) p :=
-  (readBy_checks (project (inputs p none 64)) p).trans
-    (congrArg (functionChecks · p) (readBy_project p))
+/-- `read`, with its result `r` at `p` kept. -/
+def kept (read : SourceProgram → Parallel) (p : SourceProgram) (r : Parallel) (q : SourceProgram) : Parallel :=
+  match withPtrEqDecEq q p fun _ => inferInstanceAs (Decidable (q = p)) with
+  | .isTrue _ => r
+  | .isFalse _ => read q
+
+theorem kept_eq (read : SourceProgram → Parallel) (p : SourceProgram) : kept read p (read p) = read := by
+  funext q
+  unfold kept
+  split
+  · exact (congrArg read ‹q = p›).symm
+  · rfl
+
+/-- The reader `R p`, which reads `p` once. Each field of `reader` reads the
+whole program again at every use. -/
+def readOnce (p : SourceProgram) : Reader :=
+  let read := project (inputs p none 64)
+  let r := read p
+  readBy (kept read p r) p
+
+theorem readOnce_eq (p : SourceProgram) : readOnce p = R p :=
+  (congrArg (readBy · p) (kept_eq (project (inputs p none 64)) p)).trans (readBy_project p)
 
 #eval expect ([listedHosts, heldState, outerPlace].map fun p => functionChecks (readOnce p) p)
   [true, true, true]
