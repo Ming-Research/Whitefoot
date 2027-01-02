@@ -1,0 +1,25 @@
+struct Group {
+  keys: KeySet;
+}
+
+fn call(m: &ConcurrentHashMap<Group>, other: &ConcurrentHashMap<Group>, keys: KeySet) -> result: unit writes(m) {
+  let spare = Some<Group>(value: Group(keys: move keys));
+  match spare {
+    Some(value: group) => {
+      let entries = &m^[group.keys];
+      set m = &other^;
+      if 0_u64 < entries^.len {
+        swap(first: &spare, second: &entries^[0_u64]);
+        let again = entries^.len;
+      }
+    }
+    None() => {
+      return unit;
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
