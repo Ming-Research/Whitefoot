@@ -1604,6 +1604,7 @@ fn field_line(failure: &CompilationFailure, field: &str) -> String {
 fn spaced(items: &str) -> String {
     items
         .replace("}\nfn ", "}\n\nfn ")
+        .replace("}\nstruct ", "}\n\nstruct ")
         .replace("}\nconst ", "}\n\nconst ")
         .replace(";\nfn ", ";\n\nfn ")
 }
@@ -1641,8 +1642,8 @@ fn a_rejected_range_invariant_is_written_over_the_value_at_each_site() {
             clause("row.cells"),
         ),
         (
-            "a moved argument",
-            format!("fn take(p: Row) -> result: unit pure {{\n  return unit;\n}}\nfn spoil() -> result: unit pure {{\n{zeroed}  set row.cells[0_u64] = 1_u64;\n  take(p: move row);\n  return unit;\n}}\n"),
+            "an argument by value",
+            format!("fn take(p: Row) -> result: unit pure {{\n  return unit;\n}}\nfn spoil() -> result: unit pure {{\n{zeroed}  set row.cells[0_u64] = 1_u64;\n  take(p: row);\n  return unit;\n}}\n"),
             clause("row.cells"),
         ),
         (
@@ -1662,7 +1663,7 @@ fn a_rejected_range_invariant_is_written_over_the_value_at_each_site() {
         ),
         (
             "a returned value",
-            "fn spoil(row: Row) -> result: Row pure {\n  set row.cells[1_u64] = 1_u64;\n  return move row;\n}\n".to_owned(),
+            "fn spoil(row: Row) -> result: Row pure {\n  set row.cells[1_u64] = 1_u64;\n  return row;\n}\n".to_owned(),
             clause("row.cells"),
         ),
         (
@@ -1725,8 +1726,8 @@ fn build() -> result: Row pure {
   return Row(cells: move cells);
 }
 ";
-    let generic = "struct Row<N: u64> {
-  cells: Array<u64, N>;
+    let generic = "struct Row<const n: u64> {
+  cells: Array<u64, n>;
   invariant(r): forall zero(k in 0_u64..r.cells.len): r.cells[k] == 0_u64;
 }
 fn build() -> result: Row<2> pure {
@@ -1736,7 +1737,7 @@ fn build() -> result: Row<2> pure {
 ";
     let constant = format!("{ZERO_ROW}const it: Row = Row(cells:[0_u64, 0_u64]);\n");
     let step = format!(
-        "{ZERO_ROW}fn probe(row: &Row, i: u64) -> result: unit reads(row) contract {{
+        "{ZERO_ROW}fn probe(row: &Row, i: u64) -> result: unit pure contract {{
   requires i < 2_u64;
 }} {{
   invariant z: row^.cells[i] == 0_u64 {{
