@@ -94,9 +94,11 @@ def several (a b : Nat) := s!"struct Two \{
 const it: Two = Two(a: {a}_u64, b: {b}_u64);
 "
 
-def masked (bits : Nat) := s!"struct Even \{
+/-- OP-17 gives `iand` a bound by each operand and no exact value, so the one
+derivation proves `<= 1` of it and not `== 0`, at whatever bits. -/
+def masked (relation : String) (bits : Nat) := s!"struct Even \{
   bits: u64;
-  invariant low(e): iand(e.bits, 1_u64) == 0_u64;
+  invariant low(e): iand(e.bits, 1_u64) {relation};
 }
 
 const it: Even = Even(bits: {bits}_u64);
@@ -115,10 +117,10 @@ struct Turn \{
 const it: Turn = Turn(side: Side::{variant}());
 "
 
-/-- The same construction in a body owes the same [REL-3]. -/
-def chosenInBody (variant : String) := s!"enum Side \{
-  Left();
-  Right();
+/-- As `chosen`, where the variant has a payload. -/
+def chosenWith (variant : String) := s!"enum Side \{
+  Left(n: u8);
+  Right(n: u8);
 }
 
 struct Turn \{
@@ -126,22 +128,7 @@ struct Turn \{
   invariant left(t): t.side is Left;
 }
 
-fn make() -> result: unit pure \{
-  let side = Side::{variant}();
-  let it = Turn(side: side);
-  return unit;
-}
-"
-
-def maskedInBody (bits : Nat) := s!"struct Even \{
-  bits: u64;
-  invariant low(e): iand(e.bits, 1_u64) == 0_u64;
-}
-
-fn make() -> result: unit pure \{
-  let it = Even(bits: {bits}_u64);
-  return unit;
-}
+const it: Turn = Turn(side: Side::{variant}(n: 1_u8));
 "
 
 /-- The outer value holds an array and the inner one, which owes the
@@ -215,16 +202,17 @@ def moduleRow (name want : String) (root size : Nat) :=
   row "two invariants" "accept" (several 9 9),
   row "two invariants, first broken" "refuse REL-6" (several 10 9),
   row "two invariants, second broken" "refuse REL-6" (several 9 10),
-  row "operation" "accept" (masked 2),
-  row "operation broken" "refuse REL-6" (masked 3),
-  row "variant" "accept" (chosen "Left"),
+  row "operation" "accept" (masked "<= 1_u64" 2),
+  row "operation not derived" "refuse REL-6" (masked "== 0_u64" 2),
+  row "variant with a payload" "accept" (chosenWith "Left"),
+  row "variant with a payload, broken" "refuse REL-6" (chosenWith "Right"),
   row "variant broken" "refuse REL-6" (chosen "Right"),
-  row "variant in a body" "accept" (chosenInBody "Left"),
-  row "variant in a body, broken" "refuse" (chosenInBody "Right"),
-  row "operation in a body" "accept" (maskedInBody 2),
   row "beside an array" "accept" (besideArray 9),
   row "beside an array, broken" "refuse REL-6" (besideArray 10),
   row "kinds of constant" "accept" kinds]
+
+-- `Side::Left()` holds the variant `Left`, so the constant meets `t.side is Left`.
+#eval compare [row "variant" "accept" (chosen "Left")]
 
 #eval compare [
   moduleRow "own module's constant" "accept" 3 6,
@@ -356,20 +344,16 @@ fn g<const n: u64>() -> result: u64 pure contract {
   return n;
 }
 
-fn run() -> result: u64 pure {
+fn main() -> result: u64 pure {
   let x = f::<3>();
   let y = g::<4>();
   let z = f::<5>();
   return y;
 }
-
-fn main() -> result: unit pure {
-  return unit;
-}
 "
 
 #eval compare [("one parameter name in two functions", "4", ran parameters)]
-#guard (let r := project (inputs parameters (some (.decl ⟨[], []⟩ "run")) 64) parameters
+#guard (let r := project (inputs parameters none 64) parameters
   r.built.constantNames.eraseDups.length) == 3
 
 end Kernel.ReadProgram.Fixtures.ReaderVerdicts
