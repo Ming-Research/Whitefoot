@@ -134,13 +134,6 @@ theorem constantName_nominal (c : ConstId) (d : DeclId)
     rw [constantName_chars] at chars
     cases c <;> simp [nominalName] at chars
 
-theorem nominalName_unchanged (m : Modules.ModId) (n : String)
-    (ok : (Modules.component (Modules.declarationKey m n) []).all
-      (fun c => c != '#' && c != '^' && c != '$') = true) :
-    nominalName (.program m n) =
-      String.ofList ('@' :: 'n' :: Modules.component (Modules.declarationKey m n) []) := by
-  rw [nominalName, ReadRecords.safeFrame_unchanged _ ok]
-
 /-- A local's key keeps the initial letter of its written name. -/
 theorem constantName_binder (c : ConstId) {x : String} (h : L3.SourceRecord.token [.ident] x = true)
     (pos : SPos) : constantName c ≠ binderName x pos := by

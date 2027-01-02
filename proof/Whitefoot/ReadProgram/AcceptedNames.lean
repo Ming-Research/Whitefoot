@@ -30,15 +30,6 @@ theorem acceptedConstantNames (_ok : (reader g std).Accepts p) :
       ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&'] :=
   programConstNames (project g p).built (project g p).outer (project g p).code.base.params
 
-theorem acceptedStateLaws (ok : (reader g std).Accepts p)
-    (plain : (project g p).input.StructsPlain) : StateLaws ((reader g std).setting p) := by
-  have names := acceptedNames ok
-  change StateLaws (project g p).input.chapterSetting
-  obtain ⟨built,outer,_⟩ := parallelSource (projected ok).1
-  unfold Parallel.input at names plain ⊢
-  rw [outer,built] at names plain ⊢
-  exact ChapterInput.stateLaws (programLawful g p _ plain names.variantNames names.fieldNames)
-
 theorem acceptedProcessModes (ok : (reader g std).Accepts p)
     {sig : EntrySig ((reader g std).setting p)} (entry : (reader g std).entrySig p = some sig)
     {b : Body Ty} (first : (project g p).calls.points.bodies.prog[0]? = some b) :
@@ -51,5 +42,4 @@ end Kernel.ReadProgram
 
 #print axioms Kernel.ReadProgram.acceptedNames
 #print axioms Kernel.ReadProgram.acceptedConstantNames
-#print axioms Kernel.ReadProgram.acceptedStateLaws
 #print axioms Kernel.ReadProgram.acceptedProcessModes

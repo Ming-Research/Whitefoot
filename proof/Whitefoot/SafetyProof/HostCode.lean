@@ -26,9 +26,6 @@ theorem marking_instance (caller : String) (marked : Option String) (e : Tree) :
     instanceOf? c.marking.base.params c.base.source caller marked e =
       instanceOf? c.base.params c.base.source caller marked e := rfl
 
-theorem marking_expression (f : SourceFn) (pt : SourcePt) :
-    expressionAt c.marking.base.params c.base.source f pt = expressionAt c.base.params c.base.source f pt := rfl
-
 theorem marking_atoms (act : ActId) (scope : List (String × String)) (fuel : Nat) :
     @withAtoms SourcePt c.marking.base.params c.base.source act scope fuel =
       @withAtoms SourcePt c.base.params c.base.source act scope fuel := by

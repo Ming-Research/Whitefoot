@@ -180,19 +180,9 @@ theorem checkedNames
   exact ⟨fun _ _ h => (inventoryNames clean headers h).1,
     fun _ _ h => (inventoryNames clean headers h).2⟩
 
-theorem checkedStateLaws
-    (prm : RowParams) :
-    let b := builtOf g p
-    let I := chapterInput b (outerOf b) prm
-    I.StructsPlain → StateLaws I.chapterSetting := by
-  intro b I plain
-  have names := checkedNames clean headers prm
-  exact ChapterInput.stateLaws (programLawful g p prm plain names.variantNames names.fieldNames)
-
 end
 
 end Kernel.ReadProgram
 
 #print axioms Kernel.ReadProgram.programDeclarationNames
 #print axioms Kernel.ReadProgram.inventoryNames
-#print axioms Kernel.ReadProgram.checkedStateLaws

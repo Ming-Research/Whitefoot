@@ -30,9 +30,21 @@ def constructedParts (I : ChapterInput) (ty : MT) : Owned → Option (Nat × Lis
     return (tag, steps.zip vs)
   | _ => none
 
-/-- The elements of an array's value, in order. -/
-def arrayElements (I : ChapterInput) (ty : MT) (v : Owned) : List (MT × Owned) :=
-  ((I.element ty).bind fun el => v.arraySlots.map fun ps => (ps.toList.filterMap id).map (el, ·)).getD []
+/-- The elements of an array's value, in order, or none where a slot is empty. -/
+def arrayElements (I : ChapterInput) (ty : MT) (v : Owned) : Option (List (MT × Owned)) := do
+  let el ← I.element ty
+  let ps ← v.arraySlots
+  return (← ps.toList.mapM id).map (el, ·)
+
+/-- The values directly below a constant's value, each with its type. A value
+of one node has none, and one that is neither split into its parts nor read as
+a full array has no answer. -/
+def valuesBelow (I : ChapterInput) (ty : MT) (v : Owned) : Option (List (MT × Owned)) :=
+  match constructedParts I ty v with
+  | some (_, ps) => some (ps.map fun ((_, t), w) => (t, w))
+  | none => match v with
+    | .agg .. | .keyed _ => arrayElements I ty v
+    | _ => some []
 
 /-- The acts that make a constant's value under a name, each part under one of
 its own. -/
@@ -58,7 +70,8 @@ def constantRead (I : ChapterInput) : Nat → MT → Owned → Bool
 
 /-- The invariants a constant's value does not meet, at the value and at each
 part of it. One that reads a value the state does not name has no answer where
-it is not derived, and the program then has no verdict. -/
+it is not derived, nor has a value whose parts are not read, and the program
+then has no verdict. -/
 def constantFaults (I : ChapterInput) (own : MT → List (String × Stated)) (derives : State I.chapterSetting → Obligation → Bool) (name : String) :
     Nat → MT → Owned → Option (List Failure)
   | 0, _, _ => none
@@ -77,21 +90,21 @@ def constantFaults (I : ChapterInput) (own : MT → List (String × Stated)) (de
         some [declarationFailure .typeInvariant "REL-6" name]
       else none : Option (List Failure))
     let here ← declared.zipIdx.mapM judge
-    let inner : List (MT × Owned) := ((constructedParts I ty v).map fun (_, ps) => ps.map fun ((_, t), w) => (t, w)).getD
-      (arrayElements I ty v)
-    let below ← inner.mapM fun (t, w) => constantFaults I own derives name n t w
+    let below ← (← valuesBelow I ty v).mapM fun (t, w) => constantFaults I own derives name n t w
     return here.flatten ++ below.flatten
 
 /-- The invariants a type declares itself, of those it carries. -/
 def Parallel.declaredInvariants (r : Parallel) (ty : MT) : List (String × Stated) :=
   (show List (Lifted MT) from r.input.carries ty).filterMap fun k => if k.path.isEmpty then some k.clause else none
 
-/-- What the program's constants fail, named as the source names them. No
-value has more parts below one another than the declarations of the types have
-tokens (`partDepth`). -/
+/-- What the program's constants fail, named as the source names them. Each
+part has fewer nodes than the value it is in, so the number of a constant's
+nodes bounds how deep its parts go. Its type gives no such bound from the
+declarations: an array, or the argument of a generic struct, nests without
+one. -/
 def Parallel.constantFailures (r : Parallel) : Option (List Failure) :=
   (r.built.constants.mapM fun c =>
     constantFaults r.input r.declaredInvariants (localDerives r.built r.outer r.code.base.params r.input)
-      (constantName c.id) (r.input.partDepth + 1) (.owned c.type) c.value).map List.flatten
+      (constantName c.id) (c.value.size + 1) (.owned c.type) c.value).map List.flatten
 
 end Kernel.ReadProgram
