@@ -374,6 +374,16 @@ def namedBy (k : BoundaryParam Kernel.Ty) (steps : List RStep) (t : Option Kerne
   [ent .reads "n" [.range "k" "k"]] == some ⟨0, .stepNotSupplied 0⟩
 #guard eff1Check [l3Param "m" (.named (.prelude "ConcurrentHashMap") [Ty.u64] [] []), l3Param "k" Ty.u64 .owned]
     [ent .reads "m" [.index "k"]] == some ⟨0, .stepNotSupplied 0⟩
+-- EFF-1: eff1-pos-entries-indexed-payload-row-one-object. A `u64` selects one of
+-- the entries a key set names, a place of type `Option<V>` [TYPE-12].
+#guard eff1Check [l3Param "s" (.named (.prelude "Entries") [Ty.u8] [] []), l3Param "k" Ty.u64 .owned]
+    [ent .reads "s" [.measure "len"], ent .reads "s" [.index "k"], ent .writes "s" [.index "k", .payload "Some" "value"]] == none
+-- EFF-1: eff2-pos-segment-element-read-exact-row. A `u64` selects a segment, a
+-- run, and a second one an element of it.
+#guard eff1Check [l3Param "s" (.named (.prelude "Segments") [Ty.u8] [] []), l3Param "k" Ty.u64 .owned]
+    [ent .reads "s" [.measure "len"], ent .reads "s" [.index "k", .measure "len"], ent .reads "s" [.index "k", .index "k"]] == none
+#guard eff1Check [l3Param "s" (.named (.prelude "Segments") [Ty.u8] [] []), l3Param "k" Ty.u64 .owned]
+    [ent .reads "s" [.index "k", .index "k", .index "k"]] == some ⟨0, .stepNotSupplied 2⟩
 
 /-! ### Entries no function performs
 
