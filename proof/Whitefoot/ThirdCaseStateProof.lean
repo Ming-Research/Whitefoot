@@ -90,7 +90,7 @@ row's entailments using the proved equality for the same derivation. -/
 private theorem row_ok : rowRejections (stateParams heap) code derives = [] := by
   apply List.isEmpty_iff.mp
   simp only [rowRejections, judgeRowAct, HeapCase.derives, ObligationProblem.derives,
-    derivesHolds, derivesHeld, derivesFrom, derivesStated, derivesWith, derivesValues,
+    derivesHolds, derivesHeld, derivesFrom, derivesStated, derivesAsking, derivesValues,
     proves, Der.provedBy_eq_fast]
   decide +kernel
 

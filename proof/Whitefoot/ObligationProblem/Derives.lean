@@ -145,7 +145,7 @@ def readable (st : State σ) (cs : List Stated) : Bool :=
 /-- Whether a clause, under clauses that hold with their reads defined and
 premises, is derived in a state: they may be read there, each read has a value,
 and the one derivation derives the clause over those values. -/
-def derivesWith (st : State σ) (hs ps : List Stated) (g : Stated) (asked : List ReadUse) : Bool :=
+def derivesAsking (st : State σ) (hs ps : List Stated) (g : Stated) (asked : List ReadUse) : Bool :=
   readable st (hs ++ ps ++ [g]) &&
     (prepareWith st hs ps g asked).any fun c => derivesValues c.state c.typed c.prems c.goal c.held c.made
 
@@ -154,7 +154,7 @@ def prepareClauses (st : State σ) (hs ps : List Stated) (g : Stated) :=
 
 /-- With no other evidence request the occurrences exactly as written. -/
 def derivesStated (st : State σ) (hs ps : List Stated) (g : Stated) : Bool :=
-  derivesWith st hs ps g ((hs ++ ps ++ [g]).flatMap Stated.readUses)
+  derivesAsking st hs ps g ((hs ++ ps ++ [g]).flatMap Stated.readUses)
 
 /-- Compare all subscripts of a single path. Keep the base and each
 non-index step fixed. A separate comparison is built for each candidate. -/
@@ -229,7 +229,7 @@ def derivesSelected (st : State σ) (hs ps : List Stated) (g : Stated) : Bool :=
   let us := (hs ++ ps ++ [g]).flatMap Stated.readUses
   us.any (fun u => u.selection == some false && u.term.belowSlot) &&
     let asked := us.flatMap (pathRequests st us)
-    !(State.listSame ReadUse.same us asked) && st.WellFormed && derivesWith st hs ps g asked
+    !(State.listSame ReadUse.same us asked) && st.WellFormed && derivesAsking st hs ps g asked
 
 /-! ## Reads through a reference parameter
 

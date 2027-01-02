@@ -480,12 +480,12 @@ private theorem mappedTyped_read {st t : State σ} {m : ReadMap} {us : List Read
 /-- A clause derived in a state, from premises and clauses that hold with their
 reads defined, holds in each frame the state describes in which those do and
 each read is available or a count. -/
-theorem derivesWith_sound (laws : StateLaws σ) {st : State σ} {hs ps : List Stated} {g : Stated}
-    {asked : List ReadUse} (h : derivesWith st hs ps g asked = true) {f : RelFrame σ.toRelSetting} {v : SValuation} (hm : ModelsUnder σ st f v)
+theorem derivesAsking_sound (laws : StateLaws σ) {st : State σ} {hs ps : List Stated} {g : Stated}
+    {asked : List ReadUse} (h : derivesAsking st hs ps g asked = true) {f : RelFrame σ.toRelSetting} {v : SValuation} (hm : ModelsUnder σ st f v)
     (hsrc : CountedSources σ st v f ((hs ++ ps ++ [g]).flatMap Stated.readUses)) (hfold : ConstantsInStore σ.toRelSetting f)
     (cover : PointValues.RequestCover (σ := σ) f ((hs ++ ps ++ [g]).flatMap Stated.readUses) asked)
     (hhs : AllOwed f hs) (hps : ∀ p ∈ ps, Holds σ.toRelSetting f p) : StatedOwed σ.toRelSetting f g := by
-  unfold derivesWith readable at h
+  unfold derivesAsking readable at h
   simp only [Bool.and_eq_true] at h
   obtain ⟨⟨⟨hw, hconst⟩, hshape⟩, h⟩ := h
   obtain ⟨c, hc, hder⟩ : ∃ c, prepareWith st hs ps g asked = some c ∧
@@ -676,7 +676,7 @@ theorem derivesStated_sound (laws : StateLaws σ) {st : State σ} {hs ps : List 
     (h : derivesStated st hs ps g = true) {f : RelFrame σ.toRelSetting} {v : SValuation} (hm : ModelsUnder σ st f v)
     (hsrc : CountedSources σ st v f ((hs ++ ps ++ [g]).flatMap Stated.readUses)) (hfold : ConstantsInStore σ.toRelSetting f)
     (hhs : AllOwed f hs) (hps : ∀ p ∈ ps, Holds σ.toRelSetting f p) : StatedOwed σ.toRelSetting f g := by
-  exact derivesWith_sound laws h hm hsrc hfold (PointValues.RequestCover.refl _ _) hhs hps
+  exact derivesAsking_sound laws h hm hsrc hfold (PointValues.RequestCover.refl _ _) hhs hps
 
 /-- An available read through a reference has that reference, valid, in the frame. -/
 theorem available_selected {f : RelFrame σ.toRelSetting} {bs : List Binder} {x : String} {a : Bool} {w : Term}
@@ -986,7 +986,7 @@ private theorem derivesSelected_sound (laws : StateLaws σ) {st : State σ} {hs 
   dsimp only at h
   obtain ⟨ready, derived⟩ := Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 h).2
   have cover := selection_cover laws (Bool.and_eq_true_iff.1 ready).2 hm hsrc hfold
-  exact derivesWith_sound laws derived hm hsrc hfold cover hhs hps
+  exact derivesAsking_sound laws derived hm hsrc hfold cover hhs hps
 
 /-- `derivesStated_sound` where each read of the clauses beside the premises is
 sourced and keeps to what the premises and the clause read (`UseKept`). -/

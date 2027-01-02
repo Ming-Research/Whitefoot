@@ -16,7 +16,7 @@ private def selectionReport {σ : StateSetting} (st : State σ) (g : Stated) : S
   let choices := us.flatMap (pathChoices st)
   let positions := (onePath choices).map fun r =>
     ((r.readUses []).map (fun u => (u.root, positionSource st us u)), derivesStated st [] [] (.rel r))
-  let mapped := derivesWith st [] [] g asked
+  let mapped := derivesAsking st [] [] g asked
   let hs := heldIn st us (fun hs ks => asks st us [] (hs ++ ks)) [] g
   let uses := (hs ++ [g]).flatMap Stated.readUses
   let (t, raw) := st.valuesFor (uses.map (·.root)) (entryVersion st) (some (uses.flatMap (pathRequests st uses)))
