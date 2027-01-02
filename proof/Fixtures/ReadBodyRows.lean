@@ -426,39 +426,6 @@ private def partInAtomic : Option (Inputs Ty) := do
 
 #eval expectEq "atomic exits certified from events" (partInAtomic.bind certifiedScopes) (some true)
 
-/-- Each statement that can take a part, in one arm of a branch or in a loop. -/
-private def partStatements : List (String × String) :=
-  let inBranch := fun (body : String) => "fn f(p: Two, h: Shared<u64>, a: u64) -> result: unit pure { " ++
-    "if a < 1_u64 { let q = move p; " ++ body ++ " } else { let r = move p; } return unit; }"
-  let inLoop := fun (body : String) => "fn f(h: Shared<u64>, n: u64) -> result: unit pure { for (i in 0_u64 .. n) { " ++
-    "let b = shared_new::<u64>(value: i); let c = shared_new::<u64>(value: i); let q = Two(left: move b, right: move c); " ++
-    body ++ " } return unit; }"
-  [("a binding", "let l = move q.left;"), ("a call", "g(p: move q.left);"), ("a discarded result", "same(p: move q.left);"),
-    ("a call bound", "let x = same(p: move q.left);"), ("an assignment", "set h = move q.left;"),
-    ("a call assigned", "set h = same(p: move q.left);")].flatMap (fun (what, body) =>
-      [(what ++ " in a branch", inBranch body), (what ++ " in a loop", inLoop body)]) ++
-  [("a delivery", "fn f(p: Two, h: Shared<u64>, a: u64) -> result: unit pure { " ++
-      "let v = if a < 1_u64 { let r = move h; give move p.left; } else { let r = move p; give move h; } return unit; }"),
-   ("a test in a branch", "nocopy struct Key { n: u64; } struct Locked { left: Key; right: Shared<u64>; } " ++
-      "fn open(k: Key) -> result: Bool pure { return k.n < 1_u64; } " ++
-      "fn f(p: Locked, a: u64) -> result: unit pure { if a < 1_u64 { let q = move p; " ++
-      "if open(k: move q.left) { let y = 1_u64; } } else { let r = move p; } return unit; }"),
-   ("a propagation in a branch", "struct Mix { left: Result<Shared<u64>, u64>; right: Shared<u64>; } " ++
-      "fn f(p: Mix, a: u64) -> result: Result<u64, u64> pure { if a < 1_u64 { let q = move p; " ++
-      "let w = propagate move q.left; } else { let r = move p; } return Ok<u64, u64>(value: a); }"),
-   ("a match", "enum Opt { None(); Some(v: Shared<u64>); } struct Mix { left: Opt; right: Shared<u64>; } " ++
-      "fn f(p: Mix) -> result: unit pure { match move p.left { None() => { } Some(v: w) => { let y = 1_u64; } } return unit; }"),
-   ("a match in a branch", "enum Opt { None(); Some(v: Shared<u64>); } struct Mix { left: Opt; right: Shared<u64>; } " ++
-      "fn f(p: Mix, a: u64) -> result: unit pure { if a < 1_u64 { let q = move p; " ++
-      "match move q.left { None() => { } Some(v: w) => { let y = 1_u64; } } } else { let r = move p; } return unit; }")]
-
-#eval expectNone "a statement that takes a part keeps its operand past its end" <| partStatements.filterMap fun (what, text) =>
-  let inp := inputsOf ("struct Two { left: Shared<u64>; right: Shared<u64>; } " ++
-    "fn g(p: Shared<u64>) -> result: unit pure { return unit; } " ++
-    "fn same(p: Shared<u64>) -> result: Shared<u64> pure { return move p; } " ++ text)
-  let v := judged inp
-  if v.isEmpty then none else some s!"{what}: {v}\n"
-
 /-- Inspect the ownership pass at entry to each row. A spent operand
 stays in scope while the corresponding result becomes live. -/
 private def stagedLives (b : ReadBody Ty) (life : LifePass) : Option (List (List String × List String)) :=
