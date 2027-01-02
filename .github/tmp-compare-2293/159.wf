@@ -1,0 +1,16 @@
+nocopy struct Ticket {
+  value: u8;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let w = slots_new::<Ticket, 2>();
+  let a = Ticket(value: 7_u8);
+  let b = Ticket(value: 9_u8);
+  place_back(window: &w, value: move a);
+  place_back(window: &w, value: move b);
+  let c = take_back(window: &w);
+  let d = take_back(window: &w);
+  let x = c.value;
+  let y = d.value;
+  return std::process::exit_status(code: y);
+}

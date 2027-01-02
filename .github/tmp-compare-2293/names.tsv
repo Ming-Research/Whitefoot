@@ -1,0 +1,177 @@
+00	sum
+01	sum-other
+02	sum-named
+03	sum-reads
+04	chosen
+05	chosen-no-k
+06	chosen-no-i
+07	later
+08	later-no-k
+09	later-no-i
+10	a value placed and taken
+11	a window by a reference variable
+12	the last of two filled slots
+13	both of two filled slots
+14	a slot filled again above another
+15	an empty window
+16	a second take
+17	a full window by a variable
+18	a value placed and taken once, claiming x == 7_u8
+19	a value placed and taken once, claiming x == 9_u8
+20	a window by a reference variable, claiming x == 7_u8
+21	a window by a reference variable, claiming x == 9_u8
+22	a value placed and taken, claiming y == 9_u8
+23	a value placed and taken, claiming y == 7_u8
+24	the last of two filled slots, claiming x == 9_u8
+25	the last of two filled slots, claiming x == 7_u8
+26	both of two filled slots, claiming y == 7_u8
+27	both of two filled slots, claiming y == 9_u8
+28	a slot filled again above another, claiming z == 3_u8
+29	a slot filled again above another, claiming y == 7_u8
+30	a slot filled again above another, claiming y == 3_u8
+31	take(x: v[s.lo..s.hi][s.k], token: move s.token)
+32	spawn take(x: v[s.lo..s.hi][s.k], token: move s.token)
+33	take(x: v[s.lo..s.hi][s.k..s.top].len, token: move s.token)
+34	spawn take(x: v[s.lo..s.hi][s.k..s.top].len, token: move s.token)
+35	look(at: &v[s.k], token: move s.token)
+36	look(at: &v[s.lo..s.hi][1_u64], token: move s.token)
+37	look(at: &v[0_u64..3_u64][s.k], token: move s.token)
+38	look(at: &v[s.lo..s.hi][s.k], token: move s.token)
+39	peek(run: &v[s.lo..s.hi], token: move s.token)
+40	peek(run: &v[s.lo..s.hi][1_u64..2_u64], token: move s.token)
+41	peek(run: &v[s.lo..s.hi][s.k..s.top], token: move s.token)
+42	peek(run: &v[s.lo..s.lo][s.lo..s.lo], token: move s.token)
+43	offsets equal: s.k
+44	offsets equal: s.token.number
+45	a value placed at the front and taken at the back, claiming x == 7_u8
+46	a value placed at the front and taken at the back, claiming x == 9_u8
+47	a value placed at the front before another, claiming x == 7_u8
+48	a value placed at the front before another, claiming y == 9_u8
+49	a value placed at the front before another, claiming x == 9_u8
+50	a value placed at the front before another, claiming y == 7_u8
+51	a value placed at the back after one at the front, claiming x == 9_u8
+52	a value placed at the back after one at the front, claiming y == 7_u8
+53	a value placed at the back after one at the front, claiming x == 7_u8
+54	a value placed at the back after one at the front, claiming y == 9_u8
+55	two values placed at the front, claiming x == 7_u8
+56	two values placed at the front, claiming y == 9_u8
+57	two values placed at the front, claiming y == 7_u8
+58	an element taken in front of another, claiming x == 7_u8
+59	an element taken in front of another, claiming x == 9_u8
+60	an element written over before it is taken, claiming x == 9_u8
+61	an element written over before it is taken, claiming x == 7_u8
+62	an element written over below another, claiming x == 5_u8
+63	an element written over below another, claiming y == 9_u8
+64	an element written over below another, claiming x == 9_u8
+65	an element written over below another, claiming y == 7_u8
+66	an element placed at the front and written over, claiming x == 7_u8
+67	an element placed at the front and written over, claiming y == 9_u8
+68	an element placed at the front and written over, claiming y == 5_u8
+69	held run: look(at: &r^[s.lo..s.hi][s.k], token: move s.token)
+70	held run: peek(run: &r^[s.lo..s.hi][s.k..s.top], token: move s.token)
+71	held run: peek(run: &r^[s.lo..s.lo][s.lo..s.lo], token: move s.token)
+72	array parameter: look(at: &v^[s.lo..s.hi][s.k], token: move s.token)
+73	array parameter: peek(run: &v^[s.lo..s.hi][s.k..s.top], token: move s.token)
+74	run parameter: look(at: &v^[s.lo..s.hi][s.k], token: move s.token)
+75	run parameter: peek(run: &v^[s.lo..s.hi][s.k..s.top], token: move s.token)
+076	key set
+077	held offset: a literal offset
+078	held offset: an offset
+079	held offset: a lower endpoint
+080	held offset: an upper endpoint
+081	held offset: both endpoints
+082	held offset: an element of a run
+083	held offset: an element by value
+084	held offset: a whole operand
+085	held offset: a result list
+086	held offset: an instance
+087	joined false none
+088	joined true none
+089	joined false (some k)
+090	joined false (some i)
+091	joined false (some j)
+092	kept run: two runs of one array
+093	kept run: two runs of one held run
+094	kept run: a return
+095	kept run: a discarded call
+096	call: two borrows
+097	call: the first of two borrows
+098	call: the second of two borrows
+099	call: another record of the same type
+100	call: an endpoint under the moved part
+101	call: a run of a run
+102	call: an assignment
+103	call: a discarded call
+104	call: a return
+105	call: a return of a sibling
+106	call: only the upper endpoint
+107	call: only the lower endpoint
+108	call: a moved field through a reference
+109	call: an independent field through a reference
+110	call: a saved field through a reference
+111	call: a previous capture
+112	call: a list, neither
+113	call: a list, both siblings
+114	call: a list, the first
+115	call: a list, both conflict
+116	call: a list, independent then safe
+117	call: a list, independent then sibling
+118	call: a list, independent then taken
+119	call: a list, the second sibling
+120	call: a list, the second
+121	position 0, saved
+122	position 1, saved
+123	position 2, saved
+124	position 3, saved
+125	position 4, saved
+126	position 5, saved
+127	position 6, saved
+128	position 7, saved
+129	position 8, saved
+130	position 9, saved
+131	position 10, saved
+132	position 11, saved
+133	position 12, saved
+134	position 13, saved
+135	position 14, saved
+136	position 15, saved
+137	position 16, saved
+138	position 17, saved
+139	position 18, saved
+140	position 19, saved
+141	position 20, saved
+142	supplied label: window
+143	supplied label: buffer
+144	source label: to
+145	source label: none
+146	script: both ends, then all from the back
+147	script: a front element taken between
+148	script: a write past the ring's wrap
+149	script: writes before and after a front placement
+150	script: writes between takes
+151	script: emptied at the front, then filled
+152	script: emptied at the back, then filled at both ends
+153	script: two writes of one element
+154	elsewhere: windows in two fields of one record
+155	elsewhere: a reference held past a row at the other field
+156	elsewhere: windows that are two elements of one window
+157	elsewhere: a filled window moved to another binding
+158	elsewhere: a write at an offset a binding names
+159	elsewhere: an element with a field
+160	elsewhere: an element written in one arm
+161	fields
+162	fields: x == 9_u8
+163	fields: y == 7_u8
+164	chosen: one of three elements
+165	chosen: one of three, the last unknown
+166	chosen: one of three, the middle unknown
+167	chosen: two branches in a row
+168	chosen: two branches in a row, the first choice unknown
+169	chosen: equal by two bounds
+170	chosen: one bound alone
+171	chosen: another variant
+172	chosen: both positions chosen in one arm
+173	chosen: each position chosen by a branch of its own
+174	chosen: both positions in one arm, one path unknown
+175	chosen: the observed element written over
+176	chosen: an element written that may be the observed one

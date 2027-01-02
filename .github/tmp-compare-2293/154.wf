@@ -1,0 +1,15 @@
+struct Pair {
+  p: Slots<u8, 1>;
+  q: Slots<u8, 1>;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let a = slots_new::<u8, 1>();
+  let b = slots_new::<u8, 1>();
+  let h = Pair(p: move a, q: move b);
+  place_back(window: &h.p, value: 7_u8);
+  place_back(window: &h.q, value: 9_u8);
+  let x = take_back(window: &h.p);
+  let y = take_back(window: &h.q);
+  return std::process::exit_status(code: y);
+}

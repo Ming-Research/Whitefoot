@@ -1,0 +1,20 @@
+nocopy struct Token {
+  number: u64;
+}
+
+nocopy struct Pair {
+  h: Token;
+}
+
+fn fill(entries: &Entries<u8>, h: Token) -> result: u64 reads(entries) {
+  return entries^.len;
+}
+
+fn walk(m: &ConcurrentHashMap<u8>, keys: &KeySet, q: Pair) -> result: u64 reads(m), reads(keys) {
+  let r = fill(entries: &m^[keys^], h: move q.h);
+  return r;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
