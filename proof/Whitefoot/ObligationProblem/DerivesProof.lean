@@ -984,9 +984,9 @@ private theorem derivesSelected_sound (laws : StateLaws σ) {st : State σ} {hs 
     (hps : ∀ p ∈ ps, Holds σ.toRelSetting f p) : StatedOwed σ.toRelSetting f g := by
   unfold derivesSelected at h
   dsimp only at h
-  obtain ⟨ready, checked⟩ := Bool.and_eq_true_iff.1 h
-  have cover := selection_cover laws (Bool.and_eq_true_iff.1 ready).1 hm hsrc hfold
-  exact derivesWith_sound laws (Bool.and_eq_true_iff.1 checked).2 hm hsrc hfold cover hhs hps
+  obtain ⟨ready, derived⟩ := Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 h).2
+  have cover := selection_cover laws (Bool.and_eq_true_iff.1 ready).2 hm hsrc hfold
+  exact derivesWith_sound laws derived hm hsrc hfold cover hhs hps
 
 /-- `derivesStated_sound` where each read of the clauses beside the premises is
 sourced and keeps to what the premises and the clause read (`UseKept`). -/

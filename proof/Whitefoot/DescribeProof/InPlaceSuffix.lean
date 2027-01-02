@@ -97,7 +97,7 @@ theorem second_assignment_row {R : Reader} {src : SourceProgram}
     rw [phase, here.named]
     exact RootTypes.second_unstaged _ _ _ _
   obtain ⟨pi, rd, fuel, opened, stmt, scopeEq, read⟩ := open_second_read (sp := R.stateParams src)
-    here.caller here.fn_ here.stands phase listed
+    here.caller here.fn_ here.stands phase listed (m := move)
       (by simp [statementMove?, stagedList?, (Formed.partMove_prod moved).symm.trans kind, moved])
   have sourceRow := (here.row ran ordinary).resolve_right (by simp [phase, afterPartMove])
   have shape : Code.rowAt (R.code src) f.point f.act =

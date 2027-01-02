@@ -223,12 +223,13 @@ def pathRequests (st : State σ) (us : List ReadUse) (u : ReadUse) : List ReadUs
   | none => [u]
 
 /-- Include the reads of proved type information in the request map.
-Only the preceding state justifies a replacement in that map. -/
+Only the preceding state justifies a replacement in that map. The state's own
+check comes last, for the questions that do replace a read. -/
 def derivesSelected (st : State σ) (hs ps : List Stated) (g : Stated) : Bool :=
   let us := (hs ++ ps ++ [g]).flatMap Stated.readUses
-  st.WellFormed && us.any (fun u => u.selection == some false && u.term.belowSlot) &&
+  us.any (fun u => u.selection == some false && u.term.belowSlot) &&
     let asked := us.flatMap (pathRequests st us)
-    !(State.listSame ReadUse.same us asked) && derivesWith st hs ps g asked
+    !(State.listSame ReadUse.same us asked) && st.WellFormed && derivesWith st hs ps g asked
 
 /-! ## Reads through a reference parameter
 
