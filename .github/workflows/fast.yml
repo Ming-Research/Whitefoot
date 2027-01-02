@@ -7,7 +7,7 @@
 # gate's correctness groups `static` and `runtime` when it is given them as
 # checks, and the Lean model's check `proof`, the stages proof.yml runs
 # (.github/proof-check.sh). A Lean build estimated at 600 seconds or more is
-# divided over sixteen, eight, six or three machines while there is room (the jobs `proof-start`
+# divided over up to sixteen machines while there is room (the jobs `proof-start`
 # and `proof-part`), and `proof` alone judges the check, building nothing more
 # where a part did not pass. Every other check is the full workflows' (gate.yml,
 # io-hosts.yml, sanitizers.yml, proof.yml and the others of `[ci.full]`), which the check before a merge runs once on the commit
@@ -615,8 +615,8 @@ jobs:
   #                builds nothing, reports what every part found and keeps what
   #                they finished
   #
-  # Machines divide a build in about the machine time that one takes, so it stays
-  # on one only where machines are really short (.github/proof-room.sh).
+  # Dividing costs more machine time and ends far sooner, so a build stays on one
+  # machine only where machines are really short (.github/proof-room.sh).
   proof-start:
     if: ${{ contains(fromJSON(inputs.checks || '[]'), 'proof') || contains(inputs.tests, 'proof/') }}
     runs-on: ubuntu-24.04

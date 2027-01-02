@@ -281,7 +281,7 @@ $mode eq 'share' && @ARGV >= 4 || $mode =~ /\A(?:classify|cold|report)\z/ && @AR
         . " | select CONFIG USE | split KEY MACHINES SECONDS | files | report FILE... | share KEY MACHINES SECONDS BASE [FILE...] | assign BASE SPEEDS OUT | keep LOGS CONFIG USE KEPT MATCHED | sweep [KEY COMMIT] | estimate REQUEST\n";
 
 # When a check's build is divided, by its use: at least so many estimated seconds,
-# over at most so many machines, the first number that finds room. The workflows
+# over at most so many machines. The workflows
 # name the same numbers (.github/test-proof-check.sh compares them).
 my %limits = (
     fast => { seconds => 600, machines => [16] },

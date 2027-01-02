@@ -733,7 +733,10 @@ checks on one machine, which counted 300 to 311 jobs of the workflow as held (ru
 minutes and none had ended.
 
 Each limit before, 72, 81, 84, 96 and 300, was raised for the same reason.
-Dividing takes about the machine time of one machine, so a count of jobs spares
-GitHub nothing. What is left are the check's own wait of 300 s, which shows a real
-shortage, and the 1,500 requests kept for the joining. The listing of every other
+What is left are the check's own wait of 300 s, which shows a real shortage, and
+the 1,500 requests kept for the joining. Dividing costs more machine time than one
+machine does (`lean-machine-costs.md`), and checks that start together do not see
+each other's parts: some 27 large ones at once would fill 500 machines, make other
+jobs queue and take up to 3,200 requests an hour for their waits. That is accepted,
+since in those two hours at most 311 jobs were held. The listing of every other
 unfinished run, 32 requests in one trial, is gone.
