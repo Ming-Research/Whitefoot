@@ -169,10 +169,7 @@ theorem RunActsOf.projected_cell (given : OperandPremises env start received m p
     obtain ⟨k, rest2, rfl, step⟩ := steps_indexed as_
     obtain ⟨mv, atoms, rfl, namesBound⟩ := reading_scope prem.reads hf listed
     obtain ⟨more, whole⟩ := run_whole prem.reads hf atoms is borrowed mem
-    obtain ⟨_, based, prodStep, _, typed⟩ := run_placed prem.reads hf atoms is borrowed mem
-    have based : (q, atomExpr (mv.written (.node "atom" [run.base]))) ∈ typedExprs fn := by
-      rw [← RootTypes.written_expr]
-      exact based
+    obtain ⟨_, _, prodStep, _, typed⟩ := run_placed prem.reads hf atoms is borrowed mem
     have fit : RootTypes.Each RootTypes.Fit (mv.written run.base) :=
       ((RootTypes.typed_fit prem.reads hf _ typed).kid (k := .node "atom" [mv.written run.base]) List.mem_cons_self).kid
         List.mem_cons_self
