@@ -294,7 +294,7 @@ theorem scopes_of_events {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → 
     have good := List.all_eq_true.mp events b (List.mem_of_getElem? hb)
     unfold checkOwnership at clean
     have one := List.flatMap_eq_nil_iff.mp clean fn hf
-    simp only [hb, List.append_eq_nil_iff] at one
+    simp only [hb, bodyOwnership, List.append_eq_nil_iff] at one
     obtain ⟨ins, outs⟩ := analyzeBody_life tc (pr fn) b one.1.1.1
     let pass := (analyzeBody tc (pr fn) b).pass
     let outAt := fun i : Nat => (pass.outs[i]?).bind id
