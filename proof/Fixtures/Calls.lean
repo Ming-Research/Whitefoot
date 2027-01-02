@@ -385,6 +385,19 @@ def namedBy (k : BoundaryParam Kernel.Ty) (steps : List RStep) (t : Option Kerne
 #guard eff1Check [l3Param "s" (.named (.prelude "Segments") [Ty.u8] [] []), l3Param "k" Ty.u64 .owned]
     [ent .reads "s" [.index "k", .index "k", .index "k"]] == some ⟨0, .stepNotSupplied 2⟩
 
+-- EFF-1: eff1-neg-second-index-name-u32 and eff1-neg-index-name-of-type-parameter.
+#guard eff1Check [l3Param "rows" (.named (.prelude "Array") [arrayU8x4] [.lit 4] []), l3Param "i" Ty.u64 .owned,
+    l3Param "j" (.int 32 false) .owned] [ent .reads "rows" [.index "i", .index "j"]] == some ⟨0, .positionNotU64 "j"⟩
+#guard namedBy (l3Param "k" (.param 0) .owned) [.index "k"] == some ⟨0, .positionNotU64 "k"⟩
+-- EFF-1: eff1-neg-index-of-a-box and eff1-neg-index-of-a-type-parameter, whose
+-- Subscript cells are `none` [TYPE-12].
+#guard [Kernel.Ty.named (.prelude "Box") [arrayU8x4] [] [], .param 0].all fun t =>
+  eff1Check [l3Param "n" t, l3Param "k" Ty.u64 .owned] [ent .reads "n" [.index "k"]] == some ⟨0, .stepNotSupplied 0⟩
+-- EFF-1: eff1-neg-index-name-before-covered-entry. An entry's own conditions
+-- are judged before any entry is covered.
+#guard eff1Check [l3Param "v" arrayU8x4, l3Param "w" arrayU8x4, l3Param "i" Ty.u64 .owned, l3Param "k" Ty.u8 .owned]
+  [ent .reads "v" [], ent .reads "v" [.index "i"], ent .reads "w" [.index "k"]] == some ⟨2, .positionNotU64 "k"⟩
+
 /-! ### Entries no function performs
 
 A part of a window and a page lie by the window's length, so a row names both,

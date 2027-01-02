@@ -334,6 +334,56 @@ fn a_row_name_that_finds_no_parameter_is_refused_at_its_entry() {
     }
 }
 
+/// The repair of the one rejected row of `probe`, a function whose body does
+/// nothing else.
+fn row_repair(signature: &str) -> String {
+    let source = format!(
+        "fn probe{signature} {{\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+    );
+    with_semantics(source.as_bytes(), |outcome| {
+        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
+            panic!("expected a rejected row, got {outcome:?}");
+        };
+        assert_eq!(issue.rule(), SemanticRule::Eff1, "{issue:?}");
+        let SemanticIssueKind::InvalidEffectRow { mechanical_fix, .. } = issue.kind() else {
+            panic!("expected an invalid row, got {issue:?}");
+        };
+        mechanical_fix.clone()
+    })
+}
+
+/// Of several names along one path that are no `u64` value parameter, the
+/// rejection carries the first [EFF-1, condition 4].
+#[test]
+fn a_row_reports_the_first_name_that_is_no_u64_parameter() {
+    for (signature, first) in [
+        (
+            "(rows: &Array<Array<u64, 4>, 4>, x: u8, y: i64) -> result: unit reads(rows[y][x])",
+            "`y: u64`",
+        ),
+        (
+            "(values: &[u64], x: u8, y: i64) -> result: unit reads(values[y..x])",
+            "`y: u64`",
+        ),
+        (
+            "(rows: &Array<Array<u64, 4>, 4>, x: u8) -> result: unit reads(rows[missing][x])",
+            "`missing`",
+        ),
+    ] {
+        let repair = row_repair(signature);
+        assert!(repair.contains(first), "{signature}: {repair}");
+    }
+}
+
+/// The root of an entry has to stay a reference parameter [EFF-1, condition 2],
+/// so where a position names the root, making that parameter a `u64` value
+/// leaves the same entry rejected, which a repair may not do [DIAG-5].
+#[test]
+fn a_position_that_names_the_root_is_not_repaired_by_changing_the_root() {
+    let repair = row_repair("(values: &Array<u64, 4>) -> result: unit reads(values[values])");
+    assert!(!repair.contains("`values: u64`"), "{repair}");
+}
+
 /// A range of a shape that forms no range reference [REF-4] is a step its type
 /// does not supply, in a generic declaration too, whose capacity is no number.
 #[test]
