@@ -139,15 +139,11 @@ def usesSmall (formal actual more : String) : SourceProgram := bundle
 #eval binds "a function with a body gives its result's invariant"
   (usesSmall "() -> r: Small pure" "make" "fn make() -> r: Small pure {\n  return Small(n: 3_u64);\n}\n\n") 1 []
 
-def lastOf : String := "(w: &Slots<Small, 4>) -> r: Small writes(w) contract {\n  requires w^.len > 0_u64;\n}"
-
--- The rules accept this binding: an element of a window of `Small` has its
--- invariant (`rel6-pos-binding-small-invariant`). The model does not derive the
--- invariant of an element that a window operation hands over, in an ordinary
--- function either. That gap is open in #762, and the verdict here changes with it.
-#eval binds "known gap: the invariant of the element a window operation hands over is not derived"
-  (usesSmall lastOf "take_back::<Slots<Small, 4>, Small>" "") 1
-  [("Kernel.PlaceKind.typeInvariant 0", "fn take_back::<Slots<Small, 4>, Small>>();")]
+-- The invariant of `Span` needs more atoms than one problem may hold [DER-2], so
+-- it cannot be shown of what `take_back` gives, and the binding is refused [REL-6].
+#eval binds "rel6-neg-argument-invariant-over-ceiling"
+  (processBundle (include_str "../../tests/conformance/cases/rel6-neg-argument-invariant-over-ceiling.wf")) 1
+  [("Kernel.PlaceKind.typeInvariant 0", "fn take_back::<Slots<Span, 4>, Span>>();")]
 
 def closing (promise : String) : String :=
   "(cell: Shared<Small>) -> r: Option<Small> pure waits contract {\n  ensures when Some(value: s): s.n " ++ promise ++ ";\n}"

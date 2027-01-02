@@ -83,6 +83,7 @@ tests/conformance/cases/own7-pos-index-outside-range-separate.wf ProgramCalls
 tests/conformance/cases/prov6-neg-a-linear-bounded-body-drops-its-value.wf GenericBodies
 tests/conformance/cases/ref2-pos-bystander-preservation.wf DeclaredHeaderWrites
 tests/conformance/cases/ref4-pos-loop-cursor-length-kept-across-a-field-write.wf StateJudgmentsTesting
+tests/conformance/cases/rel6-neg-argument-invariant-over-ceiling.wf ProgramBindings
 tests/conformance/cases/share2-pos-entries-length-reference-across-loop-rounds-one-object.wf KeySelections SelectionLoop
 tests/conformance/cases/shared-read-neg-helper-write.wf ReadBodyUnread
 tests/conformance/cases/state3-pos-a-parameter-reference-read-before-it-is-rebound.wf ProgramCalls
