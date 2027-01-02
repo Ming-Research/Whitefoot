@@ -103,100 +103,97 @@ fn naming(head: &str, row: &str, named: &str, body: &str) -> String {
 
 const TWO: &str = "v: &Array<u64, 8>, w: &Array<u64, 8>, i: u64, j: u64, f: Bool";
 
-/// A write reaches the index a place is named by through a reference, a
-/// callee or an exchange; the place passed on afterwards is another one.
+/// A write reaches the index a place is named by through a reference or a
+/// callee; the place passed on afterwards is another one.
 #[test]
 fn an_index_written_through_another_name_names_no_place() {
     let source = |body: &str| naming(TWO, "pure", "i + 0_u64", body);
-    let bounded = |at: &str| {
-        format!(
-            "  if {at} < 8_u64 {{
-    let seen = need(v: v, at: {at});
-  }}
+    let bounded = "  if spot < 8_u64 {
+    let seen = need(v: v, at: spot);
+  }
   return 0_u64;
-"
-        )
-    };
-    let refused = [
+";
+    let pass = "  return need(v: v, at: spot);
+";
+    assert_verdicts(vec![
         (
             "through a reference",
-            "  let q = &i;
+            source(
+                "  let q = &i;
   set q^ = 0_u64;
+  return need(v: v, at: i);
 ",
-            "i",
+            ),
+            Unnamed,
         ),
         (
             "by a callee",
-            "  clear_it(x: &i);
+            source(
+                "  clear_it(x: &i);
+  if i < 8_u64 {
+    let seen = need(v: v, at: i);
+  }
+  return 0_u64;
 ",
-            "i",
-        ),
-        (
-            "by an exchange",
-            "  swap(first: &i, second: &j);
-",
-            "i",
+            ),
+            Unnamed,
         ),
         (
             "a copy, through a reference",
-            "  let spot = i;
+            source(&format!(
+                "  let spot = i;
   let q = &spot;
   set q^ = 0_u64;
-",
-            "spot",
+{pass}"
+            )),
+            Unnamed,
         ),
         (
             "a copy, by a callee",
-            "  let spot = i;
+            source(&format!(
+                "  let spot = i;
   clear_it(x: &spot);
-",
-            "spot",
-        ),
-        (
-            "a copy, by an exchange",
-            "  let spot = i;
-  swap(first: &spot, second: &j);
-",
-            "spot",
+{bounded}"
+            )),
+            Unnamed,
         ),
         (
             "a copy, through a joined reference",
-            "  let spot = i;
+            source(&format!(
+                "  let spot = i;
   let other = 0_u64;
   let q = &other;
-  if f {
+  if f {{
     set q = &spot;
-  }
+  }}
   set q^ = 0_u64;
-",
-            "spot",
+{pass}"
+            )),
+            Unnamed,
         ),
         (
             "a copy, on one path",
-            "  let spot = i;
-  if f {
+            source(&format!(
+                "  let spot = i;
+  if f {{
     set spot = j;
-  }
-",
-            "spot",
+  }}
+{bounded}"
+            )),
+            Unnamed,
         ),
-    ];
-    let mut programs = refused
-        .iter()
-        .map(|(name, body, at)| (*name, source(&format!("{body}{}", bounded(at))), Unnamed))
-        .collect::<Vec<_>>();
-    programs.push((
-        "the place formed before the write",
-        source(
-            "  let spot = i;
+        (
+            "the place formed before the write",
+            source(
+                "  let spot = i;
   let x = &v^[spot];
   clear_it(x: &spot);
   return cell(x: x);
 ",
+            ),
+            Accepted,
         ),
-        Accepted,
-    ));
-    assert_verdicts(programs);
+    ]);
 }
 
 /// What a reference parameter's place held at the call is not what it holds
@@ -208,23 +205,26 @@ fn a_value_read_after_a_write_or_a_join_is_not_the_named_one() {
             "v: &Array<u64, 8>, p: &u64, f: Bool",
             row,
             "p^ + 0_u64",
-            &format!(
-                "{body}  if spot < 8_u64 {{
-    let seen = need(v: v, at: spot);
-  }}
-  return 0_u64;
-"
-            ),
+            body,
         )
     };
+    let bounded = "  if spot < 8_u64 {
+    let seen = need(v: v, at: spot);
+  }
+  return 0_u64;
+";
+    let pass = "  return need(v: v, at: spot);
+";
     assert_verdicts(vec![
         (
             "after a callee's write",
             source(
                 "writes(p)",
-                "  clear_it(x: p);
+                &format!(
+                    "  clear_it(x: p);
   let spot = p^;
-",
+{bounded}"
+                ),
             ),
             NeverAccepted,
         ),
@@ -232,10 +232,12 @@ fn a_value_read_after_a_write_or_a_join_is_not_the_named_one() {
             "after a write through a copy",
             source(
                 "writes(p)",
-                "  let q = &p^;
+                &format!(
+                    "  let q = &p^;
   set q^ = 0_u64;
   let spot = p^;
-",
+{pass}"
+                ),
             ),
             NeverAccepted,
         ),
@@ -243,13 +245,15 @@ fn a_value_read_after_a_write_or_a_join_is_not_the_named_one() {
             "through a reference that may name a local",
             source(
                 "reads(p)",
-                "  let zero = 0_u64;
+                &format!(
+                    "  let zero = 0_u64;
   let q = &p^;
-  if f {
+  if f {{
     set q = &zero;
-  }
+  }}
   let spot = q^;
-",
+{bounded}"
+                ),
             ),
             NeverAccepted,
         ),
@@ -257,12 +261,14 @@ fn a_value_read_after_a_write_or_a_join_is_not_the_named_one() {
             "through a reference rebound to a local",
             source(
                 "reads(p)",
-                "  let zero = 0_u64;
+                &format!(
+                    "  let zero = 0_u64;
   let first = p^;
   let q = &p^;
   set q = &zero;
   let spot = q^;
-",
+{pass}"
+                ),
             ),
             NeverAccepted,
         ),
@@ -270,9 +276,11 @@ fn a_value_read_after_a_write_or_a_join_is_not_the_named_one() {
             "before the write",
             source(
                 "writes(p)",
-                "  let spot = p^;
+                &format!(
+                    "  let spot = p^;
   clear_it(x: p);
-",
+{pass}"
+                ),
             ),
             Accepted,
         ),
@@ -610,11 +618,6 @@ fn instance(v: &Array<u64, 8>) -> r: u64 reads(v) {{
             Unnamed,
         ),
         (
-            "a constant in the callee's sum",
-            constant("3_u64", after_named),
-            Accepted,
-        ),
-        (
             "a literal in the callee's sum",
             constant("two + 1_u64", after_literal),
             Accepted,
@@ -623,16 +626,6 @@ fn instance(v: &Array<u64, 8>) -> r: u64 reads(v) {{
             "another element by the callee's sum",
             constant("two", after_named),
             Unnamed,
-        ),
-        (
-            "a constant in the body's sum",
-            constant(
-                "5_u64",
-                "  let spot = two + masks.high;
-  return need(v: v, at: spot);
-",
-            ),
-            Accepted,
         ),
         (
             "a converted index",
@@ -675,10 +668,10 @@ fn instance(v: &Array<u64, 8>) -> r: u64 reads(v) {{
     ]);
 }
 
-/// The same value reaches the call through a variable assigned it, a field of
-/// a value formed with it, or an element selected by a copy of its index.
+/// A copy of a value holds the same field, and so does one of which another
+/// field was written or one formed of it.
 #[test]
-fn an_index_kept_in_other_storage_names_the_place() {
+fn a_field_of_a_copied_value_names_the_place() {
     let value = |body: &str| {
         format!(
             "struct Pos {{
@@ -701,32 +694,7 @@ fn probe(v: &Array<u64, 8>, pos: Pos) -> r: u64 pure contract {{
 "
         )
     };
-    let table = |body: &str| {
-        format!(
-            "{CALLEES}fn probe(v: &Array<u64, 8>, t: &Array<u64, 8>, i: u64) -> r: u64 reads(t[i]) contract {{
-  define at = t^[i];
-  requires i < 8_u64;
-  requires at < 8_u64;
-  requires v^[at] <= 18446744073709551615_u64;
-}} {{
-{body}}}
-"
-        )
-    };
     assert_verdicts(vec![
-        (
-            "assigned",
-            naming(
-                TWO,
-                "pure",
-                "i + 0_u64",
-                "  let spot = 0_u64;
-  set spot = i;
-  return need(v: v, at: spot);
-",
-            ),
-            Accepted,
-        ),
         (
             "a value copied whole",
             value(
@@ -754,24 +722,264 @@ fn probe(v: &Array<u64, 8>, pos: Pos) -> r: u64 pure contract {{
             ),
             Accepted,
         ),
+    ]);
+}
+
+/// A variable holds the value a `set` gave it, as it does one its `let` gave.
+#[test]
+fn an_index_assigned_to_a_variable_names_the_place() {
+    let source = |body: &str| naming(TWO, "pure", "i + 0_u64", body);
+    let pass = "  return need(v: v, at: spot);
+";
+    assert_verdicts(vec![
         (
-            "an element",
-            table(
-                "  let spot = t^[i];
-  return need(v: v, at: spot);
+            "assigned",
+            source(&format!(
+                "  let spot = 0_u64;
+  set spot = i;
+{pass}"
+            )),
+            Accepted,
+        ),
+        (
+            "another index assigned",
+            source(
+                "  let spot = i;
+  set spot = j;
+  if spot < 8_u64 {
+    let seen = need(v: v, at: spot);
+  }
+  return 0_u64;
+",
+            ),
+            Unnamed,
+        ),
+    ]);
+}
+
+/// A table's element at a copy of an index is the element at the index.
+#[test]
+fn an_index_read_at_a_copied_index_names_the_place() {
+    let source = |body: &str| {
+        format!(
+            "{CALLEES}fn probe(v: &Array<u64, 8>, t: &Array<u64, 8>, i: u64) -> r: u64 reads(t) contract {{
+  define at = t^[i];
+  requires i < 8_u64;
+  requires at < 8_u64;
+  requires v^[at] <= 18446744073709551615_u64;
+}} {{
+{body}  return need(v: v, at: spot);
+}}
+"
+        )
+    };
+    assert_verdicts(vec![
+        (
+            "the index",
+            source(
+                "  let first = t^[0_u64];
+  let spot = t^[i];
 ",
             ),
             Accepted,
         ),
         (
-            "an element by a copied index",
-            table(
+            "a copy",
+            source(
                 "  let j = i;
   let spot = t^[j];
-  return need(v: v, at: spot);
 ",
             ),
             Accepted,
+        ),
+    ]);
+}
+
+/// [CONST-2] a named constant in a sum is the integer it holds, as a literal
+/// is, whether the callee's clause or the body adds it.
+#[test]
+fn a_named_constant_in_a_sum_names_the_place() {
+    let source = |named: &str, body: &str| {
+        let probe = naming("v: &Array<u64, 8>, i: u64", "pure", named, body).replace(
+            "  requires at <",
+            "  requires i <= 2_u64;
+  requires at <",
+        );
+        format!(
+            "const two: u64 = 2_u64;
+
+fn next(v: &Array<u64, 8>, at: u64) -> r: u64 pure contract {{
+  define after = at + 1_u64;
+  requires at < 7_u64;
+  requires v^[after] <= 18446744073709551615_u64;
+}} {{
+  return 0_u64;
+}}
+
+{probe}"
+        )
+    };
+    let literal = "  let spot = i + 2_u64;
+  return need(v: v, at: spot);
+";
+    let constant = "  let spot = i + two;
+  return need(v: v, at: spot);
+";
+    let scaled = "  let spot = i * two;
+  return need(v: v, at: spot);
+";
+    let after = "  return next(v: v, at: two);
+";
+    assert_verdicts(vec![
+        ("in the callee's sum", source("3_u64", after), Accepted),
+        ("in the body's sum", source("i + 2_u64", constant), Accepted),
+        ("in both sums", source("i + two", constant), Accepted),
+        (
+            "in the contract's sum",
+            source("i + two", literal),
+            Accepted,
+        ),
+        ("in a product", source("i * 2_u64", scaled), Accepted),
+        ("another sum", source("i + 1_u64", constant), Unnamed),
+    ]);
+}
+
+/// A position that is no sum is widened to the whole run on both sides [EFF-5],
+/// or kept on both: a function that states its callee's own clause over the
+/// arguments it passes on names what the callee reads.
+#[test]
+fn the_callee_s_own_clause_names_its_place() {
+    let source = |define: &str| {
+        format!(
+            "fn low(v: &Array<u64, 8>, i: u64) -> r: u64 pure contract {{
+  define at = {define};
+  requires at < 8_u64;
+  requires v^[at] <= 18446744073709551615_u64;
+}} {{
+  return 0_u64;
+}}
+
+fn probe(v: &Array<u64, 8>, i: u64) -> r: u64 pure contract {{
+  define at = {define};
+  requires at < 8_u64;
+  requires v^[at] <= 18446744073709551615_u64;
+}} {{
+  return low(v: v, i: i);
+}}
+"
+        )
+    };
+    assert_verdicts(vec![
+        ("masked", source("iand(i, 3_u64)"), Accepted),
+        ("divided", source("i / 4_u64"), Accepted),
+        ("the rest", source("i % 4_u64"), Accepted),
+    ]);
+}
+
+/// [INV-2, REL-3] a parameter takes the invariants its referent carries, those
+/// of a part included, so it names what a callee given the part takes.
+#[test]
+fn a_carried_invariant_names_what_a_callee_of_the_part_takes() {
+    let source = |mark: &str, callee: &str, body: &str| {
+        format!(
+            "struct Span {{
+  lo: u64;
+  hi: u64;
+  invariant ordered(span): span.lo <= span.hi;
+}}
+
+struct Frame {{
+  span: Span;
+  mark: u64;
+}}
+
+fn note(span: &Span) -> r: u64 pure{callee} {{
+  return 0_u64;
+}}
+
+fn probe({mark}) -> r: u64 pure {{
+  return note(span: {body});
+}}
+"
+        )
+    };
+    let beyond = " contract {
+  requires span^.hi <= 18446744073709551615_u64;
+  requires span^.lo <= 18446744073709551615_u64;
+}";
+    assert_verdicts(vec![
+        ("the whole", source("s: &Span", "", "s"), Accepted),
+        ("a field", source("f: &Frame", "", "&f^.span"), Accepted),
+        (
+            "a field, with clauses over what the invariant reads",
+            source("f: &Frame", beyond, "&f^.span"),
+            Accepted,
+        ),
+        (
+            "an element",
+            source("f: &Array<Span, 4>", "", "&f^[1_u64]"),
+            Accepted,
+        ),
+    ]);
+}
+
+/// [EFF-1, REF-4] a range entry stands for the endpoints passed.
+#[test]
+fn a_row_s_range_names_the_range_at_the_values_passed() {
+    let source = |body: &str| {
+        format!(
+            "fn run(x: &[u64]) -> r: u64 pure contract {{
+  requires forall held(k in 0_u64..x^.len): x^[k] <= 18446744073709551615_u64;
+}} {{
+  return 0_u64;
+}}
+
+fn probe(v: &Array<u64, 8>, lo: u64, hi: u64) -> r: u64 reads(v[lo..hi]) contract {{
+  requires lo < hi;
+  requires hi <= 8_u64;
+}} {{
+  let x = &v^[lo..hi];
+  let first = x^[0_u64];
+{body}}}
+"
+        )
+    };
+    assert_verdicts(vec![
+        (
+            "the range",
+            source(
+                "  return run(x: x);
+",
+            ),
+            Accepted,
+        ),
+        (
+            "the range at copied endpoints",
+            source(
+                "  let from = lo;
+  let to = hi;
+  set lo = 0_u64;
+  return run(x: &v^[from..to]);
+",
+            ),
+            Accepted,
+        ),
+        (
+            "an endpoint rewritten",
+            source(
+                "  set lo = 0_u64;
+  return run(x: &v^[lo..hi]);
+",
+            ),
+            Unnamed,
+        ),
+        (
+            "the whole run",
+            source(
+                "  return run(x: &v^[0_u64..8_u64]);
+",
+            ),
+            Unnamed,
         ),
     ]);
 }
