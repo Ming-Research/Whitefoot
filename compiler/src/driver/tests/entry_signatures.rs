@@ -590,3 +590,141 @@ fn a_named_entry_that_names_no_function_it_may_run_is_rejected_unselected() {
         assert!(matches!(after.outcome(), CheckOutcome::Accepted { .. }));
     }
 }
+
+/// [DIAG-4] the resolution stage judges what every entry names before
+/// signature closure judges any signature, so an entry that names no function
+/// comes before another entry's wrong signature, in either graph order. Of two
+/// such entries the first written is reported.
+#[test]
+fn an_entry_that_names_nothing_precedes_another_entrys_wrong_signature() {
+    let interface = [
+        published("run() -> status: std::process::ExitStatus"),
+        published("plain() -> result: unit"),
+    ]
+    .join("\n");
+    let body = [
+        exits("run() -> status: std::process::ExitStatus"),
+        "fn plain() -> result: unit pure {\n  return unit;\n}\n".to_owned(),
+    ]
+    .join("\n");
+    let records = [
+        ("module.wfm", interface.as_bytes()),
+        ("body.wf", body.as_bytes()),
+    ];
+    for (entries, line) in [
+        ("entry a = pkg::plain;\n\nentry b = pkg::absent;\n", 5),
+        ("entry b = pkg::absent;\n\nentry a = pkg::plain;\n", 3),
+        ("entry b = pkg::absent;\n\nentry a = pkg::gone;\n", 3),
+    ] {
+        assert_eq!(
+            rejection(&format!("pkg: [std::process];\n\n{entries}"), &records),
+            at("MOD-9", "modules.wfg", line),
+            "{entries}"
+        );
+    }
+}
+
+/// [MOD-9, DIAG-1] a rejection of an entry the invocation does not select is
+/// located where the graph writes that entry. A recorded rejection is not
+/// returned for a graph that gives the entry another name or another line.
+#[test]
+fn a_recorded_rejection_of_an_unselected_entry_follows_the_graph() {
+    let limits = CompilerLimits::default();
+    let directory = CacheDirectory::new("entry-sibling-place");
+    let cache = directory.open();
+    let run = "run() -> status: std::process::ExitStatus";
+    let (interface, body) = (published(run), exits(run));
+    let records = [
+        ("side/module.wfm", interface.as_bytes()),
+        ("side/body.wf", body.as_bytes()),
+        ("module.wfm", interface.as_bytes()),
+        ("body.wf", body.as_bytes()),
+    ];
+    for (entries, written) in [
+        (
+            "entry app = pkg::run;\n\nentry other = pkg::absent;\n",
+            "modules.wfg:6:1: error[MOD-9]: EntryFunctionMissing\n  source: entry other = pkg::absent;\n",
+        ),
+        (
+            "entry app = pkg::run;\n\nentry renamed = pkg::absent;\n",
+            "modules.wfg:6:1: error[MOD-9]: EntryFunctionMissing\n  source: entry renamed = pkg::absent;\n",
+        ),
+        // `pkg` does not depend on `pkg::side`.
+        (
+            "entry aside = pkg::side::run;\n\nentry app = pkg::run;\n\nentry renamed = pkg::absent;\n",
+            "modules.wfg:8:1: error[MOD-9]: EntryFunctionMissing\n  source: entry renamed = pkg::absent;\n",
+        ),
+    ] {
+        let text = format!("pkg::side: [std::process];\npkg: [std::process];\n\n{entries}");
+        let graph =
+            crate::form_module_graph(SourceInput::new("modules.wfg", text.as_bytes()), limits)
+                .expect("the graph forms");
+        let inputs = module_inputs(&graph, &records);
+        for round in ["computed", "recorded"] {
+            let verdict = entry_verdict(
+                &graph,
+                &inputs,
+                ModuleEntry::Named("app"),
+                limits,
+                Some(&cache),
+                &[],
+            )
+            .expect("a composition verdict");
+            let CheckOutcome::Rejected { failure, .. } = verdict.outcome() else {
+                panic!("{entries}: an entry that names nothing was accepted");
+            };
+            assert!(failure.starts_with(written), "{round}: {failure}");
+        }
+    }
+}
+
+/// [DIAG-3] the request that deletes redundant source writes nothing when
+/// judging its input gives a rejection that no deletion repairs. An entry
+/// that does not fit is one, in another module than the redundant row entry.
+#[test]
+fn deleting_redundant_source_stops_at_a_wrong_entry() {
+    let limits = CompilerLimits::default();
+    let run = "run() -> status: std::process::ExitStatus";
+    let interface = [published(run), published("plain() -> result: unit")].join("\n");
+    let body = [
+        exits(run),
+        "fn plain() -> result: unit pure {\n  return unit;\n}\n".to_owned(),
+    ]
+    .join("\n");
+    // `reads(p)` covers `reads(p.first)` [EFF-1].
+    let pair = b"public struct Pair {\n  public readonly first: u64;\n  public readonly second: u64;\n}\n\npublic fn total(p: &Pair) -> result: u64 reads(p), reads(p.first) doc \"The sum.\";\n".as_slice();
+    let total = b"fn total(p: &Pair) -> result: u64 reads(p), reads(p.first) {\n  let a = p^.first;\n  let b = p^.second;\n  let d = b +wrap a;\n  return d;\n}\n".as_slice();
+    let records = [
+        ("pairs/module.wfm", pair),
+        ("pairs/pairs.wf", total),
+        ("module.wfm", interface.as_bytes()),
+        ("body.wf", body.as_bytes()),
+    ];
+    for (sibling, expected) in [
+        ("run", None),
+        ("plain", Some("PROG-3")),
+        ("absent", Some("MOD-9")),
+    ] {
+        let text = format!(
+            "pkg::pairs: [];\npkg: [pkg::pairs, std::process];\n\nentry app = pkg::run;\n\nentry other = pkg::{sibling};\n"
+        );
+        let graph =
+            crate::form_module_graph(SourceInput::new("modules.wfg", text.as_bytes()), limits)
+                .expect("the graph forms");
+        let inputs = module_inputs(&graph, &records);
+        let outcome = crate::driver::delete_redundant_in_program(&graph, &inputs, limits)
+            .expect("the request runs");
+        let found = outcome
+            .rejection
+            .as_ref()
+            .and_then(|failure| failure.rule_id());
+        assert_eq!(found, expected, "{sibling}");
+        let kept = outcome
+            .sources
+            .iter()
+            .zip(&inputs)
+            .all(|(source, input)| source.as_slice() == input.bytes());
+        assert_eq!(kept, expected.is_some(), "{sibling}");
+        assert_eq!(outcome.rounds == 0, expected.is_some(), "{sibling}");
+    }
+}
