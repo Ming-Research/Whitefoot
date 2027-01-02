@@ -19,7 +19,8 @@
 #   cold PLAN [FILE...] The same for a build from nothing, or `unknown` where
 #                       no module timings are kept. With files both commands
 #                       still write the full plan for the partial record but
-#                       print only the named estimate and Lake targets.
+#                       print only the named estimate, the count of modules
+#                       to make that have no last time, and Lake targets.
 #   partial CHECK BUILD PLAN LOG
 #                       After a build that failed or was stopped, of a check that
 #                       began at CHECK and a build stage that began at BUILD
