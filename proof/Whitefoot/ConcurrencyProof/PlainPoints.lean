@@ -15,7 +15,7 @@ site next either, the frame a strand runs next stands at a point with no caller
 
 `LaunchFreeAt` states the condition at one machine. It holds of each machine of an
 execution that launches no parallel group (`launchFree_of_none`), which chapter 8's
-described programs take as a premise (`DescribePremises.unlaunched`); #2253
+described programs take as a premise (`DescribePremises.unlaunched`); #2482
 removes that premise.
 -/
 

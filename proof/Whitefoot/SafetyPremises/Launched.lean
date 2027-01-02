@@ -10,7 +10,7 @@ Chapter 7 types the reads of an execution that launches no parallel group,
 and with that its atomic statements begin and its guards are read where they
 are defined. Two open statements say the same of the others:
 `InOrderGroupsGiveFacts` where every group runs its members in order, which
-#2253 owes, and `OverlappedGroupsGiveFacts` where some launch takes a site's
+#2482 owes, and `OverlappedGroupsGiveFacts` where some launch takes a site's
 permission, which #2118 owes. `ChaptersGiveSafety` takes both.
 
 Each speaks of a whole execution, so the steps before its first launch, or
@@ -41,7 +41,7 @@ structure LaunchedRunFacts : Prop where
 
 end
 
-/-- Owed by #2253: the facts of an execution that launches a parallel group and
+/-- Owed by #2482: the facts of an execution that launches a parallel group and
 runs the members of every group in order, under what the safety theorem has of
 it [PAR-1]. -/
 def InOrderGroupsGiveFacts : Prop :=

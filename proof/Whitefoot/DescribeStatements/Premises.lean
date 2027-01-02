@@ -480,7 +480,7 @@ def SitesRunCalls (c : SiteCode) : Prop :=
 /-- What each piece takes of a program (`SitePremises`), and that no execution
 of it launches a parallel group (`unlaunched`). The pieces read a running frame
 in its own activation, at a point that saves no caller. A member's frame is
-neither, so #2253 proves the pieces for members run in order and removes
+neither, so #2482 proves the pieces for members run in order and removes
 `unlaunched`. Chapter 7's conclusions do not take it, and neither do the
 statements of what a group's own steps do (`EverySited`). It speaks of whole
 executions, so a program that launches a group in any of them has no conclusion

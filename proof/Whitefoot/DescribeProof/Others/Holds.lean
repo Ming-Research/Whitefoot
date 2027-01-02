@@ -831,7 +831,7 @@ theorem keeps {w : Witness R} {permits : HostPermits} (covered : RunsCovered) : 
 /-- A strand's frames are of activations of its own origin.
 
 It holds while no overlap site has begun its members, as `ExitHistory.frame_ids`
-is stated of this run. With #2253 the frames of a member and of what it calls are of the
+is stated of this run. With #2482 the frames of a member and of what it calls are of the
 member's origin, on the stack of the strand that runs it. -/
 theorem act_own {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) {prior : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env entryStart received m prior) {y : Strand SourcePt} (mem : y ∈ m.strands) :

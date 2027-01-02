@@ -223,7 +223,7 @@ read in the store the access is made in (`NodeReaches`).
 `ViewsProof.contributed_covers` gives the cuts for a selected access under
 the supplied reading. Here `PointReading.own` uses the frame's activation.
 At an in-order member, chapter 7 and the source `RowKindCoveredAt` use the
-launching activation. #2253 owes the node cover across those readings for
+launching activation. #2482 owes the node cover across those readings for
 in-order groups, and #2118 owes it for overlapping groups. -/
 def RowReachedByNodeAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (m : Machine P) (usesRow : ActId → Prop) : Prop :=
@@ -242,7 +242,7 @@ frame had as it ran the node [EFF-2, SHARE-2]. The frame has not moved since.
 `guardReadsDeclared` requires `MemberFree`, which excludes even in-order
 launches, and gives a declared effect path. Here the proof must also find
 the earlier running frame and the cuts of its node's contributed path.
-#2253 owes this for executions with in-order groups and #2118 for executions
+#2482 owes this for executions with in-order groups and #2118 for executions
 with overlapping groups. -/
 def GuardReadsReachedAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (t : Nat) : Prop :=

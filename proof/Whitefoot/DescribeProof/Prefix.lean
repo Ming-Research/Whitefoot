@@ -29,7 +29,7 @@ outgoing row does is asked separately, once its machine is described
 `local_of_prefix` proves the ownership part of `LocalAt` from what the executed
 rows give (`LandsAt`), where no row launched a site: up to and including the
 machine at which a strand first stands before a launch. Past a launch those
-fields are inputs, which chapter 7 describes and this chapter does not yet (#2253). -/
+fields are inputs, which chapter 7 describes and this chapter does not yet (#2482). -/
 
 @[expose] public section
 
