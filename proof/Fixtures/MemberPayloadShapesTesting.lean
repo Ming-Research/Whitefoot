@@ -137,7 +137,8 @@ def memberOf (p : SourceProgram) (m : SoloMember) :
     Except String ((b : Built) × RowParams × SourceFn × SrcCode (siteStateSetting b.source)) := do
   let b := builtOf given p
   let prm := rowInputs b (outerOf b) (selectedOf b)
-  let some f := b.source.fns.find? fun f => (f.name.splitOn "probe").length > 1
+  -- An instance's name spells its function's letter by letter (`instanceName`).
+  let some f := b.source.fns.find? fun f => (f.name.splitOn "p+r+o+b+e").length > 1
     | throw s!"no function among {b.source.fns.map (·.name)}"
   return ⟨b, prm, f, soloCode prm b.source f [m]⟩
 
