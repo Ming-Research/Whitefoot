@@ -44,6 +44,18 @@ def IntoSources (f : SourceFn) (fn : String) : Into σ SPt → Prop
   | .continuation q before _ after => q.fn = fn ∧ PathSources f before ∧ PathSources f after
   | .invariant q acts _ _ => q.fn = fn ∧ PathSources f acts
 
+/-- The reads of a body's constants name no path. -/
+theorem constants_sources {prm : RowParams} {src : Source} {f : SourceFn} {as : List (Act σ)} (h : PathSources f as) :
+    PathSources f (as ++ bodyConstants σ prm src f) := by
+  intro act mem r path place y hy root
+  rcases List.mem_append.1 mem with mem | mem
+  · obtain ⟨points, supplied⟩ := h act mem r path place y hy root
+    refine ⟨points, fun i sub => ?_⟩
+    obtain ⟨⟨b, hb, made⟩, name⟩ := supplied i sub
+    exact ⟨⟨b, List.mem_append_left _ hb, made⟩, name⟩
+  · obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
+    cases place
+
 theorem passChain_sources {fn : String} (f : SourceFn) (inv : SPos → Option LocalInvariant) (base : SPt)
     (label : String) (here : base.fn = fn) :
     ∀ (passed : List Passed) (start : SPt × List (Act σ)) (j : Nat) (pts : List (SPt × Into σ SPt)),
@@ -152,7 +164,7 @@ theorem table_sources (W : FunctionSources prm sp src f) (entry : sp.entry f = s
           exact True.intro
         · exact walked.1 _ ht
       · cases List.mem_singleton.1 ht
-        exact walked.2
+        exact ⟨walked.2.1, constants_sources walked.2.2⟩
     · rcases assigned_stage entry ht with ⟨e, he, raw, _⟩ | ⟨a, ha, _, s, hs, made, row⟩
       · exact (chain e he).1 t raw
       obtain ⟨_, _, direct | joined⟩ := stage_slot entry ha made

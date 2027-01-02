@@ -244,7 +244,9 @@ theorem built_opens (flat : Flat f.body) {sig : EntrySig σ} (entry : sp.entry f
   refine each_append (each_append (each_append (each_append
     (each_cons opens_entry (each_append first (each_cons (opens_step ?_) each_nil))) ?_) ?_) ?_) ?_
   · rw [show (entryChain (σ := σ) (sp.localInvariant f) f).2.1.1.pos = E.pos from same]
-    exact last
+    refine opensAt_append last fun act mem r ver ty site eq => ?_
+    obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
+    cases eq
   · exact staged_opens flat entry
   · intro y hy
     obtain ⟨part, mem, hy⟩ := List.mem_flatMap.mp hy
@@ -320,7 +322,7 @@ reference parameter's, or that of an atomic statement around the loop. -/
 theorem header_open (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src)) {f : SourceFn}
     (hf : f ∈ (R.source src).fns) {pos : SPos} {st : State (R.setting src)}
     (state : R.stateAt src (headerPt f pos) = some st) {r ver : String} (has : st.rootVer r = some ver)
-    (ref : referentBinding r ≠ none) :
+    (off : constantOfRoot r = none) (ref : referentBinding r ≠ none) :
     (∃ x ∈ f.params, r = referentName x) ∨ ∃ b, AtomicPoints.RootAt f b r ∧ AtomicPoints.Around f.body b pos := by
   obtain ⟨settled, sig, entry, counts, P, _⟩ := RootTypes.part_placed R src accepts reads laws hf
   obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads hf
@@ -337,7 +339,7 @@ theorem header_open (accepts : R.Accepts src) (reads : R.Reads src) (laws : Stat
   have W := open_walk reads laws hf (not_nested accepts.contexts hf) entry (RootTypes.entry_formed P entry) O known
   have typed := (RootTypes.base_all laws P entry W _ st state rfl).2.2 tagClass_header st state
   obtain ⟨ty, ht⟩ := Writes.version_typed (Extend.wellFormed_iff.1 (accepted_wellFormed R src accepts reads laws _ _ state)) has
-  exact typed r ty (RootTypes.rootTyOf_some has ht) ref
+  exact typed r ty (RootTypes.rootTyOf_some has ht) off ref
 
 /-- No edge from a point of the loop opens a root of the header's state. -/
 theorem body_shuts (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src)) {q e : SPt}
@@ -362,7 +364,10 @@ theorem body_shuts (accepts : R.Accepts src) (reads : R.Reads src) (laws : State
   have ref : referentBinding z ≠ none := by
     rw [name, referentBinding_referentName]
     exact Option.some_ne_none _
-  rcases header_open accepts reads laws hg state has ref with ⟨w, param, is⟩ | ⟨b, there, around⟩
+  have off : constantOfRoot z = none := by
+    rw [name]
+    exact constantOfRoot_referentName _
+  rcases header_open accepts reads laws hg state has off ref with ⟨w, param, is⟩ | ⟨b, there, around⟩
   · exact RootTypes.param_binder reads hg param y _ (referentName_inj (is.symm.trans name))
   · obtain ⟨y', name'⟩ := there.referent
     have key := RootTypes.binder_position (referentName_inj (name.symm.trans name'))

@@ -367,6 +367,12 @@ theorem RefBase.found {σ : StateSetting} (laws : StateLaws σ) {prm : RowParams
 place has the first, and the premise of a measure read of no place gives the second. -/
 def PlaceThere (s : Store) (p : Place) : Prop := s.placeExists p = true ∨ ∃ u, s.get? p = some (.owned u)
 
+/-- The place a root stands for is a whole storage. -/
+theorem rootPlace_whole (act : ActId) (r : String) : ∃ root, rootPlace act r = ⟨root, []⟩ := by
+  cases constant : constantOfRoot r with
+  | none => exact ⟨.binding act r, rootPlace_binding act constant⟩
+  | some c => exact ⟨.constant c, rootPlace_of act constant⟩
+
 /-- Where an ordinary root holds no value of its own, as where it holds a reference or has
 been moved from, a place that is there and starts from it is the root itself. -/
 theorem StepsSay.whole {σ : StateSetting} {prm : RowParams} {source : Source} {act : ActId} {r : String}
@@ -375,12 +381,15 @@ theorem StepsSay.whole {σ : StateSetting} {prm : RowParams} {source : Source} {
     (there : PlaceThere a.store kp.place) (empty : ownedAt a.store (rootPlace act r) = none) :
     path = [] ∧ kp.place = rootPlace act r := by
   obtain ⟨_, more, place, whole, _⟩ := says
+  obtain ⟨root, eq⟩ := rootPlace_whole act r
+  dsimp only at place
+  rw [eq] at place empty ⊢
   rw [place] at there
   have none_ : more = [] := by
     cases more with
     | nil => rfl
     | cons i rest =>
-      obtain ⟨w, here⟩ : ∃ w, a.store.get? (rootPlace act r) = some (.owned w) := by
+      obtain ⟨w, here⟩ : ∃ w, a.store.get? ⟨root, []⟩ = some (.owned w) := by
         rcases there with there | ⟨u, got⟩
         · exact RowLastBinding.owned_prefix (p := i :: rest) there 0 (Nat.zero_lt_succ _)
         · obtain ⟨w, here, _⟩ := rel_get?_owned got

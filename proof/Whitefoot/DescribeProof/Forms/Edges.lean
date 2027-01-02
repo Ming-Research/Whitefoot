@@ -90,13 +90,6 @@ theorem left_roots {σ : StateSetting} {done : List (Act σ)} {gone : List Strin
 
 /-! ## What a row leaves for the end of its edge -/
 
-/-- A binding's root ends with its position, so it is no constant's. -/
-theorem binder_no_constant (x : String) (pos : SPos) : constantOfRoot (binderName x pos) = none := by
-  obtain ⟨u, eq⟩ := position_closed pos
-  refine constantOfRoot_last (front := (x ++ "@").toList ++ u) (last := ']') ?_ (by decide)
-  unfold binderName
-  rw [String.toList_append, eq, List.append_assoc]
-
 /-- A binding's root ends with its position, so it is no referent's. -/
 theorem binder_own (x : String) (pos : SPos) : referentBinding (binderName x pos) = none := by
   obtain ⟨u, eq⟩ := position_closed pos
@@ -104,7 +97,7 @@ theorem binder_own (x : String) (pos : SPos) : referentBinding (binderName x pos
     unfold binderName
     rw [String.toList_append, eq, ← List.append_assoc, List.reverse_append]
     rfl
-  have off := binder_no_constant x pos
+  have off := DescribeProof.RootTypes.binder_no_constant x pos
   unfold referentBinding
   rw [shape]
   exact off

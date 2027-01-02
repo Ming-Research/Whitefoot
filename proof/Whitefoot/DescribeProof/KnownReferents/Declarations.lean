@@ -72,7 +72,8 @@ theorem takes_place (h : Takes f q p R) {at_ : PlaceAt}
   | succ fuel =>
     obtain ⟨y, b, hb, ⟨hk, rfl⟩ | ⟨step, hk, is, hr⟩⟩ := h
     · rw [placeActs, hk] at made
-      simp only [scopeReads, hb, Option.bind_some] at made
+      have base := ActReads.base_bound (rd := scopeReads prm sp src f q) hb
+      simp only [base, Option.bind_some] at made
       cases made
       exact ⟨.nil, rfl, rfl⟩
     · have single : hasNode step.kids "range_tail" = false := by
@@ -83,7 +84,8 @@ theorem takes_place (h : Takes f q p R) {at_ : PlaceAt}
       have above : [step].takeWhile (fun s => !hasNode s.kids "range_tail") = [step] := by
         simp [single]
       rw [placeActs, hk] at made
-      simp only [scopeReads, hb, Option.bind_some, above, List.length_cons, List.length_nil, List.drop_succ_cons,
+      have base := ActReads.base_bound (rd := scopeReads prm sp src f q) hb
+      simp only [base, Option.bind_some, above, List.length_cons, List.length_nil, List.drop_succ_cons,
         List.drop_zero, is, ite_true] at made
       cases fuel with
       | zero => cases made
@@ -112,7 +114,8 @@ theorem copy_walks {base : Tree} {x ver : String}
     | succ n =>
       have hk : p.kids = [.node "pbase" [.leaf y]] := rfl
       rw [placeActs, hk] at made
-      simp only [scopeReads, hb, Option.bind_some] at made
+      have base := ActReads.base_bound (rd := scopeReads prm sp src f q) hb
+      simp only [base, Option.bind_some] at made
       cases made
       exact .pair trivial ⟨x, r, _, ver, rfl, fun _ _ => version,
         .inr ⟨b, rfl, ⟨R, q, hr⟩, fun T point => by rw [same T point]; exact ⟨q, hr⟩⟩⟩ .nil

@@ -205,17 +205,19 @@ constant.
 - `beside`: no steps lead to the place or below it.
 - `table`: a word past a storage's first three is in a table of the storage, beside
   whatever steps lead to as well. A key set keeps its keys at such parts, but steps
-  lead to the key set. -/
+  lead to the key set.
+- `type`: a word is read at a word's type; a place of a constant may have any. -/
 structure WordBeside (σ : StateSetting) (s : Store) (A : Place → σ.Ty → Prop) (x : Place × σ.Ty) : Prop where
   beside : Wordlike σ s A x.1
   table : ∀ u n, x.1 = u.below [n] → Layout.slots ≤ n → Wordlike σ s A u
+  type : x.1.root.isConstant = true ∨ WordType σ x.2
 
 /-- What keeps each place above a word beside a set keeps the word. -/
 theorem WordBeside.map {s t : Store} {A B : Place → σ.Ty → Prop} {x : Place × σ.Ty}
     (keep : ∀ y : Place, y.covers x.1 = true → Wordlike σ s A y → Wordlike σ t B y) (word : WordBeside σ s A x) :
     WordBeside σ t B x :=
   ⟨keep _ (covers_self _) word.beside, fun u n eq le =>
-    keep u (by rw [eq]; exact covers_iff.2 ⟨rfl, List.prefix_append _ _⟩) (word.table u n eq le)⟩
+    keep u (by rw [eq]; exact covers_iff.2 ⟨rfl, List.prefix_append _ _⟩) (word.table u n eq le), word.type⟩
 
 /-- No place of the set is a constant's. -/
 abbrev OffConstants (A : Place → σ.Ty → Prop) : Prop := ∀ x tx, A x tx → x.root.isConstant = false
@@ -231,7 +233,8 @@ theorem constant_wordlike {s : Store} {A : Place → σ.Ty → Prop} (off : OffC
 /-- A place of a constant is beside a set that has none. -/
 theorem constant_beside {s : Store} {A : Place → σ.Ty → Prop} (off : OffConstants A) {x : Place × σ.Ty}
     (constant : x.1.root.isConstant = true) : WordBeside σ s A x :=
-  ⟨constant_wordlike off constant, fun u n eq _ => constant_wordlike off (by rw [eq] at constant; exact constant)⟩
+  ⟨constant_wordlike off constant, fun u n eq _ => constant_wordlike off (by rw [eq] at constant; exact constant),
+    .inl constant⟩
 
 theorem reached_constants {s : Store} {A : Place → σ.Ty → Prop} (off : OffConstants A) :
     OffConstants (Reached σ s A) := by

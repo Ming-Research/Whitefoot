@@ -212,7 +212,8 @@ theorem moved_name {fuel : Nat} {name x : String} {o : Tok} {p : Tree} {acts : L
           unfold placeActs at found
           split at found
           · next t steps kids =>
-            obtain ⟨r, scope, found⟩ := Option.bind_eq_some_iff.1 found
+            replace found := Option.bind_eq_some_iff.1 found
+            obtain ⟨r, scope, found⟩ := found
             dsimp only at found
             split at found
             · obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found

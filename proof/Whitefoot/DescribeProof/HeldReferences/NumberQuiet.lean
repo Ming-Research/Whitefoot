@@ -216,7 +216,7 @@ theorem grow_numbers : GrowMove (σ := σ) TracksEither := by
 
 theorem number_constant (laws : StateLaws σ) {name k : String} : NumberAct S (.constant name k) := by
   intro made wf formed coded kept u w a b A cover al tracked there taken output after
-  exact ⟨A, aliveWith_constant Inactive.either grow_numbers laws wf formed cover al taken output after,
+  exact ⟨A, aliveWith_constant (tr := TracksEither) Inactive.either grow_numbers laws wf formed cover al taken output after,
     fun _ eq => nomatch eq⟩
 
 theorem write_numbers (laws : StateLaws σ) : WriteRules (σ := σ) TracksEither := by

@@ -43,7 +43,7 @@ theorem first_slot_apart {R : Reader} {src : SourceProgram} {m : Machine SourceP
   · obtain ⟨_, _, eq⟩ := slot
     rw [eq]
     exact first_key _ _
-  rcases want.kind slot with bind | ⟨y, _, eq⟩ | ⟨_, _, _, eq⟩
+  rcases want.kind slot with bind | ⟨y, _, eq⟩ | ⟨_, _, _, eq⟩ | ⟨k, eq⟩
   · rcases binding_root reads h.mem bind with param | ⟨_, _, eq, _⟩
     · intro same
       apply param_char reads h.mem param (c := '#') (by decide)
@@ -59,6 +59,11 @@ theorem first_slot_apart {R : Reader} {src : SourceProgram} {m : Machine SourceP
     exact absurd mem (by decide +kernel)
   · rw [eq]
     exact first_key _ _
+  · rw [eq]
+    intro same
+    have mark := referentBinding_constant k
+    rw [same] at mark
+    exact absurd mark (by rw [show referentBinding "#list0" = none by decide +kernel]; exact nofun)
 
 open DescribeProof.Formed DescribeProof.FirstReads
 

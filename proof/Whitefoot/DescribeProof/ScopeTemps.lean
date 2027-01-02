@@ -9,8 +9,8 @@ public import Whitefoot.DescribeProof.ScopeWalk
 A row holds a value it takes apart in a root of the machine's own, and lets the
 root leave before the row ends (`symEdges_tidy`). The slots of a part move are
 there only between the move's two rows. So a state at the first row of a
-statement has no root but a binding in scope there and what a binding refers to
-(`first_named`).
+statement has no root but a binding in scope there, what a binding refers to, and a
+constant (`first_named`).
 -/
 
 @[expose] public section
@@ -987,13 +987,13 @@ end Source
 /-! ## The program's code -/
 
 /-- A root of a state at the first row of a statement of an accepted program is a
-binding the point keeps, or what a binding refers to. -/
+binding the point keeps, what a binding refers to, or a constant. -/
 theorem first_named (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src)) {f : SourceFn} (hf : f ∈ (R.source src).fns) {pt : SourcePt}
     (fn : pt.fn = f.name) (caller : pt.caller = none) (first : pt.phase = 0) {st : State (R.setting src)}
     (state : stateAt (R.symbolic src) (R.derives src) (SPt.of pt) = some st) {r ver : String}
     (has : st.rootVer r = some ver) :
-    (r ∈ bindingRoots f ∧ Kept f pt.pos 0 r) ∨ ∃ b, r = referentName b := by
+    (r ∈ bindingRoots f ∧ Kept f pt.pos 0 r) ∨ (∃ b, r = referentName b) ∨ ∃ k, r = State.constRootName k := by
   have kept := root_kept R src accepts reads laws hf fn caller state has
   obtain ⟨settled, sig, entry, counts, P, _⟩ := part_placed R src accepts reads laws hf
   obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads hf
@@ -1014,8 +1014,8 @@ theorem first_named (R : Reader) (src : SourceProgram) (accepts : R.Accepts src)
   obtain ⟨want, machine, slot⟩ := at_.typed r ty (RootTypes.rootTyOf_some has ht)
   rcases want.kind fun s => slot s first with binding | referent | own
   · exact .inl ⟨binding, first ▸ kept binding⟩
-  · exact .inr (referent.imp fun _ h => h.2)
-  · exact absurd own machine
+  · exact .inr (.inl (referent.imp fun _ h => h.2))
+  · exact .inr (.inr (own.resolve_left machine))
 
 #print axioms first_named
 

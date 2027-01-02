@@ -63,7 +63,7 @@ theorem cut_reads (h : LandsAt w permits src env start received m) (covered : Ru
     cases near
   have member := names.subset hr
   have apart := away r member
-  rcases places r with eq | ⟨_, o, eq⟩
+  rcases places r with eq | ⟨_, _, o, eq⟩
   · rw [eq] at placed
     obtain ⟨b, hb, pair⟩ := List.mem_flatMap.mp member
     obtain ⟨⟨x, t⟩, _, rfl⟩ := List.mem_map.mp hb

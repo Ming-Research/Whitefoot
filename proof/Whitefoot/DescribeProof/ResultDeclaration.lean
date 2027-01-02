@@ -120,7 +120,7 @@ theorem take_result (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : 
   have stored := OwnWriteTyped.declare_typed laws after decl cover (call_rooted laws wf formed)
     place content.symm stands put same.1 same.2.1 fresh
   refine ⟨Place.binding act root, by rw [same.2.1, place], ?_, same.1, same.2.2.1,
-    fun _ _ => congrFun same.2.1 _, same.2.2.2, fresh, stored, ?_, rfl, fun _ loc => Option.some.inj (place.symm.trans loc)⟩
+    fun _ _ => congrFun same.2.1 _, rfl, same.2.2.2, fresh, stored, ?_, rfl, fun _ loc => Option.some.inj (place.symm.trans loc)⟩
   · rw [content]
     exact put
   · rw [content]

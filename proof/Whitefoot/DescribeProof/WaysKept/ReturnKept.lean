@@ -48,6 +48,7 @@ theorem return_target (h : DescribePremises w permits src env start received)
     (valid2 : (R.setting src).refValid a2.history (.binding act root) = true)
     {tg : RefTarget} {ty : (R.setting src).Ty} {A : Place → (R.setting src).Ty → Prop}
     (aligned : Aligned (R.setting src) a1.store A)
+    (off : DescribeProof.HeldReferences.OffConstants A)
     (written : ∀ arg t rty, (R.setting src).referent t = some rty →
       ∀ d, WritesPlace (R.setting src) (st.applyAll before) info v a1.store arg t d →
       ∀ p tp, (p, tp) ∈ arg.typedPlaces rty → A p tp)
@@ -67,7 +68,7 @@ theorem return_target (h : DescribePremises w permits src env start received)
     row, rfl, rfl, ends, leaves, actual, kept⟩ := body
   have ex' := execution_suffix (m :: ms) now prior ex within
   exact body_settled_target h know free ex' row ends leaves actual kept into state taken admits covers returned
-    mem place holds valid1 valid2 heads aligned written placed tables hit
+    mem place holds valid1 valid2 heads aligned off written placed tables hit
 
 /-- Restore the type from the selected number in the returned store. -/
 theorem return_number (h : DescribePremises w permits src env start received)
@@ -90,6 +91,7 @@ theorem return_number (h : DescribePremises w permits src env start received)
     (valid2 : (R.setting src).refValid a2.history (.binding act root) = true)
     {tg : RefTarget} {ty : (R.setting src).Ty} {A : Place → (R.setting src).Ty → Prop}
     (aligned : Aligned (R.setting src) a1.store A)
+    (off : DescribeProof.HeldReferences.OffConstants A)
     (written : ∀ arg t rty, (R.setting src).referent t = some rty →
       ∀ d, WritesPlace (R.setting src) (st.applyAll before) info v a1.store arg t d →
       ∀ p tp, (p, tp) ∈ arg.typedPlaces rty → A p tp)
@@ -100,7 +102,7 @@ theorem return_number (h : DescribePremises w permits src env start received)
     targetAt (R.setting src) (st.applyAll before) v a2.store tg (.ref addr keys) ty = true ∧
       ReferentThere (R.setting src) a2.store ty (.ref addr keys) := by
   have now := return_target h covered formed free ex ended into state taken admits covers returned
-    mem place holds valid1 valid2 aligned written placed (fun _ => tables) hit
+    mem place holds valid1 valid2 aligned off written placed (fun _ => tables) hit
   exact ⟨now, DescribeProof.HeldReferences.length_typed h.laws mark other now⟩
 
 /-- The ordinary reference also keeps its referent type. -/
@@ -124,6 +126,7 @@ theorem return_keeps (h : DescribePremises w permits src env start received)
     (valid2 : (R.setting src).refValid a2.history (.binding act root) = true)
     {tg : RefTarget} {ty : (R.setting src).Ty} {A : Place → (R.setting src).Ty → Prop}
     (aligned : Aligned (R.setting src) a1.store A)
+    (off : DescribeProof.HeldReferences.OffConstants A)
     (written : ∀ arg t rty, (R.setting src).referent t = some rty →
       ∀ d, WritesPlace (R.setting src) (st.applyAll before) info v a1.store arg t d →
       ∀ p tp, (p, tp) ∈ arg.typedPlaces rty → A p tp)
@@ -144,9 +147,9 @@ theorem return_keeps (h : DescribePremises w permits src env start received)
     row, rfl, rfl, ends, leaves, actual, kept⟩ := body
   have ex' := execution_suffix (m :: ms) now prior ex within
   exact ⟨body_settled_target h know free ex' row ends leaves actual kept into state taken admits covers returned
-      mem place holds valid1 valid2 heads aligned written (walkPlaced_of_settled settled)
+      mem place holds valid1 valid2 heads aligned off written (walkPlaced_of_settled settled)
       (fun mark => by cases mark.symm.trans settled.fixed.noLength) settled.at_,
     body_referent h know free ex' row ends leaves actual kept into state taken admits covers returned
-      mem place holds valid1 valid2 heads aligned written settled⟩
+      mem place holds valid1 valid2 heads aligned off written settled⟩
 
 end Kernel.WaysKept

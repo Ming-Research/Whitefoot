@@ -305,7 +305,7 @@ theorem write_place (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tr
       .inr (by rw [hx]; rfl)⟩
     rcases spot with one | one
     · exact ⟨z.1, z.2, one, q, eqp, way⟩
-    · rw [barred_attributes ((word one.beside).imp (fun none_ => ⟨d, formal, none_⟩) id) (congrArg Place.root eqp)] at attributed
+    · rw [barred_attributes ((word one.beside).imp (fun none_ => ⟨d, formal, none_⟩) id) (by rw [eqp] <;> rfl)] at attributed
       cases attributed
 
 /-- The act that writes at a root leaves values where valid references refer. -/
@@ -365,7 +365,7 @@ theorem through_typed (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = 
     rcases reference_spots laws wf cover al (has_of_tyOf typed0) valid resolves known one content typed0 refers z hz with
       ⟨u, tu, spot, way'⟩ | ⟨_, only⟩
     · exact ⟨u, tu, spot, ledFrom_trans way' ⟨q, eqp, way⟩⟩
-    · rw [barred_attributes only (congrArg Place.root eqp)] at attributed
+    · rw [barred_attributes only (by rw [eqp] <;> rfl)] at attributed
       cases attributed
   obtain rfl := aligned_type (aligned_reached laws al.aligned) led reached
   refine replaces_of laws al.aligned settled.places there led (.inr (by rw [hx]; rfl))

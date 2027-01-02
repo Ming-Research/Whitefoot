@@ -114,7 +114,7 @@ theorem returns_keep_numbers (h : DescribePremises w permits src env start recei
   rcases al.held r ver _ mem place before with ordinary | ⟨addr, keys, value, number⟩
   · obtain ⟨tg, one, settled⟩ := ordinary.1 held t ty content typed refers known
     obtain ⟨target, there⟩ := return_keeps h covered formed free ex ended into state taken hv cover returned
-      mem place holds before still al.aligned written settled
+      mem place holds before still al.aligned al.constants written settled
     refine ⟨fun tg' listed chosen _ => ?_, there⟩
     have among : tg' ∈ [tg] := one ▸ List.mem_filter.2 ⟨listed, chosen⟩
     rw [List.mem_singleton.1 among]
@@ -147,7 +147,7 @@ theorem returns_keep (h : DescribePremises w permits src env start received)
   refine ⟨fun t ty known typed refers => ?_, fun x hx d over ne => heads.tags x hx d over ne⟩
   obtain ⟨tg, one, settled⟩ := al.held r ver _ mem place before held t ty content typed refers known
   obtain ⟨target, there⟩ := return_keeps h covered formed free ex ended into state taken hv cover returned
-    mem place holds before still al.aligned written settled
+    mem place holds before still al.aligned al.constants written settled
   refine ⟨fun tg' listed chosen _ => ?_, there⟩
   have among : tg' ∈ [tg] := by
     rw [← one]

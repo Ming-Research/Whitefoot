@@ -397,8 +397,15 @@ theorem held_referent (W : Words f) {r : String} (hr : r.toList.head? = some '#'
   unfold referentAt referentPlaceAt
   rw [within] <;> rfl
 
+/-- A binding's root ends with its position, so it is no constant's. -/
+theorem binder_no_constant (x : String) (pos : SPos) : constantOfRoot (binderName x pos) = none := by
+  obtain ⟨u, eq⟩ := position_closed pos
+  refine constantOfRoot_last (front := (x ++ "@").toList ++ u) (last := ']') ?_ (by decide)
+  unfold binderName
+  rw [String.toList_append, eq, List.append_assoc]
+
 theorem binder_not_constant {x c : String} {pos : SPos} (same : binderName x pos = State.constRootName c) : False := by
-  have off := FormsProof.binder_no_constant x pos
+  have off := binder_no_constant x pos
   rw [same, constantOfRoot_name] at off
   cases off
 

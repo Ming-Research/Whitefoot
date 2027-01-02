@@ -145,6 +145,9 @@ theorem built {sig : EntrySig σ} (entry : sp.entry f = some sig) :
   let E : SPt := {fn := f.name, pos := [], tag := "entry"}
   obtain ⟨first,last⟩ := chain (σ := σ) f (sp.localInvariant f) E "entry" (entryWith f).2
     (E,[]) 0 [] (Free.located batch_nil) table_nil
+  have last := last.ending (ys := bodyConstants σ prm src f) fun a mem => by
+    obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
+    rfl
   refine table_append (table_append (table_append (table_append
     (table_cons trivial (table_append first (table_cons last table_nil))) ?_) ?_) ?_) ?_
   · intro y hy

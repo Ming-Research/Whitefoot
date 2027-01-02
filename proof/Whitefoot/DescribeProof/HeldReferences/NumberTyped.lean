@@ -157,7 +157,7 @@ theorem typed_write (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tr
         rw [(passes_on after.wellFormed (node?_mem node).1 (.inr (.inl rfl))).2,
           known_in wf after.wellFormed adds.nodes has] at known
         obtain ⟨tg, one, hit⟩ := (asks.tracked.selected laws content typeX ref known).1
-        have outside := asks.outside wf cover al hr ht refers under apart (attributed_plain attributed) has one hit
+        have outside := asks.outside wf cover al hr ht refers under apart (attributed_plain attr) has one hit
         refine referent_move (was.2 _ before h ty el content typeX ref known) ?_
         intro q mem z at_ ok
         have off := FormalsApart.apart_of_root (outside q.1 (.inr (places_held mem))).symm
@@ -278,7 +278,7 @@ theorem through_typed (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = 
     rcases number_reference_spots laws wf cover al (has_of_tyOf typed0) valid resolves known one content typed0 refers (through_ordinary formed one) z hz with
       ⟨u, tu, spot, way'⟩ | ⟨_, only⟩
     · exact ⟨u, tu, spot, ledFrom_trans way' ⟨q, eqp, way⟩⟩
-    · rw [barred_attributes only (congrArg Place.root eqp)] at attributed
+    · rw [barred_attributes only (by rw [eqp] <;> rfl)] at attributed
       cases attributed
   obtain rfl := aligned_type (aligned_reached laws al.aligned) led reached
   refine replaces_of laws al.aligned settled.places there led (.inr (by rw [hx]; rfl))

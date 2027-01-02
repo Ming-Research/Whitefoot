@@ -417,10 +417,17 @@ theorem placed_led {s : Store} {A : Place → σ.Ty → Prop} {y : Place × σ.T
     have := no q el (reached_mem there)
     rw [covers_self] at this
     cases this
-  · obtain ⟨p, rfl, _⟩ := way
+  · obtain ⟨p, rfl, way⟩ := way
     have below : ∀ r : Path, r <+: p → Wordlike σ s (Reached σ s A) (y.1.below r) := fun r _ x tx there =>
       wordlike_below word.beside (covers_below y.1 r) x tx (reached_again there)
-    refine ⟨.inr ⟨below p (List.prefix_refl p), fun u n eq le => ?_⟩, fun _ => word.beside⟩
+    have type : (y.1.below p).root.isConstant = true ∨ WordType σ el := by
+      rcases word.type with constant | type
+      · exact .inl constant
+      · rcases leads_first way with ⟨_, same⟩ | ⟨_, _, _, _, step, _⟩
+        · rw [← same]
+          exact .inr type
+        · exact absurd step (type.whole _ _ _)
+    refine ⟨.inr ⟨below p (List.prefix_refl p), fun u n eq le => ?_, type⟩, fun _ => word.beside⟩
     rcases List.eq_nil_or_concat p with rfl | ⟨r, k, rfl⟩
     · have same : y.1.below [] = y.1 := by simp [Place.below]
       exact fun x tx there => word.table u n (same.symm.trans eq) le x tx (reached_again there)

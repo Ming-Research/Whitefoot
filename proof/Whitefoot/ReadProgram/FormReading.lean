@@ -354,10 +354,10 @@ theorem originAnswer {g : Given} {program : SourceProgram} (read : readParallel 
   · rename_i key held path parts
     try rw [parts] at origin
     obtain ⟨a,u,root,start,v,answer,atom⟩ := origin
-    have step : reachedTy pg (roots f key) held path = some v := by
+    have step : @reachedTy σ pg (roots f key) held path = some v := by
       unfold reachedTy
       rw [root]
-      exact (congrArg (fun t => t.bind fun t => reachedPath pg t path) start).trans (answer.answer r)
+      exact (congrArg (fun t => Option.bind t fun t => @reachedPath σ pg t path) start).trans (answer.answer r)
     have eq := (congrArg some step).symm.trans eq
     cases eq; exact ⟨rfl,atom.answer r⟩
   · rename_i miss

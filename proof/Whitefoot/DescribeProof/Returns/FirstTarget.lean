@@ -107,7 +107,7 @@ theorem first_is_storage (kept : OperandKept S T v u) (reads : at_.Reads S a v z
       target ∈ (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)))).1
   rw [← kept.targets content] at mem
   simp only [Act.formedIn, Bool.and_eq_true, List.all_eq_true] at formed
-  have writable := (formed.1.1.1.2 target mem).2.2
+  have writable := RefTarget.written_writable (formed.1.1.1.2 target mem).2.2
   rw [mark] at writable
   cases writable
 

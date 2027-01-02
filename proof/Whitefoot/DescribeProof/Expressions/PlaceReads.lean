@@ -390,7 +390,10 @@ theorem place_read_evaluated (given : OperandPremises env start received m prior
         rw [is] at formed ⊢
         rw [place] at got
         exact whole_named prem.laws well formed own version covers at_place got
-          (valid r [] (by rw [K.stays, place]; rfl) ⟨ver, StateProof.mem_of_lookup _ version⟩ at_place)
+          (by
+            obtain ⟨_, base⟩ := direct_root found none_ root
+            exact given.base_valid (given.edge edge1) holds base at_place fun below eq at_binding =>
+              valid r below (by rw [K.stays, place]; exact eq) ⟨ver, StateProof.mem_of_lookup _ version⟩ at_binding)
     exact ⟨_, taken', fun w holds _ => stands_for typedAfter (named w holds).1 (named w holds).2⟩
 
 end Reads

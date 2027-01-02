@@ -207,7 +207,7 @@ theorem write_names (laws : StateLaws σ) (root : String) (path : SPath) (wk : W
   have well := wellFormed_iff.1 wf
   obtain ⟨adds, wellT⟩ := perform_addsWF laws well _ formed
   have wt := wellT.wellFormed
-  obtain ⟨p, y, _, under, gives, put, same, _, apart, _, hist, _⟩ := taken
+  obtain ⟨p, y, _, under, gives, put, same, attr, apart, _, hist, _⟩ := taken
   have place : w.place = v.place := after.2.1.trans (same.2.1.trans cover.2.1.symm)
   have took : w.took = v.took := after.1.trans (same.2.2.1.trans cover.1.symm)
   have he := FollowsProof.evalAll_kept well output.1
@@ -260,7 +260,7 @@ theorem write_names (laws : StateLaws σ) (root : String) (path : SPath) (wk : W
             S.placesKnown (S.canon x) = true → ∀ z, z ∈ anchors g ∨ z ∈ heldPlaces g → z.root ≠ p.root := by
           intro g el content refer known
           obtain ⟨tg, one, settled⟩ := asks.tracked.atTarget content typeX refer known
-          exact asks.outside wf cover al hr ht refers under apart has one settled.hit
+          exact asks.outside wf cover al hr ht refers under apart (attributed_plain attr) has one settled.hit
         refine ⟨by rw [eqr, formals]; exact asks.binding, ?_⟩
         refine NamedValue.bound wt (node?_mem node).1 (has_of_sub adds.nodes has)
           ((tyOf_cases wf wt adds.nodes (.inl has)).trans typeX) ?_

@@ -36,13 +36,14 @@ theorem ArgumentPlace.after_typed (h : DescribePremises w permits src env start 
 
 /-- **What a caller's reference refers to below a written argument keeps its type.**
 Steps of types lead to it, or it is a descriptor word, which is one in the value the
-call left as in the one before (`unled_word`). -/
+call left as in the one before (`unled_word`). No write is to a constant (`off`). -/
 theorem ArgumentPlace.below (h : DescribePremises w permits src env start received)
     (law : LawfulCells (R.cells src)) {rt : Root → Option R.BodyTy} {placeTy : (R.setting src).Ty → Option R.BodyTy}
     (places : PlaceTypes (R.setting src) (R.cells src) (R.ownType src) placeTy (R.bodies src) w.nodeOf)
     {store last s t : Store} {passed : List (String × Held)} {A : Place → (R.setting src).Ty → Prop} {y : Place}
     {tp : (R.setting src).Ty} {U : R.BodyTy} {a b : Owned}
     (at_ : ArgumentPlace R src rt placeTy store last s t passed A y tp U a b) (aligned : Aligned (R.setting src) s A)
+    (off : OffConstants A)
     {held : Held} (heads : HeadsKept s t held) {z : Place} {el : (R.setting src).Ty} (mem : z ∈ heldPlaces held)
     (placed : DescribeProof.HeldReferences.Placed (R.setting src) s A (z, el)) (over : y.covers z = true) {c d : Owned}
     (left : ownedAt s z = some c) (old : (R.setting src).typed c el = true) (right : ownedAt t z = some d) :
@@ -52,8 +53,12 @@ theorem ArgumentPlace.below (h : DescribePremises w permits src env start receiv
   · exact below_argument h.laws heads mem (ov_covers_refl z)
       (aligned_reached h.laws aligned y tp z el atY ⟨z, el, member, ledFrom_self _ _ _⟩ over) at_.after
       (at_.after_typed h) right
-  have int : c.isInt 64 false = true := (word.type.typed c).symm.trans old
-  suffices fits : d.isInt 64 false = true from (word.type.typed d).trans fits
+  have type : WordType (R.setting src) el := word.type.resolve_left fun constant => by
+    have constant : z.root.isConstant = true := constant
+    rw [(ov_covers_iff.mp over).1, off y tp at_.inA] at constant
+    cases constant
+  have int : c.isInt 64 false = true := (type.typed c).symm.trans old
+  suffices fits : d.isInt 64 false = true from (type.typed d).trans fits
   obtain ⟨down, isBelow⟩ : ∃ down, z = y.below down := StateProof.covers_split over
   subst isBelow
   have foundC : a.at? down = some c := by
@@ -136,6 +141,7 @@ theorem body_referent (h : DescribePremises w permits src env start received)
     (valid2 : (R.setting src).refValid a2.history (.binding act root) = true)
     (heads : HeadsKept a1.store a2.store held) {tg : RefTarget} {ty : (R.setting src).Ty}
     {A : Place → (R.setting src).Ty → Prop} (aligned : Aligned (R.setting src) a1.store A)
+    (off : OffConstants A)
     (written : ∀ arg t rty, (R.setting src).referent t = some rty →
       ∀ d, WritesPlace (R.setting src) (st.applyAll before) info v a1.store arg t d →
       ∀ p tp, (p, tp) ∈ arg.typedPlaces rty → A p tp)
@@ -163,7 +169,7 @@ theorem body_referent (h : DescribePremises w permits src env start received)
   by_cases up : ∃ y tp U a b, ArgumentPlace R src ((w.realized src env start received).run.rootTy strand.frames store)
       placeTy store atEnd.store a1.store a2.store passed A y tp U a b ∧ y.covers z = true
   · obtain ⟨y, tp, U, a, b, at_, over⟩ := up
-    exact at_.below h law places aligned heads held' placed over left old right
+    exact at_.below h law places aligned off heads held' placed over left old right
   refine returned_parts h.laws returned left right old
     (Y := fun y => ∃ tp U a b, ArgumentPlace R src ((w.realized src env start received).run.rootTy strand.frames store)
       placeTy store atEnd.store a1.store a2.store passed A y tp U a b)

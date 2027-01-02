@@ -129,7 +129,8 @@ theorem SetRead.place_typed (S : SetRead prm src sp fn pos s0 s rd written pm p 
   constructor
   · intro x steps held path t u hk below ht hu
     refine typed.below x steps held path t u hk below ?_ hu
-    rw [nameTy_scope (m := noMove) rfl, ← nameTy_scope (m := pm) (base hk).2]
+    rw [nameTy_scope (sp := sp) (f := fn) (q := pos) (m := pm) (rootTy := rootTy) (base hk).2] at ht
+    rw [nameTy_scope (m := noMove) rfl]
     exact ht
   · intro x above s rest held path run path' ty t u hk no range reach forms as offset borrow refers hu
     obtain ⟨whole, free⟩ := base hk

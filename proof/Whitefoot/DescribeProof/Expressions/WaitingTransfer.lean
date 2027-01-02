@@ -69,6 +69,28 @@ private theorem partition_piece (inv : SPos → Option LocalInvariant) (base : S
             rw [List.partition_eq_filter_filter]
             exact List.filter_sublist.trans sub
 
+/-- The entry's chain ends at a point of its own, which is no point of a row. -/
+private theorem chain_tag {f : SourceFn} (inv : SPos → Option LocalInvariant) (base : SPt) (label : String)
+    (passed : List Passed) (start : SPt × List (Act σ)) (j : Nat) (pts : List (SPt × Into σ SPt))
+    (first : start.1.tag ≠ "") : (passChain f inv base label start passed j pts).2.1.1.tag ≠ "" := by
+  induction passed generalizing start j pts with
+  | nil => exact first
+  | cons p rest ih =>
+    cases p with
+    | header q => exact first
+    | invariant ipos =>
+      rw [passChain]
+      cases found : inv ipos with
+      | none => exact ih start (j + 1) pts first
+      | some i =>
+        apply ih
+        intro same
+        have eq : label ++ " invariant " ++ j.repr = "" := same
+        have len := congrArg String.length eq
+        rw [String.length_append, String.length_append, show " invariant ".length = 11 by decide,
+          show "".length = 0 by decide] at len
+        omega
+
 private theorem build_pieces {sig : EntrySig σ} (settled : List (SPt × HeaderInfo))
     (entry : sp.entry f = some sig) (plain : z.tag = "")
     (quiet : ∀ e, (e ∈ liveEdges prm sp src f ∨ e ∈ exitEdges prm sp src f) →
@@ -132,7 +154,11 @@ private theorem build_pieces {sig : EntrySig σ} (settled : List (SPt × HeaderI
           exact True.intro
         · exact walked.1 _ ht
       · cases List.mem_singleton.1 ht
-        exact walked.2
+        intro same
+        exact absurd ((congrArg SPt.tag same).symm.trans plain)
+          (chain_tag (σ := σ) (f := f) (sp.localInvariant f) { fn := f.name, pos := [], tag := "entry" } "entry"
+            (entryWith f).2 ({ fn := f.name, pos := [], tag := "entry" }, []) 0 []
+            (show "entry" ≠ "" by decide))
     · rcases assigned_stage entry ht with ⟨e, he, raw, _⟩ | ⟨a, ha, _, s, hs, made, row⟩
       · exact (chain e he).1 t raw
       obtain ⟨_, _, direct | joined⟩ := stage_slot entry ha made

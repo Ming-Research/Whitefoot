@@ -311,6 +311,7 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
     (valid2 : (R.setting src).refValid a2.history (.binding act root) = true)
     (heads : HeadsKept a1.store a2.store held) {tg : RefTarget} {ty : (R.setting src).Ty}
     {A : Place → (R.setting src).Ty → Prop} (aligned : Aligned (R.setting src) a1.store A)
+    (off : OffConstants A)
     (written : ∀ arg t rty, (R.setting src).referent t = some rty →
       ∀ d, WritesPlace (R.setting src) (st.applyAll before) info v a1.store arg t d →
       ∀ p tp, (p, tp) ∈ arg.typedPlaces rty → A p tp)
@@ -373,6 +374,16 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
   have ownD := at_.after
   have shapeC := at_.fits
   have shapeD := at_.fits'
+  -- A write reaches no constant, so the walk starts in none.
+  have reached : Reached (R.setting src) a1.store A p t := reached.resolve_right fun constant => by
+    have roots : base.root = y.root := by
+      have top : p.root = base.root := by rw [isP] <;> rfl
+      have under := (ov_covers_iff.mp over).1
+      rcases Bool.or_eq_true_iff.mp hit with up | down
+      · exact (top.symm.trans (ov_covers_iff.mp up).1).trans under
+      · exact (top.symm.trans (ov_covers_iff.mp down).1.symm).trans under
+    rw [roots, off y el at_.inA] at constant
+    cases constant
   -- The storage is at or below what the argument names.
   have aboveP : y.covers p = true := by
     have comparable : y.covers p = true ∨ p.covers y = true := by

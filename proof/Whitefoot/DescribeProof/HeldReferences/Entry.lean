@@ -59,11 +59,11 @@ theorem component_wordlike (laws : StateLaws σ) {s : Store} {T : Root → Optio
 the table it is in. -/
 theorem word_above_none (laws : StateLaws σ) (beside : WordsApart σ) {s : Store} {T : Root → Option σ.Ty}
     {A : Place → σ.Ty → Prop} (led : ∀ x t, A x t → PlaceLed σ T s x t)
-    {p : Place} {el : σ.Ty} (word : PlaceWord σ T s p) : WordBeside σ s A (p, el) := by
+    {p : Place} {el : σ.Ty} (word : PlaceWord σ T s p) (type : WordType σ el) : WordBeside σ s A (p, el) := by
   obtain ⟨d, ty, w, z, base, _, named, rfl⟩ := word
   obtain ⟨i, rest, rfl, low, short, apart⟩ := beside ty w z named
   have first := component_wordlike laws led base apart
-  refine ⟨wordlike_below first (covers_iff.2 ⟨rfl, (List.prefix_append_right_inj d.path).2 ⟨rest, rfl⟩⟩), ?_⟩
+  refine ⟨wordlike_below first (covers_iff.2 ⟨rfl, (List.prefix_append_right_inj d.path).2 ⟨rest, rfl⟩⟩), ?_, .inr type⟩
   intro u n eq le
   have paths : d.path ++ i :: rest = u.path ++ [n] := congrArg Place.path eq
   have roots : d.root = u.root := by
@@ -169,7 +169,7 @@ theorem entry_placed (laws : StateLaws σ) (beside : WordsApart σ) (ha : EntryA
   cases constant : u.1.root.isConstant with
   | true => exact ⟨.inr (constant_beside (fun _ _ one => one.2.2) constant), fun _ => .inr rfl⟩
   | false =>
-  rcases given u mem with led | ⟨readOnly, word, _⟩
+  rcases given u mem with led | ⟨readOnly, word, type⟩
   · have node : (⟨entryVerName x, .ver (.value ("&" ++ x)), tx⟩ : SNode σ) ∈ (entryRoots σ sig).nodes :=
       entryRoots_node_of ha.1 hp (by simp [paramNodes, ref])
     have content : contentIn (evalAll σ v (entryRoots σ sig)) ("&" ++ x) = some h :=
@@ -178,7 +178,7 @@ theorem entry_placed (laws : StateLaws σ) (beside : WordsApart σ) (ha : EntryA
       ⟨cover_mem.2 ⟨_, _, entryRoots_root_mem_ref ha.1 hp,
         .inr ⟨_, h, (entry_formal ha.1 hp).2, content, places_held mem⟩⟩, led, constant⟩
     exact ⟨.inl here, fun isWord => absurd isWord (not_wordlike here)⟩
-  · refine ⟨.inr (word_above_none laws beside (fun _ _ h => h.2.1) word), fun _ => .inl ?_⟩
+  · refine ⟨.inr (word_above_none laws beside (fun _ _ h => h.2.1) word type), fun _ => .inl ?_⟩
     change ((σ.rowWrites sig.fn).filterMap fun (y, p) => if y == x then some p else none) = []
     refine List.filterMap_eq_nil_iff.2 ?_
     rintro ⟨y, row⟩ belongs

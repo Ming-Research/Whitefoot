@@ -224,7 +224,7 @@ theorem reached_of_edge {w : Witness R} {permits : HostPermits} {m : Machine Sou
       have off : e.opens.any (·.1 == r.1) = false := by
         refine Bool.eq_false_iff.2 fun hit => ?_
         obtain ⟨t, mem, eq⟩ := List.any_eq_true.1 hit
-        have name := kindE t mem
+        have name := (kindE t mem).1
         rw [eq_of_beq eq, ref] at name
         cases name
       rw [placeKept _ off, reading_place ref, own]

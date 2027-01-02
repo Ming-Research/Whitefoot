@@ -399,25 +399,26 @@ theorem walkPlaced_of_settled {σ : StateSetting} {st : State σ} {v : SValuatio
     exact settled.source par _ _ _ hc ht hg _ member ⟨x, hx, anchored⟩
 
 /-- Steps lead from the aligned places to each storage a settled target's walk
-passes. The walk does not start at a descriptor word, since a word's type has
-no elements. -/
+passes, where the walk starts in no constant. It does not start at a descriptor word,
+since a word's type has no elements. -/
 theorem settled_container {σ : StateSetting} {st : State σ} {v : SValuation}
     {s : Store} {A : Place → σ.Ty → Prop}
     {tg : RefTarget} {held : Held} (settled : WalkPlaced st v s A tg held)
     {base : Place} {el : σ.Ty} {path : SPath} {a : Owned} {r : Path}
     (origin : WalkOrigin st v tg base el path) (ne : path ≠ []) (anchor : AboveAnchor held (base.below r))
     (here : ownedAt s base = some a) {u : Path} {t : σ.Ty} (leads : TypeLeads σ (tagsIn a) el u t)
-    (element : (σ.element t).isSome = true) : Reached σ s A (base.below u) t := by
+    (element : (σ.element t).isSome = true) : Reached σ s A (base.below u) t ∨ base.root.isConstant = true := by
   have placed := settled origin ne anchor
   rcases placed with atBase | word
   · rw [← tagsAt_owned here] at leads
-    exact ⟨base, el, atBase, u, rfl, leads⟩
-  · exfalso
+    exact .inl ⟨base, el, atBase, u, rfl, leads⟩
+  · refine word.type.elim .inr fun type => ?_
+    exfalso
     rcases leads_first leads with ⟨_, same⟩ | ⟨_, _, _, _, step, _⟩
     · subst same
       obtain ⟨e, slot⟩ := Option.isSome_iff_exists.mp element
-      exact word.type.whole none _ _ (.slot 0 e slot)
-    · exact word.type.whole _ _ _ step
+      exact type.whole none _ _ (.slot 0 e slot)
+    · exact type.whole _ _ _ step
 
 /-- A proper part reached by a write rules out a descriptor word
 at the start of the walk. Both paths then belong to one aligned set. -/

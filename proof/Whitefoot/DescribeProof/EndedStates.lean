@@ -333,7 +333,8 @@ theorem ended_state {w : Witness R} {permits : HostPermits} {m m' : Machine Sour
   have formed := H.formed _ transfer
   let cut := st0.applyAll (RootTypes.leaving pre)
   have split := RootTypes.formed_append formed
-  have rooted : (cut.rootVer (rootOf b x)).isSome = true := (Bool.and_eq_true_iff.1 split.2).1
+  have rooted : (cut.rootVer (rootOf b x)).isSome = true :=
+    (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 split.2).1).1
   obtain ⟨ver, at_⟩ := Option.isSome_iff_exists.1 rooted
   have wf : StateProof.Extend.WF cut :=
     RootTypes.applyAll_wf h.laws (StateProof.Extend.wellFormed_iff.1 H.wellFormed) split.1

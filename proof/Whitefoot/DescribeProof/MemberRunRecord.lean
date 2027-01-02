@@ -65,9 +65,11 @@ private theorem fromRecord {r : ArrivalRecord SourcePt}
     subst a
     subst n
     rcases ScopeRoots.first_named R src accepts reads laws hf (pt := pt) name.symm rfl rfl state has with
-      ⟨root, kept⟩ | ⟨b, same⟩
+      ⟨root, kept⟩ | ⟨b, same⟩ | ⟨k, same⟩
     · exact .inl ⟨rfl, ref, root, kept, st, v, state, has⟩
     · rw [same, referentBinding_referentName] at ref
+      cases ref
+    · rw [same, referentBinding_constant] at ref
       cases ref
   | some x =>
     rw [ref] at place

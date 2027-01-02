@@ -247,7 +247,15 @@ theorem waiting_opened (h : DescribePremises w permits src env start received)
     (fun r mem q at_ => by
       obtain ⟨r', before, eq⟩ := rootless_roots rootless state r mem
       rw [← eq] at at_ ⊢
-      exact named r' before q ((congrFun placeA _).symm.trans at_)) mid
+      rcases named r' before q ((congrFun placeA _).symm.trans at_) with own | outside
+      · cases constant : constantOfRoot r'.1 with
+        | none => exact .inl (own.trans (rootPlace_binding _ constant))
+        | some c =>
+          rw [rootPlace_of _ constant] at own
+          subst own
+          exact .inr ⟨fun _ => nofun, fun v got =>
+            constant_owned (DescribeProof.ClauseReads.reaches_of_mem so.execution List.mem_cons_self) got⟩
+      · exact .inr outside) mid
   -- the versions
   have frame : f ∈ st.frames := by
     rw [frames]
@@ -302,9 +310,11 @@ theorem waiting_opened (h : DescribePremises w permits src env start received)
         simp [ObjectOpening.acts, openingActs] at mem
     · exact nomatch (show true = false from gsRootless _ mem)
   · rcases placeB r with ⟨op, _, i, _, eq, at_⟩ | ⟨_, still⟩
-    · refine .inr ⟨?_, i, at_⟩
-      rw [eq, referentBinding_referentName]
-      exact fun no => by cases no
+    · refine .inr ⟨?_, ?_, i, at_⟩
+      · rw [eq, referentBinding_referentName]
+        exact fun no => by cases no
+      · rw [eq]
+        exact constantOfRoot_referentName _
     · exact .inl (still.trans (congrFun placeA r))
   · rcases placeB r with ⟨op, mem, _, _, eq, _⟩ | ⟨_, still⟩
     · obtain ⟨z, hz, name⟩ := name_of op mem

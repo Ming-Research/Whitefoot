@@ -210,7 +210,8 @@ theorem leave_names (laws : StateLaws σ) (root : String) : NamesAct S (.leave r
   have took : w.took = v.took := by rw [after.1, cover.1, same]
   have known : (S.perform (.leave root)).known = S.known.filter (·.1 != root) := rfl
   have rootsT : (S.perform (.leave root)).roots = S.roots.filter (·.1 != root) := rfl
-  obtain ⟨ver, here⟩ := Option.isSome_iff_exists.1 (show (S.rootVer root).isSome = true from formed)
+  obtain ⟨ver, here⟩ := Option.isSome_iff_exists.1 (show (S.rootVer root).isSome = true from
+    (Bool.and_eq_true_iff.1 formed).1)
   have memS := mem_of_lookup _ here
   obtain ⟨p, at_, _⟩ := cover.2.2.2.1 (root, ver) memS
   have at_ : a.place root = some p := at_
