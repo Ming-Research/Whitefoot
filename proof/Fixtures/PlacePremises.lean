@@ -992,40 +992,20 @@ def refusedRanges (text : String) : Option (List (String × SPos)) := do
   let sites := rangeRejections code ObligationProblem.derives
   return (sites.map fun site => (site.point.fn, site.point.pos)).eraseDups
 
-def symbolicChecks (text : String) : List String := Id.run do
-  let some tree := treeOf text | return ["no tree"]
-  let src := readSource tree
-  let sp := tracedParams tree
-  let code := Kernel.srcCode DeclaredPlaces.params sp src
-  let derives : State (tracedOf (typeDeclsOf tree)) → Obligation → Bool := ObligationProblem.derives
-  let states := statesOf code derives
-  let mut issues : List String := []
-  unless (incompleteFlow DeclaredPlaces.params src code states).isEmpty do issues := issues ++ ["incomplete"]
-  unless (missingCalls DeclaredPlaces.params sp src code).isEmpty do issues := issues ++ ["missing call"]
-  unless (unformedCalls code states).isEmpty do issues := issues ++ ["unformed call"]
-  unless (unformedSteps code derives states).isEmpty do issues := issues ++ ["unformed step"]
-  unless (callRejections code derives).isEmpty do issues := issues ++ ["rejected call"]
-  if let some site := (rangeRejections code derives).head? then
-    issues := issues ++ [s!"range at {repr site.point}"]
-  if let some site := (stateRejections sp src code derives).head? then
-    issues := issues ++ [s!"state at {repr site.point}"]
-  return issues
-
-#eval [("passed", passed), ("below", below), ("beside", beside), ("empty", emptyPart),
-  ("consecutive", consecutive), ("local", field), ("formal", parameter), ("copy", copyField),
-  ("branch", changed false), ("loop", changed true), ("array", copiedArray), ("empty parent", emptyParent),
-  ("empty copy", emptyCopy), ("empty field", emptyField), ("empty passed", emptyPassed),
-  ("empty branch", emptyChanged false), ("empty loop", emptyChanged true)].map fun (label, src) =>
-    (label, symbolicChecks src)
-
 /- `work` does not require four elements of `part`, and the header of the loop keeps
-no length of the run `r` is bound to. Every other range is shown to lie in its base. -/
+no length of the run `r` is bound to. Every other range is shown to lie in its base. That
+includes the parts of the empty runs: `0..0` lies in a run of any length, so neither the
+header nor a parameter with no requirement takes it away. -/
 #eval expectRun "ranges not shown to lie in their base" (· == [("passed", some [("work", [1])]), ("below", some []),
   ("beside", some []), ("empty", some []), ("consecutive", some []), ("local", some []), ("formal", some []),
-  ("copy", some []), ("branch", some []), ("loop", some [("main", [2, 0, 0])]), ("array", some [])])
+  ("copy", some []), ("branch", some []), ("loop", some [("main", [2, 0, 0])]), ("array", some []),
+  ("empty parent", some []), ("empty copy", some []), ("empty field", some []), ("empty passed", some []),
+  ("empty branch", some []), ("empty loop", some [])])
   (.ok ([("passed", passed), ("below", below), ("beside", beside), ("empty", emptyPart), ("consecutive", consecutive),
     ("local", field), ("formal", parameter), ("copy", copyField), ("branch", changed false), ("loop", changed true),
-    ("array", copiedArray)].map fun (label, src) => (label, refusedRanges src)))
+    ("array", copiedArray), ("empty parent", emptyParent), ("empty copy", emptyCopy), ("empty field", emptyField),
+    ("empty passed", emptyPassed), ("empty branch", emptyChanged false), ("empty loop", emptyChanged true)].map
+      fun (label, src) => (label, refusedRanges src)))
 
 /- Two fields lead from `s` to the array, and `1..3` takes two elements. -/
 #eval expectRun "a field's range" (· == ["path 2 size 2", "length 2"]) (trial field)
