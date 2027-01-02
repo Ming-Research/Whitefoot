@@ -416,6 +416,10 @@ Each machine of a divided Lean build times the same small modules, and machine 0
 - rejected: an agent proposed that each machine works out the division itself; the architect rejected it for the owner, because machines that saw different speeds could then follow two divisions.
 - rejected: an agent proposed only spreading the exchange of products over the build; the architect rejected it for the owner, because it was forecast to save about 30 s and slow machines would still queue (data: `research/investigations/test-economy/lean-machine-speeds.md`).
 
+### decision a-red-lean-check-goes-on-while-it-finds-errors
+A red fast Lean check compiles what imports its failed modules until none more had an error for 300 s, at most 1,800 s.
+- replaced: Stopping after 300 s was on main; the overseer changed it for the owner, because it cut off checks that were still finding errors, each costing one check more (data: `research/investigations/test-economy/lean-past-failures.md`).
+
 ### decision the-last-lean-job-starts-with-the-parts
 The job that joins a divided fast Lean build starts with the parts, restores the kept build meanwhile and then waits for them.
 - replaced: Starting it once all parts had ended was on main; the overseer changed it for the owner, because it then prepared for 142 s in the median before it could join anything, though a machine now waits with the parts (data: `research/investigations/test-economy/lean-split-fast.md`).

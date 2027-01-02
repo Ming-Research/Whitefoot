@@ -8,6 +8,8 @@
 # Run it from the root of the checkout, after proof-check.sh LOGDIR ended red, or
 # after proof-join.sh put together the parts of a divided build of which one failed.
 # The errors already shown are those of the build's log in LOGDIR, or of each LOG.
+# Where one machine built all it could and nothing wanted imports a module that
+# failed, there is nothing to find.
 # Where WHITEFOOT_PROOF_FILES names files, only they and what they import are compiled.
 # Lake compiles nothing that imports a module with errors, since Lean writes no
 # file for one. Here a stand-in for `lean` has .github/proof-past.lean write
@@ -22,10 +24,11 @@
 # named files (junit.py lean-files).
 #
 # The check has failed already. This changes no verdict: it prints and exits 0,
-# also where the host cannot mount or Lean cannot write a module. It takes at
-# most 300 seconds, WHITEFOOT_PROOF_PAST_SECONDS where set. On red checks of
-# 2026-12-31 that rebuilt up to some hundred modules it took 20 to 50 seconds; where
-# thousands follow from the failed one it shows what it reached.
+# also where the host cannot mount or Lean cannot write a module. It stops once no
+# module more had an error for 300 seconds, WHITEFOOT_PROOF_PAST_SECONDS where set,
+# and after six times that in any case, or at WHITEFOOT_PROOF_DEADLINE if that is
+# sooner: where errors are still found, each saves a check, and where none is,
+# thousands of modules may follow for nothing.
 set -u
 logs=$1
 shift
@@ -69,6 +72,44 @@ else
     mapfile -t files < <(echo Whitefoot.lean; cd proof && find Fixtures -name '*.lean' | sort)
 fi
 mapfile -t targets < <(printf '%s\n' "${files[@]}" | sed 's#\.lean$##; s#/#.#g; s#^#+#; s#$#:olean#')
+# Exits 3 where the one log is of a build that ended by itself, names the failed
+# modules, and no wanted module imports one. Anything else goes on.
+python3 -B - proof "${files[@]}" -- "$@" <<'IMPORTS'
+import pathlib
+import re
+import sys
+
+proof, *rest = sys.argv[1:]
+files, logs = rest[:rest.index("--")], rest[rest.index("--") + 1:]
+said = pathlib.Path(logs[0]).read_text(errors="replace") if len(logs) == 1 else ""
+failed = set(re.findall(r"^✖ \[\d+/\d+\] \S+ ([^\s:]+)", said, re.M))
+if not failed or "error: build failed" not in said:
+    sys.exit(0)
+imports = re.compile(r"^(?:public |private )?(?:meta )?import (?:all )?(\S+)", re.M)
+seen, left = set(), [file.removesuffix(".lean").replace("/", ".") for file in files]
+while left:
+    module = left.pop()
+    file = pathlib.Path(proof, module.replace(".", "/") + ".lean")
+    if module in seen or not file.is_file():
+        continue
+    seen.add(module)
+    found = imports.findall(file.read_text(errors="replace"))
+    if failed.intersection(found):
+        sys.exit(0)
+    left += found
+sys.exit(3)
+IMPORTS
+if [ $? -eq 3 ]; then
+    echo
+    echo "proof-past: nothing that was asked for imports a module that failed" | tee "$logs/past-errors"
+    exit 0
+fi
+quiet=${WHITEFOOT_PROOF_PAST_SECONDS:-300}
+most=$((6 * quiet))
+if [ -n "${WHITEFOOT_PROOF_DEADLINE:-}" ]; then
+    left=$((WHITEFOOT_PROOF_DEADLINE - $(date +%s)))
+    [ "$left" -ge "$most" ] || most=$((left > quiet ? left : quiet))
+fi
 echo
 echo "proof-past: compiling on past the modules that failed"
 # sudo drops the environment.
@@ -78,7 +119,19 @@ sudo -n unshare --mount --pid --fork --kill-child --mount-proc bash -c '
     cd "$1" && user=$3 group=$4 && shift 4 && exec setpriv --reuid="$user" --regid="$group" --init-groups "$@"
 ' past "$PWD/proof" "$past" "$(id -u)" "$(id -g)" \
     env -i "${environment[@]}" PAST_REAL="$real" PAST_WRITER="$here/proof-past.lean" PAST_ERRORS="$past/errors" \
-    timeout "${WHITEFOOT_PROOF_PAST_SECONDS:-300}" "$past/lean/bin/lake" build "${targets[@]}" > "$past/log" 2>&1
+    bash -c '
+        quiet=$1 most=$2 count=0 since=0
+        shift 2
+        "$@" &
+        while kill -0 $! 2> /dev/null; do
+            sleep 1
+            now=$(ls "$PAST_ERRORS" | wc -l)
+            [ "$now" -eq "$count" ] || { count=$now; since=$SECONDS; }
+            # What still runs ends with this, the first process of its namespace.
+            [ $((SECONDS - since)) -lt "$quiet" ] && [ "$SECONDS" -lt "$most" ] || exit 124
+        done
+        wait $!
+    ' past "$quiet" "$most" "$past/lean/bin/lake" build "${targets[@]}" > "$past/log" 2>&1
 status=$?
 if [ "$status" -eq 125 ]; then
     echo "proof-past: this host cannot lay a build over the kept one: $(tail -1 "$past/log")"
