@@ -39,20 +39,12 @@ fn host_code_generation(module: &str) -> Result<String, String> {
 }
 
 /// A module the compiler writes for source with no executable runner is a
-/// library: it must still be valid LLVM, whether the source has no `main` at
-/// all or a `main` whose signature the bundled runner does not call.
+/// library: it must still be valid LLVM, even when no entry was selected.
 #[test]
 fn a_module_without_an_executable_runner_is_accepted_by_the_host_toolchain() {
-    for (label, source) in [
-        (
-            "no main",
-            &b"fn answer() -> result: u8 pure {\n  return 7_u8;\n}\n"[..],
-        ),
-        (
-            "main without a runner",
-            &b"fn main() -> result: u8 pure {\n  return 7_u8;\n}\n"[..],
-        ),
-    ] {
+    {
+        let label = "no main";
+        let source = b"fn answer() -> result: u8 pure {\n  return 7_u8;\n}\n";
         let module = compile(source);
         assert!(
             crate::require_executable_runner(&module).is_err(),
@@ -71,7 +63,7 @@ fn a_module_without_an_executable_runner_is_accepted_by_the_host_toolchain() {
         }
     }
     // The same two symbols are present, defined, when a runner is generated.
-    let module = compile(b"fn main() -> result: unit pure {\n  return unit;\n}\n");
+    let module = compile(b"fn main() -> status: std::process::ExitStatus pure waits {\n  return std::process::exit_status(code: 0_u8);\n}\n");
     for definition in [
         "define i32 @wf__main_body(",
         "define weak i32 @wf__floor_run(",
@@ -89,14 +81,14 @@ const RUNNER_SYMBOLS: [&str; 2] = ["@wf__main_body", "@wf__floor_run"];
 /// A `main` whose requirement the build caller cannot prove gets no executable
 /// runner, and the module that results is a library too: the floor entry and
 /// the body it calls are written only with a runner (the second route to a
-/// library, besides a source with no `main` or an unrecognized signature).
+/// library, besides a source with no `main`).
 #[test]
 fn a_main_with_an_unprovable_requirement_is_a_library_the_host_toolchain_accepts() {
     let module = compile(
-        br#"fn main() -> result: unit pure contract {
+        br#"fn main() -> status: std::process::ExitStatus pure contract {
   requires 1_u64 <= 0_u64;
 } {
-  return unit;
+  return std::process::exit_status(code: 0_u8);
 }
 "#,
     );
@@ -155,7 +147,7 @@ fn a_library_of_a_real_program_is_accepted_by_the_host_toolchain() {
 #[test]
 fn the_fragments_of_a_module_follow_its_executable_runner() {
     let library_source = &b"fn answer() -> result: u8 pure {\n  return 7_u8;\n}\n"[..];
-    let program_source = &b"fn answer() -> result: u8 pure {\n  return 7_u8;\n}\n\nfn main() -> result: unit pure {\n  return unit;\n}\n"[..];
+    let program_source = &b"fn answer() -> result: u8 pure {\n  return 7_u8;\n}\n\nfn main() -> status: std::process::ExitStatus pure waits {\n  return std::process::exit_status(code: 0_u8);\n}\n"[..];
     for (label, source, has_runner) in [
         ("library", library_source, false),
         ("program", program_source, true),
@@ -198,10 +190,10 @@ fn the_fragments_of_a_module_follow_its_executable_runner() {
 
 #[test]
 fn a_checked_library_entry_stops_before_native_build() {
-    let module = compile(b"fn main() -> result: u8 pure {\n  return 7_u8;\n}\n");
+    let module = compile(b"fn seven() -> result: u8 pure {\n  return 7_u8;\n}\n");
     let directory = test_directory();
     let failure = build_linked_executable_inner(&module, None, &[], &[], "", &directory)
-        .expect_err("a u8 entry has no executable runner");
+        .expect_err("a u8 library function has no executable runner");
     assert_eq!(
         failure,
         crate::require_executable_runner(&module).expect_err("no executable runner")
@@ -217,9 +209,9 @@ fn a_checked_library_entry_stops_before_native_build() {
 }
 
 #[test]
-fn unit_and_exit_status_repairs_build_and_run() {
+fn waiting_and_direct_exit_status_entries_build_and_run() {
     for (source, expected) in [
-        (&b"fn main() -> result: unit pure {\n  return unit;\n}\n"[..], 0),
+        (&b"fn main() -> status: std::process::ExitStatus pure waits {\n  return std::process::exit_status(code: 0_u8);\n}\n"[..], 0),
         (
             &b"fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 7_u8);\n}\n"[..],
             7,

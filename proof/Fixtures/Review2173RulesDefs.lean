@@ -47,7 +47,7 @@ def heldCase := bundle "fn main(v: u64, n: u64, m: u64) -> r: u64 pure contract 
 
 def certTest (p : SourceProgram) :=
   let a := R p
-  (checksPass a p, p.records.all recordPasses, domain p,
+  (functionChecks a p, p.records.all recordPasses, domain p,
    (a.source p).fns.flatMap fun f => (statementsOf f).filterMap fun (pos,_) =>
       ((a.stateParams p).localInvariant f pos).map fun inv => (inv.certificate.getD []).length)
 

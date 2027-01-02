@@ -259,7 +259,7 @@ fn put(store: Shared<Store>, key: &[u8]) -> result: unit reads(key) waits {
 能过：
 
 ```whitefoot
-fn main(h: Shared<std::time::CancelState>) -> result: unit pure waits {
+fn check_shared(h: Shared<std::time::CancelState>) -> result: unit pure waits {
   atomic s = &h {
     let seen = s^.fired;
   }
@@ -270,7 +270,7 @@ fn main(h: Shared<std::time::CancelState>) -> result: unit pure waits {
 被拒：把读取改成给同一字段赋值。
 
 ```whitefoot reject SHARE-2
-fn main(h: Shared<std::time::CancelState>) -> result: unit pure waits {
+fn check_shared(h: Shared<std::time::CancelState>) -> result: unit pure waits {
   atomic s = &h {
     set s^.fired = True();
   }
@@ -287,7 +287,7 @@ fn main(h: Shared<std::time::CancelState>) -> result: unit pure waits {
 ```whitefoot
 alias CancelState = std::time::CancelState;
 
-fn main(h: Shared<CancelState>) -> (a: Option<CancelState>, b: Option<CancelState>) pure waits {
+fn check_shared(h: Shared<CancelState>) -> (a: Option<CancelState>, b: Option<CancelState>) pure waits {
   let other = shared_share::<CancelState>(shared: &h);
   let first = shared_close::<CancelState>(shared: move other);
   let second = shared_close::<CancelState>(shared: move h);
@@ -300,7 +300,7 @@ fn main(h: Shared<CancelState>) -> (a: Option<CancelState>, b: Option<CancelStat
 ```whitefoot reject OWN-16
 alias CancelState = std::time::CancelState;
 
-fn main(h: Shared<CancelState>) -> (a: Option<CancelState>, b: Option<CancelState>) pure waits {
+fn check_shared(h: Shared<CancelState>) -> (a: Option<CancelState>, b: Option<CancelState>) pure waits {
   let other = shared_share::<CancelState>(shared: &h);
   let first = shared_close::<CancelState>(shared: move other);
   let second = shared_close::<CancelState>(shared: h);

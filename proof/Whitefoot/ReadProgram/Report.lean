@@ -28,6 +28,7 @@ def readerOf (g : Given) (std : Modules.DirId) (r : Parallel) (done : Bool) : Re
   params _ := r.code.base.params
   sites _ := r.code.sites
   modules := typedProgram g
+  selectedEntry := g.entry
   moduleParams := g.modules
   fuel _ := g.fuel
   select := selectReport
@@ -64,7 +65,7 @@ def readerOf (g : Given) (std : Modules.DirId) (r : Parallel) (done : Bool) : Re
 def readDone (read : Except (List ReadBodies.UnreadForm) Parallel) : Bool :=
   read.toOption.any fun r => r.unread.isEmpty && r.memberFailures.isSome &&
     certificatesRead r.built r.outer r.code.base.params &&
-    (r.declarationsFit && (r.referencesFit && r.repeatableAbsent))
+    (r.declarationsFit && (r.referencesFit && (r.repeatableAbsent && r.entryRead)))
 
 /-- The reading a report is made from: the program's, or, where a body was
 not read, what `project` gives in its place. -/
@@ -107,8 +108,8 @@ def unreadForms (read : Except (List ReadBodies.UnreadForm) Parallel) : List (St
 def hasEntry (g : Given) (p : SourceProgram) : Bool := (entryOf g (typedProgram g p)).isSome
 
 /-- The parts of a whole reading beside its forms and its entry, each with
-whether it is there. -/
-def readingParts (p : SourceProgram) (read : Except (List ReadBodies.UnreadForm) Parallel) : List (String × Bool) :=
+whether it is there. Where no entry is selected none has a first point. -/
+def readingParts (g : Given) (p : SourceProgram) (read : Except (List ReadBodies.UnreadForm) Parallel) : List (String × Bool) :=
   match read with
   | .error _ => []
   | .ok r =>
@@ -116,6 +117,7 @@ def readingParts (p : SourceProgram) (read : Except (List ReadBodies.UnreadForm)
      ("the certificates", certificatesRead r.built r.outer r.code.base.params),
      ("the declarations", r.declarationsFit), ("the references", r.referencesFit),
      ("the absence of repeatable functions", r.repeatableAbsent),
+     ("the entry's first point", !hasEntry g p || r.entryRead),
      ("the host's records", hostRecords p)]
 
 /-! ## Places -/
@@ -172,7 +174,7 @@ structure Reading where
 def readingReport (g : Given) (p : SourceProgram) (read : Except (List ReadBodies.UnreadForm) Parallel) : Reading where
   entry := hasEntry g p
   unread := unreadForms read
-  absent := ((readingParts p read).filter (!·.2)).map (·.1)
+  absent := ((readingParts g p read).filter (!·.2)).map (·.1)
 
 /-- Whether the failing check `name` withholds a verdict, rather than refusing
 the program. -/

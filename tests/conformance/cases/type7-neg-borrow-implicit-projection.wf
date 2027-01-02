@@ -7,6 +7,6 @@ fn read(pair: &Pair) -> result: u64 reads(pair) {
   return selected^;
 }
 
-fn main() -> result: unit pure {
+fn test() -> result: unit pure {
   return unit;
 }

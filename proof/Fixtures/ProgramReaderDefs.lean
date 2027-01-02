@@ -10,6 +10,34 @@ open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ParallelLaws
 
 def R (p : SourceProgram) := programReader p none 64
 
+/-- Local function and machine probes retain the original instance walk,
+including every module report outside the process signature. An incompatible
+entry must actually be refused at PROG-3 before we examine its body.
+Only checksPass above establishes program acceptance. -/
+def functionVerdict (a : Reader) (p : SourceProgram) : Modules.Verdict :=
+  let raw := a.modules p
+  match moduleVerdict a p with
+  | .reject r =>
+    if r.rule != "PROG-3" then .reject r else
+    match Modules.boundUnit raw with
+    | .input why => .input why
+    | .reject e => .reject e
+    | .ok u =>
+      let es := Modules.namedEntries raw
+      let front := (es.filterMap (Modules.entryFunctionFailure raw)).map (Modules.Stage.resolution, ·)
+      match Modules.unitVerdicts a.moduleParams a.select a.judgments raw u.own front with
+      | some e => .reject e
+      | none =>
+        if es.isEmpty then .accept else
+          Modules.composeEntries a.moduleParams (a.fuel p) a.select a.judgments a.instances
+            a.suppliedDecl raw u es
+  | v => v
+
+/-- Every check but that of the modules, whose verdict leaves the process
+signature out (`functionVerdict`). -/
+def functionChecks (a : Reader) (p : SourceProgram) : Bool :=
+  isAccept (functionVerdict a p) && (readerChecks a p).all fun c => c.name == modulesCheck || c.passes
+
 def bad := bundle "fn main() -> result: u64 pure {\n  return 1_u64 / 0_u64;\n}\n"
 
 def invalid := bundle "fn main() -> result: unit pure { return unit; }\n"
@@ -193,7 +221,7 @@ def graphKeep := graphWith "\nfn keep<T: copy>(x: T) -> result: T pure {\n  retu
 
 def byName (p : SourceProgram) (fn : String) :=
   let r := programReader p (some (.decl ⟨[], []⟩ fn)) 64
-  (r.readable p, checksPass r p, ((r.source p).fn? "main").map (·.body.length))
+  (r.readable p, functionChecks r p, ((r.source p).fn? "main").map (·.body.length))
 
 end ProgramReader
 
@@ -212,7 +240,7 @@ namespace ProgramReader
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ParallelPaths
 
 def sample (p : SourceProgram) :=
-  (checksPass (R p) p, ((staticChecks p).zipIdx.filter (!·.1)).map Prod.snd)
+  (functionChecks (R p) p, ((staticChecks p).zipIdx.filter (!·.1)).map Prod.snd)
 
 end ProgramReader
 
@@ -266,6 +294,6 @@ open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 def frontChecks (p : SourceProgram) :=
   let a := programReader p (some (.decl ⟨[], []⟩ "first")) 64
   (p.binds,p.records.map recordPasses,
-    isAccept (Modules.check a.moduleParams (a.fuel p) a.select a.judgments a.instances a.suppliedDecl (a.modules p)))
+    isAccept (Modules.check a.moduleParams (a.fuel p) a.select a.judgments a.instances a.suppliedDecl (a.modules p) a.selectedEntry))
 
 end ProgramReader

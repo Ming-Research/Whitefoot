@@ -9,6 +9,6 @@ fn narrow(large: Cup<8>) -> result: unit pure {
   return unit;
 }
 
-fn main() -> code: i32 pure {
+fn test() -> code: i32 pure {
   return 0_i32;
 }

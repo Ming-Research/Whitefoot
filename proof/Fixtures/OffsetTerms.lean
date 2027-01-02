@@ -74,12 +74,12 @@ def signed := [pick "i64" "" "-1_i64", pick "i64" "  let low = -1_i64;\n" "low",
 
 -- The call reads the element at its second argument. No signed argument is
 -- compared with it, whether written, named or a constant.
-#guard signed.map (fun p => (checksPass (R p) p, answered p)) ==
+#guard signed.map (fun p => (functionChecks (R p) p, answered p)) ==
   signed.map fun _ => (true, [], [(1, 1)])
-#guard (checksPass (R echoSigned) echoSigned, answered echoSigned) == (true, [], [])
+#guard (functionChecks (R echoSigned) echoSigned, answered echoSigned) == (true, [], [])
 -- Two arguments that can both be offsets are still compared.
 #guard let p := pick "u64" "" "1_u64"
-  (checksPass (R p) p, answered p) == (true, [(1, 0)], [(0, 0), (1, 0), (1, 1)])
+  (functionChecks (R p) p, answered p) == (true, [(1, 0)], [(0, 0), (1, 0), (1, 1)])
 
 /-! ## One translation -/
 

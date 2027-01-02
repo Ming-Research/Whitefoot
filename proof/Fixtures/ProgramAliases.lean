@@ -10,7 +10,7 @@ local instance aliasGuardTyEq : DecidableEq Ty := Ty.decEq
   let p := beside b
   let r := project (inputs p none 64) p
   letI := r.built.typeSys
-  (checksPass (R p) p,coarseCallsOk r.calls.functions r.calls.nodeStates)) == [(true,false),(true,true)]
+  (functionChecks (R p) p,coarseCallsOk r.calls.functions r.calls.nodeStates)) == [(true,false),(true,true)]
 #eval show IO Unit from do
   let results := [true,false].map (sample ∘ oneArray)
   unless results == [(true,[17]),(true,[])] do

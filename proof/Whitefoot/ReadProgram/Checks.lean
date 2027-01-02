@@ -236,6 +236,9 @@ def syntaxCheck : String := "records"
 /-- The name of the check that the program was read whole. -/
 def readingCheck : String := "readable"
 
+/-- The name of the check of the modules and of the entry they give. -/
+def modulesCheck : String := "modules"
+
 /-- The name of the check that the symbolic code leaves out no step. -/
 def completenessCheck : String := "complete"
 
@@ -310,8 +313,8 @@ def readerChecks (a : Reader) (p : SourceProgram) : List Check :=
    ⟨syntaxCheck, fun _ => p.records.flatMap recordFindings⟩,
    ⟨readingCheck, fun _ => unlessHeld (a.readable p) (fun _ => []) "the program is not read whole"⟩,
    ⟨"invariants", fun _ => (a.invariantFailures p).map relationFinding⟩,
-   ⟨"modules", fun _ => moduleFindings (Modules.check a.moduleParams (a.fuel p) a.select a.judgments a.instances
-      a.suppliedDecl (a.modules p))⟩,
+   ⟨modulesCheck, fun _ => moduleFindings (Modules.check a.moduleParams (a.fuel p) a.select a.judgments a.instances
+      a.suppliedDecl (a.modules p) a.selectedEntry)⟩,
    ⟨"ownership", fun _ => unlessHeld (accepted (a.cells p) (a.answers p) (a.bodies p))
       (fun _ => ownershipFindings (a.cells p) (a.answers p) (a.bodies p)) "a loop's summary does not settle"⟩,
    ⟨"functions", fun _ => (a.functions p).filterMap fun f =>

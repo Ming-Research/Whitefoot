@@ -28,7 +28,7 @@ def closeFile := files "fn main(factory: &std::io::HandleFactory, file: std::fs:
 
 def fileCheck (p : SourceProgram) :=
   let a := R p
-  (p.binds,p.records.map recordPasses,a.readable p,checksPass a p,(a.functions p).filterMap fun f =>
+  (p.binds,p.records.map recordPasses,a.readable p,functionChecks a p,(a.functions p).filterMap fun f =>
     (a.declaration p f.name).map fun (s,_,w) =>
       (s.formed,((a.setting p).rowWrites s.fn).map Prod.fst,w.length,s.ranges.map Prod.fst))
 

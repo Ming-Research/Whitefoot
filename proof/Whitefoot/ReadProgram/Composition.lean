@@ -27,7 +27,7 @@ theorem composition (ok : (reader g std).Accepts p) :
   subst std
   let raw := typedProgram g p
   have checked : Modules.check g.modules g.fuel selectReport (chapter6Judgments g.modules g.types)
-    (checks g) (suppliedByBuild p.stdRoot) raw = .accept := ok.modules
+    (checks g) (suppliedByBuild p.stdRoot) raw g.entry = .accept := ok.modules
   unfold Modules.check at checked
   cases bound : Modules.boundUnit raw with
   | input | reject => rw [bound] at checked; contradiction
