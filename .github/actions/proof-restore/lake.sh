@@ -23,6 +23,42 @@ unpack() {
 }
 
 case $1 in
+receive)
+    tree=$(git rev-parse HEAD:proof)
+    prefix=proof-lake-v2-$CONFIG-
+    if [ -d proof-difference ]; then
+        key=$(cat "$packed/key")
+        base=${key#"$prefix"on-}
+        base=${base%"-$tree"}
+        [[ $base =~ ^a[0-9]+\.[0-9]+-[0-9a-f]{40,64}$ && $key == "$prefix"on-"$base"-"$tree" ]]
+        echo "anchor=$prefix$base" >> "$GITHUB_OUTPUT"
+    else
+        test -d proof/.lake
+        key=${prefix}a$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT-$tree
+    fi
+    echo "key=$key" >> "$GITHUB_OUTPUT"
+    ;;
+check)
+    if [ -n "$ANCHOR" ]; then
+        [ "$ANCHOR_HIT" = true ] || { echo "Missing $ANCHOR. Saving nothing."; exit 1; }
+        (cd proof/.lake && take_index && unpack) || { echo "Cannot unpack $KEY. Saving nothing."; exit 1; }
+    fi
+    # Both this and proof-check.sh use the default targets in lakefile.lean.
+    status=0
+    (cd proof && lake --no-build build) || status=$?
+    case $status in
+        0) rm -rf proof/.lake/build/bin ;;
+        3) echo "::warning::Lake found $KEY out of date. Saving nothing."
+           echo "refused=true" >> "$GITHUB_OUTPUT"
+           exit 0 ;;
+        *) echo "Lake failed with status $status. Saving nothing." >&2; exit "$status" ;;
+    esac
+    if [ -n "$ANCHOR" ]; then
+        printf 'key=%s\npath=proof-difference\n' "$KEY" >> "$GITHUB_OUTPUT"
+    else
+        bash "$0" pack
+    fi
+    ;;
 record)
     cd proof/.lake
     take_index
@@ -67,7 +103,12 @@ restore)
     echo "anchor=$ANCHOR" >> "$GITHUB_OUTPUT"
     echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
     ;;
-pack|convert)
+pack|convert|send)
+    if [ "$1" = send ]; then
+        # Main is read only. Compare every file because these builds did
+        # not start on the same machine. Keep stdout for the archive.
+        packed=$RUNNER_TEMP/proof-difference
+    fi
     cd proof/.lake
     path=proof/.lake
     rm -f "$RUNNER_TEMP/next.json"
@@ -75,15 +116,30 @@ pack|convert)
         rm -rf "$packed"
         mkdir "$packed"
         if [ "$1" = pack ]; then files -cnewer "$mark" > "$RUNNER_TEMP/candidates"; fi
-        files | python3 "$helper" "$1"
+        if [ "$1" = send ]; then
+            # proof-sources.pl keep removes the executables before saving.
+            files ! -path './build/bin/*' | python3 -I "$helper" send
+        else
+            files | python3 "$helper" "$1"
+        fi
         tar --format=posix --null -T "$RUNNER_TEMP/changed" -cf - |
             zstd -q -T0 -3 -o "$packed/files.tar.zst"
         echo "$KEY" > "$packed/key"
         path=proof-difference
         if [[ $KEY == proof-lake-* ]] && [ "$(wc -c < "$packed/files.tar.zst")" -gt 600000000 ]; then
-            KEY=${KEY%-on-*}-a$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT-${KEY##*-}
+            if [ "$1" != send ]; then KEY=${KEY%-on-*}-a$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT-${KEY##*-}; fi
             path=proof/.lake
         fi
+    fi
+    if [ "$1" = send ]; then
+        if [ "$path" = proof/.lake ]; then
+            tar -C ../.. -cf - proof/.lake | zstd -q -T0 -3
+        else
+            # Lake checks executables too. Carry them alongside the difference
+            # so they never enter the saved cache.
+            tar -cf - -C "$RUNNER_TEMP" proof-difference -C "$PWD/../.." proof/.lake/build/bin | zstd -q -1
+        fi
+        exit
     fi
     if [[ $path == proof/.lake && $KEY == proof-lake-* ]]; then
         if [ -f "$RUNNER_TEMP/next.json" ]; then
