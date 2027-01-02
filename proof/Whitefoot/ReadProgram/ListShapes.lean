@@ -107,7 +107,7 @@ theorem listDeclarations (same : I.inv = b.inv) (sigs : ListSignatures b) : List
     cases decl
     exact res
   have row : rowOf I.inv t = Rows.struct_ := by
-    change (match namedRow (listId b.parts c.results.length) c.listed with
+    change (match namedRow (listId b.parts c.results.length) [] with
       | some r => r
       | none => match I.inv.find? (listId b.parts c.results.length) with
         | some d => classRow d

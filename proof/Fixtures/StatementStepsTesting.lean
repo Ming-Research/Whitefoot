@@ -384,8 +384,8 @@ private def pickedText := program (tokenDecl ++ fnText "picked(n: u64) -> made: 
 #eval show IO Unit from do
   let bad :=
     expect "exchanged result fields are not found" (finds listUsed fun _ => fun
-      | .read n r [.field "a"] => .read n r [.field "b"]
-      | .read n r [.field "b"] => .read n r [.field "a"]
+      | .read n r [.field "0"] => .read n r [.field "1"]
+      | .read n r [.field "1"] => .read n r [.field "0"]
       | a => a) ++
     expect "exchanged outcomes are not found" (finds (attempted "" 6 ofCall) fun _ => fun
       | .arm v [.variant "Ok", .variant "Err"] k site => .arm v [.variant "Ok", .variant "Err"] (1 - k) site

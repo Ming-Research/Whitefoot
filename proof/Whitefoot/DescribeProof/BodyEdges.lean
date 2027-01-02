@@ -55,7 +55,7 @@ theorem statement_lands (direct : ∀ caller e, sp.formalOf caller e = none)
     cases returns with
     | body => exact Enters.plain enters transfers
     | host => exact (HostRow.calls enters).plain transfers
-  rcases stmtEdges_lands direct named caller ed edge c called with five | ⟨kind, _, _, sole, made⟩ |
+  rcases stmtEdges_lands named caller ed edge c called with five | ⟨kind, _, _, sole, made⟩ |
     ⟨dc, ⟨e, at_, declared⟩, lands⟩
   · rw [zero] at five
     cases five

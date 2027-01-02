@@ -43,10 +43,10 @@ def binds (name : String) (src : SourceProgram) (count : Nat) (expected : List (
 
 /-! ## Contracts [FN-4, REL-6] -/
 
-/-- A function that gives `given`, bound at an entry that nothing uses. -/
-def entry (member actual : String) (given : String := "n") : SourceProgram := bundle
+/-- A function that gives `value`, bound at an entry that nothing uses. -/
+def entry (member actual : String) (value : String := "n") : SourceProgram := bundle
   ("interface Stage {\n  fn op" ++ member ++ ";\n}\n\nfn act" ++ actual ++
-    " {\n  return " ++ given ++ ";\n}\n\nbinding Acting : Stage {\n  op = act;\n}\n\nfn main() -> result: unit pure {\n  return unit;\n}\n")
+    " {\n  return " ++ value ++ ";\n}\n\nbinding Acting : Stage {\n  op = act;\n}\n\nfn main() -> result: unit pure {\n  return unit;\n}\n")
 
 /-- The same function bound at a raw argument of an application. -/
 def raw (member actual : String) : SourceProgram := bundle

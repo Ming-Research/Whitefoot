@@ -155,8 +155,8 @@ def handleListed (binds list : String) : List (List (SStep × String)) × List S
   (ends, (incompleteFlow firstCaseParams src c (statesOf c firstCaseDerives)).filter (·.fn == "pair"))
 
 #guard handleListed "made: Shared<u64>, count: u64" "shared_new::<u64>(value: v), 1_u64" ==
-  ([[(.field "made", "a handle"), (.field "count", "a literal")]], [])
+  ([[(.field "0", "a handle"), (.field "1", "a literal")]], [])
 #guard handleListed "count: u64, made: Shared<u64>" "1_u64, shared_new::<u64>(value: v)" ==
-  ([[(.field "count", "a literal"), (.field "made", "a handle")]], [])
+  ([[(.field "0", "a literal"), (.field "1", "a handle")]], [])
 
 end ReturnedOperationsProbe

@@ -635,7 +635,7 @@ theorem land_alone {c : Tree} {rest : List Tree} {next : Option Arrival} (named 
 set_option maxHeartbeats 16000000 in
 /-- An edge of a statement whose call enters a function of the source takes the
 result, and goes on, as the statement's form has it. -/
-theorem stmtEdges_lands (direct : ∀ caller e, sp.formalOf caller e = none) (named : pt.fn = f.name) (caller : pt.caller = none) :
+theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
     LandsAs prm sp src rd fuel f pt s (stmtEdges prm sp src f pt s rd fuel) := by
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
