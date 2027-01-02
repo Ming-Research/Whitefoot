@@ -7,7 +7,7 @@
 # gate's correctness groups `static` and `runtime` when it is given them as
 # checks, and the Lean model's check `proof`, the stages proof.yml runs
 # (.github/proof-check.sh). A Lean build estimated at 600 seconds or more is
-# divided over eight, six or three machines while there is room (the jobs `proof-start`
+# divided over sixteen, eight, six or three machines while there is room (the jobs `proof-start`
 # and `proof-part`), and `proof` alone judges the check, building nothing more
 # where a part did not pass. Every other check is the full workflows' (gate.yml,
 # io-hosts.yml, sanitizers.yml, proof.yml and the others of `[ci.full]`), which the check before a merge runs once on the commit
@@ -597,7 +597,7 @@ jobs:
           if-no-files-found: ignore
 
   # Where a Lean check starts from, and how many machines build it. A build
-  # estimated at 600 seconds or more is divided over eight, six or three machines, as
+  # estimated at 600 seconds or more is divided over sixteen, eight, six or three machines, as
   # proof.yml divides a formal check's (decision
   # `wide-fast-lean-checks-build-on-the-machines-that-are-free` in
   # design/decisions/development/verification.md):
@@ -609,7 +609,7 @@ jobs:
   #                gives each module to one machine, restores that build, builds
   #                the machine's modules and uploads the files it made
   #   lean-files   builds named targets or collects their products and reports each file
-  #   proof        restores the same build, puts the files of every part over it
+  #   proof        restores the same build while the parts build, puts the files of every part over it
   #                and runs every stage; it alone judges the check and keeps the
   #                build. Where a part did not pass, the check has failed: it
   #                builds nothing, reports what every part found and keeps what
@@ -757,13 +757,13 @@ jobs:
             rm -f "$RUNNER_TEMP/split"
             GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" share "$KEY" "$1" 600 "$RUNNER_TEMP/base" "${files[@]}"
           }
-          divide 8
+          divide 16
           parts=$(sed -n '/^parts<</{n;p;}' "$RUNNER_TEMP/split")
           if [ "$parts" != '[]' ]; then
             : > "$RUNNER_TEMP/machines"
-            if GITHUB_OUTPUT="$RUNNER_TEMP/machines" bash "$RUNNER_TEMP/proof-room.sh" 300 300 8 6 3; then
+            if GITHUB_OUTPUT="$RUNNER_TEMP/machines" bash "$RUNNER_TEMP/proof-room.sh" 300 300 16 8 6 3; then
               machines=$(sed -n 's/^machines=//p' "$RUNNER_TEMP/machines")
-              if [ "$machines" != 8 ]; then divide "$machines"; fi
+              if [ "$machines" != 16 ]; then divide "$machines"; fi
               echo "room=true" >> "$GITHUB_OUTPUT"
             fi
           fi
@@ -785,10 +785,6 @@ jobs:
     name: Lean part (${{ matrix.part }})
     needs: proof-start
     if: ${{ needs.proof-start.outputs.parts != '[]' }}
-    outputs:
-      # Set by a part to which no division came; a part that sets nothing leaves
-      # another's value.
-      undivided: ${{ steps.division.outputs.undivided }}
     strategy:
       # The other parts go on after a failed one: the job `proof` reports the
       # errors of all and keeps what they made.
@@ -856,8 +852,6 @@ jobs:
         uses: ./.github/actions/proof-share
         with:
           directory: ${{ runner.temp }}/share
-          # The stage's deadline above.
-          minutes: 155
 
       - name: Take the workflow's restore action
         run: git archive "$GITHUB_SHA" .github/actions/proof-restore | tar -xf -
@@ -888,10 +882,7 @@ jobs:
       - name: Wait for the division
         id: division
         run: |
-          perl "$RUNNER_TEMP/proof-share.pl" wait "$RUNNER_TEMP/share" || {
-            echo "undivided=true" >> "$GITHUB_OUTPUT"
-            exit 1
-          }
+          perl "$RUNNER_TEMP/proof-share.pl" wait "$RUNNER_TEMP/share"
       - name: Put the exchange in Lean's place
         run: perl "$RUNNER_TEMP/proof-share.pl" install "$RUNNER_TEMP/share" "$(cd proof && elan which lean)"
 
@@ -1000,10 +991,12 @@ jobs:
   # every part found (.github/junit.py lean-parts). The step `Require every part`
   # prints the report and fails the job.
   proof:
-    needs: [proof-start, proof-part]
+    # Not the parts: the step `Wait for the parts` waits for them, so that this
+    # job restores the build beside them.
+    needs: proof-start
     if: ${{ !cancelled() && contains(fromJSON(inputs.checks || '[]'), 'proof') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    timeout-minutes: 350
     # Listing the run's artifacts needs the read scope.
     permissions:
       contents: read
@@ -1016,9 +1009,10 @@ jobs:
       kept: ${{ steps.kept.outputs.cache-hit == 'true' && steps.keep.outputs.key || '' }}
       commit: ${{ steps.keep.outputs.commit }}
     steps:
-      # The job's 240 minutes: the build ends by minute 225 and the later stages
-      # by minute 230, which leaves 10 to save the build directory and report
-      # (.github/proof-check.sh).
+      # The build ends by minute 225 and the later stages by minute 230, which
+      # leaves ten minutes and more to save the build directory and report
+      # (.github/proof-check.sh). After a wait for parts they have as long again,
+      # by minute 340 of the job's 350 (.github/proof-wait.sh).
       - name: Set the stages' deadline
         run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 230 * 60 ))" >> "$GITHUB_ENV"
 
@@ -1053,6 +1047,7 @@ jobs:
           git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$GITHUB_SHA"
           git show "$GITHUB_SHA:.github/proof-sources.pl" > "$RUNNER_TEMP/proof-start.pl"
           git show "$GITHUB_SHA:.github/proof-join.sh" > "$RUNNER_TEMP/proof-join.sh"
+          git show "$GITHUB_SHA:.github/proof-wait.sh" > "$RUNNER_TEMP/proof-wait.sh"
           from=HEAD
           git cat-file -e HEAD:.github/proof-check.sh 2>/dev/null || from=$GITHUB_SHA
           for script in proof-check.sh proof-sources.pl proof-cache.pl proof-cache-modules.lean; do
@@ -1070,7 +1065,8 @@ jobs:
       # Where a part did not pass, Lake only says what is out of date, and the
       # report is written without it too.
       - name: Install the pinned Lean toolchain
-        continue-on-error: ${{ needs.proof-part.result == 'failure' || needs.proof-part.result == 'cancelled' }}
+        id: lean
+        continue-on-error: ${{ needs.proof-start.outputs.parts != '[]' }}
         working-directory: proof
         run: |
           curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
@@ -1103,7 +1099,17 @@ jobs:
           key: ${{ needs.proof-start.outputs.key }}
           anchor: ${{ needs.proof-start.outputs.anchor }}
           use: fast
-          copy: ${{ needs.proof-start.outputs.parts != '[]' && needs.proof-start.outputs.copy || '' }}
+          # Beside the parts the start is still in the cache. Later part zero's copy is there.
+          copy: ${{ (needs.proof-part.result || github.run_attempt != 1) && needs.proof-start.outputs.parts != '[]' && needs.proof-start.outputs.copy || '' }}
+
+      # After a failed step too, so that the steps below can say what the parts found.
+      - name: Wait for the parts
+        id: waited
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARTS: ${{ needs.proof-start.outputs.parts || '[]' }}
+        run: bash "$RUNNER_TEMP/proof-wait.sh"
 
       - &join-parts
         name: Put the parts' products together
@@ -1116,12 +1122,12 @@ jobs:
           PLANNED: ${{ steps.base.outputs.matched != '' && 'classify' || 'cold' }}
           START: ${{ steps.base.outputs.matched == needs.proof-start.outputs.key && 'chosen' || 'other' }}
           FAST_FALLBACK: ${{ steps.base.outputs.matched != '' && steps.base.outputs.matched != needs.proof-start.outputs.key && '1' || '' }}
-          FAILED: ${{ needs.proof-part.result != 'success' && 'true' || 'false' }}
+          FAILED: ${{ (steps.waited.outputs.result || needs.proof-part.result) != 'success' && 'true' || 'false' }}
         run: bash "$RUNNER_TEMP/proof-join.sh"
 
       - name: Report what the parts found
         id: report
-        if: ${{ !cancelled() && (steps.join.outputs.failed == 'true' || needs.proof-part.result == 'failure' || needs.proof-part.result == 'cancelled') }}
+        if: ${{ !cancelled() && (steps.join.outputs.failed == 'true' || steps.waited.outputs.result == 'failure' || steps.waited.outputs.result == 'cancelled') }}
         run: |
           python3 -B "$PROOF_CHECK/junit.py" lean-parts --proof proof --parts "$RUNNER_TEMP/parts.txt" \
             --dir "$RUNNER_TEMP/parts" --left "$RUNNER_TEMP/parts-left" \
@@ -1139,7 +1145,7 @@ jobs:
       # pass; the parts are skipped where the build was not divided.
       - name: proof
         id: stage
-        if: ${{ (needs.proof-part.result == 'success' && steps.join.outputs.failed == 'false') || (needs.proof-part.result == 'skipped' && steps.join.outcome == 'skipped') }}
+        if: ${{ (steps.waited.outputs.result == 'success' && steps.join.outputs.failed == 'false') || (steps.waited.outputs.result == 'skipped' && steps.join.outcome == 'skipped') }}
         env:
           WHITEFOOT_CHECK_TIMEOUT: 900
           # Older checked drivers may only know the estimated build minimum.
@@ -1282,10 +1288,10 @@ jobs:
       # the failed step says every error.
       - name: Require every part
         id: parts
-        if: ${{ !cancelled() && (steps.join.outcome == 'success' || needs.proof-part.result == 'failure' || needs.proof-part.result == 'cancelled') }}
+        if: ${{ !cancelled() && (steps.join.outcome == 'success' || steps.waited.outputs.result == 'failure' || steps.waited.outputs.result == 'cancelled') }}
         env:
-          RESULT: ${{ needs.proof-part.result }}
-          UNDIVIDED: ${{ needs.proof-part.outputs.undivided }}
+          RESULT: ${{ steps.waited.outputs.result }}
+          UNDIVIDED: ${{ steps.waited.outputs.undivided }}
         run: |
           if [ -f "$RUNNER_TEMP/parts-report" ]; then cat "$RUNNER_TEMP/parts-report"; fi
           said=
@@ -1316,6 +1322,8 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           CHOSEN: ${{ steps.chosen.outcome }}
+          LEAN: ${{ steps.lean.outcome }}
+          WAITED: ${{ steps.waited.outcome }}
           JOIN: ${{ steps.join.outcome }}
           REPORT: ${{ steps.report.outcome }}
           PARTS: ${{ steps.parts.outcome }}
@@ -1349,7 +1357,8 @@ jobs:
           done
           python3 -B "$junit" job --job proof --out "$RUNNER_TEMP/junit/proof.xml" \
             ${logs[@]+"${logs[@]}"} \
-            --step "$CHOSEN" 'Require the choice of the kept build' --step "$JOIN" "Put the parts' products together" \
+            --step "$CHOSEN" 'Require the choice of the kept build' --step "$LEAN" 'Install the pinned Lean toolchain' \
+            --step "$WAITED" 'Wait for the parts' --step "$JOIN" "Put the parts' products together" \
             "${stage[@]}" --step "$PARTS" "Require every part ($SAID)" \
             --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the proof stages to their budgets' \
             ${note[@]+"${note[@]}"}

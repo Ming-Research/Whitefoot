@@ -310,6 +310,9 @@ the replay would have finished.
 
 ## The exchange between machines
 
+This section describes the exchange before machines deleted what the others had
+taken. See [lean-machine-speeds.md](lean-machine-speeds.md) for what replaced it.
+
 Main at `fabcf47225` makes each module on one machine and hands it to the
 others through artifacts. `.github/actions/proof-share/exchange.mjs` spaces
 a machine's uploads so that its share of the 1000 artifacts the package
