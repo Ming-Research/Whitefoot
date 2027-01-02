@@ -193,7 +193,7 @@ private def positionVerdict (source : String) (saved : Bool) : List String :=
   let rest := (source.splitOn "  let x = ")[1]?.getD ""
   let line := (rest.splitOn "\n").headD ""
   let b := builtOf given src
-  let why := match readCallsChecked b (outerOf b) [] with
+  let why : List (ReadBodies.Unread × Option String) := match readCallsChecked b (outerOf b) [] with
     | .error failures => failures.map fun u => (u.form, u.site.map (lineAt src))
     | .ok _ => []
   let length := (line.splitOn "].len,").length == 2

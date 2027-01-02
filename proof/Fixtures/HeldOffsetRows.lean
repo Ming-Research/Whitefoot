@@ -60,9 +60,9 @@ private def heldDifferences (whole : String) (generic : Bool := false) : List St
   heldOffsetCalls.flatMap fun (what, text, _) => (heldDifferences text).map fun d => s!"{what}: {d}\n"
 
 private def heldInstance : String := heldOffset
-  (look ++ "fn f<T: drop>(v: &Array<u64, 4>, s: Spots, q: Pair, x: T) -> (n: u64, x: T) reads(v) contract {\n" ++
-    "  requires s.k < 4_u64;\n} {\n  let n = look(at: &v^[s.k], h: move q.h);\n  return n, move x;\n}\n\n")
-  "let (n, x) = f::<u64>(v: &v, s: s, q: move q, x: 5_u64);"
+  (look ++ "fn f<T: drop>(v: &Array<u64, 4>, s: Spots, q: Pair, y: T) -> (n: u64, x: T) reads(v) contract {\n" ++
+    "  requires s.k < 4_u64;\n} {\n  let n = look(at: &v^[s.k], h: move q.h);\n  return n, move y;\n}\n\n")
+  "let (n, x) = f::<u64>(v: &v, s: s, q: move q, y: 5_u64);"
 
 #eval expectNone "a held offset in an instance" (heldDifferences heldInstance true)
 
