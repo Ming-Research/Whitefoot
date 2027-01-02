@@ -2229,6 +2229,19 @@ divided_times
 105001 files yes
 - files yes
 NAMED
+    # A module no build has timed, named or imported, gives the build the limit
+    # of one without an estimate, and changes neither its budget nor what is kept.
+    for given in 'none 1260' 'Sub/Left 5400' 'Mid 5400' 'Sub/Right 1260'; do
+        divided_times
+        sed -i.bak "\\| ${given% *}\\.lean\$|d" proof/whitefoot-times && rm proof/whitefoot-times.bak
+        mkdir -p proof/.lake/build/{ir,lib/lean}/Sub
+        WHITEFOOT_PROOF_FILES=Sub/Left.lean WHITEFOOT_PROOF_BUILD_TIMEOUT=1260 WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT=5400 \
+            FAKE_LAKE_FINISHED='Base Mid Sub/Left' FAKE_LAKE_FAILS= \
+            bash "$script" "$work/limit-logs" > "$work/limit.log" 2>&1 || fail "a named build, no time of ${given% *}: $(cat "$work/limit.log")"
+        grep -q "^== START proof-build-part (limit ${given#* }s)" "$work/limit.log" && grep -qx files-narrow "$work/limit-logs/build-class" \
+            || fail "a named build, no time of ${given% *}: $(grep '^== START ' "$work/limit.log") $(cat "$work/limit-logs/build-class")"
+        rm -rf "$work/limit-logs" proof/.lake
+    done
     divided_times
     sed -i.bak 's|^20000 Sub/Left|105001 Sub/Left|' proof/whitefoot-times && rm proof/whitefoot-times.bak
     mkdir -p proof/.lake/build/{ir,lib/lean}/Sub
@@ -2242,9 +2255,9 @@ NAMED
     key=$(sed -n '/^key<</{n;p;}' "$work/named-key")
     [[ "$key" == fast-proof-v3-Linux-cfg-*-partial-* ]] && grep -qx false "$work/named-key" || fail "passed as whole: $key"
     divided_times
-    [ "$(perl "$sources" classify "$work/next" Sub/Left.lean Sub/Right.lean)" = '30.000 +Sub.Left +Sub.Right' ] || fail 'the next check counted a kept module'
+    [ "$(perl "$sources" classify "$work/next" Sub/Left.lean Sub/Right.lean)" = '30.000 0 +Sub.Left +Sub.Right' ] || fail 'the next check counted a kept module'
     sed -i.bak '/ Sub\/Right/d' proof/whitefoot-times && rm proof/whitefoot-times.bak
-    [ "$(perl "$sources" classify "$work/next" Sub/Left.lean Sub/Right.lean)" = '- +Sub.Left +Sub.Right' ] || fail 'a named file with no previous time has an estimate'
+    [[ "$(perl "$sources" classify "$work/next" Sub/Left.lean Sub/Right.lean)" == [0-9]*' 1 +Sub.Left +Sub.Right' ]] || fail 'a named file with no previous time was not counted'
     divided_times
     GITHUB_OUTPUT="$work/named-out" perl "$sources" share "$key" 8 31 "$work/named-base" Sub/Right.lean > "$work/named-share"
     grep -q 'estimated at 30 s, under 31 s' "$work/named-share" || fail "the named estimate: $(cat "$work/named-share")"

@@ -87,7 +87,8 @@
 # (research/investigations/test-economy/lean-stage-budgets.md, "Parts of a
 # build from nothing"). The budget, which reports a slow part, stays as it is.
 # WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT raises the minimum for any build
-# without an estimate, including restores. The job deadline still applies.
+# without an estimate, including restores, and for a build of named files that
+# makes a module no build has timed. The job deadline still applies.
 #
 # The build stage's label, and the row of the budget table it is held to,
 # follow what the build starts from; how much of the model a restored build
@@ -265,7 +266,7 @@ if [ -n "$files" ]; then
     [ "${WHITEFOOT_PROOF_CACHE:-}" != restored ] || plan=classify
     read -r -a paths <<< "$files"
     selected=$(perl "$sources" "$plan" "$logs/plan" "${paths[@]}") || exit 1
-    read -r build_estimate targets <<< "$selected"
+    read -r build_estimate untimed targets <<< "$selected"
     [ -n "$targets" ] || exit 1
     build_class=files
     build_label=proof-build-part
@@ -275,7 +276,7 @@ if [ -n "$files" ]; then
     elif awk -v s="$build_estimate" 'BEGIN { exit !(s <= 125) }'; then
         build_class=files-narrow
     fi
-    echo "proof-check: named modules $targets, estimated seconds: ${build_estimate:-unknown}"
+    echo "proof-check: named modules $targets, estimated seconds: ${build_estimate:-unknown}, modules with no previous time: $untimed"
 elif [ -n "$part_targets" ]; then
     build_label=proof-build-part
     build_class=part
@@ -320,7 +321,7 @@ else
     fi
 fi
 # A restore can still need almost a whole build when estimation fails.
-if [ "$build_label" = proof-build-unestimated ] && [ -n "${WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT:-}" ]; then
+if { [ "$build_label" = proof-build-unestimated ] || [ "${untimed:-0}" != 0 ]; } && [ -n "${WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT:-}" ]; then
     floor=$WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT
     [[ $floor =~ ^[1-9][0-9]*$ ]] || { echo "proof-check: invalid unestimated build timeout: $floor" >&2; exit 1; }
     [ "$floor" -le "${build_floor:-0}" ] || build_floor=$floor

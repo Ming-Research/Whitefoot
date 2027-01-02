@@ -573,11 +573,11 @@ sub classify {
     if (@files) {
         restrict_build(\%rebuilt, @files);
         my ($why, $score) = estimate(\%rebuilt, 4, %interval);
-        # The median says nothing of a named file that no build has timed: it may
-        # run hundreds of programs.
-        $why //= 'a named file has no previous time' if grep { $rebuilt{$_} && !$interval{$_} } @files;
+        # The median says little of a module that no build has timed: it may run
+        # hundreds of programs.
+        my $untimed = grep { !$interval{$_} } keys %rebuilt;
         print defined $why ? '-' : sprintf('%.3f', $score / 4000);
-        print " ", join(' ', map { lake_target($_) } @files), "\n";
+        print " $untimed ", join(' ', map { lake_target($_) } @files), "\n";
         return;
     }
 
