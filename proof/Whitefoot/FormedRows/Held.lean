@@ -4,8 +4,8 @@ public import Whitefoot.FormedRows.Refill
 
 /-! # The two rows of an operand that moves a part
 
-An offset saved by the first row becomes a move of two tokens in the
-second. Each original atom has at least one token, so doubling the token
+An operand saved by the first row becomes a move of two tokens in the
+second, and an offset a read of two. Each original atom has at least one token, so doubling the token
 count also covers a borrow with several saved offsets and endpoints.
 -/
 
@@ -40,16 +40,32 @@ private theorem saved_atom {a : Tree} (ha : Operand fuel a) (hh : Saved fuel hel
       cases List.mem_singleton.mp mem
       exact ha
 
+private theorem saved_offset {a : Tree} (ha : Operand fuel a) (hh : Saved fuel held) :
+    let r := holdOffset scope ended held a
+    AtomShape r.1 ∧ r.1.tokens.length ≤ 2 * a.tokens.length ∧ Saved fuel r.2 := by
+  unfold holdOffset
+  split
+  · exact ⟨ha.shape, Nat.le_mul_of_pos_left _ (by decide), hh⟩
+  · refine ⟨.move _ (.base _ [] (by simp)), ?_, ?_⟩
+    · change 2 ≤ 2 * a.tokens.length
+      have := positive ha.shape
+      omega
+    · intro x hx
+      rcases List.mem_append.mp hx with mem | mem
+      · exact hh _ mem
+      cases List.mem_singleton.mp mem
+      exact ha
+
 abbrev Acc := List Tree × List (String × Tree)
 
 def saveStep (scope : List (String × String)) (ended : List String) : Acc → Tree → Acc :=
   fun (done, held) step =>
     match step.kids with
     | bracket :: .node "atom" ks :: rest =>
-      let (offset, held) := holdAtom scope ended held (.node "atom" ks)
+      let (offset, held) := holdOffset scope ended held (.node "atom" ks)
       match rest with
       | .node "range_tail" [dots, hi] :: close =>
-        let (upper, held) := holdAtom scope ended held hi
+        let (upper, held) := holdOffset scope ended held hi
         (done ++ [.node step.prod (bracket :: offset :: .node "range_tail" [dots, upper] :: close)], held)
       | _ => (done ++ [.node step.prod (bracket :: offset :: rest)], held)
     | _ => (done ++ [step], held)
@@ -94,17 +110,17 @@ private theorem save_step {acc : Acc} {s : Tree} (hs : StepShape s)
   | index l r a =>
     obtain ⟨ks, rfl⟩ := a.node
     simp only [Tree.tokens, Tree.tokensList, List.length_append, List.length_cons, List.length_nil] at bound
-    have one := saved_atom (scope := scope) (ended := ended)
+    have one := saved_offset (scope := scope) (ended := ended)
       ⟨a, by simp only [Tree.tokens]; omega⟩ hh
     obtain ⟨shape, le, ok⟩ := one
     exact append_step hd ok (.index l r shape) (index_length l r (count done) le)
   | @range l dots r _ b a hi =>
     obtain ⟨ks, rfl⟩ := a.node
     simp only [Tree.tokens, Tree.tokensList, List.length_append, List.length_cons, List.length_nil] at bound
-    have one := saved_atom (scope := scope) (ended := ended)
+    have one := saved_offset (scope := scope) (ended := ended)
       ⟨a, by simp only [Tree.tokens]; omega⟩ hh
     obtain ⟨shape, le, ok⟩ := one
-    have two := saved_atom (scope := scope) (ended := ended) ⟨hi, by omega⟩ ok
+    have two := saved_offset (scope := scope) (ended := ended) ⟨hi, by omega⟩ ok
     obtain ⟨shape', le', ok'⟩ := two
     exact append_step hd ok' (.range l dots r shape shape') (range_length l dots r (count done) le le')
   | deref t => exact append_step hd hh (.deref t) (by omega)

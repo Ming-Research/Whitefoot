@@ -254,7 +254,9 @@ private theorem graft_operands (prm : RowParams) (src : Source) (act : ActId) (s
       rw [withAtom, withAtom]
       split
       · split <;> rfl
-      · exact place _ _
+      · split
+        · split <;> rfl
+        · exact place _ _
       · split
         · exact runOf _ _
         · split

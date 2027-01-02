@@ -36,14 +36,11 @@ theorem root_apart_at {σ : StateSetting} {src : Source} {prm : RowParams} {sp :
     r ≠ displacedName ∧ ∀ pos, r ≠ hiddenName key pos := by
   have word : ∀ {x : String} {q pos : SPos}, x ≠ "#" ++ key → binderName x q ≠ hiddenName key pos :=
     fun ne e => ne (binder_name e)
-  rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, _, rfl⟩ | ⟨w, hw, q, rfl⟩
+  rcases known with ⟨n, q, _, held, rfl⟩ | bind | ⟨y, _, rfl⟩ | ⟨w, hw, q, rfl⟩
   · refine ⟨binder_ne_displaced _ _, fun pos => word fun e => ?_⟩
-    have e := congrArg String.toList e
-    rw [held_chars] at e
     have second : ("#" ++ key).toList[1]? = some 'r' := by
       rcases slot with rfl | rfl <;> decide +kernel
-    have clash := (congrArg (fun l => l[1]?) e).trans second
-    simp at clash
+    exact held.apart (by decide) (by decide) (by rw [e]; exact second)
   · rcases binding_root reads hf bind with param | ⟨x, q, rfl, kind⟩
     · refine ⟨fun e => param_char reads hf param (c := '$') (by decide) ?_, fun pos => param_binder reads hf param _ _⟩
       rw [e]

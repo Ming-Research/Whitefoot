@@ -632,6 +632,10 @@ theorem atom_moves {a p : Tree} (h : PlaceMoves prm src names root p) (form : (�
   obtain ⟨x0, steps0, kids0, s0, mem0, moves0⟩ := id h
   have named : ∃ y, List.lookup y names = some root := by
     rcases id moves0 with ⟨_, _, _, _, m⟩ | ⟨_, _, _, m⟩ <;> exact m.2.2.1
+  have unsaved : ∀ o, savedOffset? o p = none := fun o => savedOffset_part fun x one => by
+    rw [kids0] at one
+    cases one
+    cases mem0
   refine ⟨by rcases form with ⟨_, eq⟩ | ⟨_, eq⟩ | eq <;> simp [eq], fun act fuel k => ?_, named,
     fun q kids act fuel k => ?_⟩
   rotate_left
@@ -660,6 +664,7 @@ theorem atom_moves {a p : Tree} (h : PlaceMoves prm src names root p) (form : (�
         · rw [kids] at eq; simp at eq
         · rw [kids] at eq; simp at eq
       subst same
+      rw [unsaved]
       exact place_taken h.reaches act fuel _
     · rename_i o p' kids
       have there : Reaches prm src names root p' := by
@@ -773,7 +778,8 @@ theorem arg_moves {a p : Tree} (h : PlaceMoves prm src names root p) (form : (�
     exact borrow_stops ⟨x0, steps0, kids0⟩ act fuel _
 
 /-- An atom that moves the whole binding consumes it. -/
-theorem whole_moves {a p : Tree} {o x : Tok} (kids : a.kids = [.leaf o, p]) (base : p.kids = [.node "pbase" [.leaf x]])
+theorem whole_moves {a p : Tree} {o x : Tok} (kids : a.kids = [.leaf o, p]) (moves : savedOffset? o p = none)
+    (base : p.kids = [.node "pbase" [.leaf x]])
     (names_ : List.lookup x.text names = some root) : ArgMoves prm src names root a := by
   have taken : ∀ (act : ActId) (fuel : Nat) (k : KeyedPlace → Row SourcePt),
       (∀ q : KeyedPlace, q.place = Place.binding act root → Taken (Place.binding act root) (k q)) →
@@ -794,6 +800,7 @@ theorem whole_moves {a p : Tree} {o x : Tok} (kids : a.kids = [.leaf o, p]) (bas
     | succ fuel =>
       rw [withAtom, kids]
       dsimp only
+      rw [moves]
       refine taken act fuel _ fun q at_ => ?_
       rw [at_]
       exact .here _ _
@@ -942,6 +949,10 @@ theorem walks_moved {rd : ActReads σ} (measure : rd.measure = measured? prm src
                 arg_moves (h.2.1 ((moved_append m).resolve_right h')) (.inr (.inl ⟨o, kids⟩))⟩
       · exact gives_none
       · rename_i o p kids
+        split
+        · exact gives_map (gives_any _) fun _ _ =>
+            ⟨by simp [kids], fun h => absurd h (moved_one fun _ h => by cases h)⟩
+        rename_i moves
         refine gives_bind (ih.place _ _) fun ⟨as, q⟩ h => ?_
         dsimp only
         split
@@ -958,7 +969,7 @@ theorem walks_moved {rd : ActReads σ} (measure : rd.measure = measured? prm src
                   rfl
               subst same
               obtain ⟨y, base, at_⟩ := h.2.2 ht (List.isEmpty_iff.1 empty) _ hr
-              exact whole_moves kids base at_
+              exact whole_moves kids moves base at_
           · exact gives_none
         · exact gives_none
       · rename_i p _ _ kids

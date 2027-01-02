@@ -47,7 +47,7 @@ def replace (scope : List (String × String)) (ended : List String) (skip : Nat)
     (done ++ [withOperands e ops'], held)
 
 /-- The original fits in half the budget. This leaves room for replacing
-an offset of one token by the two tokens of a move. -/
+an offset of one token by the two tokens that read the held one. -/
 def Original (fuel : Nat) (e : Tree) := Expression fuel e ∧ Expression (fuel / 2) e
 
 theorem original {ks : List Tree} (h : Within (fuel / 2) (.node "expr" ks)) :

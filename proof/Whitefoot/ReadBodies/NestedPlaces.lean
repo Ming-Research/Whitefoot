@@ -152,6 +152,10 @@ inductive NamesOffset (N : Naming Ty) : Tree → Sym → Prop where
       (slot : N.c.body.offset? (.at n) = some (⟨.binding b, [.deref, .measure Layout.len]⟩, .bare))
       (omitted : lengthOmitted N.kw N.c ⟨.binding b, [.deref, .measure Layout.len]⟩ = true)
       (count : N.Count b (.at n)) : NamesOffset N (.node name [.node "place" ks]) (.at n)
+  | held {name b x : String} {w : Tok} {p : Tree} {n : Nat} (saved : savedOffset? w p = some x)
+      (found : N.scope.lookup x = some b) (slot : N.c.body.offset? (.at n) = some (⟨.binding b, []⟩, .bare))
+      (full : lengthOmitted N.kw N.c ⟨.binding b, []⟩ = false) (word : N.Word ⟨.binding b, []⟩ (.at n)) :
+      NamesOffset N (.node name [.leaf w, p]) (.at n)
 end
 
 /-! ## The list of a place, from its steps -/
@@ -523,6 +527,16 @@ theorem names_follow (formed : N.c.body.offsetsFormed = true) (straight : r.redi
             obtain ⟨from_, es, keys, rfl, num⟩ := sup.count _ _ _ count got
             exact .done ⟨rfl, es.length, num, rfl⟩
         exact all
+      | @held name b x w p n saved found slot full word =>
+        rw [withAtom, offset_composite formed slot]
+        have list : resolveAccesses N.kw N.c N.st ⟨.binding b, []⟩ = [] := resolveWith_binding
+        rw [list]
+        simp only [Tree.kids, saved, found, valueRead, full, Bool.false_eq_true, ↓reduceIte, List.nil_append]
+        have stands : Stands N.c.tc N.val entry s act N.st ⟨.binding b, []⟩ (Place.binding act b) := stands_binding
+        refine .read (by rw [readAt_straight straight]; exact stands.reads) fun v got => ?_
+        rw [readAt_straight straight] at got
+        obtain ⟨n, rfl, num⟩ := sup.word _ _ _ _ word stands got
+        exact .done ⟨rfl, n, num, rfl⟩
     · cases h with
       | @binding name b x steps es found tail =>
         rw [withPlace]

@@ -193,7 +193,8 @@ theorem second_assignment_unselected {R : Reader} {src : SourceProgram}
   obtain ⟨z, held, rfl⟩ := List.mem_map.1 member
   have mem : x ∈ rowExprs s0.stmt := by rw [kids.rows]; exact List.mem_cons_self
   have W := RootTypes.row_written (RootTypes.root_of (RootTypes.stmt_derived h.reads here.mem here.stands)) mem
-  have used := second_operation_uses moved kids W item held
+  rcases second_operation_uses moved kids W item held with offset | used
+  · exact offset.unselected h free (newest_reached ex) ran _ _
   exact spent_walk h free (newest_reached ex) here.ready here.at_ here.reach_plain
     (ends_expr (R.params src) (R.source src) f.readAct scope fuel e)
     (operation_spends here.reach_plain (held_lookup (scope := scopeAt fn f.point.pos) f.point.pos held)

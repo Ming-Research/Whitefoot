@@ -119,7 +119,7 @@ theorem moved_returned {scope : List (String × String)} (w : RootTypes.Written 
     rw [SourceStarts.return_rows rfl]
     show [e0].filter (·.prod == "expr") = [e0]
     simp [w.prod]
-  obtain ⟨_, es', stmt, back, prods⟩ := RootTypes.partMove_restored moved (by
+  obtain ⟨_, es', stmt, back, prods, _⟩ := RootTypes.partMove_restored moved (by
     intro e he
     rw [rows] at he
     rw [List.mem_singleton.1 he]

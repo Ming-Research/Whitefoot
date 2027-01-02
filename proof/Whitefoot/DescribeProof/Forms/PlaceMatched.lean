@@ -27,9 +27,10 @@ section Scrutinee
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ}
   {fuel : Nat} {tag v : String} {c : Tree} {ps : List Tree} {moved : Bool} {acts : List (Act σ)}
 
-/-- The scrutinee `c` is the place, or moves the binding it names. -/
+/-- The scrutinee `c` is the place, or moves the binding it names. It is no read
+of a held offset. -/
 def ScrutineeOf (c : Tree) (moved : Bool) (p : Tree) : Prop :=
-  (moved = true ∧ ∃ w, c.kids = [.node "atom" [.leaf w, p]]) ∨ (moved = false ∧ c.kids = [.node "atom" [p]])
+  (moved = true ∧ ∃ w, savedOffset? w p = none ∧ c.kids = [.node "atom" [.leaf w, p]]) ∨ (moved = false ∧ c.kids = [.node "atom" [p]])
 
 /-- The acts of such a scrutinee walk the place, with the fuel an atom hands it,
 read it whole and consume the binding it moves. -/
@@ -37,7 +38,7 @@ theorem place_scrutinee (is : ScrutineeOf c moved (.node "place" ps)) (measure :
     (gives : exprActs prm sp src rd σ.truth fuel tag c = some (acts, v)) :
     v = tag ∧ ∃ near as q value ends, fuel = near + 1 ∧ placeActs rd tag near (.node "place" ps) = some (as, q) ∧
       q.reading tag = some value ∧ acts = as ++ value :: ends ∧ EndsWhole moved q ends := by
-  rcases is with ⟨rfl, w, kids⟩ | ⟨rfl, kids⟩
+  rcases is with ⟨rfl, w, moves, kids⟩ | ⟨rfl, kids⟩
   · have atom : atomActs rd tag fuel (.node "atom" [.leaf w, .node "place" ps]) = some (acts, v) := by
       unfold exprActs at gives
       rw [kids] at gives
@@ -45,7 +46,7 @@ theorem place_scrutinee (is : ScrutineeOf c moved (.node "place" ps)) (measure :
     cases fuel with
     | zero => simp [atomActs] at atom
     | succ n =>
-      simp only [atomActs, Tree.kids] at atom
+      simp only [atomActs, Tree.kids, moves] at atom
       obtain ⟨⟨as, q⟩, place, atom⟩ := Option.bind_eq_some_iff.1 atom
       dsimp only at atom
       split at atom
@@ -104,12 +105,12 @@ theorem place_payloads (is : ScrutineeOf c moved (.node "place" ps)) (direct : s
     rw [direct]
   rcases RootTypes.matched_from from_ with ⟨_, no, noPlace⟩ | ⟨pl, as', q', kids, hp, hold, drop, read, _⟩
   · rw [same] at no noPlace
-    rcases is with ⟨_, w, kids⟩ | ⟨_, kids⟩
+    rcases is with ⟨_, w, _, kids⟩ | ⟨_, kids⟩
     · exact absurd kids (no w _)
     · exact absurd rfl (noPlace _ kids)
   · rw [same] at kids
     have one : pl = .node "place" ps := by
-      rcases is with ⟨_, w, is⟩ | ⟨_, is⟩ <;> rcases kids with ⟨w', kids⟩ | ⟨kids, _⟩ <;> rw [is] at kids <;>
+      rcases is with ⟨_, w, _, is⟩ | ⟨_, is⟩ <;> rcases kids with ⟨w', kids⟩ | ⟨kids, _⟩ <;> rw [is] at kids <;>
         cases kids <;> rfl
     subst one
     cases ((RootTypes.walks_more rd near).place _ _ _ place).symm.trans hp
@@ -141,10 +142,10 @@ theorem scrutinee_row {act : ActId} {scope : List (String × String)} {near : Na
     (k : Held → Row SourcePt) :
     withExpr prm src act scope (near + 1) c k =
       withPlace prm src act scope near (.node "place" ps) fun q => taking moved q.place k := by
-  rcases is with ⟨rfl, w, kids⟩ | ⟨rfl, kids⟩
+  rcases is with ⟨rfl, w, moves, kids⟩ | ⟨rfl, kids⟩
   · unfold withExpr
     rw [kids]
-    simp only [withAtom, Tree.kids, taking]
+    simp only [withAtom, Tree.kids, taking, moves]
   · unfold withExpr
     rw [kids]
     simp [withAtom, Tree.kids, taking, measured]

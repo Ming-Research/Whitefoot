@@ -28,7 +28,7 @@ theorem list_restored (is : e.prod = "expr") (written : RootTypes.Written e)
   have one : rowExprs (.node "return_stmt" [e]) = [e] := by
     change [e].filter (·.prod == "expr") = [e]
     simp [is]
-  obtain ⟨_, es', stmt, back, exprs⟩ := RootTypes.partMove_restored moves (by
+  obtain ⟨_, es', stmt, back, exprs, _⟩ := RootTypes.partMove_restored moves (by
     rw [one]
     intro t ht
     cases List.mem_singleton.1 ht

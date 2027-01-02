@@ -136,7 +136,11 @@ private theorem ends_operands (prm : RowParams) (src : Source) (act : ActId) (sc
       · split
         · exact hk _
         · exact .outside _ (literal_fine (by assumption))
-      · exact place _ _ fun q => .consume q.place k hk
+      · split
+        · split
+          · exact .read _ _ hk
+          · exact .outside _ (fine_name _)
+        · exact place _ _ fun q => .consume q.place k hk
       · rename_i p _
         cases runBorrow? p with
         | none =>

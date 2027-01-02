@@ -133,20 +133,20 @@ theorem Here.spent_value (h : Here R src m prior s f strand fn s0 st0 inputs)
   rw [first] at used noExchange
   have named : (secondReads R src fn f.point move).names.lookup z.1 = some (binderName z.1 f.point.pos) :=
     held_lookup _ there
+  rcases used z there with offset | used
+  · exact offset.unselected premises free reach ran _ _
   rcases rest (.binding f.readAct (binderName z.1 f.point.pos)) with quiet | ⟨closes, quiet⟩
   · have spends : Spends strand.reach (.binding f.readAct (binderName z.1 f.point.pos))
         (withExpr (R.params src) (R.source src) f.readAct (secondReads R src fn f.point move).names fuel e k) := by
-      refine spends_expression h.reach_plain named (used z there) noExchange (fun v => quiet _) fun ak atom => ?_
+      refine spends_expression h.reach_plain named used noExchange (fun v => quiet _) fun ak atom => ?_
       have operands : operandsOf e = [.node "atom" ak] := by simp only [operandsOf, atom]
-      obtain ⟨a, inside, uses⟩ := used z there
-      rw [operands] at inside
-      rw [List.mem_singleton.1 inside] at uses
-      exact spends_slot h.reach_plain named uses quiet
+      rw [operands] at used
+      exact spends_one h.reach_plain named used quiet
     have ran' := ran
     rw [holds] at ran'
     obtain ⟨pre, v, more, rfl, silent⟩ := spends _ _ _ _ _ ran'
     exact unselected_emit (ExitHistory.recording (row_runs (premises.runsAt free reach) h.ready h.at_).1) rfl rfl rfl rfl silent
-  · exact spent_expression premises free reach h.ready h.at_ h.reach_plain named (used z there) noExchange quiet
+  · exact spent_expression premises free reach h.ready h.at_ h.reach_plain named used noExchange quiet
       closes holds ran
 
 /-- **A return of one expression over held values, which is no call, leaves no

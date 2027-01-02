@@ -269,8 +269,8 @@ theorem off_entry (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
       · exact free
       · exact (show ∀ w ∈ captureWords, w.toList.head? ≠ some '$' by decide +kernel) w capture
   have free : r.toList.head? ≠ some '$' := by
-    rcases kind with ⟨n, q, rfl⟩ | mem | ⟨y, mem, rfl⟩ | ⟨w, hw, q, rfl⟩
-    · exact keyed _ _ (by rw [held_chars]; exact (by decide : some '#' ≠ some '$'))
+    rcases kind with ⟨n, q, _, held, rfl⟩ | mem | ⟨y, mem, rfl⟩ | ⟨w, hw, q, rfl⟩
+    · exact keyed _ _ (by rw [held.first]; exact (by decide : some '#' ≠ some '$'))
     · exact binding r mem
     · have first := binding y mem
       rw [referentName, String.toList_append]

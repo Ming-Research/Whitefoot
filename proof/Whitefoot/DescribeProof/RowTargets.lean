@@ -510,7 +510,11 @@ private theorem operands (prm : RowParams) (src : Source) (act : ActId) {scope :
       · split
         · exact up _ (owned_only _)
         · exact .outside _
-      · exact place _ _ fun q hq => .consume (Only.place hq).free up
+      · split
+        · split
+          · next look => exact .read (fun b n is => by cases is; exact (free _ _ look).readable) up
+          · exact .outside _
+        · exact place _ _ fun q hq => .consume (Only.place hq).free up
       · rename_i w p kids
         have borrow : AtomOk prm src scope (R act) a → BorrowOk prm src scope (R act) p := fun ok => ok.borrow kids
         unfold BorrowOk at borrow

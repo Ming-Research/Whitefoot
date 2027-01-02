@@ -918,7 +918,7 @@ theorem source_forms {pt : SourcePt} {f : SourceFn} (lib : Supplies mk prm Y) (f
       | some listed =>
         obtain ⟨es, i, second⟩ := listed
         simp only [sourceRowWith, caller, fn, info, stage]
-        exact list_forms lib fns (SourceCopies.listStage_clean tidy.stmt stage) tidy.scope fits.free
+        exact list_forms lib fns (SourceCopies.listStage_clean tidy.stmt stage) tidy.scope.plain fits.free
           (fits.listed _ _ _ _ stage)
       | none =>
         cases moves : partMove? pi.scope pi.stmt with
@@ -932,7 +932,7 @@ theorem source_forms {pt : SourcePt} {f : SourceFn} (lib : Supplies mk prm Y) (f
           · have row := stmt_forms (mk := mk) (act := act) (R := R) (f := f)
               (pt := { pt with phase := if pt.phase = afterPartMove then 0 else pt.phase })
               (pi := { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }) lib fns own
-              (SourceNames.partMove_plain tidy.scope tidy.stmt moves).1
+              (SourceNames.partMove_plain tidy.scope.plain tidy.stmt moves).1
               (fits.second m moves).1 (fits.second m moves).2
             simp only [sourceRowWith, caller, fn, info, stage, moves, ite_eq_right start]
             simpa only [caller] using row

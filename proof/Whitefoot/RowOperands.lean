@@ -201,8 +201,11 @@ theorem operands (r : Rules tc R) (sound : x.Sound tc prm src) (law : RowTypeTab
       · split <;> try simp only [*]
         · exact Gives.literal
         · exact Gives.stop r _ _
-      · rename_i p _
-        exact (place p).bind fun _ q _ => Gives.consume r q.place
+      · split <;> try simp only [*]
+        · split <;> try simp only [*]
+          · exact Gives.read r _
+          · exact Gives.stop r _ _
+        · exact (place _).bind fun _ q _ => Gives.consume r q.place
       · rename_i p _
         cases runBorrow? p with
         | some b => exact runOf b

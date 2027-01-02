@@ -29,6 +29,20 @@ theorem open_separate {p : Place} (hp : p.Open) (act : ActId) (j : Nat) :
       exact List.prefix_append _ _)
   exact overlaps_root (open_root reserved hp)
 
+/-- The binding that holds an offset is no list slot either. -/
+theorem root_separate {x : String} (h : HoldRoot x) (act : ActId) (j : Nat) :
+    (Place.binding act x).overlaps (listSlot act j) = false := by
+  refine overlaps_root fun eq => h.apart (x := s!"#list{j}") (fun open_ => ?_) ?_ (Root.binding.inj eq).2
+  · refine open_.apart "#list" (List.mem_cons_of_mem _ (by decide +kernel)) ?_
+    show "#list".toList <+: ("#list" ++ toString j).toList
+    rw [String.toList_append]
+    exact List.prefix_append _ _
+  · intro pre
+    have pre : "#at".toList <+: ("#list" ++ toString j).toList := pre
+    rw [String.toList_append, show "#at".toList = ['#', 'a', 't'] by decide,
+      show "#list".toList = ['#', 'l', 'i', 's', 't'] by decide] at pre
+    simp at pre
+
 variable {r : StrandReach} {act : ActId} {u t : Store} {acc events : List RowEvent} {ctl : Control SourcePt}
 
 /-- Stop the comparison at the actual continuation, before any writes
@@ -63,7 +77,7 @@ theorem operand_keeps (act : ActId) {post : Row SourcePt → Prop} {row : Row So
 /-- Every value that reaches the continuation selects only open places. -/
 theorem arguments_plain {prm : RowParams} {src : Source} {scope : List (String × String)}
     {fuel : Nat} {args : List Tree} {k : List Held → Row SourcePt}
-    (sc : ScopePlain scope) (straight : r.redirect = []) (plain : StorePlain u)
+    (sc : ScopePlain scope ∧ ∀ a ∈ args, a.Clean) (straight : r.redirect = []) (plain : StorePlain u)
     (ran : execRow r (withAtoms prm src act scope fuel args k) u acc = .ok t events ctl) :
     ∃ hs v more, (∀ h ∈ hs, h.Plain) ∧ StorePlain v ∧ execRow r (k hs) v more = .ok t events ctl ∧
       ∀ j, v.get? (listSlot act j) = u.get? (listSlot act j) := by
@@ -76,8 +90,9 @@ theorem arguments_plain {prm : RowParams} {src : Source} {scope : List (String �
     rw [withAtoms] at ran
     obtain ⟨_, v, more, ⟨h, safe, rfl⟩, clean, rest, same⟩ := operand_keeps act
       (atom_prefix (prm := prm) (src := src) (act := act) (fuel := fuel) (n := a) (k := next)
-        (post := fun row => ∃ h : Held, h.Plain ∧ row = next h) sc (fun h hh => ⟨h, hh, rfl⟩)) straight plain ran
-    obtain ⟨hs, w, last, all, safe', run, kept⟩ := ih (k := fun vs => k (h :: vs)) clean rest
+        (post := fun row => ∃ h : Held, h.Plain ∧ row = next h) sc.1 (sc.2 a List.mem_cons_self) (fun h hh => ⟨h, hh, rfl⟩)) straight plain ran
+    obtain ⟨hs, w, last, all, safe', run, kept⟩ := ih (k := fun vs => k (h :: vs))
+      ⟨sc.1, fun x hx => sc.2 x (List.mem_cons_of_mem _ hx)⟩ clean rest
     refine ⟨h :: hs, w, last, ?_, safe', run, fun j => (kept j).trans (same j)⟩
     intro x hx
     rcases List.mem_cons.mp hx with rfl | mem
@@ -91,7 +106,7 @@ theorem host_slots {prm : RowParams} {src : Source} {scope : List (String × Str
     {dest : Place} {resume : Option SourcePt} {fn : HostFn} {vs : List Owned} {waits : Bool}
     {d : Place} {writes : List Place} {next : SourcePt}
     (names : ∀ p ∈ target.params, PlainName p.1)
-    (sc : ScopePlain scope) (straight : r.redirect = []) (plain : StorePlain u)
+    (sc : ScopePlain scope ∧ ∀ a ∈ args, a.Clean) (straight : r.redirect = []) (plain : StorePlain u)
     (ran : execRow r (targetRow mk prm src act scope fuel target args dest resume) u acc =
       .ok t events (.host fn vs waits d writes next)) :
     d = dest ∧ resume = some next ∧ (∃ names, target.kind = .host fn names false) ∧
@@ -135,7 +150,7 @@ Only the operand prefix can have touched storage at that point. -/
 theorem operation_slots {prm : RowParams} {src : Source} {scope : List (String × String)}
     {fuel : Nat} {e : Tree} {σ : StateSetting} {sp : SourceStateParams σ} {caller : String}
     {dc : DeclaredCall σ} {v : Owned}
-    (sc : ScopePlain scope) (straight : r.redirect = []) (plain : StorePlain u)
+    (sc : ScopePlain scope ∧ e.Clean) (straight : r.redirect = []) (plain : StorePlain u)
     (decl : declaredCall? prm sp src caller e = some dc) (here : dc.endsRow = false)
     (walk : Walks (Q := SourcePt) r u (withExpr prm src act scope fuel e) (.gives t events (.owned v))) :
     ∀ j, t.get? (listSlot act j) = u.get? (listSlot act j) := by
@@ -144,8 +159,11 @@ theorem operation_slots {prm : RowParams} {src : Source} {scope : List (String �
   · cases here
   · cases here
   have ran := walk (fun _ => .finish (.ret [])) []
+  have all := SourceNames.operandTrees sc.2
+  unfold operandsOf at all
+  rw [kids] at all
   simp only [withExpr, kids, resolves, execRow, List.nil_append] at ran
-  obtain ⟨hs, _, _, _, _, rest, same⟩ := arguments_plain sc straight plain ran
+  obtain ⟨hs, _, _, _, _, rest, same⟩ := arguments_plain ⟨sc.1, all⟩ straight plain ran
   unfold fromResult at rest
   split at rest
   · split at rest <;> cases rest
@@ -156,7 +174,7 @@ theorem operation_slots {prm : RowParams} {src : Source} {scope : List (String �
 does not require a successful parameter conversion as a premise. -/
 theorem arguments_kept {prm : RowParams} {src : Source} {scope : List (String × String)}
     {fuel : Nat} {args : List Tree} {k : List Held → Row SourcePt}
-    (sc : ScopePlain scope) (straight : r.redirect = []) (plain : StorePlain u)
+    (sc : ScopePlain scope ∧ ∀ a ∈ args, a.Clean) (straight : r.redirect = []) (plain : StorePlain u)
     (ran : execRow r (withAtoms prm src act scope fuel args k) u acc = .ok t events ctl) :
     ∃ hs v more, StorePlain v ∧ execRow r (k hs) v more = .ok t events ctl ∧
       ∀ j, v.get? (listSlot act j) = u.get? (listSlot act j) := by
@@ -165,7 +183,7 @@ theorem arguments_kept {prm : RowParams} {src : Source} {scope : List (String ×
 
 private theorem holds_slots {prm : RowParams} {src : Source} {scope : List (String × String)}
     {fuel : Nat} {pos : SPos} {held : List (String × Tree)} {c : Control SourcePt}
-    (names : ∀ a ∈ held, OpenName a.1) (sc : ScopePlain scope)
+    (names : ∀ a ∈ held, SourceNames.HoldName a.1) (trees : ∀ a ∈ held, a.2.Clean) (sc : ScopePlain scope)
     (straight : r.redirect = []) (plain : StorePlain u)
     (ran : execRow r (holdAll prm src act scope fuel pos held (.finish c)) u acc = .ok t events ctl) :
     ctl = c ∧ ∀ j, t.get? (listSlot act j) = u.get? (listSlot act j) := by
@@ -178,21 +196,22 @@ private theorem holds_slots {prm : RowParams} {src : Source} {scope : List (Stri
     obtain ⟨x, a⟩ := pair
     let p := Place.binding act (binderName x pos)
     let next := holdAll prm src act scope fuel pos tail (.finish c)
-    have hp : p.Open := binding_open (binder_open (names (x, a) List.mem_cons_self) pos)
+    have hp : HoldRoot (binderName x pos) := (SourceNames.names_root (names (x, a) List.mem_cons_self) pos)
     rw [holdAll] at ran
     obtain ⟨_, v, more, ⟨h, hh, rfl⟩, clean, rest, same⟩ := operand_keeps act
       (atom_prefix (prm := prm) (src := src) (act := act) (fuel := fuel) (n := a)
         (k := fun h => .write p h next) (post := fun row => ∃ h : Held, h.Plain ∧ row = .write p h next)
-        sc (fun h hh => ⟨h, hh, rfl⟩)) straight plain ran
+        sc (trees (x, a) List.mem_cons_self) (fun h hh => ⟨h, hh, rfl⟩)) straight plain ran
     rw [execRow] at rest
     dsimp only at rest
     split at rest
     · rename_i _ _ put
       obtain ⟨done, kept⟩ := ih (fun b mem => names b (List.mem_cons_of_mem _ mem))
+        (fun b mem => trees b (List.mem_cons_of_mem _ mem))
         (clean.put put (by intro x e; cases e; exact hh)) rest
       rw [straight] at put
       exact ⟨done, fun j => (kept j).trans
-        ((StateProof.get?_put_apart put (open_separate hp act j)).trans (same j))⟩
+        ((StateProof.get?_put_apart put (root_separate hp act j)).trans (same j))⟩
     · cases rest
 
 variable {R : Reader} {program : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
@@ -231,7 +250,7 @@ theorem hold_keeps (premises : DescribePremises w permits program env start rece
   have sc := clean.scope
   rw [scope] at sc
   have single := listStage_clean (stmt ▸ clean.stmt : s0.stmt.Clean) stageAt e (List.mem_of_getElem? item)
-  have held := (SourceNames.partMove_plain sc (SourceNames.single single) moves).2.1
+  obtain ⟨_, held, trees, _⟩ := SourceNames.partMove_plain sc.plain (SourceNames.single single) moves
   have straight : strand.reach.redirect = [] := here.reach_plain
   have run := ran
   rw [holds, holdRow] at run
@@ -239,7 +258,7 @@ theorem hold_keeps (premises : DescribePremises w permits program env start rece
   | none => rw [remains] at run; cases run
   | some left =>
     rw [remains] at run
-    obtain ⟨rfl, same⟩ := holds_slots held clean.scope straight (machine_plain premises.static
+    obtain ⟨rfl, same⟩ := holds_slots held trees clean.scope.plain straight (machine_plain premises.static
       (fun u source before step => premises.contexts.places u m source before (free u before) step) reach).store run
     have recording := ExitHistory.recording (premises.runsAt free reach).owned.1
     obtain ⟨st, callers, at_, mode, frames, pending, store, _⟩ := exit_step recording (reached_bare reach) here.ready here.at_ ran step

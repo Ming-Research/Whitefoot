@@ -333,7 +333,13 @@ def atom : Nat → Tree → Walk T (Kind T)
       match literalValue t with
       | .ok v => literal x tc v
       | .error why => outside why
-    | [.leaf _, p] => do place fuel p; next
+    | [.leaf w, p] =>
+      match savedOffset? w p with
+      | some y =>
+        match List.lookup y scope with
+        | some _ => next
+        | none => outside s!"the name {y} is not in scope"
+      | none => do place fuel p; next
     | [.node "borrow_expr" [_, p]] =>
       match runBorrow? p with
       | some r => runOf fuel r

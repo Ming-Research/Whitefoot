@@ -79,7 +79,7 @@ theorem row_plain : RowSource prm sp src f q noMove (scopeReads prm sp src f q) 
     · next hit => exact (RootTypes.place_one (stmt_derived reads hf hs).self is mem place hk (eq_of_beq hit)).symm
     · rfl
   · exact .regular names (.inl ⟨rfl, rfl⟩) (fun _ => rfl)
-      ⟨names.atoms, rfl, (RootTypes.written_all_none (m := noMove) rfl _).symm, .inl same⟩
+      ⟨names.atoms, rfl, (RootTypes.written_all_none (m := noMove) rfl _).symm, .inl same, .inl same⟩
       fun is k hk place => apart ⟨is, k, hk, place⟩
 
 theorem row_second {ph : Nat} (moves : partMove? (scopeAt f q) s0.stmt = some m)

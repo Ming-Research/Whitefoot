@@ -306,7 +306,15 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
         have move : keep ≠ true := by
           intro h
           simpa [atomKeepsStore, kids] using safe h
-        exact via (place p _ _ (fun h => (move h).elim)) (fun _ => consuming move)
+        split
+        · rename_i x _
+          split
+          · exact reading fun v => doneAt v
+          · apply outside
+            change ("the name " ++ x ++ " is not in scope").toList.take 5 ≠ _
+            rw [String.append_assoc, String.toList_append, List.take_append_of_le_length (by decide)]
+            decide
+        · exact via (place p _ _ (fun h => (move h).elim)) (fun _ => consuming move)
       · rename_i x p kids
         cases found : runBorrow? p with
         | none =>

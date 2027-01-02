@@ -218,9 +218,11 @@ theorem host_list_delivery {R : Reader} {w : Witness R} {permits : HostPermits} 
       (Q := fun x => x = .goto { g.point with phase := afterListed xs.length i }) strand.reach
       (RowFinishes.of_withExpr fun _ => .write _ _ _ (.finish _ rfl)) ran
     cases jump
-  obtain ⟨_, _, _, targetAt, _, hostRow⟩ := hostShape
+  obtain ⟨_, _, _, targetAt, _, hostRow, tidy⟩ := hostShape
   rw [hostRow] at ran
-  obtain ⟨_, _, _, slots, apart⟩ := ListStage.host_slots (h.contexts.names.target _ _ _ targetAt) plain direct clean ran
+  obtain ⟨_, _, _, slots, apart⟩ := ListStage.host_slots (h.contexts.names.target _ _ _ targetAt)
+    ⟨plain, tidy (ListCalls.listed_clean (pt := g.point)
+      (SourceNames.posInfo_plain (h.contexts.names.source _ here.mem) pos) staged listedAt)⟩ direct clean ran
   rw [row.own] at slots apart
   obtain ⟨old, written⟩ := ListCalls.host_slot_values h free so.execution ready arrives row caller straight
     (fun j _ => slots j) (fun j _ => apart j)
@@ -245,7 +247,9 @@ theorem host_list_delivery {R : Reader} {w : Witness R} {permits : HostPermits} 
         rw [here.source_of_non_goto row.row (fun _ eq => by cases eq)] at sourceRow
         have off := listed_unselected h.reads here.mem here.fn_ here.named here.caller here.stands stage
           found moves (M := made) (s := s) (ExitHistory.recording (h.runsAt free reach).source)
-          direct sourceRow trivial name held
+          direct sourceRow trivial (fun _ closed => by
+            rw [← after_trace]
+            exact (row_unreferred h.static (FormsProof.reached_plain h free reach) row.row closed).unselected) name held
         rw [← here.own, row.own] at off
         refine host_operand_left (x := name.2) h free so.execution row granted wrote ?_ history refs off
         obtain ⟨⟨y, _⟩, _, rfl⟩ := List.mem_map.1 held

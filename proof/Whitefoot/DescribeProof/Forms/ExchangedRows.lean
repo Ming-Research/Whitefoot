@@ -250,7 +250,7 @@ theorem stays_exprs (straight : r.redirect = []) (reads : ReadsOff m s r start X
 after that is no reference into the binding. -/
 theorem comes_expr (recording : m.record = true) (straight : r.redirect = [])
     (reads : ReadsOff m s r start (.binding act y)) (there : scope.lookup x = some y) {value : Tree}
-    (used : ∃ a ∈ operandsOf value, UsesSlot x a) {k : Held → Row P}
+    (used : moveOf x ∈ operandsOf value) {k : Held → Row P}
     (rest : ∀ h, StaysOff m s r start (.binding act y) (k h)) :
     ComesOff m s r start (.binding act y) (withExpr prm src act scope fuel value k) := by
   by_cases swaps : ∃ ck, value.kids = [.node "call" ck] ∧ resolveCall prm src (.node "call" ck) = .exchange
@@ -259,7 +259,7 @@ theorem comes_expr (recording : m.record = true) (straight : r.redirect = [])
     rw [operands] at used
     simp only [withExpr, kids, is]
     refine comes_walk recording (ends_atoms prm src act scope fuel _)
-      (fun ctl => spends_slots straight there used fun _ => quiet_finish ctl) fun hs => ?_
+      (fun ctl => spends_atoms straight there used fun _ => quiet_finish ctl) fun hs => ?_
     split
     · exact stays_exchange straight reads (rest _)
     · exact stays_stops (stops_outside _)
@@ -267,16 +267,14 @@ theorem comes_expr (recording : m.record = true) (straight : r.redirect = [])
     refine spends_expression straight there used (fun ck kids is => swaps ⟨ck, kids, is⟩)
       (fun _ => quiet_finish ctl) fun ak atom => ?_
     have operands : operandsOf value = [.node "atom" ak] := by simp only [operandsOf, atom]
-    obtain ⟨a, inside, uses⟩ := used
-    rw [operands] at inside
-    rw [List.mem_singleton.1 inside] at uses
-    exact spends_slot straight there uses fun _ => quiet_finish ctl
+    rw [operands] at used
+    exact spends_one straight there used fun _ => quiet_finish ctl
 
 /-- Expressions one of which uses a held binding leave no valid reference into
 it, where what follows them puts none there. -/
 theorem comes_exprs (recording : m.record = true) (straight : r.redirect = [])
     (reads : ReadsOff m s r start (.binding act y)) (there : scope.lookup x = some y) :
-    ∀ {es : List Tree}, (∃ e ∈ es, ∃ a ∈ operandsOf e, UsesSlot x a) → ∀ {k : List Held → Row P},
+    ∀ {es : List Tree}, (∃ e ∈ es, moveOf x ∈ operandsOf e) → ∀ {k : List Held → Row P},
       (∀ hs, StaysOff m s r start (.binding act y) (k hs)) →
       ComesOff m s r start (.binding act y) (withExprs prm src act scope fuel es k)
   | [], ⟨_, mem, _⟩, _, _ => absurd mem List.not_mem_nil

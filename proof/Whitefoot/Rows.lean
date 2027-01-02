@@ -1421,6 +1421,75 @@ def endedOwners (scope : List (String × String)) (s : Tree) : List String :=
 def moveOf (x : String) : Tree :=
   .node "atom" [wordLeaf "move", .node "place" [.node "pbase" [wordLeaf x]]]
 
+/-- The word of an atom that reads a held offset. No source text holds it. -/
+def slotWord : String := "#slot"
+
+/-- The name that holds an offset, from the word that reads it. No reference is
+formed of its binding, and no word of a source is this name. -/
+def slotKey (x : String) : String := "#at" ++ x
+
+/-- The word in place of a name in the read of the `n`th held value. No source
+word starts as it does. -/
+def slotText (n : Nat) : String := "#" ++ toString n
+
+/-- A read of the held offset `x` as an atom. -/
+def slotOf (x : String) : Tree :=
+  .node "atom" [wordLeaf slotWord, .node "place" [.node "pbase" [wordLeaf x]]]
+
+/-- The name of the held offset an atom of two parts reads, if it reads one. -/
+def savedOffset? (w : Tok) (p : Tree) : Option String :=
+  if w.text = slotWord then
+    match p.kids with
+    | [.node "pbase" [.leaf x]] => if x.text.toList.head? = some '#' then some (slotKey x.text) else none
+    | _ => none
+  else none
+
+/-- An atom whose word is another reads no held offset. -/
+theorem savedOffset_none {w : Tok} {p : Tree} (h : w.text ≠ slotWord) : savedOffset? w p = none := by
+  unfold savedOffset?
+  rw [if_neg h]
+
+/-- Nor does one whose place is not a whole binding. -/
+theorem savedOffset_part {w : Tok} {p : Tree} (h : ∀ x, p.kids ≠ [.node "pbase" [.leaf x]]) :
+    savedOffset? w p = none := by
+  unfold savedOffset?
+  split
+  · split
+    · rename_i x kids
+      exact absurd kids (h x)
+    · rfl
+  · rfl
+
+/-- Nor does one of a name a source can have. -/
+theorem savedOffset_named {w : Tok} {p : Tree}
+    (h : ∀ x, p.kids = [.node "pbase" [.leaf x]] → x.text.toList.head? ≠ some '#') : savedOffset? w p = none := by
+  unfold savedOffset?
+  split
+  · split
+    · rename_i x kids
+      rw [if_neg (h x kids)]
+    · rfl
+  · rfl
+
+/-- What an atom that reads a held offset is. -/
+theorem savedOffset_shape {w : Tok} {p : Tree} {x : String} (h : savedOffset? w p = some x) :
+    w.text = slotWord ∧ ∃ t, p.kids = [.node "pbase" [.leaf t]] ∧ t.text.toList.head? = some '#' ∧
+      x = slotKey t.text := by
+  unfold savedOffset? at h
+  split at h
+  · rename_i word
+    split at h
+    · rename_i t kids
+      split at h
+      · rename_i first
+        exact ⟨word, t, kids, first, (Option.some.inj h).symm⟩
+      · cases h
+    · cases h
+  · cases h
+
+theorem slotText_head (n : Nat) : (slotText n).toList.head? = some '#' := by
+  rw [slotText, String.toList_append, show "#".toList = ['#'] by decide] <;> rfl
+
 /-- Whether an operand's value is the same after the owners `ended` are
 released: a literal, or a whole binding that is none of them. -/
 def outlives (scope : List (String × String)) (ended : List String) (a : Tree) : Bool :=
@@ -1439,6 +1508,17 @@ def holdAtom (scope : List (String × String)) (ended : List String) (held : Lis
     let x := s!"#held{held.length}"
     (moveOf x, held ++ [(x, a)])
 
+/-- An offset as the second row reads it, onto the held atoms: itself where it
+`outlives` the release, else a read of the binding that holds its value. The
+row selects by an offset and takes nothing, as it does where the offset is
+written in place [OP-4, GRAM-13]. -/
+def holdOffset (scope : List (String × String)) (ended : List String) (held : List (String × Tree)) (a : Tree) :
+    Tree × List (String × Tree) :=
+  if outlives scope ended a then (a, held)
+  else
+    let x := slotText held.length
+    (slotOf x, held ++ [(slotKey x, a)])
+
 /-- An operand as the second row reads it, onto the held atoms: a borrow names
 its place still, with each offset and each endpoint of a run an atom of the
 second row. -/
@@ -1449,10 +1529,10 @@ def holdOperand (scope : List (String × String)) (ended : List String) (held : 
     let (steps, held) := steps.foldl (init := (([] : List Tree), held)) fun (done, held) step =>
       match step.kids with
       | bracket :: .node "atom" ks :: rest =>
-        let (offset, held) := holdAtom scope ended held (.node "atom" ks)
+        let (offset, held) := holdOffset scope ended held (.node "atom" ks)
         match rest with
         | .node "range_tail" [dots, hi] :: close =>
-          let (upper, held) := holdAtom scope ended held hi
+          let (upper, held) := holdOffset scope ended held hi
           (done ++ [.node step.prod (bracket :: offset :: .node "range_tail" [dots, upper] :: close)], held)
         | _ => (done ++ [.node step.prod (bracket :: offset :: rest)], held)
       | _ => (done ++ [step], held)
@@ -1699,8 +1779,8 @@ mutual
 -- spec TABLE.construct ebcf12c817770310
 -- spec TABLE.construct 70fd2a77dcdd3123
 /-- Go on from the value of an atom: a literal's value; a `move`, which
-consumes its place; a place, which reads it; a borrow, a reference naming
-its place, for which this step reads only the words that select it, or, of a
+consumes its place; a held offset, which reads the binding that holds it; a
+place, which reads it; a borrow, a reference naming its place, for which this step reads only the words that select it, or, of a
 run of elements, naming those its endpoints select (`withRunOf`), the reads
 its formation makes being REF-1's and REF-4's [GRAM-13]. A place that
 ends in a measure reads only the storage that holds the measure: none for a
@@ -1716,7 +1796,13 @@ def withAtom {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : 
       match literalValue t with
       | .ok v => k (.owned v)
       | .error why => .outside why
-    | [.leaf _, p] => withPlace prm src act scope fuel p fun q => .consume q.place k
+    | [.leaf w, p] =>
+      match savedOffset? w p with
+      | some x =>
+        match List.lookup x scope with
+        | some r => .read (Place.binding act r) k
+        | none => .outside s!"the name {x} is not in scope"
+      | none => withPlace prm src act scope fuel p fun q => .consume q.place k
     | [.node "borrow_expr" [_, p]] =>
       match runBorrow? p with
       | some run => withRunOf prm src act scope fuel run k

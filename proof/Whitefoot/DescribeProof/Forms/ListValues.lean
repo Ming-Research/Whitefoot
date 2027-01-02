@@ -52,7 +52,9 @@ private theorem atom_named (rd : ActReads σ) (name : String) : ∀ (fuel : Nat)
             exact gives_bind (gives_any _) fun ⟨_,_⟩ _ => gives_some rfl
           · exact gives_bind (gives_any _) fun _ _ => gives_some rfl
     · exact gives_none
-    · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+    · split
+      · exact gives_map (gives_any _) fun _ _ => rfl
+      refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
       dsimp only
       split
       · split
@@ -235,9 +237,11 @@ theorem ordinary_row {rd : ActReads (R.setting program)}
       (show e ∈ rowExprs s0.stmt by simp only [rowExprs, ret]; exact listed)
     obtain ⟨used, noExchange⟩ := second_value moves (.returns _ (by simp [W.prod])) W gives
     refine ⟨reading_place (binder_own _ _), binder_own _ _, ?_⟩
+    rcases used _ there with offset | used
+    · exact offset.unselected premises free reach ran _ _
     exact spent_expression premises free reach here.ready here.at_ here.reach_plain (y := binderName y f.point.pos)
       (k := fun h => .write (listSlot f.readAct i) h (.finish (.goto { f.point with phase := afterListed es.length i })))
-      (held_lookup _ there) (used _ there) noExchange (fun v => quiet_owned_write _ _ (quiet_finish _))
+      (held_lookup _ there) used noExchange (fun v => quiet_owned_write _ _ (quiet_finish _))
       (fun _ => closes_write here.reach_plain (.inr ⟨_, rfl, fun _ => rfl, rfl⟩)) steps ran
 
 open DescribeProof.RootTypes

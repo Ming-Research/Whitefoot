@@ -231,23 +231,23 @@ theorem set_clear {x : Tok} (hs : stmtAt f.body pos = some s) (is : s.stmt.prod 
 
 omit reads hf in
 theorem scope_from {e : String × String} : ∀ (pos : SPos) (ss : List Tree) (b : SPos) (env : List (String × String)),
-    e ∈ scopeIn (fun _ _ => []) ss b pos env → e ∈ env ∨ ∃ x p, e.2 = binderName x p
+    e ∈ scopeIn (fun _ _ => []) ss b pos env → e ∈ env ∨ ∃ p, e.2 = binderName e.1 p
   | [], _, _, _, h => .inl h
   | [i], ss, b, env, h =>
-    (RootTypes.lets_from ss b 0 i env e h).imp_right fun ⟨_, _, _, _, eq⟩ => ⟨_, _, eq⟩
+    (RootTypes.lets_from ss b 0 i env e h).imp_right fun ⟨_, _, _, _, eq⟩ => ⟨_, eq⟩
   | i :: k :: rest, ss, b, env, h => by
-    have lets : e ∈ letsBefore ss b 0 i env → e ∈ env ∨ ∃ x p, e.2 = binderName x p := fun h =>
-      (RootTypes.lets_from ss b 0 i env e h).imp_right fun ⟨_, _, _, _, eq⟩ => ⟨_, _, eq⟩
+    have lets : e ∈ letsBefore ss b 0 i env → e ∈ env ∨ ∃ p, e.2 = binderName e.1 p := fun h =>
+      (RootTypes.lets_from ss b 0 i env e h).imp_right fun ⟨_, _, _, _, eq⟩ => ⟨_, eq⟩
     rw [scopeIn] at h
     dsimp only at h
     split at h
     · next s _ =>
       have step : e ∈ boundIn s k (b ++ [i, k]) ++ ([] ++ letsBefore ss b 0 i env) →
-          e ∈ env ∨ ∃ x p, e.2 = binderName x p := by
+          e ∈ env ∨ ∃ p, e.2 = binderName e.1 p := by
         intro h
         rcases List.mem_append.1 h with h | h
         · obtain ⟨x, _, rfl⟩ := List.mem_map.1 h
-          exact .inr ⟨x, _, rfl⟩
+          exact .inr ⟨_, rfl⟩
         · exact lets h
       split at h
       · exact (scope_from rest _ _ _ h).elim step .inr
@@ -257,7 +257,7 @@ theorem scope_from {e : String × String} : ∀ (pos : SPos) (ss : List Tree) (b
 /-- A name in scope stands for a binding, whose name is not that of a parameter's
 referent. -/
 theorem scope_apart {x : String} (named : (scopeAt f pos).lookup x = some r) (y : String) : r ≠ referentName y := by
-  rcases scope_from pos _ _ _ (StateProof.mem_of_lookup _ named) with mem | ⟨x, p, eq⟩
+  rcases scope_from pos _ _ _ (StateProof.mem_of_lookup _ named) with mem | ⟨p, eq⟩
   · obtain ⟨p, hp, eq⟩ := List.mem_map.1 mem
     cases eq
     exact RootTypes.binding_no_referent reads hf (List.mem_append_left _ (List.mem_reverse.1 hp)) y

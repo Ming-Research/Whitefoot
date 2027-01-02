@@ -59,7 +59,7 @@ private theorem return_count (reads : R.Reads src) (hf : fn ∈ (R.source src).f
   | none => rw [rowStmt_none moves]
   | some m =>
     have root := root_of (stmt_derived reads hf hs)
-    obtain ⟨_, es, stmt, _, all⟩ := partMove_restored moves fun e he => row_written root he
+    obtain ⟨_, es, stmt, _, all, _⟩ := partMove_restored moves fun e he => row_written root he
     rw [rowStmt_some moves, stmt, SourceStarts.return_refill kind]
     exact SourceStarts.refill_count (is := (·.prod == "expr")) s0.stmt.kids es fun e he => by
       simpa using all e he

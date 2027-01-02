@@ -203,7 +203,9 @@ theorem walks_sourced (rd : ActReads σ) : ∀ fuel, WalksSourced rd fuel
               exact gives_some (sourced_append h.1 (sourced_cons rfl (sourced_one (by cases d.selector <;> rfl))))
             · exact gives_bind (forming_parentless _ _ _ _) fun _ h' => gives_some (sourced_append h.1 (sourced_one h'))
       · exact gives_none
-      · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
+      · split
+        · exact gives_map (gives_any _) fun _ _ => sourced_one rfl
+        refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
         dsimp only
         split
         · split

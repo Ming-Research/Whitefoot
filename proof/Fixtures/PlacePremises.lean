@@ -18,7 +18,7 @@ does not say that a reference refers to a run. Each conclusion fails
 somewhere under one of them, so none holds of whatever state there is.
 
 The last program moves a part out of the binding its subscripts read, so its second row
-walks `&v[move #held0..move #held1][move #held2]`. The last subscript is taken after the
+walks `&v[#slot #0..#slot #1][#slot #2]`. The last subscript is taken after the
 run is formed, and what was so of the run where it was formed still holds.
 
 No program here refers to a number of selected entries. `Fixtures/EntriesBorrow.lean`
@@ -102,9 +102,10 @@ structure Cut (d : TypeDecls) where
   /-- Whether a held value was taken after a run was formed on this edge. -/
   taken : Bool
 
-/-- Whether the act takes the value of a held operand. -/
+/-- Whether the act takes the value of a held operand or reads a held offset. -/
 def takesHeld : Act (tracedOf d) → Bool
   | .write root [] .consumed _ => root.startsWith "#held"
+  | .read _ root [] => root.startsWith "#at"
   | _ => false
 
 def formsRun : Act (tracedOf d) → Bool
@@ -540,7 +541,7 @@ def unaltered (texts : List String) : Except String (List (String × Nat)) := do
 /-! ## A subscript taken after its run is formed -/
 
 #guard HeldSubscripts.rowsOf beside ==
-  some [("v [ move #held0 .. move #held1 ] [ move #held2 ]", "v [ s . lo .. s . hi ] [ s . index ]")]
+  some [("v [ #slot #0 .. #slot #1 ] [ #slot #2 ]", "v [ s . lo .. s . hi ] [ s . index ]")]
 
 /-- What the premises say of the reference to the run where a held value was taken since,
 and under the controls, one with the run the place starts in taken for another. The reference
@@ -769,10 +770,13 @@ def trial (src : String) (visits : Option (List RangeVisit) := none) : Except St
           typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false) do throw "wrong count"
       kinds := kinds ++ [s!"length {z}"]
     if takesHeld c.act then
-      if let .write root .. := c.act then
-        let some x := ["#held0", "#held1", "#held2", "#held3"].find? (fun x => root == binderName x [4])
-          | throw s!"unexpected held binding {root}"
-        kinds := kinds ++ [x]
+      let root := match c.act with
+        | .write root .. => root
+        | .read _ root _ => root
+        | _ => ""
+      let some x := ["#at#0", "#at#1", "#at#2", "#held3"].find? (fun x => root == binderName x [4])
+        | throw s!"unexpected held binding {root}"
+      kinds := kinds ++ [x]
   return kinds
 
 def passedTrace := ["path 0 size 4", "parent size 3", "length 3", "parent size 2",
@@ -785,7 +789,7 @@ def passedTrace := ["path 0 size 4", "parent size 3", "length 3", "parent size 2
 #eval expectRun "projected range" (· == ["path 0 size 2", "projected size 2"]) (trial below
   (some [{ fn := "main", pos := [3] }, { fn := "main", pos := [5] }]))
 -- The last held value is the part the call takes, after the place is complete.
-#eval expectRun "held offsets" (· == ["#held0", "#held1", "path 0 size 2", "#held2", "#held3"]) (trial beside
+#eval expectRun "held offsets" (· == ["#at#0", "#at#1", "path 0 size 2", "#at#2", "#held3"]) (trial beside
   (some [{ fn := "main", pos := [4], phase := afterPartMove }]))
 #eval expectRun "empty range" (· == ["path 0 size 2", "parent size 0", "length 0"]) (trial emptyPart
   (some [{ fn := "main", pos := [1] }, { fn := "main", pos := [2], count := 2 }]))

@@ -32,7 +32,8 @@ variable {s0 s e c : Tree} {m : PartMove} {scope : List (String × String)}
 
 /-- A statement carried out as it stands is its own. -/
 theorem back_plain : Back s0 noMove s0.stmt :=
-  ⟨HeldAtoms.nil, rfl, (map_same fun k _ => written_none (m := noMove) rfl k).symm, .inl (written_none (m := noMove) rfl)⟩
+  ⟨HeldAtoms.nil, rfl, (map_same fun k _ => written_none (m := noMove) rfl k).symm, .inl (written_none (m := noMove) rfl),
+    .inl (written_none (m := noMove) rfl)⟩
 
 /-- The statement a second row carries out is the source's, once the held values
 are written back, where the source's is no destructuring. -/
@@ -66,7 +67,8 @@ theorem back_second (derived : Each Derived s0.stmt) (moves : partMove? scope s0
       rw [is] at he
       have he : e ∈ ([] : List Tree) := he
       cases he
-  refine ⟨atoms, prod, ?_, .inr ⟨e, he, a, ha, moved⟩⟩
+  refine ⟨atoms, prod, ?_, .inr ⟨e, he, a, ha, moved⟩, .inr fun kind _ found =>
+    second_unsaved moves (fun e he => row_written R he) (derived.imp fun _ h => h.fit) kind found⟩
   rw [← kids_back (by rw [prod]; exact other.1) (by rw [prod]; exact other.2), whole]
 
 /-- The statements whose row evaluates an expression. -/
@@ -226,7 +228,7 @@ theorem taken_expr (moved : partMove? scope (.node "return_stmt" [e]) = some m) 
     intro x is
     show [x].filter (·.prod == "expr") = [x]
     simp [is]
-  obtain ⟨_, es', stmt, back, prods⟩ := partMove_restored moved fun x hx => by
+  obtain ⟨_, es', stmt, back, prods, _⟩ := partMove_restored moved fun x hx => by
     rw [one W.prod] at hx
     rw [List.mem_singleton.1 hx]
     exact W

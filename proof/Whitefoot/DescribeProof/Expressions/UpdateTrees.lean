@@ -188,7 +188,15 @@ private theorem source_move {o : Tok} {p : Tree} (atoms : HeldAtoms m.held)
   cases whole : movedWhole? "atom" [.leaf o, p] with
   | none => rw [written_kept whole (by decide), List.map_cons, written_leaf]; rfl
   | some x =>
-    obtain ⟨_, _, t, eq, rfl⟩ := moved_whole whole
+    obtain ⟨_, _, t, eq, rfl⟩ := moved_own whole fun _ _ same => by
+      cases same
+      exact savedOffset_named fun x base => plain x (by
+        cases p with
+        | leaf _ => cases base
+        | node pr ks =>
+          have base : ks = [.node "pbase" [.leaf x]] := base
+          subst base
+          rfl)
     cases eq
     rw [written_unheld whole (not_held atoms (plain t rfl)),
       written_node (p := "place") (by decide) (by decide), List.map_singleton, written_base]

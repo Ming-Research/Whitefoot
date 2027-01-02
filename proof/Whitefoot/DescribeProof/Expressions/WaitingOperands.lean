@@ -129,11 +129,16 @@ theorem walks_quiet (rd : ActReads σ) (ordinary : Ordinary rd) : ∀ fuel, Walk
           rw [atomActs]
           exact made
         obtain ⟨as, x⟩ := pair
-        obtain ⟨pr, t, r, n, size, rfl, scope⟩ := moved_name moved
+        cases saved : savedOffset? o p with
+        | some y =>
+          obtain ⟨_, _, rfl, rfl⟩ := atomActs_slot (n := .node "atom" [.leaf o, p]) rfl saved moved
+          exact quiet_one rfl
+        | none =>
+        obtain ⟨pr, t, r, n, size, rfl, scope⟩ := moved_name saved moved
         rw [size, atomActs] at moved
         rw [show (Tree.node "atom" [.leaf o, .node pr [.node "pbase" [.leaf t]]]).kids =
           [.leaf o, .node pr [.node "pbase" [.leaf t]]] from rfl] at moved
-        simp [placeActs_name scope] at moved
+        simp [saved, placeActs_name scope] at moved
         change Quiet as
         rw [← moved.1]
         exact quiet_cons rfl (quiet_one (by simp [allowed, ordinary _ _ scope]))

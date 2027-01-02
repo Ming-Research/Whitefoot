@@ -80,13 +80,9 @@ theorem held_apart {move : PartMove} (numbered : Numbered move.held) {pos : SPos
   intro eq
   have same : z.1 = "#" ++ "result" := binder_name eq
   obtain ⟨i, at_⟩ := List.getElem?_of_mem there
-  have number : z.1 = "#held" ++ toString i := numbered i z at_
-  have chars : "#held".toList ++ (toString i).toList = ("#" ++ "result").toList := by
-    rw [← String.toList_append, ← number, same]
-  have left : "#held".toList = ['#', 'h', 'e', 'l', 'd'] := by decide +kernel
-  have right : ("#" ++ "result").toList = ['#', 'r', 'e', 's', 'u', 'l', 't'] := by decide +kernel
-  rw [left, right] at chars
-  simp at chars
+  refine (numbered i z at_).apart (c := 'r') (by decide) (by decide) ?_
+  rw [same]
+  decide +kernel
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}

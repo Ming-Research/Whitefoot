@@ -254,7 +254,7 @@ theorem second_row {scope : List (String × String)} {m : PartMove}
     ∃ e ops, rowExprs s = [e] ∧ RootTypes.Written e ∧ x = withOperands e ops ∧
       ops.length = (operandsOf e).length ∧ (∀ a ∈ ops, a.prod = "atom") ∧ m.written x = e ∧ RootTypes.Numbered m.held ∧
       m.stmt = .node s.prod (withRowExprs s [x]).kids ∧
-      (∀ z ∈ m.held, ∃ a ∈ ops.drop (updateOperands s), UsesSlot z.1 a) ∧
+      (∀ z ∈ m.held, IsOffset z.1 ∨ moveOf z.1 ∈ ops.drop (updateOperands s)) ∧
       (updateOperands s = 0 → ∀ a as, operandsOf e = a :: as →
         ∃ ended bs, ops = (holdOperand scope ended [] a).1 :: bs) := by
   obtain ⟨e, one⟩ : ∃ e, rowExprs s = [e] := by
@@ -494,11 +494,11 @@ theorem quiet_enterTarget {t : CallTarget} {hs : List Held} {dest : Place} {resu
     | split
 
 theorem spends_callRow (straight : r.redirect = []) (there : scope.lookup x = some y) {g : SourceFn}
-    {as : List (String × Tree)} (use : ∃ a ∈ as.map (·.2), UsesSlot x a) {dests : List Place}
+    {as : List (String × Tree)} (use : moveOf x ∈ as.map (·.2)) {dests : List Place}
     {resume : Option SourcePt} :
     Spends r (.binding act y) (callRow (fun q _ => q) prm src act scope fuel g as dests resume) := by
   unfold callRow withArgs
-  refine spends_slots straight there use fun hs => ?_
+  refine spends_atoms straight there use fun hs => ?_
   cases resume with
   | none => exact quiet_outside _
   | some q =>
@@ -510,18 +510,18 @@ theorem spends_callRow (straight : r.redirect = []) (there : scope.lookup x = so
          exact quiet_finish _)
 
 theorem spent_callRow (straight : r.redirect = []) (there : scope.lookup x = some y) {g : SourceFn}
-    {as : List (String × Tree)} (use : ∃ a ∈ as.map (·.2), UsesSlot x a) {dests : List Place}
+    {as : List (String × Tree)} (use : moveOf x ∈ as.map (·.2)) {dests : List Place}
     {resume : Option SourcePt} :
     Spent r (.binding act y) (callRow (fun q _ => q) prm src act scope fuel g as dests resume) :=
   .of_spends (spends_callRow straight there use)
 
 theorem spends_targetRow (straight : r.redirect = []) (there : scope.lookup x = some y) {t : CallTarget}
-    {as : List Tree} (use : ∃ a ∈ as, UsesSlot x a) {dest : Place} {resume : Option SourcePt} :
+    {as : List Tree} (use : moveOf x ∈ as) {dest : Place} {resume : Option SourcePt} :
     Spends r (.binding act y) (targetRow (fun q _ => q) prm src act scope fuel t as dest resume) :=
-  spends_slots straight there use fun _ => quiet_enterTarget
+  spends_atoms straight there use fun _ => quiet_enterTarget
 
 theorem spent_targetRow (straight : r.redirect = []) (there : scope.lookup x = some y) {t : CallTarget}
-    {as : List Tree} (use : ∃ a ∈ as, UsesSlot x a) {dest : Place} {resume : Option SourcePt} :
+    {as : List Tree} (use : moveOf x ∈ as) {dest : Place} {resume : Option SourcePt} :
     Spent r (.binding act y) (targetRow (fun q _ => q) prm src act scope fuel t as dest resume) :=
   .of_spends (spends_targetRow straight there use)
 
@@ -549,13 +549,13 @@ private theorem spends_updated {q : Tree} {moves : Bool} {enter : Place → Held
     · exact (spends_operands to).read (l := fun _ => .outside "") l.place (rest l.place)
 
 theorem spent_updateRow (straight : r.redirect = []) (there : scope.lookup x = some y) {u : UpdateCall}
-    (use : Baseless u.place ∨ ∃ a ∈ u.rest.map (·.2), UsesSlot x a) {resume : Option SourcePt} :
+    (use : Baseless u.place ∨ moveOf x ∈ u.rest.map (·.2)) {resume : Option SourcePt} :
     Spent r (.binding act y) (updateRow (fun q _ => q) prm src act scope fuel u resume) := by
   refine .of_spends ?_
   unfold updateRow
   refine spends_updated (use.imp_right fun use l h => ?_)
   unfold withArgs
-  refine spends_slots straight there use fun hs => ?_
+  refine spends_atoms straight there use fun hs => ?_
   cases resume with
   | none => exact quiet_outside _
   | some q =>
@@ -567,21 +567,21 @@ theorem spent_updateRow (straight : r.redirect = []) (there : scope.lookup x = s
          exact quiet_finish _)
 
 theorem spent_targetUpdateRow (straight : r.redirect = []) (there : scope.lookup x = some y) {u : TargetUpdate}
-    (use : Baseless u.place ∨ ∃ a ∈ u.rest, UsesSlot x a) {resume : Option SourcePt} :
+    (use : Baseless u.place ∨ moveOf x ∈ u.rest) {resume : Option SourcePt} :
     Spent r (.binding act y) (targetUpdateRow (fun q _ => q) prm src act scope fuel u resume) := by
   refine .of_spends ?_
   unfold targetUpdateRow
-  exact spends_updated (use.imp_right fun use l h => spends_slots straight there use fun _ => quiet_enterTarget)
+  exact spends_updated (use.imp_right fun use l h => spends_atoms straight there use fun _ => quiet_enterTarget)
 
 /-- Each call a statement can make evaluates an operand that uses the binding
 `x`, past the target of an update. -/
 structure HeldUse (prm : RowParams) (src : Source) (caller : String) (s : Tree) (x : String) : Prop where
-  calls : ∀ {e g as}, callOf prm src e = some (g, as) → RowCall s e → ∃ a ∈ as.map (·.2), UsesSlot x a
-  targets : ∀ {e t ts}, instanceOf? prm src caller none e = some (t, ts) → RowCall s e → ∃ a ∈ ts, UsesSlot x a
+  calls : ∀ {e g as}, callOf prm src e = some (g, as) → RowCall s e → moveOf x ∈ as.map (·.2)
+  targets : ∀ {e t ts}, instanceOf? prm src caller none e = some (t, ts) → RowCall s e → moveOf x ∈ ts
   updates : ∀ {u}, s.prod = "set_stmt" → updateOf prm src s = some u →
-    Baseless u.place ∨ ∃ a ∈ u.rest.map (·.2), UsesSlot x a
+    Baseless u.place ∨ moveOf x ∈ u.rest.map (·.2)
   targetUpdates : ∀ {u}, s.prod = "set_stmt" → targetUpdateOf? prm src caller s = some u →
-    Baseless u.place ∨ ∃ a ∈ u.rest, UsesSlot x a
+    Baseless u.place ∨ moveOf x ∈ u.rest
 
 theorem spent_boundTarget (straight : r.redirect = []) (there : scope.lookup x = some y) {caller : String} {s : Tree}
     (use : HeldUse prm src caller s x) {t : CallTarget} (kind : s.prod = "let_stmt")
@@ -690,7 +690,7 @@ section Arguments
 
 variable {f : SourceFn} {scope : List (String × String)} {m : PartMove} {s : Tree} {z : String × Tree}
 
-/-- The arguments of the call the second row makes use each held binding, past
+/-- The arguments of the call the second row makes move each held operand, past
 the target of an update, and there is one for each parameter of a function of
 the source. -/
 private theorem second_arguments (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
@@ -699,7 +699,7 @@ private theorem second_arguments (reads : StateReading src prm sp bound) (hf : f
     (typed : ∀ e ∈ rowExprs s, ∃ x ∈ statementsOf f, e ∈ rowExprs x.2.stmt)
     (moves : partMove? scope s = some m) (held : z ∈ m.held) {x : Tree} (call : RowCall m.stmt x) {ck' : List Tree}
     (kids' : x.kids = [.node "call" ck']) :
-    (∃ a ∈ (argumentsOf ck').drop (updateOperands s), UsesSlot z.1 a) ∧
+    (IsOffset z.1 ∨ moveOf z.1 ∈ (argumentsOf ck').drop (updateOperands s)) ∧
       ∀ name g, resolveCall prm src (.node "call" ck') = .function name → src.fn? name = some g →
         (callArgs ck').length = g.params.length := by
   obtain ⟨e, ops, one, W, eq, len, atoms, _, _, _, uses, _⟩ := second_row written side moves call
@@ -724,7 +724,7 @@ private theorem second_calls (reads : StateReading src prm sp bound) (hf : f ∈
     (typed : ∀ e ∈ rowExprs s, ∃ x ∈ statementsOf f, e ∈ rowExprs x.2.stmt)
     (moves : partMove? scope s = some m) (held : z ∈ m.held) {e : Tree} (call : RowCall m.stmt e) {g : SourceFn}
     {as : List (String × Tree)} (called : callOf prm src e = some (g, as)) :
-    ∃ a ∈ (as.map (·.2)).drop (updateOperands s), UsesSlot z.1 a := by
+    IsOffset z.1 ∨ moveOf z.1 ∈ (as.map (·.2)).drop (updateOperands s) := by
   unfold callOf at called
   split at called
   · next ck kids =>
@@ -751,7 +751,7 @@ private theorem second_targets (reads : StateReading src prm sp bound) (hf : f �
     (typed : ∀ e ∈ rowExprs s, ∃ x ∈ statementsOf f, e ∈ rowExprs x.2.stmt)
     (moves : partMove? scope s = some m) (held : z ∈ m.held) {e : Tree} (call : RowCall m.stmt e) {caller : String}
     {u : CallTarget} {ts : List Tree} (called : instanceOf? prm src caller none e = some (u, ts)) :
-    ∃ a ∈ ts.drop (updateOperands s), UsesSlot z.1 a := by
+    IsOffset z.1 ∨ moveOf z.1 ∈ ts.drop (updateOperands s) := by
   obtain ⟨ck, kids, eq⟩ := instance_args called
   rw [show ts = argumentsOf ck from eq]
   exact (second_arguments reads hf written side typed moves held call kids).1
@@ -763,31 +763,29 @@ private theorem row_listed {f : SourceFn} {pos : SPos} {t : Tree} (stands : stmt
     (mem : e ∈ rowExprs t.stmt) : ∃ x ∈ statementsOf f, e ∈ rowExprs x.2.stmt :=
   ⟨(pos, t), List.mem_filterMap.2 ⟨pos, mem_bodyPositions stands, by rw [stands]; rfl⟩, mem⟩
 
-/-- Each call the second row of a statement can make uses each held binding. -/
+/-- Each call the second row of a statement can make moves each held operand. -/
 theorem held_use (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) {pos : SPos} {t : Tree}
     (stands : stmtAt f.body pos = some t) {scope : List (String × String)} {m : PartMove}
-    (moves : partMove? scope t.stmt = some m) (caller : String) {z : String × Tree} (held : z ∈ m.held) :
+    (moves : partMove? scope t.stmt = some m) (caller : String) {z : String × Tree} (held : z ∈ m.held)
+    (operand : ¬ IsOffset z.1) :
     HeldUse prm src caller m.stmt z.1 := by
   have R := root_of (stmt_derived reads hf stands)
   have written : ∀ e ∈ rowExprs t.stmt, RootTypes.Written e := fun _ => RootTypes.row_written R
   have typed : ∀ e ∈ rowExprs t.stmt, ∃ x ∈ statementsOf f, e ∈ rowExprs x.2.stmt := fun _ => row_listed stands
   have calls : ∀ {e g as}, callOf prm src e = some (g, as) → RowCall m.stmt e →
-      ∃ a ∈ (as.map (·.2)).drop (updateOperands t.stmt), UsesSlot z.1 a := fun called call =>
-    second_calls reads hf written (let_few R) typed moves held call called
+      moveOf z.1 ∈ (as.map (·.2)).drop (updateOperands t.stmt) := fun called call =>
+    (second_calls reads hf written (let_few R) typed moves held call called).resolve_left operand
   have targets : ∀ {e u ts}, instanceOf? prm src caller none e = some (u, ts) → RowCall m.stmt e →
-      ∃ a ∈ ts.drop (updateOperands t.stmt), UsesSlot z.1 a := fun called call =>
-    second_targets reads hf written (let_few R) typed moves held call called
+      moveOf z.1 ∈ ts.drop (updateOperands t.stmt) := fun called call =>
+    (second_targets reads hf written (let_few R) typed moves held call called).resolve_left operand
   -- An update leaves out its first argument alone.
   have rest : ∀ {a : Tree} {as : List Tree}, updateOperands t.stmt = 1 →
-      (∃ b ∈ (a :: as).drop (updateOperands t.stmt), UsesSlot z.1 b) → ∃ b ∈ as, UsesSlot z.1 b := by
+      moveOf z.1 ∈ (a :: as).drop (updateOperands t.stmt) → moveOf z.1 ∈ as := by
     intro a as one uses
     rw [one] at uses
     exact uses
-  refine ⟨fun called call => ?_, fun called call => ?_, fun {u} kind update => ?_, fun {u} kind update => ?_⟩
-  · obtain ⟨a, mem, use⟩ := calls called call
-    exact ⟨a, List.mem_of_mem_drop mem, use⟩
-  · obtain ⟨a, mem, use⟩ := targets called call
-    exact ⟨a, List.mem_of_mem_drop mem, use⟩
+  refine ⟨fun called call => List.mem_of_mem_drop (calls called call),
+    fun called call => List.mem_of_mem_drop (targets called call), fun {u} kind update => ?_, fun {u} kind update => ?_⟩
   · obtain ⟨e, a, expr, called, place⟩ := updateOf_call update
     have inPlace : isInPlaceUpdate m.stmt.kids = true := by
       unfold updateOf at update
@@ -818,7 +816,8 @@ theorem held_use (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f 
     · exact .inl (off _ _ place)
 
 /-- After the row of a call, no valid reference selects a place of a binding
-that held a moved operand. -/
+that held a moved operand. None does of a name no reference is formed of
+(`hidden`), as the one that held an offset. -/
 theorem held_unselected (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) {pt : SourcePt}
     (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (caller : pt.caller = none) {t : Tree}
     (stands : stmtAt f.body pt.pos = some t) (stage : listStage? prm src f.name t.stmt pt.phase = none)
@@ -826,10 +825,13 @@ theorem held_unselected (reads : StateReading src prm sp bound) {f : SourceFn} (
     {M : Machine SourcePt} (recording : M.record = true) {s : StrandId} {r : StrandReach} (straight : r.redirect = [])
     {act : ActId} {u v : Store} {es : List RowEvent} {ctl : Control SourcePt}
     (ran : execRow r (sourceRowOf prm src posInfo pt act) u [] = .ok v es ctl)
-    (calls : ctl.Calls) :
+    (calls : ctl.Calls) (hidden : ∀ x, ¬ OpenName x →
+      Unselected (M.emit s (es.map RowEvent.toEvKind)).trace (.binding act x)) :
     ∀ x ∈ m.names pt.pos, Unselected (M.emit s (es.map RowEvent.toEvKind)).trace (.binding act x.2) := by
   intro x mem
   obtain ⟨z, held, rfl⟩ := List.mem_map.1 mem
+  by_cases offset : IsOffset z.1
+  · exact hidden _ (offset.reserved pt.pos)
   obtain ⟨pi, info, st, sc⟩ : ∃ pi, posInfo f pt.pos = some pi ∧ pi.stmt = t.stmt ∧ pi.scope = scopeAt f pt.pos := by
     unfold posInfo
     rw [stands]
@@ -845,7 +847,7 @@ theorem held_unselected (reads : StateReading src prm sp bound) {f : SourceFn} (
   simp only [caller, found, info, stage', on_, second, show afterPartMove ≠ 0 by decide, ↓reduceIte] at ran
   obtain ⟨pre, w, more, rfl, quiet⟩ := stmtRow_spent (r := r) (x := z.1) (y := binderName z.1 pt.pos)
     (pt := { fn := pt.fn, pos := pt.pos }) (pi := { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }) straight
-    (held_lookup (scope := pi.scope) pt.pos held) (held_use reads hf stands moves pt.fn held)
+    (held_lookup (scope := pi.scope) pt.pos held) (held_use reads hf stands moves pt.fn held offset)
     _ _ _ _ _ ran calls
   exact unselected_emit recording rfl rfl rfl rfl quiet
 
@@ -858,11 +860,14 @@ theorem listed_unselected (reads : StateReading src prm sp bound) {f : SourceFn}
     {M : Machine SourcePt} (recording : M.record = true) {s : StrandId} {r : StrandReach} (straight : r.redirect = [])
     {act : ActId} {u v : Store} {es : List RowEvent} {ctl : Control SourcePt}
     (ran : execRow r (sourceRowOf prm src posInfo pt act) u [] = .ok v es ctl)
-    (calls : ctl.Calls) :
+    (calls : ctl.Calls) (hidden : ∀ x, ¬ OpenName x →
+      Unselected (M.emit s (es.map RowEvent.toEvKind)).trace (.binding act x)) :
     ∀ y ∈ m.names pt.pos, Unselected (M.emit s (es.map RowEvent.toEvKind)).trace (.binding act y.2) := by
   have no : ¬ BeginsNone 0 ctl := by cases ctl <;> first | exact fun h => h | cases calls
   intro y mem
   obtain ⟨z, held, rfl⟩ := List.mem_map.1 mem
+  by_cases offset : IsOffset z.1
+  · exact hidden _ (offset.reserved pt.pos)
   obtain ⟨returns, exprs, _⟩ := stage_facts stage
   have R := root_of (stmt_derived reads hf stands)
   have inside : x ∈ rowExprs t.stmt := by
@@ -932,12 +937,12 @@ theorem listed_unselected (reads : StateReading src prm sp bound) {f : SourceFn}
         more ∧ ∀ ev ∈ more, ¬ Binds ev := by
       split at ran
       · next g as called =>
-        obtain ⟨a, mem, use⟩ := second_calls reads hf written side typed on_ held call called
-        exact spends_callRow straight there ⟨a, List.mem_of_mem_drop mem, use⟩ _ _ _ _ _ ran
+        have use := (second_calls reads hf written side typed on_ held call called).resolve_left offset
+        exact spends_callRow straight there (List.mem_of_mem_drop use) _ _ _ _ _ ran
       · split at ran
         · next t' ts called =>
-          obtain ⟨a, mem, use⟩ := second_targets reads hf written side typed on_ held call called
-          exact spends_targetRow straight there ⟨a, List.mem_of_mem_drop mem, use⟩ _ _ _ _ _ ran
+          have use := (second_targets reads hf written side typed on_ held call called).resolve_left offset
+          exact spends_targetRow straight there (List.mem_of_mem_drop use) _ _ _ _ _ ran
         · split at ran
           · exact False.elim (no (own_execRow_finishes r (Q := BeginsNone 0)
               (RowFinishes.of_withAtom fun h => finishes_apply (fun _ _ _ => True.intro) fun _ => True.intro) ran))

@@ -248,7 +248,7 @@ theorem in_place_put {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
     (straight : strand.redirect = [])
     {callee : String} {targs : List String} {u : Store} {own : List RowEvent} {v : Owned}
     (called : CalledInPlace R src made s g callee targs u own v)
-    (sc : ScopePlain scope) :
+    (sc : ScopePlain scope ∧ e.Clean) :
     Earlier f.readAct i made.store m.store ∧
       u.put (listSlot f.readAct i) (some (.owned v)) = some m.store ∧
       events = own ++ [.access { kind := .write, place := listSlot f.readAct i } none] := by
@@ -302,7 +302,7 @@ theorem in_place_written {R : Reader} {src : SourceProgram} {env : Env} {start :
     (straight : strand.redirect = [])
     {callee : String} {targs : List String} {u : Store} {own : List RowEvent} {v : Owned}
     (called : CalledInPlace R src made s g callee targs u own v)
-    (sc : ScopePlain scope) :
+    (sc : ScopePlain scope ∧ e.Clean) :
     Earlier f.readAct i made.store m.store ∧
       m.store.get? (listSlot f.readAct i) = some (.owned v) := by
   obtain ⟨slots, put, _⟩ := in_place_put h free ex ready arrives row same named read item shape straight called sc
@@ -329,7 +329,7 @@ theorem in_place_filled {R : Reader} {src : SourceProgram} {env : Env} {start : 
     (straight : strand.redirect = [])
     {callee : String} {targs : List String} {u : Store} {own : List RowEvent} {v : Owned}
     (called : CalledInPlace R src made s g callee targs u own v)
-    (sc : ScopePlain scope) {ty : Option (R.setting src).Ty}
+    (sc : ScopePlain scope ∧ e.Clean) {ty : Option (R.setting src).Ty}
     (typed : ∀ t, ty = some t → typedHeld (R.setting src) (.owned v) t = true) :
     Filled (R.setting src) f.readAct i made.store m.store ty := by
   obtain ⟨slots, written⟩ := in_place_written h free ex ready arrives row same named read item shape straight called sc
@@ -352,7 +352,7 @@ theorem host_item {R : Reader} {src : SourceProgram} {env : Env} {start : EntryS
     (targetAt : (R.params src).target g.point.fn offset = some target)
     (shape : Code.rowAt (R.code src) g.point g.act = targetRow mk (R.params src) (R.source src)
       g.readAct scope fuel target trees (listSlot f.readAct i) (some resume))
-    (same : resume.caller = g.point.caller) (straight : strand.redirect = []) (sc : ScopePlain scope)
+    (same : resume.caller = g.point.caller) (straight : strand.redirect = []) (sc : ScopePlain scope ∧ ∀ a ∈ trees, a.Clean)
     {ty : Option (R.setting src).Ty}
     (types : ∀ d, (R.stateParams src).declared target.name = some d → ∀ t, ty = some t → t = d.resultTy) :
     Filled (R.setting src) f.readAct i made.store m.store ty := by
@@ -400,7 +400,7 @@ theorem operation_item {R : Reader} {src : SourceProgram} {env : Env} {start : E
       withExpr (R.params src) (R.source src) g.readAct scope fuel e fun value =>
         .write (listSlot f.readAct i) value (.finish (.goto next)))
     (straight : strand.redirect = [])
-    (sc : ScopePlain scope)
+    (sc : ScopePlain scope ∧ e.Clean)
     {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {st : State (R.setting src)} {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
     (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
@@ -473,7 +473,7 @@ theorem delivered {R : Reader} {src : SourceProgram} {env : Env} {start : EntryS
   have atPoint := declared
   rw [← here.named] at atPoint
   have ran := row.row
-  rcases delivery_row item listed atPoint g.readAct with ⟨_, _, body⟩ | ⟨_, trees, _, target, known, host⟩ | op
+  rcases delivery_row item listed atPoint g.readAct with ⟨_, _, body⟩ | ⟨_, trees, _, target, known, host, tidy⟩ | op
   · rw [shape, body] at ran
     exact False.elim (own_execRow_finishes (Q := fun x => c ≠ x) strand.reach
       (OwedRows.callRow_ends_at (fun _ _ _ _ _ _ => noBody _ _ _ _)) ran rfl)
@@ -489,7 +489,8 @@ theorem delivered {R : Reader} {src : SourceProgram} {env : Env} {start : EntryS
       exact RowFinishes.of_enterTarget noBody (fun a b d l u n eq => no ⟨a, b, d, l, u, n, eq⟩) over
     obtain ⟨_, _, _, _, _, _, rfl⟩ := hosted
     refine host_item (mk := fun q _ => q) (resume := { g.point with phase := afterListed es.length i })
-      (fuel := pi.fuel) (trees := trees) h free so.execution ready arrives row target ?_ rfl here.plain sc ?_
+      (fuel := pi.fuel) (trees := trees) h free so.execution ready arrives row target ?_ rfl here.plain
+      ⟨sc.1, tidy sc.2⟩ ?_
     · rw [← row.own]
       exact hostShape
     · intro d found t ht

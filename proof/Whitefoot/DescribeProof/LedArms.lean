@@ -119,6 +119,7 @@ theorem matched_sources {prm : RowParams} {sp : SourceStateParams σ} {src : Sou
     (source : EvaluationSources f rd)
     (made : exprActs prm sp src rd σ.truth fuel name (dispatchedExpr c) = some (as, v))
     (plain : ∀ p, (dispatchedExpr c).kids = [.node "atom" [p]] → (rd.measure p).isSome ≠ true)
+    (unsaved : RootTypes.Unsaved (dispatchedExpr c))
     (selected : matchedOf rd sp.refOf fuel (binderName "%scrutinee" pos) v c = some m) :
     MatchSources f as m := by
   revert selected
@@ -129,7 +130,8 @@ theorem matched_sources {prm : RowParams} {sp : SourceStateParams σ} {src : Sou
       (dispatchedExpr c).kids = [.node "atom" [p]] ∧ p.prod = "place") →
       place p = some m → MatchSources f as m := by
     intro p shape h
-    obtain ⟨same, how⟩ := RootTypes.scrutinee_acts made shape
+    obtain ⟨same, how⟩ := RootTypes.scrutinee_acts made
+      (shape.imp_left fun ⟨w, kids⟩ => ⟨w, unsaved w p kids, kids⟩)
     rcases how with ⟨xs, q, _, hp, _, rest⟩ | ⟨one, measured⟩
     · have sub : ∀ a ∈ xs, a ∈ as := by
         intro a mem
@@ -186,7 +188,8 @@ theorem evaluated_arm_sources {prm : RowParams} {sp : SourceStateParams σ} {src
       exact expr_sources source made
     · intro m h
       rw [whole]
-      exact matched_sources source made plain h
+      exact matched_sources source made plain
+        (RootTypes.unsaved_dispatched (types.unsaved kind c found)) h
   have old : PathSources f (as.take (as.length - after.length) ++ after) := by
     rw [whole]
     exact expr_sources source made

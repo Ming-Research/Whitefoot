@@ -44,7 +44,7 @@ private theorem propagation_back {pos : SPos}
   | none =>
     rw [rowStmt_none move]
     have same := written_none (m := noMove) rfl
-    exact ⟨noMove, (fun _ mem => by cases mem), rfl, (map_same fun k _ => same k).symm, .inl same⟩
+    exact ⟨noMove, (fun _ mem => by cases mem), rfl, (map_same fun k _ => same k).symm, .inl same, .inl same⟩
   | some pm =>
     rw [rowStmt_some move]
     have root := root_of (stmt_derived reads hf hs)
@@ -59,7 +59,9 @@ private theorem propagation_back {pos : SPos}
         (q := "propagate_let_rhs") (by decide) (by rw [place]; decide)) rhs hr is
     obtain ⟨_, prod, whole⟩ := restored move (fun t ht => row_written root ht)
       (root.derived.imp fun _ h => h.fit) root.derived.self (fun _ => apart)
-    refine ⟨pm, fun x hx => ⟨(held x hx).1, (held x hx).2.1⟩, prod, ?_, .inr ⟨e, he, a, ha, moved⟩⟩
+    refine ⟨pm, fun x hx => ⟨(held x hx).1, (held x hx).2.1⟩, prod, ?_, .inr ⟨e, he, a, ha, moved⟩,
+      .inr fun kind _ found => second_unsaved move (fun t ht => row_written root ht)
+        (root.derived.imp fun _ h => h.fit) kind found⟩
     rw [← kids_back (by rw [prod, kind]; decide) (by rw [prod, kind]; decide), whole]
 
 theorem Here.called_outcome (h : Here R src m prior s f strand fn s0 st0 inputs)

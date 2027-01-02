@@ -402,7 +402,7 @@ theorem row_binds (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (
     have prod := partMove_prod moves
     have own : m.stmt.stmt = m.stmt := stmt_same (by rw [prod]; exact bare)
     have R := root_of (stmt_derived reads hf hs)
-    obtain ⟨_, es, stmt, _, all⟩ := partMove_restored moves fun e he => row_written R he
+    obtain ⟨_, es, stmt, _, all, _⟩ := partMove_restored moves fun e he => row_written R he
     obtain ⟨e, he, _⟩ := partMove_moves moves
     have other : s0.stmt.prod ≠ "for_stmt" ∧ s0.stmt.prod ≠ "atomic_stmt" := by
       constructor <;> intro is <;>

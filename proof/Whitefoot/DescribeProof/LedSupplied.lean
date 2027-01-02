@@ -42,6 +42,11 @@ theorem supplied_atom {fuel : Nat} {a : Tree} (made : atomActs rd name fuel a = 
     | succ fuel =>
       unfold atomActs at made
       rw [kids] at made
+      dsimp only at made
+      split at made
+      · obtain ⟨_, _, made⟩ := Option.map_eq_some_iff.1 made
+        cases made
+        exact ⟨rfl, _, List.mem_cons_self, rfl⟩
       obtain ⟨⟨as, q⟩, _, made⟩ := Option.bind_eq_some_iff.1 made
       dsimp only at made
       split at made

@@ -668,11 +668,9 @@ theorem binding_no_referent (reads : StateReading src prm sp bound) (hf : f ∈ 
 def Machine (r : String) : Prop := ∃ w ∈ machineWords, ∃ q, r = binderName w q
 
 /-- The slot of a value a part move holds. -/
-def Slot (r : String) : Prop := ∃ (n : Nat) (q : SPos), r = binderName s!"#held{n}" q
+def Slot (r : String) : Prop := ∃ (n : Nat) (q : SPos) (x : String), HeldKey n x ∧ r = binderName x q
 
-theorem held_chars (n : Nat) : (s!"#held{n}").toList = '#' :: 'h' :: (['e', 'l', 'd'] ++ (toString n).toList) := by
-  show ("#held" ++ toString n).toList = _
-  rw [String.toList_append, show "#held".toList = ['#', 'h', 'e', 'l', 'd'] by decide] <;> rfl
+theorem HeldKey.slot {n : Nat} {x : String} (h : HeldKey n x) (q : SPos) : Slot (binderName x q) := ⟨n, q, x, h, rfl⟩
 
 theorem machine_no_binding (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {r : String} (m : Machine r) :
     r ∉ bindingRoots f := fun h => by
@@ -689,30 +687,28 @@ theorem machine_no_binding (reads : StateReading src prm sp bound) (hf : f ∈ s
 
 theorem machine_first : ∀ w ∈ machineWords, w.toList.head? = some '%' := by decide
 
-theorem machine_no_slot {r : String} (m : Machine r) : ¬Slot r := fun ⟨n, q, e⟩ => by
+theorem machine_no_slot {r : String} (m : Machine r) : ¬Slot r := fun ⟨n, q, x, key, e⟩ => by
   obtain ⟨w, hw, q', rfl⟩ := m
-  have e := congrArg String.toList (binder_name e)
   have first := machine_first w hw
-  rw [e, held_chars] at first
+  rw [binder_name e, key.first] at first
   cases first
 
 theorem slot_no_binding (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {r : String} (s : Slot r) :
     r ∉ bindingRoots f := fun h => by
-  obtain ⟨n, q, rfl⟩ := s
+  obtain ⟨n, q, held, key, rfl⟩ := s
   rcases binding_root reads hf h with h | ⟨x, q', e, word⟩
   · exact param_binder reads hf h _ _ rfl
   · cases binder_name e
     rcases word with word | word
-    · exact word.1 (by rw [held_chars] <;> rfl)
+    · exact word.1 key.first
     · unfold captureWords at word
       simp only [List.mem_cons, List.not_mem_nil, or_false] at word
-      rcases word with e | e <;>
-      · have e := congrArg String.toList e
-        rw [held_chars] at e
-        exact absurd (congrArg (fun l => l[1]?) e) (by simp)
+      rcases word with rfl | rfl
+      · exact key.apart (c := 'l') (by decide) (by decide) (by decide +kernel)
+      · exact key.apart (c := 'u') (by decide) (by decide) (by decide +kernel)
 
 theorem slot_no_referent {r y : String} (s : Slot r) : r ≠ referentName y := fun e => by
-  obtain ⟨n, q, rfl⟩ := s
+  obtain ⟨n, q, _, _, rfl⟩ := s
   exact binder_no_referent _ _ _ e
 
 theorem machine_no_referent {r y : String} (m : Machine r) : r ≠ referentName y := fun e => by

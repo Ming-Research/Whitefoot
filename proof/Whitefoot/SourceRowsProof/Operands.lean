@@ -148,7 +148,11 @@ theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act
       rw [withAtom, withAtom]
       split
       · split <;> first | exact hk _ | exact rel.outside _
-      · exact place _ _ _ fun q => rel.consume q.place false hk
+      · split
+        · split
+          · exact rel.read _ hk
+          · exact rel.outside _
+        · exact place _ _ _ fun q => rel.consume q.place false hk
       · rename_i p _
         cases runBorrow? p with
         | none =>

@@ -63,7 +63,9 @@ theorem walks_more (rd : ActReads σ) : ∀ fuel, WalksMore rd fuel
           · exact same_bind (ih.place _ _) fun _ => same_bind (ih.place _ _) fun _ => same_refl _
           · exact same_bind (ih.place _ _) fun _ => same_refl _
       · exact same_none
-      · exact same_bind (ih.place _ _) fun _ => same_refl _
+      · split
+        · exact same_refl _
+        · exact same_bind (ih.place _ _) fun _ => same_refl _
       · split
         · exact same_map (ih.measure _ _ _ _)
         · exact same_bind (ih.place _ _) fun _ => same_refl _
@@ -120,14 +122,14 @@ value, and, where it moves the place, the place's consumption. -/
 theorem scrutinee_acts {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {fuel : Nat}
     {name v : String} {e p : Tree} {acts : List (Act σ)}
     (h : exprActs prm sp src rd σ.truth fuel name e = some (acts, v))
-    (is : (∃ w, e.kids = [.node "atom" [.leaf w, p]]) ∨ e.kids = [.node "atom" [p]] ∧ p.prod = "place") :
+    (is : (∃ w, savedOffset? w p = none ∧ e.kids = [.node "atom" [.leaf w, p]]) ∨ e.kids = [.node "atom" [p]] ∧ p.prod = "place") :
     v = name ∧ ((∃ as q read, placeActs rd name fuel p = some (as, q) ∧ q.reading name = some read ∧
       (e.kids = [.node "atom" [p]] ∧ acts = as ++ [read] ∨ ∃ root, q = { q with root := some root, through := none } ∧
         acts = as ++ [read, .write root [] .consumed (name ++ " consumed")])) ∨
       e.kids = [.node "atom" [p]] ∧ (rd.measure p).isSome = true) := by
-  have atom : ∃ ak, e.kids = [.node "atom" ak] ∧ ((∃ w, ak = [.leaf w, p]) ∨ ak = [p] ∧ p.prod = "place") := by
-    rcases is with ⟨w, hk⟩ | ⟨hk, place⟩
-    · exact ⟨_, hk, .inl ⟨w, rfl⟩⟩
+  have atom : ∃ ak, e.kids = [.node "atom" ak] ∧ ((∃ w, savedOffset? w p = none ∧ ak = [.leaf w, p]) ∨ ak = [p] ∧ p.prod = "place") := by
+    rcases is with ⟨w, moves, hk⟩ | ⟨hk, place⟩
+    · exact ⟨_, hk, .inl ⟨w, moves, rfl⟩⟩
     · exact ⟨_, hk, .inr ⟨rfl, place⟩⟩
   obtain ⟨ak, hk, shape⟩ := atom
   have h : atomActs rd name fuel (.node "atom" ak) = some (acts, v) := by
@@ -141,7 +143,7 @@ theorem scrutinee_acts {prm : RowParams} {sp : SourceStateParams σ} {src : Sour
     unfold atomActs at h
     cases h
   | succ fuel =>
-    rcases shape with ⟨w, rfl⟩ | ⟨rfl, place⟩
+    rcases shape with ⟨w, moves, rfl⟩ | ⟨rfl, place⟩
     · have h : ((placeActs rd name fuel p).bind fun (as, q) =>
           match q.root, q.through with
           | some root, none =>
@@ -150,6 +152,7 @@ theorem scrutinee_acts {prm : RowParams} {sp : SourceStateParams σ} {src : Sour
             else none
           | _, _ => none) = some (acts, v) := by
         unfold atomActs at h
+        simp only [Tree.kids, moves] at h
         exact h
       obtain ⟨⟨as, q⟩, hp, h⟩ := Option.bind_eq_some_iff.1 h
       dsimp only at h

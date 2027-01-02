@@ -23,12 +23,51 @@ open StateProof StateProof.Extend
 
 /-! ## The held values by number -/
 
+/-- The names of the `i`th held value: one for an operand, one for an offset. -/
+def HeldKey (i : Nat) (x : String) : Prop := x = s!"#held{i}" ∨ x = slotKey (slotText i)
+
 /-- The held values are named by their order. -/
 def Numbered (held : List (String × Tree)) : Prop :=
-  ∀ (i : Nat) (x : String × Tree), held[i]? = some x → x.1 = s!"#held{i}"
+  ∀ (i : Nat) (x : String × Tree), held[i]? = some x → HeldKey i x.1
 
 theorem held_number {i j : Nat} (h : s!"#held{i}" = s!"#held{j}") : i = j :=
   Nat.repr_inj.mp (Formed.append_cancel "#held" h)
+
+theorem held_chars (n : Nat) : (s!"#held{n}").toList = '#' :: 'h' :: (['e', 'l', 'd'] ++ (toString n).toList) := by
+  show ("#held" ++ toString n).toList = _
+  rw [String.toList_append, show "#held".toList = ['#', 'h', 'e', 'l', 'd'] by decide] <;> rfl
+
+theorem slot_chars (n : Nat) : (slotKey (slotText n)).toList = '#' :: 'a' :: ('t' :: '#' :: (toString n).toList) := by
+  rw [slotKey, slotText, String.toList_append, String.toList_append, show "#at".toList = ['#', 'a', 't'] by decide,
+    show "#".toList = ['#'] by decide] <;> rfl
+
+theorem held_slot (i j : Nat) : s!"#held{i}" ≠ slotKey (slotText j) := fun h => by
+  have e := congrArg (fun s : String => s.toList[1]?) h
+  dsimp only at e
+  rw [held_chars, slot_chars] at e
+  have e : some 'h' = some 'a' := e
+  exact absurd e (by decide)
+
+theorem HeldKey.first {i : Nat} {x : String} : HeldKey i x → x.toList.head? = some '#'
+  | .inl e => by rw [e, held_chars] <;> rfl
+  | .inr e => by rw [e, slot_chars] <;> rfl
+
+/-- The second character tells such a name from the other names a row makes. -/
+theorem HeldKey.apart {i : Nat} {x : String} {c : Char} (held : 'h' ≠ c) (slot : 'a' ≠ c) :
+    HeldKey i x → x.toList[1]? ≠ some c
+  | .inl e => by
+    rw [e, held_chars]
+    exact fun h => held (Option.some.inj h)
+  | .inr e => by
+    rw [e, slot_chars]
+    exact fun h => slot (Option.some.inj h)
+
+theorem HeldKey.one {i j : Nat} {x : String} (h : HeldKey i x) (h' : HeldKey j x) : i = j := by
+  rcases h with h | h <;> rcases h' with h' | h'
+  · exact held_number (h.symm.trans h')
+  · exact absurd (h.symm.trans h') (held_slot i j)
+  · exact absurd (h'.symm.trans h) (held_slot j i)
+  · exact Nat.repr_inj.mp (Formed.append_cancel "#" (Formed.append_cancel "#at" (h.symm.trans h')))
 
 theorem lookup_first {β : Type} : ∀ {l : List (String × β)} {i : Nat} {x : String × β}, l[i]? = some x →
     (∀ j y, j < i → l[j]? = some y → y.1 ≠ x.1) → l.lookup x.1 = some x.2
@@ -48,8 +87,7 @@ theorem lookup_first {β : Type} : ∀ {l : List (String × β)} {i : Nat} {x : 
 theorem Numbered.lookup {held : List (String × Tree)} (n : Numbered held) {i : Nat} {x : String × Tree}
     (h : held[i]? = some x) : held.lookup x.1 = some x.2 :=
   lookup_first h fun j y lt hy e => by
-    rw [n i x h, n j y hy] at e
-    exact absurd (held_number e) (Nat.ne_of_lt lt)
+    exact absurd ((n j y hy).one (e ▸ n i x h)) (Nat.ne_of_lt lt)
 
 theorem Numbered.mem {held : List (String × Tree)} (n : Numbered held) {x : String × Tree} (h : x ∈ held) :
     held.lookup x.1 = some x.2 := by
@@ -66,13 +104,12 @@ theorem Numbered.one {held : List (String × Tree)} (n : Numbered held) {x y : S
 theorem Numbered.head {held : List (String × Tree)} (n : Numbered held) {x : String × Tree} (h : x ∈ held) :
     x.1.toList.head? = some '#' := by
   obtain ⟨i, hi⟩ := List.getElem?_of_mem h
-  rw [n i x hi]
-  exact held_name i
+  exact (n i x hi).first
 
 theorem Numbered.nil : Numbered [] := fun _ _ h => by simp at h
 
-theorem Numbered.snoc {held : List (String × Tree)} (n : Numbered held) (a : Tree) :
-    Numbered (held ++ [(s!"#held{held.length}", a)]) := by
+theorem Numbered.snoc {held : List (String × Tree)} (n : Numbered held) (a : Tree) {y : String}
+    (key : HeldKey held.length y) : Numbered (held ++ [(y, a)]) := by
   intro i x h
   rw [List.getElem?_append] at h
   split at h
@@ -88,6 +125,7 @@ theorem Numbered.snoc {held : List (String × Tree)} (n : Numbered held) (a : Tr
     cases h
     have : i = held.length := by omega
     rw [this]
+    exact key
 
 /-! ## The source's tree for an operand -/
 
@@ -110,8 +148,12 @@ theorem written_fit (n : Numbered m.held) : ∀ t : Tree, Each Fit t → m.writt
       | none => rfl
       | some a =>
         have head := n.head (StateProof.mem_of_lookup _ h)
-        rw [← is] at head
-        exact absurd head word
+        rcases is with ⟨_, is⟩ | saved
+        · rw [← is] at head
+          exact absurd head word
+        · obtain ⟨_, _, kids, first, _⟩ := savedOffset_shape saved
+          cases kids
+          exact absurd first word
     | none =>
       by_cases callee : p = "callee"
       · subst callee
@@ -124,6 +166,18 @@ theorem written_all_fit (n : Numbered m.held) : ∀ ks : List Tree, (∀ k ∈ k
     rw [List.map_cons, written_fit n k (fit k List.mem_cons_self),
       written_all_fit n ks fun x hx => fit x (List.mem_cons_of_mem _ hx)]
 end
+
+/-- An atom that reads no held offset. -/
+def Taking (a : Tree) : Prop := ∀ w p, a.kids = [.leaf w, p] → savedOffset? w p = none
+
+/-- The source writes no other. -/
+theorem taking_fit {a : Tree} (fit : Each Fit a) : Taking a := fun w p kids => by
+  refine savedOffset_named fun x base => ?_
+  have place : Each Fit p := fit.kid (by rw [kids]; exact List.mem_cons_of_mem _ List.mem_cons_self)
+  exact ((place.kid (by rw [base]; exact List.mem_cons_self)).kid (k := .leaf x) List.mem_cons_self).self
+
+theorem unsaved_fit {e : Tree} (fit : Each Fit e) : Unsaved e := fun w p kids =>
+  taking_fit (fit.kid (k := .node "atom" [.leaf w, p]) (by rw [kids]; exact List.mem_cons_self)) w p rfl
 
 /-- A tree over held values, with what is held so far: whatever is held after
 that, the source's tree for it is `a`. -/
@@ -162,12 +216,24 @@ theorem holdAtom_restores {held : List (String × Tree)} {a : Tree} (n : Numbere
   unfold holdAtom
   split
   · exact ⟨n, List.prefix_refl _, fun m _ n' => written_fit n' a fit⟩
-  · refine ⟨n.snoc a, List.prefix_append _ _, fun m le n' => ?_⟩
+  · refine ⟨n.snoc a (.inl rfl), List.prefix_append _ _, fun m le n' => ?_⟩
     have here : m.held[held.length]? = some (s!"#held{held.length}", a) := by
       obtain ⟨rest, e⟩ := le
       rw [← e, List.append_assoc, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
       rfl
-    exact written_held (x := s!"#held{held.length}") rfl (n'.lookup here)
+    exact written_held (moved_move s!"#held{held.length}") (n'.lookup here)
+
+theorem holdOffset_restores {held : List (String × Tree)} {a : Tree} (n : Numbered held) (fit : Each Fit a) :
+    Restores held a (holdOffset scope ended held a) := by
+  unfold holdOffset
+  split
+  · exact ⟨n, List.prefix_refl _, fun m _ n' => written_fit n' a fit⟩
+  · refine ⟨n.snoc a (.inr rfl), List.prefix_append _ _, fun m le n' => ?_⟩
+    have here : m.held[held.length]? = some (slotKey (slotText held.length), a) := by
+      obtain ⟨rest, e⟩ := le
+      rw [← e, List.append_assoc, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+      rfl
+    exact written_held (moved_slot held.length) (n'.lookup here)
 
 theorem holdStep_restored {held : List (String × Tree)} {pre : List Tree} {st : List Tree × List (String × Tree)}
     {step : Tree} (h : Restored held pre st) (fit : Each Fit step) (is : step.prod = "psuffix") :
@@ -175,10 +241,10 @@ theorem holdStep_restored {held : List (String × Tree)} {pre : List Tree} {st :
       | (done, held), step =>
         match step.kids with
         | bracket :: .node "atom" ks :: rest =>
-          let (offset, held) := holdAtom scope ended held (.node "atom" ks)
+          let (offset, held) := holdOffset scope ended held (.node "atom" ks)
           match rest with
           | .node "range_tail" [dots, hi] :: close =>
-            let (upper, held) := holdAtom scope ended held hi
+            let (upper, held) := holdOffset scope ended held hi
             (done ++ [.node step.prod (bracket :: offset :: .node "range_tail" [dots, upper] :: close)], held)
           | _ => (done ++ [.node step.prod (bracket :: offset :: rest)], held)
         | _ => (done ++ [step], held) : List Tree × List (String × Tree)) := by
@@ -194,11 +260,11 @@ theorem holdStep_restored {held : List (String × Tree)} {pre : List Tree} {st :
         have is : p = "psuffix" := is
         have kids : l = bracket :: .node "atom" ks :: rest := kids
         rw [is, kids]
-    have offset := holdAtom_restores (scope := scope) (ended := ended) h.1
+    have offset := holdOffset_restores (scope := scope) (ended := ended) h.1
       (all _ (List.mem_cons_of_mem _ List.mem_cons_self))
     dsimp only at offset
     revert offset
-    generalize holdAtom scope ended held' (.node "atom" ks) = one
+    generalize holdOffset scope ended held' (.node "atom" ks) = one
     obtain ⟨offset', held₁⟩ := one
     intro offset
     dsimp only
@@ -206,11 +272,11 @@ theorem holdStep_restored {held : List (String × Tree)} {pre : List Tree} {st :
     · next dots hi close =>
       have tail : Each Fit (.node "range_tail" [dots, hi]) :=
         all _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
-      have upper := holdAtom_restores (scope := scope) (ended := ended) offset.1
+      have upper := holdOffset_restores (scope := scope) (ended := ended) offset.1
         (tail.kid (List.mem_cons_of_mem _ List.mem_cons_self))
       dsimp only at upper
       revert upper
-      generalize holdAtom scope ended held₁ hi = two
+      generalize holdOffset scope ended held₁ hi = two
       obtain ⟨upper', held₂⟩ := two
       intro upper
       refine h.snoc (r := (_, _)) ⟨upper.1, offset.2.1.trans upper.2.1, fun m le n => ?_⟩
@@ -243,10 +309,10 @@ theorem holdOperand_restores {held : List (String × Tree)} {ak : List Tree} (n 
       (f := fun (done, held) step =>
         match step.kids with
         | bracket :: .node "atom" ks :: rest =>
-          let (offset, held) := holdAtom scope ended held (.node "atom" ks)
+          let (offset, held) := holdOffset scope ended held (.node "atom" ks)
           match rest with
           | .node "range_tail" [dots, hi] :: close =>
-            let (upper, held) := holdAtom scope ended held hi
+            let (upper, held) := holdOffset scope ended held hi
             (done ++ [.node step.prod (bracket :: offset :: .node "range_tail" [dots, upper] :: close)], held)
           | _ => (done ++ [.node step.prod (bracket :: offset :: rest)], held)
         | _ => (done ++ [step], held))
@@ -261,6 +327,22 @@ theorem holdOperand_restores {held : List (String × Tree)} {ak : List Tree} (n 
       written_fit n base (place.kid List.mem_cons_self)]
     exact congrArg (fun l => Tree.node "atom" [.node "borrow_expr" [amp, .node "place" (base :: l)]]) steps'
   · exact holdAtom_restores n fit
+
+/-- What the second row has for an operand is no read of a held offset. -/
+theorem holdOperand_taking {held : List (String × Tree)} {a : Tree} (fit : Each Fit a) :
+    Taking (holdOperand scope ended held a).1 := by
+  have atom : Taking (holdAtom scope ended held a).1 := by
+    unfold holdAtom
+    split
+    · exact taking_fit fit
+    · intro w p kids
+      cases kids
+      exact savedOffset_none (by decide)
+  unfold holdOperand
+  split
+  · intro w p kids
+    cases kids
+  · exact atom
 
 /-! ## The source's tree for an expression -/
 
@@ -481,11 +563,25 @@ theorem operands_written (n : Numbered m.held) {e : Tree} (W : Written e) {ops :
       · exact written_fit n k kf
   · exact map_same fun k hk => written_fit n k (fit k hk)
 
+/-- An expression with such operands is none either. -/
+theorem operands_unsaved {e : Tree} (fit : Each Fit e) {ops : List Tree} (all : ∀ a ∈ ops, Taking a) :
+    Unsaved (withOperands e ops) := by
+  unfold withOperands
+  intro w p kids
+  dsimp only [Tree.kids] at kids
+  split at kids
+  · cases kids
+  · have kids := (List.cons.inj kids).1
+    exact all _ List.mem_cons_self w p (by rw [kids] <;> rfl)
+  · cases kids
+  · cases kids
+  · exact unsaved_fit fit w p kids
+
 /-! ## The second row's statement -/
 
 theorem partMove_restored {s : Tree} (e : partMove? scope s = some m) (all : ∀ e ∈ rowExprs s, Written e) :
     Numbered m.held ∧ ∃ es', m.stmt = .node s.prod (withRowExprs s es').kids ∧ es'.map m.written = rowExprs s ∧
-      ∀ e' ∈ es', e'.prod = "expr" := by
+      (∀ e' ∈ es', e'.prod = "expr") ∧ ∀ e' ∈ es', Unsaved e' := by
   unfold partMove? at e
   generalize endedOwners scope s = ended at e
   cases ended with
@@ -493,8 +589,9 @@ theorem partMove_restored {s : Tree} (e : partMove? scope s = some m) (all : ∀
   | cons owner owners =>
     have e := Option.some.inj e
     have done := folded_along
-      (I := fun pre (st : List Tree × List (String × Tree)) => Restored [] pre st ∧ ∀ e' ∈ st.1, e'.prod = "expr")
-      (rowExprs s) [] ([], []) ⟨Restored.start Numbered.nil, fun _ h => by cases h⟩
+      (I := fun pre (st : List Tree × List (String × Tree)) => Restored [] pre st ∧
+        (∀ e' ∈ st.1, e'.prod = "expr") ∧ ∀ e' ∈ st.1, Unsaved e')
+      (rowExprs s) [] ([], []) ⟨Restored.start Numbered.nil, (fun _ h => by cases h), fun _ h => by cases h⟩
       (f := fun (done, held) e =>
         let ops := operandsOf e
         let (ops', held) := (ops.drop (updateOperands s)).foldl (init := (ops.take (updateOperands s), held))
@@ -506,9 +603,11 @@ theorem partMove_restored {s : Tree} (e : partMove? scope s = some m) (all : ∀
         obtain ⟨done, held⟩ := st
         have W := all e he
         have fits : ∀ a ∈ operandsOf e, Each Fit a := fun a ha => operand_fit W.fit a ha
-        have inner := folded_along (I := Restored held) ((operandsOf e).drop (updateOperands s))
+        have inner := folded_along (I := fun pre (st : List Tree × List (String × Tree)) =>
+            Restored held pre st ∧ ∀ a ∈ st.1, Taking a) ((operandsOf e).drop (updateOperands s))
           ((operandsOf e).take (updateOperands s)) ((operandsOf e).take (updateOperands s), held)
-          ⟨h.1.1, List.prefix_refl _, fun m _ n => written_all_fit n _ fun a ha => fits a (List.mem_of_mem_take ha)⟩
+          ⟨⟨h.1.1, List.prefix_refl _, fun m _ n => written_all_fit n _ fun a ha => fits a (List.mem_of_mem_take ha)⟩,
+            fun a ha => taking_fit (fits a (List.mem_of_mem_take ha))⟩
           (f := fun (done, held) a =>
             let (a', held) := holdOperand scope (owner :: owners) held a
             (done ++ [a'], held))
@@ -516,17 +615,26 @@ theorem partMove_restored {s : Tree} (e : partMove? scope s = some m) (all : ∀
             obtain ⟨done, held⟩ := st
             have ha := List.mem_of_mem_drop ha
             obtain ⟨ak, rfl⟩ := node_of (W.atoms a ha) (by decide)
-            exact h'.snoc (holdOperand_restores (scope := scope) (ended := owner :: owners) h'.1 (fits _ ha))
+            refine ⟨h'.1.snoc (holdOperand_restores (scope := scope) (ended := owner :: owners) h'.1.1 (fits _ ha)),
+              fun b hb => ?_⟩
+            rcases List.mem_append.1 hb with hb | hb
+            · exact h'.2 b hb
+            · rw [List.mem_singleton.1 hb]
+              exact holdOperand_taking (fits _ ha)
         rw [List.take_append_drop] at inner
-        refine ⟨h.1.snoc (r := (_, _)) ⟨inner.1, inner.2.1, fun m le n => operands_written n W (inner.2.2 m le n)⟩,
-          fun e' he' => ?_⟩
-        rcases List.mem_append.1 he' with he' | he'
-        · exact h.2 e' he'
-        · rw [List.mem_singleton.1 he']
-          exact W.prod
+        refine ⟨h.1.snoc (r := (_, _)) ⟨inner.1.1, inner.1.2.1, fun m le n => operands_written n W (inner.1.2.2 m le n)⟩,
+          fun e' he' => ?_, fun e' he' => ?_⟩
+        · rcases List.mem_append.1 he' with he' | he'
+          · exact h.2.1 e' he'
+          · rw [List.mem_singleton.1 he']
+            exact W.prod
+        · rcases List.mem_append.1 he' with he' | he'
+          · exact h.2.2 e' he'
+          · rw [List.mem_singleton.1 he']
+            exact operands_unsaved W.fit inner.2
     rw [List.nil_append] at done
     subst e
-    exact ⟨done.1.1, _, rfl, done.1.2.2 _ (List.prefix_refl _) done.1.1, done.2⟩
+    exact ⟨done.1.1, _, rfl, done.1.2.2 _ (List.prefix_refl _) done.1.1, done.2.1, done.2.2⟩
 
 /-- The expression that takes the place of another has its shape. -/
 theorem expr_back {e' : Tree} {l : List Tree} (is : e'.prod = "expr") (h : m.written e' = .node "expr" l) :
@@ -660,7 +768,7 @@ statement, where it moves no place by a destructuring. -/
 theorem restored {s : Tree} (e : partMove? scope s = some m) (all : ∀ e ∈ rowExprs s, Written e) (fit : Each Fit s)
     (derived : Derived s) (apart : s.prod = "let_stmt" → ∀ k ∈ s.kids, k.prod ≠ "place") :
     Numbered m.held ∧ m.stmt.prod = s.prod ∧ m.written m.stmt = s := by
-  obtain ⟨n, es', stmt, h, prods⟩ := partMove_restored e all
+  obtain ⟨n, es', stmt, h, prods, _⟩ := partMove_restored e all
   refine ⟨n, by rw [stmt]; rfl, ?_⟩
   rw [stmt]
   obtain ⟨e0, he0, _⟩ := partMove_moves e

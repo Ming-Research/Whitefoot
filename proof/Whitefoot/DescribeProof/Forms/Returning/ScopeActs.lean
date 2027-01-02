@@ -111,7 +111,7 @@ theorem off_held {m : PartMove} (held : RootTypes.Numbered m.held) (p : SPos) :
   obtain ⟨y, there, rfl⟩ := List.mem_map.1 mem
   obtain ⟨i, hi⟩ := List.getElem?_of_mem there
   have e := Act.leave.inj e
-  exact RootTypes.slot_no_binding reads hf ⟨i, p, by rw [held i y hi]⟩ (e ▸ real)
+  exact RootTypes.slot_no_binding reads hf ((held i y hi).slot p) (e ▸ real)
 
 /-- Nor is a slot that leaves before a transfer. -/
 theorem off_transfer (p : SPos) : Off z (heldAtTransfer (σ := σ) f p) := by

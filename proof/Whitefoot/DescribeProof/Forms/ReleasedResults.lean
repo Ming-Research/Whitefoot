@@ -41,11 +41,10 @@ theorem result_apart {σ : StateSetting} {src : Source} {prm : RowParams} {sp : 
     (known : Slot r ∨ Kinds f r) (i : Nat) (pos : SPos) : r ≠ hiddenName s!"result{i}" pos := by
   have word : ∀ {x : String} {q : SPos}, x ≠ "#" ++ s!"result{i}" → binderName x q ≠ hiddenName s!"result{i}" pos :=
     fun ne e => ne (binder_name e)
-  rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, _, rfl⟩ | ⟨w, hw, q, rfl⟩
-  · refine word fun e => ?_
-    have e := congrArg String.toList e
-    rw [held_chars, result_chars] at e
-    exact absurd (congrArg (fun l => l[1]?) e) (by simp)
+  rcases known with ⟨n, q, _, held, rfl⟩ | bind | ⟨y, _, rfl⟩ | ⟨w, hw, q, rfl⟩
+  · refine word fun e => held.apart (c := 'r') (by decide) (by decide) ?_
+    rw [e, result_chars]
+    rfl
   · rcases binding_root reads hf bind with param | ⟨x, q, rfl, kind⟩
     · exact param_binder reads hf param _ _
     · refine word fun e => ?_

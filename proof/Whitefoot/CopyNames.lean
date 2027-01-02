@@ -70,9 +70,9 @@ that no reference is formed of: the value an assignment displaces, the results
 of a call, the values a return gives, and the slots of a result list. With them
 go the roots an edge's acts keep such a value in, which no row has, and the
 private references a launch gives a member (`MemberAt.inputs`), which no row
-names. -/
+names, and the offsets a statement that moves a part holds (`slotKey`). -/
 def temporaryStarts : List String :=
-  ["$old", "#result", "#ret", "#list", "%scrutinee", "%outcome", "%results", "%arg."]
+  ["$old", "#result", "#ret", "#list", "%scrutinee", "%outcome", "%results", "%arg.", "#at"]
 
 /-- Whether a name is of the form the symbolic code gives the state a
 statement opens: the key of a binding, which has the mark of a position,

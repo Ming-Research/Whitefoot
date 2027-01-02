@@ -219,6 +219,10 @@ theorem evaluated_arm (X : RowAt prm sp src f pt P rd B W s st) (now : P)
       exact ⟨ty, u, ev.value laws now h X.wf rooted formed, path, root.clean reads hf⟩
     · have is : (∃ w, (dispatchedExpr c).kids = [.node "atom" [.leaf w, pl]]) ∨
           (dispatchedExpr c).kids = [.node "atom" [pl]] ∧ pl.prod = "place" := kids
+      have unsaved : ∀ w, (dispatchedExpr c).kids = [.node "atom" [.leaf w, pl]] → savedOffset? w pl = none :=
+        fun w kids => unsaved_dispatched (X.types.unsaved kind c found) w pl kids
+      have is := is.imp_left fun ⟨w, kids⟩ => (⟨w, unsaved w kids, kids⟩ :
+        ∃ w, savedOffset? w pl = none ∧ (dispatchedExpr c).kids = [.node "atom" [.leaf w, pl]])
       obtain ⟨rfl, how⟩ := scrutinee_acts h is
       -- Where the scrutinee is a measure no arm binds anything.
       have placed : ∀ (k : Nat) (a : Tree), (armsOf s)[k]? = some a → ∀ tk rest, a.kids = .leaf tk :: rest →

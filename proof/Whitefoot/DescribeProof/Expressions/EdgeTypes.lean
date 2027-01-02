@@ -65,7 +65,7 @@ theorem held_at {σ : StateSetting} {source : Source} {prm : RowParams} {sp : So
     obtain ⟨ty, ht⟩ := Writes.version_typed wf hv
     obtain ⟨i, hi⟩ := List.getElem?_of_mem hx
     obtain ⟨m', hm', _, _, _, _, parts⟩ := (typed _ ty (rootTyOf_some hv ht)).slot
-      ⟨i, pos, by rw [held_numbered reads hf mem i x hi]⟩
+      ((held_numbered reads hf mem i x hi).slot pos)
     cases held_one (slots_held hm') mem
     exact .inl (held_read reads hf map here mem parts)
 

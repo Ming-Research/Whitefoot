@@ -244,7 +244,7 @@ theorem spent_expression (h : DescribePremises w permits src env start received)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
     (ready : Ready m s f) (found : m.strand? s = some strand) (plain : strand.reach.redirect = [])
     {names : List (String × String)} {fuel : Nat} {value : Tree} {x : String} (there : names.lookup x = some y)
-    (used : ∃ a ∈ operandsOf value, UsesSlot x a)
+    (used : moveOf x ∈ operandsOf value)
     (noExchange : ∀ ck, value.kids = [.node "call" ck] →
       resolveCall (R.params src) (R.source src) (.node "call" ck) ≠ .exchange)
     (quiet : ∀ v, Quiet strand.reach (k (.owned v)))
@@ -261,11 +261,9 @@ theorem spent_expression (h : DescribePremises w permits src env start received)
     have operands : operandsOf value = [.node "atom" ak] := by
       simp only [operandsOf, kids]
     rw [operands] at used
-    obtain ⟨a, mem, uses⟩ := used
-    rw [List.mem_singleton.1 mem] at uses
     exact spent_walk h free reach ready found plain
       (ends_atom (R.params src) (R.source src) f.readAct names fuel (.node "atom" ak))
-      (fun ctl => spends_slot plain there uses fun _ => quiet_finish ctl)
+      (fun ctl => spends_one plain there used fun _ => quiet_finish ctl)
       (fun ctl => (dry_operands.operands (R.params src) (R.source src) f.readAct names fuel).1 _ _
         (fun _ => .outside "") fun _ => dry_finish ctl)
       closes (row.trans one) ran
@@ -281,13 +279,13 @@ end Spent
 /-! ## The expression of the second row -/
 
 /-- The statement over the held values has one expression, which moves each of
-them and exchanges nothing. -/
+them that is no offset and exchanges nothing. -/
 theorem second_value {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ}
     {truth : σ.Ty} {fuel : Nat} {tag : String} {result : List (Act σ) × String}
     {s e : Tree} {scope : List (String × String)} {move : PartMove}
     (moves : partMove? scope s = some move) (kids : RowKids e s) (W : DescribeProof.RootTypes.Written e)
     (gives : exprActs prm sp src rd truth fuel tag ((rowExprs move.stmt).headD e) = some result) :
-    (∀ z ∈ move.held, ∃ a ∈ operandsOf ((rowExprs move.stmt).headD e), UsesSlot z.1 a) ∧
+    (∀ z ∈ move.held, IsOffset z.1 ∨ moveOf z.1 ∈ operandsOf ((rowExprs move.stmt).headD e)) ∧
     ∀ ck, ((rowExprs move.stmt).headD e).kids = [.node "call" ck] →
       resolveCall prm src (.node "call" ck) ≠ .exchange := by
   refine ⟨second_operands moves kids W, fun ck call => ?_⟩

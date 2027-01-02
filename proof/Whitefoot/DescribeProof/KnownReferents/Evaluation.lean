@@ -145,6 +145,8 @@ theorem atom_walks (I : Inputs F rd A) (ih : Evaluations F rd A fuel) (name : St
             gives_some (h.1.append (walks_one c))
   · exact gives_none
   · next w p hk =>
+    split
+    · exact gives_map (gives_any _) fun _ _ => walks_one trivial
     refine gives_bind (ih.place _ _ (I.move a w p ok hk)) fun ⟨as, q⟩ h => ?_
     dsimp only
     split

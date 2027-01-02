@@ -94,7 +94,7 @@ private theorem quiet_result (rest : ∀ w, Quiet r (k (.owned w))) (hs : List H
 
 theorem spends_expression {value : Tree}
     (straight : r.redirect = []) (there : scope.lookup x = some y)
-    (used : ∃ a ∈ operandsOf value, UsesSlot x a)
+    (used : moveOf x ∈ operandsOf value)
     (noExchange : ∀ ck, value.kids = [.node "call" ck] → resolveCall prm src (.node "call" ck) ≠ .exchange)
     (rest : ∀ w, Quiet r (k (.owned w)))
     (atom : ∀ ak, value.kids = [.node "atom" ak] →
@@ -106,18 +106,18 @@ theorem spends_expression {value : Tree}
   split
   · next a op b kids =>
     rw [kids] at used
-    exact spends_slots straight there used fun hs => quiet_result rest hs
+    exact spends_atoms straight there used fun hs => quiet_result rest hs
       (prm.operation (String.join (op.tokens.map Tok.text)) [])
   · next ak kids => exact atom ak kids
   · next row tail kids =>
     rw [kids] at used
-    exact spends_slots straight there used fun hs => quiet_result rest hs
+    exact spends_atoms straight there used fun hs => quiet_result rest hs
       (prm.operation (String.join (row.tokens.map Tok.text)) [])
   · next ck kids =>
     rw [kids] at used
     split
-    · next row _ => exact spends_slots straight there used fun hs => quiet_result rest hs (prm.operation row (callTargs ck))
-    · refine spends_slots straight there used fun hs => ?_
+    · next row _ => exact spends_atoms straight there used fun hs => quiet_result rest hs (prm.operation row (callTargs ck))
+    · refine spends_atoms straight there used fun hs => ?_
       split
       · exact quiet_outside _
       · split

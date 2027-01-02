@@ -29,12 +29,62 @@ theorem HeldAtoms.nil : HeldAtoms [] := fun _ h => by cases h
 /-! ## One node -/
 
 theorem moved_whole {p x : String} {kids : List Tree} (h : movedWhole? p kids = some x) :
-    p = "atom" ∧ ∃ w t, kids = [.leaf w, .node "place" [.node "pbase" [.leaf t]]] ∧ t.text = x := by
+    p = "atom" ∧ ∃ w t, kids = [.leaf w, .node "place" [.node "pbase" [.leaf t]]] ∧
+      (savedOffset? w (.node "place" [.node "pbase" [.leaf t]]) = none ∧ t.text = x ∨
+        savedOffset? w (.node "place" [.node "pbase" [.leaf t]]) = some x) := by
   unfold movedWhole? at h
   split at h
+  · rename_i w t
+    refine ⟨rfl, w, t, rfl, ?_⟩
+    cases saved : savedOffset? w (.node "place" [.node "pbase" [.leaf t]]) with
+    | none =>
+      rw [saved] at h
+      exact .inl ⟨rfl, Option.some.inj h⟩
+    | some y =>
+      rw [saved] at h
+      exact .inr h
   · cases h
-    exact ⟨rfl, _, _, rfl, rfl⟩
-  · cases h
+
+/-- The same of an atom that reads no held offset: it moves the binding. -/
+theorem moved_own {p x : String} {kids : List Tree} (h : movedWhole? p kids = some x)
+    (moves : ∀ w p, kids = [.leaf w, p] → savedOffset? w p = none) :
+    p = "atom" ∧ ∃ w t, kids = [.leaf w, .node "place" [.node "pbase" [.leaf t]]] ∧ t.text = x := by
+  obtain ⟨atom, w, t, eq, name⟩ := moved_whole h
+  rcases name with ⟨_, name⟩ | saved
+  · exact ⟨atom, w, t, eq, name⟩
+  · rw [moves w _ eq] at saved
+    cases saved
+
+theorem moved_move (x : String) :
+    movedWhole? "atom" [wordLeaf "move", .node "place" [.node "pbase" [wordLeaf x]]] = some x := by
+  have none_ : savedOffset? { shape := .lower, text := "move", start := 0, stop := 0 }
+      (.node "place" [.node "pbase" [wordLeaf x]]) = none := savedOffset_none (by decide)
+  show some ((savedOffset? { shape := .lower, text := "move", start := 0, stop := 0 }
+    (.node "place" [.node "pbase" [wordLeaf x]])).getD x) = some x
+  rw [none_] <;> rfl
+
+theorem moved_slot (n : Nat) :
+    movedWhole? "atom" [wordLeaf slotWord, .node "place" [.node "pbase" [wordLeaf (slotText n)]]] =
+      some (slotKey (slotText n)) := by
+  have saved : savedOffset? { shape := .lower, text := slotWord, start := 0, stop := 0 }
+      (.node "place" [.node "pbase" [wordLeaf (slotText n)]]) = some (slotKey (slotText n)) :=
+    (if_pos rfl : (if slotWord = slotWord then
+      (if (slotText n).toList.head? = some '#' then some (slotKey (slotText n)) else none) else none) = _).trans
+        (if_pos (slotText_head n))
+  show some ((savedOffset? { shape := .lower, text := slotWord, start := 0, stop := 0 }
+    (.node "place" [.node "pbase" [wordLeaf (slotText n)]])).getD (slotText n)) = _
+  rw [saved] <;> rfl
+
+/-- The atom of an expression that is one is no read of a held offset. A row
+reads held offsets in the steps of a place alone. -/
+def Unsaved (e : Tree) : Prop := ∀ w p, e.kids = [.node "atom" [.leaf w, p]] → savedOffset? w p = none
+
+theorem unsaved_dispatched {c : Tree} (h : Unsaved c) : Unsaved (dispatchedExpr c) := by
+  unfold dispatchedExpr
+  split
+  · intro w p kids
+    cases kids
+  · exact h
 
 theorem not_whole {p : String} {kids : List Tree}
     (no : ∀ w t, kids ≠ [.leaf w, .node "place" [.node "pbase" [.leaf t]]]) : movedWhole? p kids = none := by

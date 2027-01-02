@@ -656,23 +656,23 @@ theorem borrowed_selection {w : Tree} (kids : n.kids = [.node "borrow_expr" [w, 
     · exact pass_place fun _ => second.takes _ _
 
 /-- A `move` of a place the walk to which takes `c.place`. -/
-theorem moved_place {o : Tok} (kids : n.kids = [.leaf o, t]) (h : c.Way t) : c.Atom n := by
+theorem moved_place {o : Tok} (kids : n.kids = [.leaf o, t]) (moves : savedOffset? o t = none) (h : c.Way t) : c.Atom n := by
   intro m k
   cases m with
   | zero => exact atom_zero
   | succ m =>
-    rw [withAtom_move kids]
+    rw [withAtom_move kids moves]
     exact h.takes _ _
 
 /-- A `move` of the binding at `c.place`. -/
-theorem moved_binding {o x : Tok} {r : String} (kids : n.kids = [.leaf o, t])
+theorem moved_binding {o x : Tok} {r : String} (kids : n.kids = [.leaf o, t]) (moves : savedOffset? o t = none)
     (named : t.kids = [.node "pbase" [.leaf x]]) (scope : List.lookup x.text c.scope = some r)
     (at_ : c.place = Place.binding c.act r) : c.Atom n := by
   intro m k
   cases m with
   | zero => exact atom_zero
   | succ m =>
-    rw [withAtom_move kids]
+    rw [withAtom_move kids moves]
     cases m with
     | zero =>
       simp only [withPlace]
@@ -999,6 +999,9 @@ theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measure
                   fun _ still => gives_some fun cons => Taking.borrowed_place kids formed ordinary (h (consumes_first cons still))
       · exact gives_none
       · next p kids =>
+        split
+        · exact gives_map (gives_any _) fun _ _ cons => (still_one (fun _ e => by cases e) cons).elim
+        rename_i moves
         refine gives_bind (Q := fun x => (Consumes r x.1 → c.Way p) ∧ placeActs rd name fuel p = some x)
           (fun x e => ⟨ih.place _ _ x e, e⟩) fun ⟨_, _⟩ ⟨h, found⟩ => ?_
         dsimp only
@@ -1008,12 +1011,12 @@ theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measure
           · next whole =>
             refine gives_some fun cons => ?_
             rcases consumes_split cons with first | ⟨ver, mem⟩
-            · exact Taking.moved_place kids (h first)
+            · exact Taking.moved_place kids moves (h first)
             · rcases List.mem_cons.1 mem with no | mem
               · cases no
               · cases List.mem_singleton.1 mem
                 obtain ⟨x, named, scope⟩ := whole_place found rooted direct (List.isEmpty_iff.1 whole)
-                exact Taking.moved_binding kids named (names ▸ scope) (at_ _ (names ▸ scope))
+                exact Taking.moved_binding kids moves named (names ▸ scope) (at_ _ (names ▸ scope))
           · exact gives_none
         · exact gives_none
       · rename_i leaf borrow _ kids

@@ -414,7 +414,7 @@ theorem second_exprs {s : Tree} {scope : List (String × String)} (moves : partM
     (all : ∀ e ∈ rowExprs s, DescribeProof.RootTypes.Written e) (kind : s.prod = "return_stmt") {es : List Tree}
     (listed : move.stmt.kids.filter (·.prod == "expr") = es) :
     es.map move.written = s.kids.filter (·.prod == "expr") := by
-  obtain ⟨_, es', stmt, back, exprs⟩ := partMove_restored moves all
+  obtain ⟨_, es', stmt, back, exprs, _⟩ := partMove_restored moves all
   have rows : rowExprs s = s.kids.filter (·.prod == "expr") := by simp [rowExprs, kind]
   rw [rows] at back
   have count : es'.length = (s.kids.filter (·.prod == "expr")).length := by rw [← back, List.length_map]

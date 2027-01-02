@@ -425,7 +425,12 @@ theorem does_holds (row : AtReads R src env entryStart m prior s f st0 strand fn
             withPlace (R.params src) (R.source src) f.readAct rd.names n
               (.node "place" (.node "pbase" [.leaf y] :: steps)) fun q => .consume q.place k := by
         intro k
-        simp only [withAtom, Tree.kids]
+        have unsaved : savedOffset? w (.node "place" (.node "pbase" [.leaf y] :: steps)) = none :=
+          savedOffset_part fun z whole => by
+            have none_ : steps = [] := (List.cons.inj whole).2
+            rw [none_] at some_
+            cases some_
+        simp only [withAtom, Tree.kids, unsaved]
       rw [walk] at ahead ⊢
       have places := row.placesAt (fun p hp => origins p (.inr hp)) (Nat.le_succ n)
       refine does_ahead_moved row recording apart places walked rfl place atRoot through steps_

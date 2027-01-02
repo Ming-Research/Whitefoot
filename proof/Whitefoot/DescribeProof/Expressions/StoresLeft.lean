@@ -211,6 +211,8 @@ theorem operands_empty (rd : ActReads σ) : ∀ fuel, WalksEmpty rd fuel
             · exact gives_bind (forming_empties _ name _ _) fun _ h' => gives_some (h.append (.one h'))
       · exact gives_none
       · rename_i o p _
+        split
+        · exact gives_map (gives_any _) fun _ _ => .one (leaves rfl rfl)
         have both : Gives (placeActs rd name fuel p) fun x => EmptiesAll rd.names x.1 ∧
             ∀ root, x.2.root = some root → x.2.through = none → ∃ y, List.lookup y rd.names = some root :=
           fun x eq => ⟨ih.place _ _ x eq, fun root known direct => direct_root (q := x.2) eq direct known⟩

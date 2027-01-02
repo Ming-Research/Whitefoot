@@ -120,7 +120,7 @@ theorem listed_returns {w : Witness R} {permits : HostPermits} {env : Env}
     (shape : Code.rowAt (R.code src) g.point g.act =
       withExpr (R.params src) (R.source src) g.readAct scope fuel e fun value =>
         .write (listSlot f.readAct i) value (.finish (.goto { g.point with phase := afterListed xs.length i })))
-    (sc : ScopePlain scope)
+    (sc : ScopePlain scope ∧ e.Clean)
     {c : SymCall (R.setting src)}
     {d : SymEdge (R.setting src)}
     (edge : d ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn g.point)
@@ -216,7 +216,7 @@ theorem stage_operation {w : Witness R} {permits : HostPermits} {env : Env}
     (real : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name expr = some actualDC)
     (inside : actualDC.endsRow = false) :
     ctl = .goto { g.point with phase := afterListed xs.length i } ∧
-    ScopePlain names ∧
+    (ScopePlain names ∧ expr.Clean) ∧
     Code.rowAt (R.code src) g.point g.act =
       withExpr (R.params src) (R.source src) g.readAct names n expr (fun value =>
         .write (listSlot g.readAct i) value (.finish (.goto { g.point with phase := afterListed xs.length i }))) ∧

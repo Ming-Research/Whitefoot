@@ -615,7 +615,7 @@ theorem matched_from {rd : ActReads σ} {refOf : σ.Ty → Option σ.Ty} {fuel :
     exact .inl ⟨rfl, fun w pl e => no w pl e, fun pl e _ => no' pl e⟩
 
 theorem scrutinee_place {prm : RowParams} {src : Source} {rd : ActReads σ} {B : String → Option σ.Ty} {e pl : Tree}
-    (x : ExprTyped prm src rd B e) (h : (∃ w, e.kids = [.node "atom" [.leaf w, pl]]) ∨
+    (x : ExprTyped prm src rd B e) (h : (∃ w, savedOffset? w pl = none ∧ e.kids = [.node "atom" [.leaf w, pl]]) ∨
       e.kids = [.node "atom" [pl]] ∧ rd.measure pl = none) : PlaceTyped rd B pl (rd.exprTy e) := by
   have same : ∀ ak, e.kids = [.node "atom" ak] → atomExpr (.node "atom" ak) = e := by
     intro ak hk
@@ -627,8 +627,8 @@ theorem scrutinee_place {prm : RowParams} {src : Source} {rd : ActReads σ} {B :
       have hk : ks = [.node "atom" ak] := hk
       rw [is, hk]
       rfl
-  rcases h with ⟨w, hk⟩ | ⟨hk, none_⟩
-  · have := (x.atom _ hk).moved w pl rfl
+  rcases h with ⟨w, moves, hk⟩ | ⟨hk, none_⟩
+  · have := (x.atom _ hk).moved w pl rfl moves
     rwa [same _ hk] at this
   · have := (x.atom _ hk).place pl rfl none_
     rwa [same _ hk] at this

@@ -74,15 +74,23 @@ theorem holdAtom_grows {held : List (String × Tree)} {a : Tree} :
   · exact mem
   · exact List.mem_append_left _ mem
 
+theorem holdOffset_grows {held : List (String × Tree)} {a : Tree} :
+    ∀ x ∈ held, x ∈ (holdOffset scope ended held a).2 := by
+  intro x mem
+  unfold holdOffset
+  split
+  · exact mem
+  · exact List.mem_append_left _ mem
+
 theorem holdStep_grows {st : List Tree × List (String × Tree)} {step : Tree} : ∀ x ∈ st.2,
     x ∈ (match st, step with
       | (done, held), step =>
         match step.kids with
         | bracket :: .node "atom" ks :: rest =>
-          let (offset, held) := holdAtom scope ended held (.node "atom" ks)
+          let (offset, held) := holdOffset scope ended held (.node "atom" ks)
           match rest with
           | .node "range_tail" [dots, hi] :: close =>
-            let (upper, held) := holdAtom scope ended held hi
+            let (upper, held) := holdOffset scope ended held hi
             (done ++ [.node step.prod (bracket :: offset :: .node "range_tail" [dots, upper] :: close)], held)
           | _ => (done ++ [.node step.prod (bracket :: offset :: rest)], held)
         | _ => (done ++ [step], held) : List Tree × List (String × Tree)).2 := by
@@ -91,17 +99,17 @@ theorem holdStep_grows {st : List Tree × List (String × Tree)} {step : Tree} :
   dsimp only at mem ⊢
   split
   · next bracket ks rest kids =>
-    have one := holdAtom_grows (scope := scope) (ended := ended) (a := .node "atom" ks) x mem
+    have one := holdOffset_grows (scope := scope) (ended := ended) (a := .node "atom" ks) x mem
     revert one
-    generalize holdAtom scope ended held (.node "atom" ks) = first
+    generalize holdOffset scope ended held (.node "atom" ks) = first
     obtain ⟨offset, held₁⟩ := first
     intro one
     dsimp only at one ⊢
     split
     · next dots hi close =>
-      have two := holdAtom_grows (scope := scope) (ended := ended) (a := hi) x one
+      have two := holdOffset_grows (scope := scope) (ended := ended) (a := hi) x one
       revert two
-      generalize holdAtom scope ended held₁ hi = second
+      generalize holdOffset scope ended held₁ hi = second
       obtain ⟨upper, held₂⟩ := second
       exact fun two => two
     · exact one

@@ -40,7 +40,7 @@ private theorem refill_target : ∀ ks ns : List Tree, (∀ e ∈ ns, e.prod = "
 
 theorem same_target {scope : List (String × String)} (R : RootTypes.Root s0.stmt)
     (moves : partMove? scope s0.stmt = some m) : SameTarget s0 m.stmt := by
-  obtain ⟨_, es, stmt, _, all⟩ := RootTypes.partMove_restored moves (fun _ => RootTypes.row_written R)
+  obtain ⟨_, es, stmt, _, all, _⟩ := RootTypes.partMove_restored moves (fun _ => RootTypes.row_written R)
   intro is
   rw [stmt] at is ⊢
   have is : s0.stmt.prod = "set_stmt" := is

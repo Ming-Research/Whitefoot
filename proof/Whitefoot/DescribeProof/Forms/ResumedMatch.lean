@@ -108,7 +108,7 @@ theorem row_arms (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns) (
   | none => rw [rowStmt_none move]
   | some pm =>
     rw [rowStmt_some move] at test ⊢
-    obtain ⟨_, es, stmt, _, exprs⟩ := partMove_restored move fun _ he => row_written (root_of derived) he
+    obtain ⟨_, es, stmt, _, exprs, _⟩ := partMove_restored move fun _ he => row_written (root_of derived) he
     have prod := Formed.partMove_prod move
     unfold armsOf
     rw [stmt_same bare, stmt_same (s := pm.stmt) (by rw [prod]; exact bare)]

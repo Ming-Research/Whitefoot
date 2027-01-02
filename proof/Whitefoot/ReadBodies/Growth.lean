@@ -170,6 +170,7 @@ theorem reading_grows (at_ : At Ty) : ∀ fuel : Nat,
         | exact Grows.pure _
         | exact Grows.throw _
         | exact place _
+        | exact Grows.need _ _
         | exact Grows.wholeMode _ _
         | (refine Grows.bind ?_ fun _ => ?_)
         | split

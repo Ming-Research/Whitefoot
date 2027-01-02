@@ -195,6 +195,7 @@ theorem Fields.moves {atom : String} {mv : Tok} (kw : ReadWidths) (c : Ctx Ty) (
     (st : AState Ty) (straight : r.redirect = [])
     (h : Fields prm src at_ (.node "place" (.node "pbase" [.leaf x] :: steps)) 0 steps es path)
     (node : at_.scope.lookup x.text = some b) (inScope : scope.lookup x.text = some b)
+    (whole : savedOffset? mv (.node "place" (.node "pbase" [.leaf x] :: steps)) = none)
     (enough : steps.length + 2 < fuel) :
     Follows (Matches c val entry act) r
       (fun row t => ∃ v, s.get? ((Place.binding act b).below path) = some v ∧
@@ -214,7 +215,7 @@ theorem Fields.moves {atom : String} {mv : Tok} (kw : ReadWidths) (c : Ctx Ty) (
         (.node atom [.leaf mv, .node "place" (.node "pbase" [.leaf x] :: steps)]) k =
         .consume ((Place.binding act b).below path) k := by
       rw [withAtom]
-      simp only [Tree.kids]
+      simp only [Tree.kids, whole]
       exact (h.place (m := {}) node inScope (Nat.lt_of_succ_lt_succ enough)).2
     rw [walk, list]
     refine .consume ?_ fun v t got put => .done ⟨v, ?_, ?_, rfl⟩

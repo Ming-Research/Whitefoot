@@ -530,6 +530,9 @@ theorem held_name (n : Nat) : (s!"#held{n}").toList.head? = some '#' := by
   show ("#held" ++ toString n).toList.head? = some '#'
   rw [String.toList_append, show "#held".toList = ['#', 'h', 'e', 'l', 'd'] by decide] <;> rfl
 
+theorem slot_name (x : String) : (slotKey x).toList.head? = some '#' := by
+  rw [slotKey, String.toList_append, show "#at".toList = ['#', 'a', 't'] by decide] <;> rfl
+
 variable {scope : List (String × String)} {ended : List String}
 
 theorem holdAtom_reads {held : List (String × Tree)} {a : Tree} (hh : HeldReads t held) (ha : Reads t a) :
@@ -543,6 +546,17 @@ theorem holdAtom_reads {held : List (String × Tree)} {a : Tree} (hh : HeldReads
     · cases List.mem_singleton.1 hx
       exact ⟨held_name _, ha⟩
 
+theorem holdOffset_reads {held : List (String × Tree)} {a : Tree} (hh : HeldReads t held) (ha : Reads t a) :
+    HeldReads t (holdOffset scope ended held a).2 := by
+  unfold holdOffset
+  split
+  · exact hh
+  · intro x hx
+    rcases List.mem_append.1 hx with hx | hx
+    · exact hh x hx
+    · cases List.mem_singleton.1 hx
+      exact ⟨slot_name _, ha⟩
+
 theorem holdStep_reads {st : List Tree × List (String × Tree)} {step : Tree} (h : HeldReads t st.2)
     (hs : ∀ bracket ks rest, step.kids = bracket :: .node "atom" ks :: rest → Reads t (.node "atom" ks) ∧
       ∀ dots hi close, rest = .node "range_tail" [dots, hi] :: close → Reads t hi) :
@@ -550,10 +564,10 @@ theorem holdStep_reads {st : List Tree × List (String × Tree)} {step : Tree} (
       | (done, held), step =>
         match step.kids with
         | bracket :: .node "atom" ks :: rest =>
-          let (offset, held) := holdAtom scope ended held (.node "atom" ks)
+          let (offset, held) := holdOffset scope ended held (.node "atom" ks)
           match rest with
           | .node "range_tail" [dots, hi] :: close =>
-            let (upper, held) := holdAtom scope ended held hi
+            let (upper, held) := holdOffset scope ended held hi
             (done ++ [.node step.prod (bracket :: offset :: .node "range_tail" [dots, upper] :: close)], held)
           | _ => (done ++ [.node step.prod (bracket :: offset :: rest)], held)
         | _ => (done ++ [step], held) : List Tree × List (String × Tree)).2 := by
@@ -562,17 +576,17 @@ theorem holdStep_reads {st : List Tree × List (String × Tree)} {step : Tree} (
   split
   · next bracket ks rest kids =>
     obtain ⟨first, second⟩ := hs bracket ks rest kids
-    have offset := holdAtom_reads (scope := scope) (ended := ended) h first
+    have offset := holdOffset_reads (scope := scope) (ended := ended) h first
     revert offset
-    generalize holdAtom scope ended held (.node "atom" ks) = one
+    generalize holdOffset scope ended held (.node "atom" ks) = one
     obtain ⟨offset', held₁⟩ := one
     intro offset
     dsimp only at offset ⊢
     split
     · next dots hi close =>
-      have upper := holdAtom_reads (scope := scope) (ended := ended) offset (second dots hi close rfl)
+      have upper := holdOffset_reads (scope := scope) (ended := ended) offset (second dots hi close rfl)
       revert upper
-      generalize holdAtom scope ended held₁ hi = two
+      generalize holdOffset scope ended held₁ hi = two
       obtain ⟨upper', held₂⟩ := two
       exact fun upper => upper
     · exact offset

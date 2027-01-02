@@ -206,7 +206,14 @@ theorem operands_along (prm : RowParams) (src : Source) (scope : List (String ×
       · split
         · exact hk (.owned _)
         · exact .outside _
-      · exact place _ _ _ fun q => .consume q.place false fun v _ => hk v
+      · split
+        · split
+          · rename_i r _
+            have read := Along.read (f := f) (C := C) (Place.binding act r) (k := k) (l := l) fun v _ => hk v
+            rwa [show (Place.binding act r).renamed f = Place.binding act' r by
+              simp only [Place.renamed, Place.binding, names]] at read
+          · exact .outside _
+        · exact place _ _ _ fun q => .consume q.place false fun v _ => hk v
       · rename_i p _
         cases runBorrow? p with
         | none =>

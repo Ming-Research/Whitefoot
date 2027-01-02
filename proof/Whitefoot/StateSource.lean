@@ -377,7 +377,10 @@ def atomActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tr
             let form ← q.forming name ty (rd.measure p)
             return (as ++ [form], name)
     | [.node "borrow_expr" _] => none
-    | [.leaf _, p] =>
+    | [.leaf w, p] =>
+      match savedOffset? w p with
+      | some x => (rd.names.lookup x).map fun root => ([.read name root []], name)
+      | none =>
       (placeActs rd name fuel p).bind fun (as, q) =>
         match q.root, q.through with
         | some root, none =>
@@ -510,10 +513,12 @@ def partMoveActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (pos : SPos
     return acts ++ [Act.declare x (binderName x pos) v (nm s!"{x} version")]
   return holds.flatten ++ m.ended.map fun r => .write r [] .consumed (nm s!"{r} ended")
 
-/-- The binding a node moves whole, where it is an atom that does. -/
+/-- The binding a node moves whole, or the held offset it reads, where it is an
+atom that does either. -/
 def movedWhole? (p : String) (kids : List Tree) : Option String :=
   match p, kids with
-  | "atom", [.leaf _, .node "place" [.node "pbase" [.leaf x]]] => some x.text
+  | "atom", [.leaf w, .node "place" [.node "pbase" [.leaf x]]] =>
+    some ((savedOffset? w (.node "place" [.node "pbase" [.leaf x]])).getD x.text)
   | _, _ => none
 
 mutual

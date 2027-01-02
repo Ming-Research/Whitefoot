@@ -28,12 +28,13 @@ open DescribeProof DescribeProof.Formed DescribeProof.RootTypes
 
 /-! ## The expressions of the second row -/
 
-/-- The expressions over the held values, each held value an operand of one. -/
+/-- The expressions over the held values, each held value that is
+no offset an operand of one. -/
 theorem second_exprs_use {scope : List (String × String)} {s : Tree} {move : PartMove}
     (moves : partMove? scope s = some move)
     (all : ∀ e ∈ rowExprs s, DescribeProof.RootTypes.Written e) :
     ∃ es, move.stmt = .node s.prod (withRowExprs s es).kids ∧ es.length = (rowExprs s).length ∧
-      (∀ e ∈ es, e.prod = "expr") ∧ ∀ z ∈ move.held, ∃ e ∈ es, ∃ a ∈ operandsOf e, UsesSlot z.1 a := by
+      (∀ e ∈ es, e.prod = "expr") ∧ ∀ z ∈ move.held, IsOffset z.1 ∨ ∃ e ∈ es, moveOf z.1 ∈ operandsOf e := by
   unfold partMove? at moves
   generalize endedOwners scope s = ended at moves
   cases ended with
@@ -42,7 +43,7 @@ theorem second_exprs_use {scope : List (String × String)} {s : Tree} {move : Pa
     have moves := Option.some.inj moves
     have done := folded_along
       (I := fun (pre : List Tree) (st : List Tree × List (String × Tree)) => st.1.length = pre.length ∧
-        (∀ e ∈ st.1, e.prod = "expr") ∧ ∀ z ∈ st.2, ∃ e ∈ st.1, ∃ a ∈ operandsOf e, UsesSlot z.1 a)
+        (∀ e ∈ st.1, e.prod = "expr") ∧ ∀ z ∈ st.2, IsOffset z.1 ∨ ∃ e ∈ st.1, moveOf z.1 ∈ operandsOf e)
       (rowExprs s) [] ([], [])
       ⟨rfl, fun _ mem => absurd mem List.not_mem_nil, fun _ mem => absurd mem List.not_mem_nil⟩
       (f := fun (done, held) e =>
@@ -59,7 +60,7 @@ theorem second_exprs_use {scope : List (String × String)} {s : Tree} {move : Pa
         have W := all e he
         have inner := folded_along
           (I := fun (pre : List Tree) (st : List Tree × List (String × Tree)) => st.1.length = pre.length ∧
-            (∀ a ∈ st.1, a.prod = "atom") ∧ ∀ z ∈ st.2, z ∈ held ∨ ∃ a ∈ st.1, UsesSlot z.1 a)
+            (∀ a ∈ st.1, a.prod = "atom") ∧ ∀ z ∈ st.2, z ∈ held ∨ IsOffset z.1 ∨ moveOf z.1 ∈ st.1)
           ((operandsOf e).drop (updateOperands s)) ((operandsOf e).take (updateOperands s))
           ((operandsOf e).take (updateOperands s), held)
           ⟨rfl, fun a mem => W.atoms a (List.mem_of_mem_take mem), fun _ mem => .inl mem⟩
@@ -83,36 +84,34 @@ theorem second_exprs_use {scope : List (String × String)} {s : Tree} {move : Pa
               · exact atoms b old
               · rw [List.mem_singleton.1 last]
                 exact prod
-            · rcases uses z mem with old | new
-              · rcases prior z old with first | ⟨b, hb, used⟩
-                · exact .inl first
-                · exact .inr ⟨b, List.mem_append_left _ hb, used⟩
-              · exact .inr ⟨arg, List.mem_append_right _ List.mem_cons_self, new⟩
+            · rcases uses z mem with old | offset | new
+              · exact (prior z old).imp_right fun used => used.imp_right (List.mem_append_left _)
+              · exact .inr (.inl offset)
+              · exact .inr (.inr (List.mem_append_right _ (List.mem_singleton.2 new)))
         rw [List.take_append_drop] at inner
         have whole : ∀ last : List Tree × List (String × Tree),
             last.1.length = (operandsOf e).length ∧ (∀ a ∈ last.1, a.prod = "atom") ∧
-              (∀ z ∈ last.2, z ∈ held ∨ ∃ a ∈ last.1, UsesSlot z.1 a) →
+              (∀ z ∈ last.2, z ∈ held ∨ IsOffset z.1 ∨ moveOf z.1 ∈ last.1) →
             (done ++ [withOperands e last.1]).length = (pre ++ [e]).length ∧
               (∀ e' ∈ done ++ [withOperands e last.1], e'.prod = "expr") ∧
-              ∀ z ∈ last.2, ∃ e' ∈ done ++ [withOperands e last.1], ∃ a ∈ operandsOf e',
-                UsesSlot z.1 a := by
+              ∀ z ∈ last.2, IsOffset z.1 ∨ ∃ e' ∈ done ++ [withOperands e last.1], moveOf z.1 ∈ operandsOf e' := by
           rintro ⟨ops, saved⟩ ⟨count, atoms, uses⟩
           refine ⟨by simp [len], fun e' mem => ?_, fun z mem => ?_⟩
           · rcases List.mem_append.1 mem with old | last
             · exact prods e' old
             · rw [List.mem_singleton.1 last]
               exact W.prod
-          · rcases uses z mem with old | ⟨a, inside, used⟩
-            · obtain ⟨e', there, rest⟩ := prior z old
-              exact ⟨e', List.mem_append_left _ there, rest⟩
+          · rcases uses z mem with old | offset | inside
+            · exact (prior z old).imp_right fun ⟨e', there, rest⟩ => ⟨e', List.mem_append_left _ there, rest⟩
+            · exact .inl offset
             · have nonempty : operandsOf e ≠ [] := by
                 intro none_
                 rw [none_] at count
                 have empty : ops = [] := List.length_eq_zero_iff.1 count
-                have inside : a ∈ ops := inside
+                have inside : moveOf z.1 ∈ ops := inside
                 rw [empty] at inside
                 cases inside
-              refine ⟨withOperands e ops, List.mem_append_right _ List.mem_cons_self, a, ?_, used⟩
+              refine .inr ⟨withOperands e ops, List.mem_append_right _ List.mem_cons_self, ?_⟩
               rw [replaced_operands W nonempty count atoms]
               exact inside
         exact whole _ inner
@@ -229,6 +228,9 @@ theorem Here.spent_several (h : Here R src m prior s f strand fn s0 st0 inputs)
   obtain ⟨z, there, rfl⟩ := held_name mem
   have named : (secondReads R src fn f.point move).names.lookup z.1 = some (binderName z.1 f.point.pos) :=
     held_lookup _ there
+  rw [after_trace]
+  rcases uses z there with offset | used
+  · exact offset.unselected premises free reach ran _ _
   have rest : ∀ hs, StaysOff m s strand.reach (Code.rowAt (R.code src) f.point f.act)
       (.binding f.readAct (binderName z.1 f.point.pos)) (guard hs) := by
     intro hs
@@ -258,9 +260,8 @@ theorem Here.spent_several (h : Here R src m prior s f strand fn s0 st0 inputs)
     · exact stays_stops (stops_outside _)
   have comes := comes_exprs (prm := R.params src) (src := R.source src) (fuel := fuel)
     (ExitHistory.recording (row_runs (premises.runsAt free reach) h.ready h.at_).1) h.reach_plain
-    (reads_off premises free reach role h.ready h.at_ h.reach_plain _) named (uses z there) rest
+    (reads_off premises free reach role h.ready h.at_ h.reach_plain _) named used rest
   rw [← guarded] at comes
-  rw [after_trace]
   exact comes _ _ .entry _ _ _ ran
 
 end Kernel.FormsProof

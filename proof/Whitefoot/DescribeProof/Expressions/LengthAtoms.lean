@@ -161,7 +161,11 @@ theorem OperandCount.atom (laws : StateLaws σ) (entry : HasEntry st) {a : Tree}
           cases gives
           exact last_count laws entry ops formed fun e ok => OperandCount.forming laws e.1 one (RootTypes.formed_one ok)
     · cases gives
-    · obtain ⟨⟨as, q⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
+    · split at gives
+      · obtain ⟨_, _, is⟩ := Option.map_eq_some_iff.1 gives
+        cases is
+        exact OperandCount.read laws entry (RootTypes.formed_one formed)
+      obtain ⟨⟨as, q⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
       dsimp only at gives
       split at gives
       · split at gives

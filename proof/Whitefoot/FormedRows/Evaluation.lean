@@ -344,8 +344,12 @@ theorem evaluation (K : Control P → Prop) (prm : RowParams) (src : Source) (ac
         exact read_ends ih h (by omega) hk
       | move t h =>
         simp only [Tree.tokens, Tree.tokensList, List.append_nil, List.cons_append, List.nil_append, List.length_cons] at le
-        rw [withAtom]
-        exact ih.place h (by omega) fun q => .consume q.place k hk
+        simp only [withAtom, Tree.kids]
+        split
+        · split
+          · exact .read _ _ hk
+          · exact .outside _ (out_of_scope _)
+        · exact ih.place h (by omega) fun q => .consume q.place k hk
       | borrow t _ h =>
         simp only [Tree.tokens, Tree.tokensList, List.append_nil, List.cons_append, List.nil_append, List.length_cons] at le
         exact borrow_ends ih h (by omega) hk

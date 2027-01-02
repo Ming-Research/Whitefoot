@@ -129,7 +129,7 @@ theorem row_back (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns) (
   | none =>
     rw [rowStmt_none move]
     have same := written_none (m := noMove) rfl
-    exact ⟨noMove, (fun _ mem => by cases mem), rfl, (map_same fun k _ => same k).symm, .inl same⟩
+    exact ⟨noMove, (fun _ mem => by cases mem), rfl, (map_same fun k _ => same k).symm, .inl same, .inl same⟩
   | some pm =>
     rw [rowStmt_some move]
     have root := root_of (stmt_derived reads hf hs)

@@ -82,15 +82,18 @@ theorem call_keeps (premises : DescribePremises w permits program env start rece
   have base : pi.scope =
       (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point).names := scope
   have clean := SourceNames.posInfo_plain (premises.contexts.names.source fn here.mem) info
-  have sc := clean.scope
+  have sc := clean.scope.plain
   rw [base] at sc
   have single := listStage_clean (stmtEq ▸ clean.stmt : s0.stmt.Clean) stageAt e (List.mem_of_getElem? item)
-  have names : ScopePlain rd.names := by
+  have names : ScopePlain rd.names ∧ value.Clean := by
     cases form with
-    | direct => exact sc
+    | direct => exact ⟨sc, single⟩
     | held move moves later =>
-      exact (SourceNames.heldNames (SourceNames.partMove_plain sc (SourceNames.single single) moves).2.1
-        f.point.pos).append sc
+      obtain ⟨moved, held, _⟩ := SourceNames.partMove_plain sc (SourceNames.single single) moves
+      refine ⟨(SourceNames.heldNames held f.point.pos).append sc, ?_⟩
+      cases rows : rowExprs move.stmt with
+      | nil => exact single
+      | cons x xs => exact SourceNames.rowExprs_clean moved x (by rw [rows]; exact List.mem_cons_self)
   have straight : strand.reach.redirect = [] := here.reach_plain
   have plain := (reached_plain premises free reach).store
   rw [row] at ran
@@ -112,7 +115,10 @@ theorem call_keeps (premises : DescribePremises w permits program env start rece
         exact ⟨_, ran⟩
     obtain ⟨next, run⟩ := run
     unfold callRow withArgs at run
-    obtain ⟨hs, v, more, _, rest, same⟩ := arguments_kept names straight plain run
+    obtain ⟨hs, v, more, _, rest, same⟩ := arguments_kept
+      ⟨names.1, fun a ha => by
+        obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha
+        exact SourceNames.callTrees called names.2 b hb⟩ straight plain run
     have done : t = v := by
       refine Rests.same ?_ rest
       first
@@ -140,7 +146,8 @@ theorem call_keeps (premises : DescribePremises w permits program env start rece
           exact ⟨_, ran⟩
       obtain ⟨next, run⟩ := run
       unfold targetRow at run
-      obtain ⟨hs, v, more, _, rest, same⟩ := arguments_kept names straight plain run
+      obtain ⟨hs, v, more, _, rest, same⟩ := arguments_kept
+        ⟨names.1, SourceNames.instanceTrees inst names.2⟩ straight plain run
       rw [Rests.same rests_enter rest]
       exact fun j _ => same j
 

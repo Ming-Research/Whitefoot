@@ -94,8 +94,9 @@ theorem continuing_routes {R : Reader} {src : SourceProgram}
       exact RootTypes.second_unstaged _ _ _ _
     have spent : SecondSpent made s g move own := by
       intro name member suffix quiet
-      have recording := ExitHistory.recording (h.runsAt free (newest_reached (soFar_before so row.before).execution)).source
-      exact second_operation_spent h here listed op moved kids member recording quiet
+      have reach := newest_reached (soFar_before so row.before).execution
+      have recording := ExitHistory.recording (h.runsAt free reach).source
+      exact second_operation_spent h (BoundRoots.reached_plain h free reach) here listed op moved kids member recording quiet
     rw [← here.named] at listed
     have take := expressions R w permits src env start received h free made earlier (soFar_before so row.before)
     rcases second_routes h covered formed free known parts so reads ready arrives row here others take writes
@@ -435,8 +436,9 @@ theorem opening_ends {R : Reader} {src : SourceProgram}
       exact RootTypes.second_unstaged _ _ _ _
     have spent : SecondSpent m s f move own := by
       intro name member suffix quiet
-      have recording := ExitHistory.recording (h.runsAt free (newest_reached so.execution)).source
-      exact second_operation_spent h here listed op moved kids member recording quiet
+      have reach := newest_reached so.execution
+      have recording := ExitHistory.recording (h.runsAt free reach).source
+      exact second_operation_spent h (BoundRoots.reached_plain h free reach) here listed op moved kids member recording quiet
     rcases route with ⟨ret, one⟩ | ⟨rhs, passed⟩
     · exact second_return_ends h covered formed known free so.execution described walks here others row
         phase moved ret one decl inside op spent

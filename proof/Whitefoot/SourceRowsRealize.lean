@@ -158,7 +158,11 @@ private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : 
       · split
         · exact hk _
         · exact .outside _ (literalValue_error ‹_›)
-      · exact place _ _ fun q => .consume q.place _ hk
+      · split
+        · split
+          · exact .read _ _ hk
+          · exact .outside _ (noName _)
+        · exact place _ _ fun q => .consume q.place _ hk
       · rename_i p _
         cases runBorrow? p with
         | none =>

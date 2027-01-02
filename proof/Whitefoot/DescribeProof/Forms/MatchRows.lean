@@ -228,6 +228,7 @@ theorem whole_binding {q : PlaceAt} (place : placeActs rd tag fuel (.node "place
 
 /-- A scrutinee that moves a place names a binding. -/
 theorem moved_binding {w : Tok} (kids : c.kids = [.node "atom" [.leaf w, .node "place" ps]])
+    (moves : savedOffset? w (.node "place" ps) = none)
     (gives : exprActs prm sp src rd σ.truth fuel tag c = some (acts, v)) :
     ∃ x b, ps = [.node "pbase" [.leaf x]] ∧ rd.names.lookup x.text = some b := by
   have atom : atomActs rd tag fuel (.node "atom" [.leaf w, .node "place" ps]) = some (acts, v) := by
@@ -237,7 +238,7 @@ theorem moved_binding {w : Tok} (kids : c.kids = [.node "atom" [.leaf w, .node "
   cases fuel with
   | zero => simp [atomActs] at atom
   | succ n =>
-    simp only [atomActs, Tree.kids] at atom
+    simp only [atomActs, Tree.kids, moves] at atom
     obtain ⟨⟨as, q⟩, place, atom⟩ := Option.bind_eq_some_iff.1 atom
     dsimp only at atom
     split at atom
@@ -426,7 +427,7 @@ theorem match_takes
     (forms : PlaceForms R src m prior s f st0 inputs strand fn rd fuel written)
     {c : Tree} (is : Matches pi.stmt c)
     (reached : ∀ p, scrutineeThrough? c = some p → ∃ ps, p = .node "place" ps)
-    (moves : ∀ w p, c.kids = [.node "atom" [.leaf w, p]] → ∃ ps, p = .node "place" ps)
+    (moves : ∀ w p, c.kids = [.node "atom" [.leaf w, p]] → savedOffset? w p = none ∧ ∃ ps, p = .node "place" ps)
     (call : callOf (R.params src) (R.source src) c = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name c = none)
     (object : objectOf (R.params src) (R.source src) c = none)
@@ -520,9 +521,9 @@ theorem match_takes
       call object (no_instance gives name none)
     by_cases taken : ∃ w pl, c.kids = [.node "atom" [.leaf w, pl]]
     · obtain ⟨w, pl, kids⟩ := taken
-      obtain ⟨ps, rfl⟩ := moves w pl kids
-      obtain ⟨x, _, rfl, _⟩ := moved_binding kids gives
-      have of : ScrutineeOf c true (.node "place" [.node "pbase" [.leaf x]]) := .inl ⟨rfl, w, kids⟩
+      obtain ⟨own, ps, rfl⟩ := moves w pl kids
+      obtain ⟨x, _, rfl, _⟩ := moved_binding kids own gives
+      have of : ScrutineeOf c true (.node "place" [.node "pbase" [.leaf x]]) := .inl ⟨rfl, w, own, kids⟩
       have none_ : rd.measure (.node "place" [.node "pbase" [.leaf x]]) = none := by
         rw [measure]
         exact binding_unmeasured x

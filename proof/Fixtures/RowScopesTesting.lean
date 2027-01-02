@@ -128,7 +128,7 @@ private def open_ (m : Machine SourcePt) (act : ActId) : List String :=
     | .access { kind := .write, place := { root, path := [] }, .. } => some root
     | _ => none) act).eraseDups.filter fun x =>
       !m.endedBindings.contains (.binding act x) &&
-        !["$old", "#ret", "#held", "#list"].any fun own => (String.ofList (baseOf x)).startsWith own
+        !["$old", "#ret", "#held", "#at", "#list"].any fun own => (String.ofList (baseOf x)).startsWith own
 
 /-- How a problem of the order of a scope exit ends. -/
 private def unordered := "not in order"

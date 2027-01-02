@@ -180,7 +180,12 @@ theorem atom_typed (laws : StateLaws σ) {rd : ActReads σ} {fuel : Nat} {name x
             rw [eq]
             exact value_refPart last
     · cases h
-    · obtain ⟨⟨as, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
+    · split at h
+      · obtain ⟨_, _, h⟩ := Option.map_eq_some_iff.1 h
+        cases h
+        obtain ⟨_, ty, _, _, value⟩ := value_read laws w (formed_one formed)
+        exact ⟨ty, value⟩
+      obtain ⟨⟨as, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
       dsimp only at h
       split at h
       · next root at_ _ =>

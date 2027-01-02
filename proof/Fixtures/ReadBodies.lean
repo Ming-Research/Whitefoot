@@ -423,8 +423,9 @@ def constantOffset : Option String := Id.run do
 #eval expectEq "a subscript by a named constant" constantOffset none
 
 /-- A statement that moves a part holds the offset of a later borrow in a
-binding of its own. The row that carries the statement out takes the offset
-back from there first, and so does the list its node gives [WIN-3, GRAM-13]. -/
+binding of its own. The row that carries the statement out takes the operand and
+reads the offset from there, and so does the list its node gives
+[WIN-3, GRAM-13]. What differs, or nothing. -/
 def heldOffset : Option String := Id.run do
   let some inp := inputsOf ("struct Pair { left: Box<u64>; right: u64; } " ++
     "fn take(x: Box<u64>, y: &u64) -> result: u64 reads(y) { return y^; } " ++
@@ -447,7 +448,10 @@ def heldOffset : Option String := Id.run do
       | _ => []
     | _ => []
   let listed := (nodeAccesses oneRead c a node.evs).map fun x => (x.kind, x.locs.map fun l => l.root)
-  return some (reprStr (taken, listed))
+  let same := taken.map (fun (kind, root) => (kind, match root with
+    | .binding _ name => [SRoot.binding name]
+    | _ => [])) == listed && taken.map (·.1) == [.consume, .read]
+  return if same then none else some (reprStr (taken, listed))
 
 #eval expectEq "a held offset" heldOffset none
 

@@ -78,14 +78,14 @@ theorem comes_stops {X : Root} {row : Row P} (stops : Stops r row) : ComesOff m 
 gives an owned value. -/
 theorem comes_compound (recording : m.record = true) (straight : r.redirect = [])
     (reads : ReadsOff m s r start (.binding act y)) (there : scope.lookup x = some y) {value : Tree}
-    (used : ∃ a ∈ operandsOf value, UsesSlot x a) (compound : ∀ ak, value.kids ≠ [.node "atom" ak])
+    (used : moveOf x ∈ operandsOf value) (compound : ∀ ak, value.kids ≠ [.node "atom" ak])
     {k : Held → Row P} (rest : ∀ v, StaysOff m s r start (.binding act y) (k (.owned v))) :
     ComesOff m s r start (.binding act y) (withExpr prm src act scope fuel value k) := by
-  have walk : ∀ (ns : List Tree) (l : List Held → Row P), (∃ a ∈ ns, UsesSlot x a) →
+  have walk : ∀ (ns : List Tree) (l : List Held → Row P), (moveOf x ∈ ns) →
       (∀ hs, StaysOff m s r start (.binding act y) (l hs)) →
         ComesOff m s r start (.binding act y) (withAtoms prm src act scope fuel ns l) := fun _ _ used rest =>
     comes_walk recording (ends_atoms prm src act scope fuel _)
-      (fun ctl => spends_slots straight there used fun _ => quiet_finish ctl) rest
+      (fun ctl => spends_atoms straight there used fun _ => quiet_finish ctl) rest
   have out : ∀ why, StaysOff m s r start (.binding act y) (.outside why) := fun why => stays_stops (stops_outside why)
   have result : ∀ (hs : List Held) (op : List Owned → Except String Owned),
       StaysOff m s r start (.binding act y) (match ownedAll hs with
@@ -139,7 +139,7 @@ theorem spent_rest {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {f 
     (ordinary : (R.code src).preparationNames f.point = none) (ready : Ready m s f)
     (found : m.strand? s = some strand) (plain : strand.reach.redirect = [])
     {names : List (String × String)} {fuel : Nat} {value : Tree} {x : String} (there : names.lookup x = some y)
-    (used : ∃ a ∈ operandsOf value, UsesSlot x a)
+    (used : moveOf x ∈ operandsOf value)
     (rest : Settles m s strand.reach (Code.rowAt (R.code src) f.point f.act) (.binding f.readAct y) k)
     (row : Code.rowAt (R.code src) f.point f.act =
       withExpr (R.params src) (R.source src) f.readAct names fuel value k)
@@ -163,11 +163,9 @@ theorem spent_rest {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {f 
         simp only [withExpr, kids]
       have operands : operandsOf value = [.node "atom" ak] := by simp only [operandsOf, kids]
       rw [operands] at used
-      obtain ⟨a, mem, uses⟩ := used
-      rw [List.mem_singleton.1 mem] at uses
       exact spent_walk h free reach ready found plain
         (ends_atom (R.params src) (R.source src) f.readAct names fuel (.node "atom" ak))
-        (fun ctl => spends_slot plain there uses fun _ => quiet_finish ctl)
+        (fun ctl => spends_one plain there used fun _ => quiet_finish ctl)
         (fun ctl => (dry_operands.operands (R.params src) (R.source src) f.readAct names fuel).1 _ _
           (fun _ => .outside "") fun _ => dry_finish ctl)
         closes (row.trans one) ran
@@ -544,7 +542,9 @@ theorem Here.spent_taking (h : Here R src m prior s f strand fn s0 st0 inputs)
     rw [eq]
     exact withOperands_one c ops
   obtain ⟨z, there, rfl⟩ := held_name mem
-  have used := second_operands moves kids written z there
+  rw [after_trace]
+  rcases second_operands moves kids written z there with offset | used
+  · exact offset.unselected premises free reach ran _ _
   have first : (rowExprs move.stmt).headD e = withOperands e ops := by
     rw [moved.rows]
     rfl
@@ -554,7 +554,6 @@ theorem Here.spent_taking (h : Here R src m prior s f strand fn s0 st0 inputs)
   have code : Code.rowAt (R.code src) f.point f.act = stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo
       ⟨fn.name, f.point.pos, 0, none⟩ f.readAct fn pi := by
     rw [source, rowEq f.act, ← h.own]
-  rw [after_trace]
   rcases row_settles (m := m) (s := s) (start := Code.rowAt (R.code src) f.point f.act)
       (X := .binding f.readAct (binderName z.1 f.point.pos)) (prm := R.params src) (src := R.source src)
       (act := f.readAct) (fn := fn) (pi := pi) (name := fn.name) (pos := f.point.pos) (caller := none)

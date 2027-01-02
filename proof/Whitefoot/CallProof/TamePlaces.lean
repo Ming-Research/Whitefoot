@@ -64,7 +64,11 @@ private theorem unplaced_displaced : Unplaced displacedName := by
 theorem point_unplaced {f : SourceFn} (own : FnNames f) (pos : SPos) : PointNames Unplaced f pos where
   scope _ info e he := unplaced_open ((SourceNames.posInfo_plain own info).scope e he)
   point phase x hx := unplaced_open (SourceNames.pointScope_plain own pos phase x hx)
-  here _ h := unplaced_open (binder_open h pos)
+  here _ h := by
+    rcases h with h | ⟨n, rfl⟩
+    · exact unplaced_open (binder_open h pos)
+    · exact BinderClosed.binder (Q := Unplaced)
+        (unplaced_append (w := "#at") (by decide +kernel) (by decide +kernel) (toString n)) pos
   block _ k h := unplaced_open (binder_open h (pos ++ [k]))
   init _ _ _ q _ found := unplaced_open (binder_open (SourceNames.enclosingInit_plain own found) q)
 

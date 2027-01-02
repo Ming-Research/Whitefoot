@@ -248,7 +248,7 @@ theorem next_begins {R : Reader} {program : SourceProgram} {ph : Nat}
           exact Option.mem_toList.2 (Option.bind_eq_some_iff.2 ⟨e, item, moved⟩)
         obtain ⟨z, hz, rfl⟩ := List.mem_map.1 held
         obtain ⟨j, hj⟩ := List.getElem?_of_mem hz
-        have slot : Slot (binderName z.1 pt.pos) := ⟨j, pt.pos, by rw [held_numbered reads hf hm j z hj]⟩
+        have slot : Slot (binderName z.1 pt.pos) := (held_numbered reads hf hm j z hj).slot pt.pos
         exact (root_apart reads hf (.inl slot)).2 pt.pos same
       · exact hidden_hashed "result" pt.pos (same ▸ clean b source)
 

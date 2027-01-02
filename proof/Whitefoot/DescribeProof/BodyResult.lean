@@ -370,10 +370,13 @@ theorem listed_result (h : DescribePremises w permits src env start received) (c
     (fun x move name found moves held _ => by
       have ran := row.row
       have own := here.source_of_non_goto ran fun _ eq => by cases eq
+      have whole := ran
       rw [own] at ran
       exact listed_unselected h.reads here.mem here.fn_ here.named here.caller here.stands stage found moves
         (M := made) (s := s) (ExitHistory.recording (h.runsAt free reach).source) (statement_straight here) ran trivial
-        name held)
+        (fun _ closed => by
+          rw [← after_trace]
+          exact (row_unreferred h.static (reached_plain h free reach) whole closed).unselected) name held)
     follow
   intro S
   rw [none_]

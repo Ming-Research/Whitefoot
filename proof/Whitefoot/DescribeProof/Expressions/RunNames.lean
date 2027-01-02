@@ -325,7 +325,11 @@ theorem atom_last {rd : ActReads σ} {name x : String} {fuel : Nat} {a : Tree} {
             · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 one
               rfl
     · cases gives
-    · obtain ⟨⟨as, q⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
+    · split at gives
+      · obtain ⟨_, _, is⟩ := Option.map_eq_some_iff.1 gives
+        cases is
+        exact ⟨[], _, [], rfl, rfl, .inl rfl⟩
+      obtain ⟨⟨as, q⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
       dsimp only at gives
       split at gives
       · next _ r _ _ =>

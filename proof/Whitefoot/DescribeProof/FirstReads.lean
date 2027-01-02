@@ -266,7 +266,11 @@ private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {
       · split
         · exact hk _ (owned_at _)
         · exact begins_outside _
-      · exact place _ _ fun q hq => at_ref hq
+      · split
+        · split
+          · next look => exact hs.1 _ _ look
+          · exact begins_outside _
+        · exact place _ _ fun q hq => at_ref hq
       · rename_i p _
         cases runBorrow? p with
         | none =>
@@ -988,14 +992,18 @@ theorem second_begins {prm : RowParams} {src : Source} (names : SourceNames.Fns 
         exact SourceNames.stmt (SourceNames.stmtAt own.body at_)
       have scopes : ScopePlain pi.scope := by
         rw [← eq]
-        exact SourceNames.scopeAt own pt.pos
+        exact ScopeOf.plain (SourceNames.scopeAt own pt.pos)
       have apart : ∀ {scope : List (String × String)}, ScopePlain scope →
           ScopeAt (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) act scope := by
         intro scope open_
         refine ⟨?_, fun _ h => nomatch h⟩
         intro y r found_ same
         cases same
-        exact hidden (ScopeOf.lookup open_ found_)
+        exact (open_.found found_).apart hidden (fun pre => absurd (show '#' :: 'a' :: 't' :: [] <+: _ from pre) (by
+          unfold hiddenName
+          rw [RootTypes.binder_chars, String.toList_append, show "#".toList = ['#'] by decide,
+            show "result".toList = ['r', 'e', 's', 'u', 'l', 't'] by decide]
+          simp)) rfl
       have counter : ∀ {s : Tree}, s.Clean →
           (Place.binding act (binderName ((bindsIn s 0).headD "") (pt.pos ++ [0]))).root ≠
             .binding act (hiddenName "result" pt.pos) := by
@@ -1017,7 +1025,7 @@ theorem second_begins {prm : RowParams} {src : Source} (names : SourceNames.Fns 
         · simp only [sourceRowWith, plain, hf, hi, stage, moves]
           exact stmt_begins (.inr (.inl ⟨one, .inr kind⟩)) (apart scopes) (counter clean)
       | some m =>
-        obtain ⟨cleaned, held, _⟩ := SourceNames.partMove_plain scopes clean moves
+        obtain ⟨cleaned, held, _, _⟩ := SourceNames.partMove_plain scopes clean moves
         simp only [sourceRowWith, plain, hf, hi, stage, moves, ite_eq_right zero]
         have evaluates : Evaluates (if pt.phase = afterPartMove then 0 else pt.phase)
             { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope } := by

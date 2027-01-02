@@ -776,7 +776,7 @@ theorem atom_typed {ak : List Tree} (mem : (q, atomExpr (m.written (.node "atom"
     rw [written_single, written_leaf] at mem ⊢
     obtain ⟨_, e, h⟩ := map.expr mem (fixed_literal q hv)
     rw [e, h]
-  · intro word p hk
+  · intro word p hk moves
     have hk : ak = [.leaf word, p] := hk
     subst hk
     rw [reading]
@@ -806,7 +806,9 @@ theorem atom_typed {ak : List Tree} (mem : (q, atomExpr (m.written (.node "atom"
       refine source ?_
       rw [written_kept hw (by decide), List.map_cons, written_leaf] <;> rfl
     | some x =>
-      obtain ⟨_, _, t, e, name⟩ := moved_whole hw
+      obtain ⟨_, _, t, e, name⟩ := moved_own hw fun _ _ e => by
+        cases e
+        exact moves
       cases e
       cases held : m.held.lookup x with
       | none =>
@@ -870,6 +872,37 @@ theorem atom_typed {ak : List Tree} (mem : (q, atomExpr (m.written (.node "atom"
     refine (fixed_place q _ _).trans ?_
     rw [none_]
     exact sourcePlaceTy_plain single
+  · intro word p y hk saved t ht
+    have hk : ak = [.leaf word, p] := hk
+    subst hk
+    rw [reading]
+    obtain ⟨_, x, kids, first, _⟩ := savedOffset_shape saved
+    -- No tree the source writes has the word of a held offset.
+    have source : m.written (.node "atom" [.leaf word, p]) = .node "atom" [.leaf word, m.written p] → False :=
+      fun e => by
+        rw [e] at mem
+        have fit : Each Fit (m.written p) :=
+          ((typed_fit reads hf _ mem).kid (k := .node "atom" [.leaf word, m.written p]) List.mem_cons_self).kid
+            (List.mem_cons_of_mem _ List.mem_cons_self)
+        exact (place_shape w.atoms fit kids).2.2.2 first
+    cases hw : movedWhole? "atom" [.leaf word, p] with
+    | none =>
+      refine (source ?_).elim
+      rw [written_kept hw (by decide), List.map_cons, written_leaf] <;> rfl
+    | some z =>
+      obtain ⟨_, _, t', e, name⟩ := moved_whole hw
+      cases e
+      rcases name with ⟨none_, _⟩ | same
+      · rw [none_] at saved
+        cases saved
+      · cases saved.symm.trans same
+        cases held : m.held.lookup y with
+        | none =>
+          refine (source ?_).elim
+          rw [written_unheld hw held, written_one (p := "place") _ (by decide) (by decide), written_base]
+        | some a =>
+          rw [written_held hw held] at mem ⊢
+          exact w.held y a held mem t ht
 
 omit reads laws hf map w in
 theorem typed_prod : ∀ x ∈ typedExprs f, x.2.prod = "expr" := by

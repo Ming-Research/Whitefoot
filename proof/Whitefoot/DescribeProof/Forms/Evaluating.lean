@@ -357,7 +357,9 @@ theorem argument_walks (rd : ActReads σ) : ∀ fuel, ArgumentWalks rd fuel
             exact gives_some (argument_append h (argument_cons rfl (argument_one rfl)))
           · exact gives_bind (forming_argument _ _ _ _) fun _ h' => gives_some (argument_append h (argument_one h'))
       · exact gives_none
-      · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
+      · split
+        · exact gives_map (gives_any _) fun _ _ => argument_one rfl
+        refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
         dsimp only
         split
         · split
@@ -721,7 +723,9 @@ theorem atom_gives (rd : ActReads σ) (fuel : Nat) (name : String) (a : Tree) :
             exact gives_some (GivesValue.after ⟨[_], _, [], rfl, rfl⟩ _)
           · exact gives_bind (forming_gives _ _ _ _) fun _ h => gives_some (gives_last h)
     · exact gives_none
-    · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+    · split
+      · exact gives_map (gives_any _) fun _ _ => gives_last (acts := []) rfl
+      refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
       dsimp only
       split
       · split

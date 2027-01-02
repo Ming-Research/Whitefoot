@@ -142,6 +142,19 @@ theorem held_clear {y : String} (q : SPos) (word : y.toList.head? = some '#') :
   rw [RootTypes.held_referent (RootTypes.words reads hf) head] at point
   cases point
 
+/-- Nor does a name of that form in scope, which no source writes, stand for one. -/
+theorem hidden_clear {y r : String} {q : SPos} (named : (scopeAt f q).lookup y = some r)
+    (word : y.toList.head? = some '#') : ¬(sourceFixes sp f).Whole r := by
+  rcases scope_from q _ _ _ (mem_of_lookup _ named) with mem | ⟨p, eq⟩
+  · obtain ⟨p, _, eq⟩ := List.mem_map.1 mem
+    cases eq
+    rintro ⟨R, pos, point⟩
+    rw [RootTypes.held_referent (RootTypes.words reads hf) word] at point
+    cases point
+  · have eq : r = binderName y p := eq
+    rw [eq]
+    exact held_clear reads hf p word
+
 /-- A move of a generated holding variable cannot consume a source binding. -/
 theorem held_path (w : RowNames sp f q m rd) {a : Tree} (held : m.held.lookup x.text = some a) :
     PathInput (sourceFixes sp f) rd (Operand f q m) false (.node "place" [.node "pbase" [.leaf x]]) := by
@@ -153,6 +166,27 @@ theorem held_path (w : RowNames sp f q m rd) {a : Tree} (held : m.held.lookup x.
   rw [RootTypes.lookup_names, held] at hr
   cases hr
   exact absurd known (held_clear reads hf q (w.atoms _ (mem_of_lookup _ held)).1)
+
+/-- The name in the read of a held offset stands for none either. -/
+theorem slot_path (w : RowNames sp f q m rd) {o : Tok} {y : String}
+    (saved : savedOffset? o (.node "place" [.node "pbase" [.leaf x]]) = some y) :
+    PathInput (sourceFixes sp f) rd (Operand f q m) false (.node "place" [.node "pbase" [.leaf x]]) := by
+  obtain ⟨_, _, kids, first, _⟩ := savedOffset_shape saved
+  cases kids
+  intro z ss hk
+  cases hk
+  refine ⟨fun r hr known => ?_, fun s hs => by cases hs⟩
+  rw [w.names, RootTypes.lookup_append] at hr
+  unfold PartMove.names at hr
+  rw [RootTypes.lookup_names] at hr
+  cases held : m.held.lookup x.text with
+  | some a =>
+    rw [held] at hr
+    cases hr
+    exact absurd known (held_clear reads hf q first)
+  | none =>
+    rw [held] at hr
+    exact absurd known (hidden_clear reads hf hr first)
 
 theorem read_input (w : RowNames sp f q m rd) (seen : Seen f q (m.written p)) (is : (m.written p).prod = "place") :
     PathInput (sourceFixes sp f) rd (Operand f q m) true p := by
@@ -222,14 +256,16 @@ theorem source_inputs (w : RowNames sp f q m rd) : Inputs (sourceFixes sp f) rd 
       | some y =>
         obtain ⟨_, _, t, e, name⟩ := RootTypes.moved_whole hw
         cases e
-        cases held : m.held.lookup y with
-        | none =>
-          refine original ?_
-          rw [RootTypes.written_unheld hw held, RootTypes.written_one (p := "place") _ (by decide) (by decide),
-            RootTypes.written_base]
-        | some a =>
-          rw [← name] at held
-          exact held_path reads hf w held
+        rcases name with ⟨_, name⟩ | saved
+        · cases held : m.held.lookup y with
+          | none =>
+            refine original ?_
+            rw [RootTypes.written_unheld hw held, RootTypes.written_one (p := "place") _ (by decide) (by decide),
+              RootTypes.written_base]
+          | some a =>
+            rw [← name] at held
+            exact held_path reads hf w held
+        · exact slot_path reads hf w saved
   · intro a p h hk
     cases h with
     | part is seen =>

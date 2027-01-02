@@ -40,7 +40,7 @@ theorem RowRead.own (stmt : s = s0.stmt) (exprs : rd.exprTy = sp.exprTy fn pos) 
     RowRead sp fn pos s0 RootTypes.noMove s rd id := by
   have same := RootTypes.written_none (m := RootTypes.noMove) rfl
   subst stmt
-  exact ⟨⟨RootTypes.HeldAtoms.nil, rfl, (RootTypes.map_same fun k _ => same k).symm, .inl same⟩,
+  exact ⟨⟨RootTypes.HeldAtoms.nil, rfl, (RootTypes.map_same fun k _ => same k).symm, .inl same, .inl same⟩,
     funext fun t => (same t).symm, fun e => by rw [exprs] <;> rfl⟩
 
 /-- Every row that the reading lists for a statement evaluates it so, unless the

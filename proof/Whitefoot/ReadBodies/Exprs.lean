@@ -190,11 +190,16 @@ def atomOf (at_ : At Ty) : Nat → Tree → Rd Ty (Operand Ty)
       match literalValue t with
       | .ok v => return .val (.lit v)
       | .error why => throw (.form why)
-    | [.leaf _, p] => do
-      let q ← placeOf at_ fuel p
-      -- The instance already spells copies as reads [FN-2]. Like `withAtom`,
-      -- consume the whole temporary when a part move takes its operand back.
-      return .val (.use q .move)
+    | [.leaf w, p] =>
+      match savedOffset? w p with
+      | some x => do
+        let r ← need (at_.scope.lookup x) (.form s!"the name {x} is not in scope")
+        return .val (.use ⟨.binding r, []⟩ .bare)
+      | none => do
+        let q ← placeOf at_ fuel p
+        -- The instance already spells copies as reads [FN-2]. Like `withAtom`,
+        -- consume the whole temporary when a part move takes its operand back.
+        return .val (.use q .move)
     | [.node "borrow_expr" [_, p]] => return .ref (← placeOf at_ fuel p)
     | [p] => do
       let q ← placeOf at_ fuel p

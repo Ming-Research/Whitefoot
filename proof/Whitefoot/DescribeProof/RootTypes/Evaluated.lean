@@ -199,9 +199,11 @@ structure PlaceTyped (rd : ActReads σ) (B : String → Option σ.Ty) (p : Tree)
 or a place's. A borrow's act states the reading's. -/
 structure AtomTyped (rd : ActReads σ) (B : String → Option σ.Ty) (a : Tree) : Prop where
   literal : ∀ t v, a.kids = [.leaf t] → literalValue t = .ok v → rd.exprTy (atomExpr a) = rd.litTy v
-  moved : ∀ w p, a.kids = [.leaf w, p] → PlaceTyped rd B p (rd.exprTy (atomExpr a))
+  moved : ∀ w p, a.kids = [.leaf w, p] → savedOffset? w p = none → PlaceTyped rd B p (rd.exprTy (atomExpr a))
   measured : ∀ p, a.kids = [p] → (rd.measure p).isSome = true → rd.exprTy (atomExpr a) = some (σ.int 64 false)
   place : ∀ p, a.kids = [p] → rd.measure p = none → PlaceTyped rd B p (rd.exprTy (atomExpr a))
+  slot : ∀ w p x, a.kids = [.leaf w, p] → savedOffset? w p = some x → ∀ t, B x = some t →
+    rd.exprTy (atomExpr a) = some t
 
 /-- The same of an expression that enters no function. -/
 structure ExprTyped (prm : RowParams) (src : Source) (rd : ActReads σ) (B : String → Option σ.Ty) (e : Tree) :
@@ -830,6 +832,14 @@ theorem atom_value (hl : StateLaws σ) {rd : ActReads σ} {B : String → Option
             exact value_refPart f
     · cases h
     · next word p hk =>
+      split at h
+      · next y saved =>
+        obtain ⟨root, hr, h⟩ := Option.map_eq_some_iff.1 h
+        cases h
+        obtain ⟨t, u, ht, hu, value⟩ := value_read hl w (formed_one hf)
+        have same : t = u := Option.some.inj hu
+        exact ⟨u, value, typed.slot word p y hk saved u ((rooted y root hr).1 u (same ▸ ht))⟩
+      rename_i moves
       obtain ⟨⟨as, q⟩, hp, h⟩ := Option.bind_eq_some_iff.1 h
       dsimp only at h
       split at h
@@ -844,7 +854,7 @@ theorem atom_value (hl : StateLaws σ) {rd : ActReads σ} {B : String → Option
           have reading : q.reading (σ := σ) name = some (.read name root []) := by
             unfold PlaceAt.reading
             rw [hr, List.isEmpty_iff.1 empty]
-          obtain ⟨u, value, same⟩ := place_value hl hp reading w (formed_append hf).1 rooted (typed.moved word p hk)
+          obtain ⟨u, value, same⟩ := place_value hl hp reading w (formed_append hf).1 rooted (typed.moved word p hk moves)
           rw [e]
           exact ⟨u, (keeps_act hl w' f).value value, same⟩
         · cases h

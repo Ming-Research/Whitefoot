@@ -103,7 +103,7 @@ theorem Here.target_fits (h : Here R src m prior s f strand fn s0 st0 inputs) (a
     exfalso
     have want := typed _ ty (rootTyOf_some hv ht)
     obtain ⟨i, at_⟩ := List.getElem?_of_mem (StateProof.mem_of_lookup _ held)
-    obtain ⟨m', hm, _⟩ := want.slot ⟨i, f.point.pos, by rw [← S.numbered i _ at_]⟩
+    obtain ⟨m', hm, _⟩ := want.slot ((S.numbered i _ at_).slot f.point.pos)
     rw [noSlots] at hm
     cases hm
   have base := S.place_typed (prm := R.params src) (src := R.source src) fit

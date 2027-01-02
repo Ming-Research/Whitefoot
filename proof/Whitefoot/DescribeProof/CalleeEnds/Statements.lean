@@ -177,7 +177,7 @@ theorem row_delivery (reads : StateReading src prm sp bound) (laws : StateLaws �
       rw [rowStmt_none plain] at record need
       have written := written_none (m := noMove) rfl
       have back : Back s0 noMove s0.stmt :=
-        ⟨HeldAtoms.nil, rfl, (map_same fun k _ => written k).symm, .inl written⟩
+        ⟨HeldAtoms.nil, rfl, (map_same fun k _ => written k).symm, .inl written, .inl written⟩
       exact statement_delivery (rd := scopeReads prm sp src f pt.pos) reads laws counts hf map here stands back
         (fun _ => ⟨scope_walks, scope_rooted reads hf map here wf typed⟩) wf record result packed _ mem same need
     · next m moves =>

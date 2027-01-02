@@ -378,12 +378,17 @@ theorem memberCallRow_reach {σ : StateSetting} {sp : SourceStateParams σ} {bou
           | node p ks =>
             rw [shape] at first
             exact .kid (List.mem_of_mem_head? first) (.refl _)
-        refine reach_callAt B (fun a ha k hk x below b look => ?_) fun _ no => by cases no
-        have word : Desc (.node "pbase" [.leaf x]) pi.stmt := by
-          refine (below.trans ?_).trans ((callArgs_desc a (among a ha)).trans (whole ▸ inside))
+        have under : ∀ a ∈ args.map (·.2), ∀ k ∈ a.kids, Desc k pi.stmt := by
+          intro a ha k hk
+          refine Desc.trans ?_ ((callArgs_desc a (among a ha)).trans (whole ▸ inside))
           cases a with
           | leaf t => cases hk
           | node q ks => exact .kid hk (.refl _)
+        refine reach_callAt B (fun a ha k hk => ⟨fun x below b look => ?_, fun w below word => ?_⟩)
+          fun _ no => by cases no
+        case refine_2 =>
+          exact absurd (by rw [word]; decide +kernel) (derived _ (below.trans (under a ha k hk))).fit
+        have word : Desc (.node "pbase" [.leaf x]) pi.stmt := below.trans (under a ha k hk)
         unfold memberBindings
         refine List.mem_map.mpr ⟨b, List.mem_eraseDups.mpr (List.mem_filterMap.mpr ⟨.node "pbase" [.leaf x], ?_, look⟩), rfl⟩
         exact (DeliveryProof.all_mem _ _ _ (RootTypes.root_of derived).small).mpr word

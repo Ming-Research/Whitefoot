@@ -222,6 +222,87 @@ theorem dispatched_typed {t c : Tree} (R : Root t) (own : Own t c) (is : c.prod 
     obtain ⟨own, place⟩ := through_place R own h
     exact Listed.trees_place own place
 
+theorem refill_mem {is : Tree → Bool} {x : Tree} : ∀ ks ns : List Tree, x ∈ refill is ks ns → x ∈ ks ∨ x ∈ ns
+  | [], ns, h => by
+    simp only [refill] at h
+    exact .inl h
+  | k :: ks, [], h => by
+    simp only [refill] at h
+    exact .inl h
+  | k :: ks, n :: ns, h => by
+    simp only [refill] at h
+    split at h
+    · rcases List.mem_cons.1 h with rfl | h
+      · exact .inr List.mem_cons_self
+      · exact (refill_mem ks ns h).imp (List.mem_cons_of_mem _) (List.mem_cons_of_mem _)
+    · rcases List.mem_cons.1 h with rfl | h
+      · exact .inl List.mem_cons_self
+      · exact (refill_mem ks (n :: ns) h).imp (List.mem_cons_of_mem _) id
+
+theorem picked_prod {q : String} (l : List Tree) {k : Tree} (hk : k.prod = q) :
+    ((l.find? (·.prod == q)).getD k).prod = q := by
+  cases h : l.find? (·.prod == q) with
+  | none => exact hk
+  | some x =>
+    have same := List.find?_some h
+    exact eq_of_beq same
+
+/-- The expression a match dispatches on is no read of a held offset, in the
+statement with other expressions as in the source's. -/
+theorem row_unsaved {s : Tree} (fit : Each Fit s) {es' : List Tree} (all : ∀ e' ∈ es', Unsaved e')
+    (kind : (testKind? (.node s.prod (withRowExprs s es').kids)).getD s.prod = "match_stmt") {c : Tree}
+    (found : (matched (.node s.prod (withRowExprs s es').kids)).kids.find? (·.prod == "expr") = some c) :
+    Unsaved c := by
+  have from_ : ∀ l : List Tree, (∀ k ∈ l, Each Fit k) → ∀ c ∈ refill (·.prod == "expr") l es', Unsaved c :=
+    fun l hl c hc => (refill_mem _ _ hc).elim (fun h => unsaved_fit (hl c h)) (all c)
+  have mem := List.mem_of_find?_eq_some found
+  have shape := matched_kind (s := .node s.prod (withRowExprs s es').kids) kind
+  unfold matched at mem shape
+  cases v : valueForm? (.node s.prod (withRowExprs s es').kids) with
+  | none =>
+    rw [v] at mem shape
+    have shape : s.prod = "match_stmt" ∨ s.prod = "value_match" := shape
+    have mem : c ∈ (withRowExprs s es').kids := mem
+    unfold withRowExprs at mem
+    have mem : c ∈ refill (·.prod == "expr") s.kids es' := by
+      rcases shape with is | is <;> rw [is] at mem <;> exact mem
+    exact from_ _ (fun k hk => fit.kid hk) c mem
+  | some t =>
+    rw [v] at mem
+    have mem : c ∈ t.kids := mem
+    obtain ⟨is, ht, right⟩ := value_right v
+    have is : s.prod = "let_stmt" := is
+    have ht : t ∈ (withRowExprs s es').kids := ht
+    unfold withRowExprs at ht
+    rw [is] at ht
+    obtain ⟨k, hk, same⟩ := List.mem_map.1 (show t ∈ s.kids.map _ from ht)
+    have kf := fit.kid hk
+    subst same
+    revert mem right
+    split
+    · next call =>
+      intro _ right
+      rw [picked_prod _ (eq_of_beq call)] at right
+      exact absurd right (by decide)
+    · split
+      · intro mem _
+        exact from_ _ (fun x hx => kf.kid hx) c mem
+      · split
+        · next place =>
+          intro _ right
+          rw [picked_prod _ (eq_of_beq place)] at right
+          exact absurd right (by decide)
+        · intro mem _
+          exact unsaved_fit (kf.kid mem)
+
+/-- So it is in the statement a second row carries out. -/
+theorem second_unsaved {scope : List (String × String)} {s : Tree} (e : partMove? scope s = some m) (all : ∀ e ∈ rowExprs s, Written e)
+    (fit : Each Fit s) (kind : (testKind? m.stmt).getD m.stmt.prod = "match_stmt") {c : Tree}
+    (found : (matched m.stmt).kids.find? (·.prod == "expr") = some c) : Unsaved c := by
+  obtain ⟨_, _, stmt, _, _, unsaved⟩ := partMove_restored e all
+  rw [stmt] at kind found
+  exact row_unsaved fit unsaved kind found
+
 /-- The tree `s` a row carries out at the statement `s0` is the source's, once
 the held values' moves are written back. -/
 structure Back (s0 : Tree) (m : PartMove) (s : Tree) : Prop where
@@ -229,8 +310,27 @@ structure Back (s0 : Tree) (m : PartMove) (s : Tree) : Prop where
   prod : s.prod = s0.stmt.prod
   kids : s0.stmt.kids = s.kids.map m.written
   plain : (∀ t, m.written t = t) ∨ ∃ e ∈ rowExprs s0.stmt, ∃ a ∈ operandsOf e, (movedPart? a).isSome = true
+  whole : (∀ t, m.written t = t) ∨ ((testKind? s).getD s.prod = "match_stmt" → ∀ c,
+    (matched s).kids.find? (·.prod == "expr") = some c → Unsaved c)
 
 variable {s0 s : Tree}
+
+/-- The expression a match dispatches on is no read of a held offset. -/
+theorem Back.unsaved (b : Back s0 m s) (fit : Each Fit s0.stmt) (kind : (testKind? s).getD s.prod = "match_stmt")
+    {c : Tree} (found : (matched s).kids.find? (·.prod == "expr") = some c) : Unsaved c := by
+  rcases b.whole with same | all
+  · have kids : s.kids = s0.stmt.kids := by rw [b.kids, map_same fun k _ => same k]
+    have inside : ∀ k ∈ s.kids, Each Fit k := fun k hk => fit.kid (by rw [← kids]; exact hk)
+    have mem := List.mem_of_find?_eq_some found
+    unfold matched at mem
+    cases v : valueForm? s with
+    | none =>
+      rw [v] at mem
+      exact unsaved_fit (inside c mem)
+    | some t =>
+      rw [v] at mem
+      exact unsaved_fit ((inside t (value_right v).2.1).kid mem)
+  · exact all kind c found
 
 theorem Back.find (b : Back s0 m s) {n : String} {k : Tree} (h : s.kids.find? (·.prod == n) = some k) :
     s0.stmt.kids.find? (·.prod == n) = some (m.written k) := by
@@ -278,6 +378,7 @@ structure RowTypes (prm : RowParams) (sp : SourceStateParams σ) (src : Source) 
   atomic : s.prod = "atomic_stmt" → ∀ x p, (x, p) ∈ atomicTargets s → ∃ hty sty rty,
     rd.exprTy (placeExpr p) = some hty ∧ sp.stateOf hty = some sty ∧ sp.refOf sty = some rty ∧
       Bound prm sp src f (binderName x (pos ++ [0])) rty ∧ σ.referent rty = some sty
+  unsaved : (testKind? s).getD s.prod = "match_stmt" → ∀ c, (matched s).kids.find? (·.prod == "expr") = some c → Unsaved c
 
 section Row
 
@@ -844,6 +945,7 @@ theorem types_apart (apart : s0.stmt.prod = "let_stmt" → ∀ k ∈ s0.stmt.kid
   dispatch kind _ expr _ through := (back_dispatch reads hf hs b kind expr through).1
   counted is _ _ _ _ found two one := back_counted reads laws hf map here hs b w is found two one
   atomic is _ _ one := back_atomic reads map here hs b w is one
+  unsaved kind _ expr := b.unsaved ((stmt_derived reads hf hs).imp fun _ h => h.fit) kind expr
 
 omit reads laws hf map here hs b w in
 /-- A replacement of the place in a destructuring keeps its field
@@ -940,7 +1042,8 @@ theorem types_place {B : String → Option σ.Ty} {p p' : Tree} (is0 : s0.stmt.p
     rw [is] at kind
     exact absurd kind (by decide)
   refine ⟨fun _ _ _ _ rhs _ _ right => ?_, fun _ e h => ?_, fun _ _ c _ found => ?_, fun _ p1 found fb hb fld y bt hk => ?_,
-    fun e => ?_, fun kind => absurd kind other, fun kind => absurd kind other, fun e => ?_, fun e => ?_⟩
+    fun e => ?_, fun kind => absurd kind other, fun kind => absurd kind other, fun e => ?_, fun e => ?_,
+    fun kind => absurd kind other⟩
   · rw [none_ (n := "ordinary_let_rhs") (by decide) (by decide)] at right
     cases right
   · unfold propagated? at h
@@ -1008,7 +1111,7 @@ theorem types_plain (none_ : m.held = []) : RowTypes prm sp src f pos P rd (name
     split
     · next kind => exact (place_one R.derived.self is0 mem place hk (eq_of_beq kind)).symm
     · rfl
-  · refine types_apart reads laws hf map here hs ⟨w.atoms, rfl, (map_same fun k _ => same k).symm, .inl same⟩ w
+  · refine types_apart reads laws hf map here hs ⟨w.atoms, rfl, (map_same fun k _ => same k).symm, .inl same, .inl same⟩ w
       fun is k hk place => apart ⟨is, k, hk, place⟩
 
 omit reads laws hf map here hs b w in
@@ -1053,7 +1156,7 @@ theorem second_place {scope : List (String × String)} {p : Tree} (R : Root s0.s
   subst one
   have ha : a ∈ [Tree.node "atom" [wordLeaf "move", p]] := ha
   rw [List.mem_singleton.1 ha] at moved
-  obtain ⟨numbered, es', stmt, back, prods⟩ := partMove_restored moves all
+  obtain ⟨numbered, es', stmt, back, prods, unsaved⟩ := partMove_restored moves all
   have single : rowExprs s0.stmt = [.node "expr" [.node "atom" [wordLeaf "move", p]]] := by
     have shape : ∃ o : Option Tree, rowExprs s0.stmt = o.toList := by
       unfold rowExprs
@@ -1073,7 +1176,9 @@ theorem second_place {scope : List (String × String)} {p : Tree} (R : Root s0.s
   have key : ∃ w' v, al = [.leaf w', v] ∧ v.prod = "place" ∧ PlaceOrigin m p v := by
     cases whole : movedWhole? "atom" al with
     | some x =>
-      obtain ⟨_, w', y, rfl, rfl⟩ := moved_whole whole
+      obtain ⟨_, w', y, rfl, rfl⟩ := moved_own whole fun w p eq => by
+        subst eq
+        exact unsaved _ List.mem_cons_self w p rfl
       refine ⟨w', _, rfl, rfl, .inr ⟨y, rfl, ?_, moved⟩⟩
       cases held : m.held.lookup y.text with
       | none =>
@@ -1132,7 +1237,8 @@ theorem second_back {scope : List (String × String)} (R : Root s0.stmt) (atoms 
       rw [is] at he
       have he : e ∈ ([] : List Tree) := he
       cases he
-  refine ⟨atoms, prod, ?_, .inr ⟨e, he, a, ha, moved⟩⟩
+  refine ⟨atoms, prod, ?_, .inr ⟨e, he, a, ha, moved⟩,
+    .inr fun kind _ found => second_unsaved moves all (R.derived.imp fun _ h => h.fit) kind found⟩
   rw [← kids_back (by rw [prod]; exact other.1) (by rw [prod]; exact other.2), whole]
 
 omit b in

@@ -324,7 +324,10 @@ theorem atom_sources (src : EvaluationSources f rd) (ih : Evaluated f rd fuel) (
           cases h
           exact (ih.place _ _ _ made).1.snoc (by intro _ _ e; cases e)
   · cases h
-  · obtain ⟨⟨_, _⟩, made, h⟩ := Option.bind_eq_some_iff.1 h
+  · split at h
+    · obtain ⟨_, named, rfl⟩ := Option.map_eq_some_iff.1 h
+      exact .away (by intro _ _ e; cases e; exact fun y _ => src.names _ _ named y)
+    obtain ⟨⟨_, _⟩, made, h⟩ := Option.bind_eq_some_iff.1 h
     dsimp only at h
     split at h
     · split at h

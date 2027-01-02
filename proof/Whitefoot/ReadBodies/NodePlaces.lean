@@ -361,11 +361,13 @@ theorem wholeMode_ok {p : Tree} {m m' : Made Ty} {b : BindMode} (h : (at_.wholeM
   · obtain ⟨_, _, one, h⟩ := bind_ok h
     exact (pure_ok h).2.trans (placeTy_ok one).2
 
-/-- An atom is a literal, a move, a reference or a place read. -/
+/-- An atom is a literal, a move, a reference, a place read or a held offset read. -/
 theorem atom_ok {fuel : Nat} {a : Tree} {m m' : Made Ty} {o : Operand Ty}
     (h : (atomOf at_ (fuel + 1) a).run m = .ok (o, m')) :
     (∃ t v, a.kids = [.leaf t] ∧ o = .val (.lit v) ∧ m' = m) ∨ (∃ q, o = .val (.use q .move)) ∨ (∃ q, o = .ref q) ∨
-      ∃ p q, a.kids = [p] ∧ o = .val (.use q .bare) ∧ (placeOf at_ fuel p).run m = .ok (q, m') := by
+      (∃ p q, a.kids = [p] ∧ o = .val (.use q .bare) ∧ (placeOf at_ fuel p).run m = .ok (q, m')) ∨
+      ∃ w p x r, a.kids = [.leaf w, p] ∧ savedOffset? w p = some x ∧ at_.scope.lookup x = some r ∧
+        o = .val (.use ⟨.binding r, []⟩ .bare) ∧ m' = m := by
   rw [atomOf] at h
   split at h
   · rename_i t shape
@@ -373,8 +375,15 @@ theorem atom_ok {fuel : Nat} {a : Tree} {m m' : Made Ty} {o : Operand Ty}
     · obtain ⟨rfl, rfl⟩ := pure_ok h
       exact .inl ⟨t, _, shape, rfl, rfl⟩
     · exact (throw_ok h).elim
-  · obtain ⟨q, _, _, h⟩ := bind_ok h
-    exact .inr (.inl ⟨q, (pure_ok h).1⟩)
+  · rename_i w p shape
+    split at h
+    · rename_i x saved
+      obtain ⟨r, _, needed, h⟩ := bind_ok h
+      obtain ⟨found, rfl⟩ := need_ok needed
+      obtain ⟨rfl, rfl⟩ := pure_ok h
+      exact .inr (.inr (.inr (.inr ⟨w, p, x, r, shape, saved, found, rfl, rfl⟩)))
+    · obtain ⟨q, _, _, h⟩ := bind_ok h
+      exact .inr (.inl ⟨q, (pure_ok h).1⟩)
   · obtain ⟨q, _, _, h⟩ := bind_ok h
     exact .inr (.inr (.inl ⟨q, (pure_ok h).1⟩))
   · rename_i p _ _ shape
@@ -386,8 +395,8 @@ theorem atom_ok {fuel : Nat} {a : Tree} {m m' : Made Ty} {o : Operand Ty}
       subst same
       exact ⟨p, q, shape, rfl, place⟩
     repeat' first
-      | exact .inr (.inr (.inr (read rfl h)))
-      | exact .inr (.inr (.inr (read (by assumption) h)))
+      | exact .inr (.inr (.inr (.inl (read rfl h))))
+      | exact .inr (.inr (.inr (.inl (read (by assumption) h))))
       | exact .inr (.inr (.inl ⟨_, (pure_ok h).1⟩))
       | (obtain ⟨_, _, mode, h⟩ := bind_ok h
          first
@@ -706,7 +715,8 @@ theorem reading_names (tb : Tables N at_ atoms Mine Slotted) (asks : Asks N atom
         rw [atomOf] at atom
         exact (throw_ok atom).elim
       | succ fuel =>
-      rcases atom_ok atom with ⟨t, v, shape, rfl, _⟩ | ⟨q, rfl⟩ | ⟨q, rfl⟩ | ⟨n, q, shape, rfl, place⟩
+      rcases atom_ok atom with ⟨t, v, shape, rfl, _⟩ | ⟨q, rfl⟩ | ⟨q, rfl⟩ | ⟨n, q, shape, rfl, place⟩ |
+        ⟨w, n, x, b, shape, saved, found, rfl, _⟩
       · exact literal shape fresh₁ h
       · obtain ⟨rfl, rfl⟩ := capture_ok h
         cases (asks.operand seen mem final.operand).1
@@ -744,6 +754,14 @@ theorem reading_names (tb : Tables N at_ atoms Mine Slotted) (asks : Asks N atom
           exact .measure measured names slot full word
         · obtain ⟨names, plain⟩ := placed.1 sq
           exact .place plain names slot full word
+      · obtain ⟨rfl, rfl⟩ := capture_ok h
+        have slot := final.operand
+        obtain ⟨_, full, word, _, _⟩ := asks.operand seen mem slot
+        cases a with
+        | leaf => cases shape
+        | node an ak =>
+        obtain rfl : ak = [.leaf w, n] := shape
+        exact .held saved (by rw [tb.scope]; exact found) slot full word
     rw [offsetOf] at h
     split at h
     · rename_i t shape

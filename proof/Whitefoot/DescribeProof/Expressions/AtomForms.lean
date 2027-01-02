@@ -180,6 +180,7 @@ theorem steps_path {fuel j : Nat} {name : String} {s : Tree} {rest : List Tree} 
 
 /-- A `move` that has acts is one of a name. -/
 theorem moved_name {fuel : Nat} {name x : String} {o : Tok} {p : Tree} {acts : List (Act σ)}
+    (moves : savedOffset? o p = none)
     (gives : atomActs rd name fuel (.node "atom" [.leaf o, p]) = some (acts, x)) :
     ∃ pr t r n, fuel = n + 2 ∧ p = .node pr [.node "pbase" [.leaf t]] ∧ List.lookup t.text rd.names = some r := by
   cases fuel with
@@ -195,6 +196,7 @@ theorem moved_name {fuel : Nat} {name x : String} {o : Tok} {p : Tree} {acts : L
           else none
         | _, _ => none) = some (acts, x) := by
       unfold atomActs at gives
+      simp only [Tree.kids, moves] at gives
       exact gives
     obtain ⟨⟨as, q⟩, found, h⟩ := Option.bind_eq_some_iff.1 h
     dsimp only at h
@@ -286,7 +288,26 @@ theorem move_taken (given : OperandPremises env start received m prior s f K fn 
   intro fuel' name acts x gives later st b held acc k edge placed stands
   obtain ⟨w, permits, h⟩ := given.premises
   obtain ⟨tree, n, listed⟩ := given.reads
-  obtain ⟨pr, t, r, less, rfl, rfl, scope⟩ := moved_name gives
+  cases saved : savedOffset? o p with
+  | some y =>
+    obtain ⟨r, scope, rfl, rfl⟩ := atomActs_slot (n := .node "atom" [.leaf o, p]) rfl saved gives
+    have along := (given.edge edge).next
+    have formed := along.formed h.accepts h.reads h.laws
+    have type := along.typed h.accepts h.reads h.laws given.fn_ listed typed (exprActs_atom.trans gives)
+    obtain ⟨own, _⟩ := along.named h.accepts h.reads h.laws given.fn_ listed scope
+    cases fuel with
+    | zero =>
+      have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names 0 (.node "atom" [.leaf o, p]) :
+          (Held → Row Q) → Row Q) = fun _ => .outside "an atom nested deeper than its tokens" := by
+        funext k
+        rw [withAtom]
+      rw [walk]
+      exact .inr (.outside (by decide +kernel))
+    | succ fuel =>
+      exact .inr (read_evaluated h.laws formed.1 (by funext k; exact withAtom_slot rfl saved scope k) ⟨rfl, rfl⟩
+        formed.2 type own (fun v before covers => placed v before covers _ _ scope) stands)
+  | none =>
+  obtain ⟨pr, t, r, less, rfl, rfl, scope⟩ := moved_name saved gives
   have along := (given.edge edge).next
   have formed := along.formed h.accepts h.reads h.laws
   have type := along.typed h.accepts h.reads h.laws given.fn_ listed typed (exprActs_atom.trans gives)
@@ -308,7 +329,7 @@ theorem move_taken (given : OperandPremises env start received m prior s f K fn 
     have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (0 + 1) a : (Held → Row Q) → Row Q) =
         fun _ => .outside "a place nested deeper than its tokens" := by
       funext k
-      rw [withAtom_move kids, withPlace]
+      rw [withAtom_move kids saved, withPlace]
     rw [walk]
     exact .inr (.outside (by decide +kernel))
   | succ fuel =>
@@ -317,12 +338,12 @@ theorem move_taken (given : OperandPremises env start received m prior s f K fn 
     have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (0 + 1 + 1) a : (Held → Row Q) → Row Q) =
         fun _ => .outside "a place nested deeper than its tokens" := by
       funext k
-      rw [withAtom_move kids]
+      rw [withAtom_move kids saved]
       simp only [withPlace, Tree.kids, scope, withSteps]
     rw [walk]
     exact .inr (.outside (by decide +kernel))
   | succ fuel =>
-    exact .inr (move_evaluated h.laws formed.1 kids scope gives edge formed.2 type own named
+    exact .inr (move_evaluated h.laws formed.1 kids saved scope gives edge formed.2 type own named
       (fun v before covers => placed v before covers _ _ scope) stands)
 
 end DescribeProof

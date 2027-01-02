@@ -683,7 +683,7 @@ theorem part_free {rd : ActReads σ} {fuel : Nat} {m : PartMove} {nm : String �
   obtain ⟨x, there, mem⟩ := List.mem_flatten.mp mem
   refine gives_mapM (P := Free) _ (fun ⟨z, a⟩ hz => ?_) holds held x there a mem
   obtain ⟨i, at_⟩ := List.getElem?_of_mem hz
-  have slot : RootTypes.Slot (binderName z pos) := ⟨i, pos, congrArg (binderName · pos) (n i (z, a) at_)⟩
+  have slot : RootTypes.Slot (binderName z pos) := (n i (z, a) at_).slot pos
   unfold FormsProof.heldActs
   dsimp only
   refine gives_bind (gives_any _) fun _ _ => ?_

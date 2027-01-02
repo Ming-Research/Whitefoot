@@ -53,11 +53,11 @@ theorem replaced_operands {e : Tree} (W : DescribeProof.RootTypes.Written e) (no
     exact call_operands_moved (W.call ck kids) atoms len
   · exact (many (List.length_eq_zero_iff.mp len)).elim
 
-/-- The second row evaluates the replacement that contains every
-held binding, in the order in which the first row collected them. -/
+/-- The second row evaluates the replacement that moves every
+held operand. -/
 theorem second_operands {s e : Tree} {scope : List (String × String)} {move : PartMove}
     (moves : partMove? scope s = some move) (kids : RowKids e s) (W : DescribeProof.RootTypes.Written e) :
-    ∀ z ∈ move.held, ∃ a ∈ operandsOf ((rowExprs move.stmt).headD e), UsesSlot z.1 a := by
+    ∀ z ∈ move.held, IsOffset z.1 ∨ moveOf z.1 ∈ operandsOf ((rowExprs move.stmt).headD e) := by
   obtain ⟨ops, shape, len, atoms, slots⟩ := second_uses_slots moves kids.rows W
   have moved : RowKids (withOperands e ops) move.stmt := by
     rw [shape]
@@ -65,7 +65,7 @@ theorem second_operands {s e : Tree} {scope : List (String × String)} {move : P
     rw [eq]
     exact withOperands_one c ops
   rw [moved.rows]
-  change ∀ z ∈ move.held, ∃ a ∈ operandsOf (withOperands e ops), UsesSlot z.1 a
+  change ∀ z ∈ move.held, IsOffset z.1 ∨ moveOf z.1 ∈ operandsOf (withOperands e ops)
   obtain ⟨a, mem, _⟩ := part_moved moves kids.rows
   have nonempty : operandsOf e ≠ [] := by intro eq; rw [eq] at mem; cases mem
   rw [replaced_operands W nonempty len atoms]

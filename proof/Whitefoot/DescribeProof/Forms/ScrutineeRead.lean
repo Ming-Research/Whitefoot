@@ -33,12 +33,12 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
 
 /-- The scrutinee of the row's match is the source's with the held values written
 back, and dispatches on the same place. What it reaches through a reference, or
-moves, is a place. -/
+moves, is a place, and what it moves is no held offset. -/
 theorem RowRead.scrutinee (r : RowRead sp fn pos s0 pm s rd written) (reads : StateReading src prm sp bound)
     (hf : fn ∈ src.fns) (stands : stmtAt fn.body pos = some s0) (kind : IsMatch s) :
     ∃ c, Matches s c ∧ Matches s0.stmt (written c) ∧ written (dispatchedExpr c) = dispatchedExpr (written c) ∧
       (∀ p, scrutineeThrough? c = some p → ∃ ps, p = .node "place" ps) ∧
-      ∀ w p, c.kids = [.node "atom" [.leaf w, p]] → ∃ ps, p = .node "place" ps := by
+      ∀ w p, c.kids = [.node "atom" [.leaf w, p]] → savedOffset? w p = none ∧ ∃ ps, p = .node "place" ps := by
   have grown := grown_at reads hf stands
   obtain ⟨c, is, is0⟩ : ∃ c, Matches s c ∧ Matches s0.stmt (written c) := by
     rcases kind with kind | ⟨kind, form, v, value, test⟩
@@ -71,7 +71,8 @@ theorem RowRead.scrutinee (r : RowRead sp fn pos s0 pm s rd written) (reads : St
       exact moves)
   rw [← r.same] at whole through
   have grown0 := is0.grown grown
-  refine ⟨c, is, is0, whole, fun p named => ?_, fun w p kids => ?_⟩
+  refine ⟨c, is, is0, whole, fun p named => ?_, fun w p kids =>
+    ⟨r.back.unsaved (root.derived.imp fun _ h => h.fit) is.test is.expr w p kids, ?_⟩⟩
   · obtain ⟨p0, named0⟩ := Option.isSome_iff_exists.1 (through.symm.trans (by rw [named]; rfl))
     have shown : dispatchedExpr c = placeExpr p := by
       unfold dispatchedExpr

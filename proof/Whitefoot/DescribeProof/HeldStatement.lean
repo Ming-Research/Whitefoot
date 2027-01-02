@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.BodyEdges
+public import Whitefoot.DescribeProof.Forms.Hidden
 public import Whitefoot.DescribeProof.HeldCalls
 public import Whitefoot.DescribeProof.ResumedSlots
 public import Whitefoot.DescribeProof.TupleArity
@@ -39,10 +40,8 @@ theorem ResultName.unnamed {σ : StateSetting} {src : Source} {prm : RowParams} 
   have off : ∀ y : String, y.toList[1]? ≠ some 'r' → y ≠ "#" ++ w := fun y ne e => ne (by
     rw [e, chars]
     rfl)
-  rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, _, rfl⟩ | ⟨v, hv, q, rfl⟩
-  · refine word (off _ ?_)
-    rw [held_chars]
-    simp
+  rcases known with ⟨n, q, _, held, rfl⟩ | bind | ⟨y, _, rfl⟩ | ⟨v, hv, q, rfl⟩
+  · exact word (off _ (held.apart (by decide) (by decide)))
   · rcases binding_root reads hf bind with param | ⟨y, q, rfl, kind⟩
     · exact param_binder reads hf param _ _
     · refine word ?_
@@ -101,7 +100,8 @@ theorem statement_straight (here : Here R src made earlier s g strand fn t st in
   split <;> exact here.plain
 
 /-- The roots the acts after a statement's call end are bindings that held a
-moved operand, and the row that made the call consumed each. -/
+moved operand or an offset. The row that made the call consumed each operand, and
+no reference is formed of an offset's. -/
 theorem part_unselected (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) made)
@@ -125,9 +125,13 @@ theorem part_unselected (h : DescribePremises w permits src env start received)
       have : afterPartMove = 11 := rfl
       omega
   have own := here.source_of_non_goto ran fun _ eq => by rw [eq] at calls; cases calls
+  have hidden : ∀ x, ¬ OpenName x → Unselected (made.emit s (events.map RowEvent.toEvKind)).trace (.binding g.act x) :=
+    fun _ closed => by
+      rw [← after_trace]
+      exact (row_unreferred h.static (reached_plain h free reach) ran closed).unselected
   rw [own] at ran
   have off := held_unselected h.reads here.mem here.fn_ here.named here.caller here.stands stage second moved
-    (M := made) (s := s) (ExitHistory.recording (h.runsAt free reach).source) (statement_straight here) ran calls _ mem
+    (M := made) (s := s) (ExitHistory.recording (h.runsAt free reach).source) (statement_straight here) ran calls hidden _ mem
   obtain ⟨z, _, eq⟩ := List.mem_map.1 mem
   cases eq
   exact ⟨_, _, rfl, off⟩
