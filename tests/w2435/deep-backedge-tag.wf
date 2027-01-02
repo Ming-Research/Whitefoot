@@ -1,0 +1,23 @@
+struct Pair {
+  left: u64;
+  right: u64;
+}
+
+fn work(cell: &Option<Pair>) -> result: unit writes(cell) {
+  match &cell^ {
+    None() => {
+      return unit;
+    }
+    Some(value: inner) => {
+      for (round in 0_u64..2_u64) {
+        invariant held: cell^ is Some;
+        set inner^.left = 41_u64;
+      }
+    }
+  }
+  return unit;
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}
