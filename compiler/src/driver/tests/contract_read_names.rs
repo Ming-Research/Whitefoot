@@ -803,7 +803,14 @@ fn a_named_constant_in_a_sum_names_the_place() {
         let named = format!("{named};\n  requires i <= 2_u64");
         let probe = naming("v: &Array<u64, 8>, i: u64", "pure", &named, body);
         format!(
-            "const two: u64 = 2_u64;
+            "struct Masks {{
+  low: u64;
+  high: u64;
+}}
+
+const two: u64 = 2_u64;
+
+const masks: Masks = Masks(low: 2_u64, high: 3_u64);
 
 fn next(v: &Array<u64, 8>, at: u64) -> r: u64 pure contract {{
   define after = at + 1_u64;
@@ -825,6 +832,9 @@ fn next(v: &Array<u64, 8>, at: u64) -> r: u64 pure contract {{
     let scaled = "  let spot = i * two;
   return need(v: v, at: spot);
 ";
+    let field = "  let spot = two + masks.high;
+  return need(v: v, at: spot);
+";
     let after = "  return next(v: v, at: two);
 ";
     assert_verdicts(vec![
@@ -837,6 +847,7 @@ fn next(v: &Array<u64, 8>, at: u64) -> r: u64 pure contract {{
             Accepted,
         ),
         ("in a product", source("i * 2_u64", scaled), Accepted),
+        ("a field of one", source("5_u64", field), Accepted),
         ("another sum", source("i + 1_u64", constant), Unnamed),
     ]);
 }
