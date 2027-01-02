@@ -204,7 +204,7 @@ def footprintAt (entry : Bool) [TypeSys T] [ContractReads K] (callee : Boundary 
       | _ => []
 
 -- spec EFF-5 ab17dd8755b9880a
--- spec EFF-5 50e0fbafbfe29966
+-- spec EFF-5 968170a7cd019d45
 /-- The callee's contract-read footprint at a call: every place its
 requirements and postconditions read through a reference parameter [REL-1],
 the invariants its parameters' types carry among them (`contractReads`),
@@ -214,7 +214,7 @@ call: the arguments stand in it for the callee's parameters, wherever the
 position's term names one. A read whose position names a second reference
 parameter is one read for each choice of the two arguments' paths, one path
 for a parameter throughout the read. It serves only the comparison of the
-call's pairs; the row, its exactness, reference invalidation, the caller's
+call's pairs and the naming `unnamedRead` asks for; the row, its exactness, reference invalidation, the caller's
 facts and scheduling use the call's accesses (`callAccesses`). -/
 def footprint [TypeSys T] [ContractReads K] (callee : Boundary T K) (args : List CallArg) : List CallEffect :=
   footprintAt false callee args
@@ -262,10 +262,10 @@ def overlapEverywhere (p q : List RStep) : Bool :=
      | some (a, b) => fixedOverlap a b
      | none => false)
 
--- spec EFF-5 b0c05bd445101a50
+-- spec EFF-5 a8ace42e7c397ba5
 /-- The key sets the reference arguments of a call depend on [PRE-1], each as
-a read the argument supplies. As the contract-read footprint they serve only
-the comparison of the call's pairs. -/
+a read the argument supplies. They serve only the comparison of the call's
+pairs. -/
 def keySetReads (site : CallSite) : List CallEffect :=
   site.selectors.map fun (i, p) => { arg := i, declared := none, access := { write := false, path := p } }
 
@@ -297,11 +297,11 @@ def comparedPairs (effects footprintReads keySets : List CallEffect) : List (Cal
     (effects.filter fun e => e.arg != f.arg).map fun e => (f, e)
   own ++ feet ++ keySets.flatMap fun f => effects.map fun e => (f, e)
 
-/-- An EFF-5 rejection, at the call: both substituted paths, and a repair
-[DIAG-5]. -/
+/-- An EFF-5 rejection, at the call: both substituted paths of a pair, or the
+footprint path the enclosing function does not name, and a repair [DIAG-5]. -/
 structure Eff5Fail where
   first : PathAccess
-  second : PathAccess
+  second : Option PathAccess
   deriving DecidableEq, Repr
 
 /-- The first of a list of compared pairs with a write whose paths the state
@@ -309,7 +309,7 @@ does not prove disjoint. -/
 def firstOverlap [DecidableEq T] (st : OverlapAt T) (pairs : List (CallEffect × CallEffect)) : Option Eff5Fail :=
   match pairs.find? (fun (a, b) =>
       (a.access.write || b.access.write) && !st.disjoint a.access.path b.access.path) with
-  | some (a, b) => some ⟨a.access, b.access⟩
+  | some (a, b) => some ⟨a.access, some b.access⟩
   | none => none
 
 /-- Offset reads keep the ordinal of the argument that evaluates them. -/
@@ -346,17 +346,18 @@ def callOperandCheck [DecidableEq T] [TypeSys T] [ContractReads K]
     ((other.filter fun e => e.arg != write.arg) ++ keySetReads site).map (write, ·)
   firstOverlap st (offsetWritePairs offsets effects ++ ownerPairs)
 
--- spec EFF-5 d9a9027a5a09622f
--- spec EFF-5 ef20ed75fd602de5
--- spec EFF-5 6976b8d963d284c0
+-- spec EFF-5 aaa7cb2035fdb3b0
+-- spec EFF-5 47e9e243ce979a0e
+-- spec EFF-5 b7ea1e7d817c683d
 /-- EFF-5's judgment of a call at a point whose state is `st`: every
 compared pair with at least one write is proved disjoint by OWN-7's judgment,
 by different roots, for two reference parameters of the enclosing function only
-where its row or contract names a path at or above each (`rowApart`), by index and range positions proved apart, by page
+along the paths its callers compare (`rowApart`), by index and range positions proved apart, by page
 positions proved distinct, or by a position proved apart from a window's
 next or free part; a read/read pair is admitted. The built-in swap [OP-11]
 is the one operation whose two arguments may name the same place.
-Its offset reads are checked by `exchangeOperandCheck`. -/
+Its offset reads are checked by `exchangeOperandCheck`, and that the enclosing
+function names what the callee's contract reads by `unnamedRead`. -/
 def eff5Check [DecidableEq T] [TypeSys T] [ContractReads K] (st : OverlapAt T) (callee : Boundary T K)
     (site : CallSite) : Option Eff5Fail :=
   firstOverlap st
@@ -401,6 +402,30 @@ def OverlapAt.covers [DecidableEq T] (o : OverlapAt T) (c : CodePath) (p : RPlac
   | some (.path w) => decide (w.steps.length ≤ p.steps.length) && judge o.tc o.pr w (p.take w.steps.length) == .same
   | _ => false
 
+-- spec EFF-5 aaa7cb2035fdb3b0
+-- spec EFF-5 47e9e243ce979a0e
+-- spec EFF-5 b7ea1e7d817c683d
+/-- The first path of a call's contract-read footprint that the substitution
+roots at a reference parameter of `self` and that no path of `self`'s row or
+of its own contract reads (`comparedCovers`) is at or above [STATE-6]: the
+callers of `self` compare nothing else, so they would not see the read,
+whatever else the call passes or writes. The place a loop header's summary
+stands for is named where its known prefix is, and a path the state does not
+resolve is not shown to be named. Every other compared path rooted at a
+reference parameter is an access of the body, which EFF-2 makes the row
+cover. -/
+def unnamedRead [DecidableEq T] [TypeSys T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T)
+    (reads : List CallEffect) : Option Eff5Fail :=
+  let named := fun (p : RPlace T) =>
+    match p.root with
+    | .refParam _ => (comparedCovers self).any fun (_, c) => o.covers c p
+    | _ => true
+  (reads.find? fun e =>
+    match o.resolve e.access.path with
+    | some (.path p) => !named p
+    | some (.cover p ..) => !named p
+    | none => true).map fun e => ⟨e.access, none⟩
+
 /-- Whether `p` is rooted at a reference parameter of `self` and `q` at the
 state an atomic statement of its body opens (`OverlapAt.opened`), and neither
 path holds a referent step, through which it could select another root's
@@ -442,7 +467,7 @@ def coversApart [DecidableEq T] (covers : List (Bool × CodePath)) (self : Bound
   | .state _, .state _ => statesApart o p q
   | _, _ => false
 
--- spec EFF-5 ef20ed75fd602de5
+-- spec EFF-5 47e9e243ce979a0e
 /-- The answer of a node of `self`'s body to OWN-7's question whether two
 places with different roots are apart (`Query.apart`): the ground "different
 roots" of [EFF-5], with a reference parameter's referent a root of its own

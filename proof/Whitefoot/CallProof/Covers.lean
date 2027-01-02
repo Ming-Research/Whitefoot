@@ -1666,7 +1666,10 @@ theorem accepted_call {self : Boundary T K} {st : OverlapAt T} {i : Nat} {node :
     · cases here
     · split at here
       · cases here
-      · exact ⟨callee, resolved, Option.map_eq_none_iff.mp here⟩
+      · split at here
+        · cases here
+        · rename_i compared
+          exact ⟨callee, resolved, compared⟩
 
 end
 

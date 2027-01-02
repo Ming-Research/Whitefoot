@@ -273,6 +273,45 @@ def clauseOnAX (asRequirement : Bool) : Boundary FTy Clause :=
 #guard (callCheck helperProg (bnd [refP "a", refP "b"] [ent .writes "b" []]) (overlapAt []) 0
   { callee := "helper", args := [refArg "b", refArg "a" [.field "x"]] }).isSome
 
+/-- `bounded(x)` has the row `pure` and requires a fact of `x^`. -/
+def bounded : Boundary FTy Clause := bnd [refP "x"] [] (reqs := [⟨[⟨"x", []⟩]⟩])
+
+/-- `asks(r, y)` writes `y`, and requires the fact of `r^` where `named`. -/
+def asks (named : Bool) : Boundary FTy Clause :=
+  bnd [refP "r", refP "y"] [ent .writes "y" []] (reqs := if named then [⟨[⟨"r", []⟩]⟩] else [])
+
+/-- The judgment of the call `bounded(x: r)` in a function of boundary `self`. -/
+def asksAt (self : Boundary FTy Clause) (arg : CallArg := refArg "r") : Option (L6Fail FTy) :=
+  callCheck (calleesOf [("bounded", bounded)]) self (overlapAt []) 0 { callee := "bounded", args := [arg] }
+
+-- EFF-5: a contract read below a reference parameter is named by the enclosing
+-- function whatever else the call writes.
+-- eff5-neg-contract-read-after-the-payload-is-cleared: `y` is written in
+-- another statement, and the call is refused with the one path as its payload.
+#guard match asksAt (asks false) with
+  | some (.eff5 0 ⟨a, none⟩) => a == ⟨false, { root := .refParam "r", steps := [] }⟩
+  | _ => false
+#guard (asksAt (asks true)).isNone
+-- eff5-neg-contract-read-by-a-helper-of-one-reference: `h(r)` writes nothing.
+#guard (asksAt (bnd [refP "r"] [])).isSome
+#guard (asksAt (bnd [refP "r"] [ent .reads "r" []])).isNone
+-- A row entry names what lies below it, and not what lies above it.
+#guard (asksAt (bnd [refP "r"] [ent .writes "r" []]) (refArg "r" [.field "x"])).isNone
+#guard (asksAt (bnd [refP "r"] [ent .writes "r" [.field "x"]])).isSome
+-- A place of the caller's own storage is no reference parameter's.
+#guard (asksAt (bnd [] []) (.ref [loc "n"])).isNone
+
+-- eff5-neg-capacity-unnamed-beside-its-length-at-a-clear and
+-- eff5-pos-capacity-named-beside-a-clear: the length names no capacity.
+def clears (capacity : Bool) : Boundary FTy Clause :=
+  { bnd [refP "w"] [ent .writes "w" [.part .filled], ent .writes "w" [.measure "len"]] with
+    ensures := if capacity then [⟨[⟨"w", [.plain (.measure "cap")]⟩]⟩] else [] }
+def clearsAt (capacity : Bool) : Option (L6Fail FTy) :=
+  callCheck (calleesOf [("clear", clears true)]) (clears capacity) (overlapAt []) 0
+    { callee := "clear", args := [refArg "w"] }
+#guard (clearsAt false).isSome
+#guard (clearsAt true).isNone
+
 /-- `caller(x, y)` writes `x.a` and reads `y`. -/
 def writesField : Boundary FTy Clause :=
   bnd [refP "x", refP "y"] [ent .reads "y" [], ent .writes "x" [.field "a"]]

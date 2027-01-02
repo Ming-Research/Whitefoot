@@ -52,7 +52,8 @@ def L6Fail.stage : L6Fail T → Modules.Stage := fun _ => .semantic
 /-- The judgments of a call at node `i` of `self`'s body, at a point whose
 state is `st`: WAIT-1, then EFF-5, through the callee's boundary alone. EFF-5
 asks OWN-7 with the node's answer to whether two places are apart, `self`'s
-row's (`OverlapAt.withRow`). -/
+row's (`OverlapAt.withRow`), and then whether `self` names what the callee's
+contract reads below its reference parameters (`unnamedRead`). -/
 def callCheck [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K) (self : Boundary T K) (st : OverlapAt T)
     (i : Nat) (site : CallSite) : Option (L6Fail T) :=
   match boundaryOf prog site.callee with
@@ -63,7 +64,10 @@ def callCheck [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K) (s
     | none =>
       match callOperandCheck (st.withRow self) callee site with
       | some f => some (.eff5 i f)
-      | none => (eff5Check (st.withRow self) callee site).map (L6Fail.eff5 i)
+      | none =>
+        match eff5Check (st.withRow self) callee site with
+        | some f => some (.eff5 i f)
+        | none => (unnamedRead self st (footprint callee site.args)).map (L6Fail.eff5 i)
 
 -- spec FN-10 99f45b788236a11e
 /-- The judgment of node `i` by the rule of its kind. A marked self-tail call
