@@ -58,28 +58,34 @@ theorem stale_history {b : ArrivalAt σ} {st : State σ} {v : SValuation} (write
   rw [stale, live] at dead
   cases dead
 
-/-! ## The version the first write saves -/
+/-! ## The versions the first write saves -/
 
 /-- An arrival that saved nothing says nothing of an ended reference. -/
 theorem nothing_saved {st : State σ} {a : ArrivalAt σ} {v : SValuation} {ref : String} (none_ : a.saved = none) :
     ¬ SavedTarget st a v ref := by
-  rintro ⟨⟨_, _, saved, _⟩, _⟩
+  rintro ⟨⟨_, _, _, saved, _⟩, _⟩
   rw [none_] at saved
   cases saved
+
+/-- Nor does it offer a start to a write through a temporary: such a write asks what an
+ordinary use asks. -/
+theorem nothing_offered {st : State σ} {a : ArrivalAt σ} {v : SValuation} {ref : String} (none_ : a.saved = none)
+    (write : WriteResolves σ st v a ref) : TemporaryResolves σ st v a ref := (writeResolves_iff none_).1 write
 
 /-- A write saves a version only where a root of its state holds it, validly before the
 write. -/
 theorem saved_was_valid {st : State σ} {a b : ArrivalAt σ} {p : Place} {h : Option Held} {x : String}
-    {rs : List String} (after : markKept st a b p h = true) (saved : b.saved = some (x, rs)) :
+    {xs rs : List String} (after : markKept st a b p h = true) (saved : b.saved = some (xs, rs)) (mem : x ∈ xs) :
     ∃ r q, (r, x) ∈ st.roots ∧ a.place r = some q ∧ σ.refValid a.history q.root = true := by
   unfold markKept at after
   rw [saved] at after
-  obtain ⟨_, some_⟩ := Bool.and_eq_true_iff.1 after
-  obtain ⟨⟨r, ver⟩, mem, held⟩ := List.any_eq_true.1 some_
+  obtain ⟨_, each⟩ := Bool.and_eq_true_iff.1 after
+  obtain ⟨⟨r, ver⟩, root, held⟩ := List.any_eq_true.1 (List.all_eq_true.1 each x mem)
+  unfold sparedBinding at held
   simp only [Bool.and_eq_true, beq_iff_eq, Option.any_eq_true] at held
-  obtain ⟨⟨same, _⟩, q, place, valid, _⟩ := held
+  obtain ⟨same, _, q, place, valid, _⟩ := held
   subst same
-  exact ⟨r, q, mem, place, valid⟩
+  exact ⟨r, q, root, place, valid⟩
 
 /-- Nothing is saved past the second write. -/
 theorem nothing_left {b : ArrivalAt σ} {st : State σ} {v w : SValuation} {ref : String} {T : State σ}
@@ -92,6 +98,7 @@ theorem nothing_left {b : ArrivalAt σ} {st : State σ} {v w : SValuation} {ref 
 #print axioms overwritten
 #print axioms stale_history
 #print axioms saved_was_valid
+#print axioms nothing_offered
 #print axioms nothing_left
 #print axioms SecondWrite.of_written
 #print axioms pending_of_steps

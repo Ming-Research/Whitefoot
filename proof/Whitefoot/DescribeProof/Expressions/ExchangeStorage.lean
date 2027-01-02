@@ -46,7 +46,7 @@ theorem exchange_first_typed (laws : StateLaws σ) (wf : S.WellFormed = true) (p
     cases found
     obtain ⟨c, tr, ty, content, typed, refer, sel⟩ := HeldReferences.through_parts place
     have known := placesKnown_act (path := l.path) (ref := name) rfl formed
-    have value := HeldReferences.used_there laws wf cv alive was valid resolves known content typed refer
+    have value := HeldReferences.used_there laws wf cv alive was valid resolves.write known content typed refer
     obtain ⟨x, hx, q, tq, eqp, way, pathed, _⟩ := OwnWriteTyped.selected_led laws sel value
     obtain ⟨el, type, ok⟩ := leaves _ (gives.1.trans saved)
     rw [typed, Option.bind_some, refer, Option.bind_some] at type
@@ -54,7 +54,7 @@ theorem exchange_first_typed (laws : StateLaws σ) (wf : S.WellFormed = true) (p
       (type.symm.trans ((ValueActs.pathTy_canonical S.canon l.path ty).symm.trans pathed))
     subst same
     refine ⟨el, ?_, ok⟩
-    rcases number_reference_spots laws wf cv alive (has_of_tyOf typed) valid resolves known only content typed
+    rcases number_reference_spots laws wf cv alive (has_of_tyOf typed) valid resolves.write known only content typed
       refer (through_writable formed only) x hx with ⟨u, tu, spot, up⟩ | ⟨_, readonly⟩
     · exact ⟨u, tu, spot, ledFrom_trans up ⟨q, eqp, way⟩⟩
     · rw [readOnly_attributes readonly] at attr
@@ -165,7 +165,7 @@ theorem ExchangePrefix.storage (c : ExchangePrefix u) (covered : RunsCovered) (f
   obtain ⟨dest, second⟩ := c.named c.v c.before c.cv
   obtain ⟨_, valid, resolves⟩ := second.2 c.ref c.via
   obtain ⟨writable, known, g, tr, ty, content, typed, refer, sel, settled⟩ := c.settled h tracked one place
-  have there := HeldReferences.used_there h.laws wf c.cv live was valid resolves known content typed refer
+  have there := HeldReferences.used_there h.laws wf c.cv live was valid resolves.write known content typed refer
   obtain ⟨tp, led, ok⟩ := exchange_first_typed h.laws wf ((edge_entry know h.accepts c.edge).params h.laws c.cv)
     live was u.wc form c.taken c.before c.cv dest (c.sy c.v c.before c.cv).1
   have slots : ∀ run es ks, g = .range run es ks → ExchangeSlots run.toPlace es := by

@@ -37,7 +37,8 @@ theorem aliveWith_reached (laws : StateLaws σ) {st : State σ} {v : SValuation}
     AliveWith σ st v a (Reached σ a.store A) out := by
   refine ⟨aligned_reached laws al.aligned, ?_, ?_, ?_, fun r ver p mem at_ valid => move _ (al.held r ver p mem at_ valid),
     al.refers, al.clean, al.plain, al.own, al.apart, al.filled,
-    fun x rs eq => ⟨(al.saved x rs eq).1, fun all => ⟨((al.saved x rs eq).2 all).1, move x ((al.saved x rs eq).2 all).2⟩⟩⟩
+    fun xs rs eq => ⟨(al.saved xs rs eq).1, fun all x mem =>
+      ⟨((al.saved xs rs eq).2 all x mem).1, move x ((al.saved xs rs eq).2 all x mem).2⟩⟩⟩
   · rintro x tx ⟨u, tu, one, way⟩
     obtain ⟨y, mem, over⟩ := al.inside u tu one
     exact ⟨y, mem, covers_through over (ledFrom_covers way)⟩

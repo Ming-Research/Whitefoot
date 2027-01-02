@@ -227,7 +227,7 @@ theorem write_target {S : State σ} {v : SValuation} {a : ArrivalAt σ}
       ∀ x ∈ h.typedPlaces ty, Reached σ a.store A x.1 x.2 ∨ (Wordlike σ a.store A x.1 ∧ ReadOnly S t.root) := by
   obtain ⟨tr, ht, refers⟩ := Option.bind_eq_some_iff.1 typed
   have has := has_of_tyOf ht
-  refine ⟨?_, number_reference_spots laws wf cover al has valid resolves known one content ht refers writes⟩
+  refine ⟨?_, number_reference_spots laws wf cover al has valid resolves.write known one content ht refers writes⟩
   by_cases empty : S.holdersOf ref = []
   · obtain ⟨tg, selected, at_, _⟩ := resolves empty h tr ty content ht refers
     obtain rfl : t = tg := (List.cons.inj (one.symm.trans selected)).1

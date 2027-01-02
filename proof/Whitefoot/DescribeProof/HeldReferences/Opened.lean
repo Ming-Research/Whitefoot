@@ -716,8 +716,8 @@ theorem aliveWith_leave {tr : Tracking σ} (ordinary : ∀ {T w s B x}, Inactive
     rw [rootsT] at entered
     exact (lookup_filter_ne root _ ne _).symm.trans entered
   rotate_right
-  · intro x rs eq
-    obtain ⟨within, _⟩ := al.saved x rs (by rw [← eq, same])
+  · intro xs rs eq
+    obtain ⟨within, _⟩ := al.saved xs rs (by rw [← eq, same])
     have some_ : ∀ r, (T.rootVer r).isSome = true → (S.rootVer r).isSome = true := by
       intro r one
       obtain ⟨z, at'⟩ := Option.isSome_iff_exists.1 one

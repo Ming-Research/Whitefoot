@@ -279,9 +279,9 @@ theorem aliveWith_call (laws : StateLaws σ) {S : State σ} {info : CallInfo σ}
     · exact ⟨x, old, (tyOf_cases wf well sub (.inl (has_of_isVer (wf_rootVer wf _ old)))).symm⟩
     exact ⟨y, mem_of_lookup _ root, ty.symm⟩
   refine ⟨al.aligned, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    fun x rs eq => ?_⟩
+    fun xs rs eq => ?_⟩
   rotate_right
-  · obtain ⟨within, kept⟩ := al.saved x rs eq
+  · obtain ⟨within, kept⟩ := al.saved xs rs eq
     have less : ∀ r, (T.rootVer r).isSome = true → (S.rootVer r).isSome = true := by
       intro r some_
       obtain ⟨z, here⟩ := Option.isSome_iff_exists.1 some_
@@ -289,8 +289,8 @@ theorem aliveWith_call (laws : StateLaws σ) {S : State σ} {info : CallInfo σ}
       cases e : S.rootVer r with
       | some _ => rfl
       | none => exact absurd e (lookup_ne_none (x := r) (b := y) _ old)
-    refine ⟨fun r some_ => within r (less r some_), fun all => ?_⟩
-    obtain ⟨has, one⟩ := kept fun r mem => less r (all r mem)
+    refine ⟨fun r some_ => within r (less r some_), fun all x mem => ?_⟩
+    obtain ⟨has, one⟩ := kept (fun r mem => less r (all r mem)) x mem
     exact ⟨has_of_sub sub has, move well sub formal forward x has one⟩
   · intro x tx hx
     obtain ⟨y, mem, over⟩ := al.inside x tx hx

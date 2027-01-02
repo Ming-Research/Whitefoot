@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.ExchangeApart
+public import Whitefoot.DescribeProof.Expressions.ExchangeFinish
 public import Whitefoot.DescribeProof.Expressions.ExchangeKept
 public import Whitefoot.DescribeProof.Expressions.ExchangeOneType
 public import Whitefoot.DescribeProof.Expressions.ExchangeTaken
@@ -43,6 +44,70 @@ def ExchangeInputs (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (∃ root ver, Act.write root [] .consumed ver ∈ u.bs) →
     ExchangeCuts u.l (u.st.applyAll u.as) u.b u.mid ((u.st.applyAll u.as).applyAll u.bs) u.endWalk u.out
 
+/-- The row and its acts take the exchange together where the second place is reached through
+a reference. The reads found both places, and the second write uses what they found. -/
+theorem exchange_indirect {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (u : ExchangeSite R src m prior) (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (writes : WritesTake R src env start m prior) {ref : String} (via : u.r.through = some ref)
+    (row : InRow R src m prior u.s u.f (u.acc ++ u.es ++ u.es') [u.i, u.j, u.c, u.d, .lit u.name .unit u.ty]
+      ((u.st.applyAll u.as).applyAll u.bs) u.endWalk u.out)
+    (runs : FormsProof.RunsListed (R.setting src) ((u.st.applyAll u.as).applyAll u.bs))
+    (found : ∀ v, u.out v → CoversUnder (R.setting src) ((u.st.applyAll u.as).applyAll u.bs) u.endWalk v →
+      u.l.Is ((u.st.applyAll u.as).applyAll u.bs) u.endWalk v u.p ∧
+        u.r.Is ((u.st.applyAll u.as).applyAll u.bs) u.endWalk v u.q ∧
+        FormsProof.ReadsAt ((u.st.applyAll u.as).applyAll u.bs) u.endWalk v u.l u.p u.x)
+    (readRight : ∀ out, InRow R src m prior u.s u.f
+        (u.acc ++ u.es ++ u.es' ++ [.access { kind := .read, place := u.p } none])
+        [u.j, u.c, u.d, .lit u.name .unit u.ty] (((u.st.applyAll u.as).applyAll u.bs).perform u.i) u.endWalk out →
+      ∀ z, out z → CoversUnder (R.setting src) (((u.st.applyAll u.as).applyAll u.bs).perform u.i) u.endWalk z →
+        u.r.Is (((u.st.applyAll u.as).applyAll u.bs).perform u.i) u.endWalk z u.q →
+        FormsProof.ReadsAt (((u.st.applyAll u.as).applyAll u.bs).perform u.i) u.endWalk z u.r u.q u.y)
+    {ty : (R.setting src).Ty}
+    (leftType : RootTypes.valueTy ((((u.st.applyAll u.as).applyAll u.bs).perform u.i).perform u.j)
+      (u.name ++ " operand 0") = some ty)
+    (rightType : RootTypes.valueTy ((((u.st.applyAll u.as).applyAll u.bs).perform u.i).perform u.j)
+      (u.name ++ " operand 1") = some ty)
+    (unit : u.rd.exprTy u.e = some u.ty ∧ (R.setting src).typed .unit u.ty = true)
+    (firstTyped : u.c.WritesTyped ((((u.st.applyAll u.as).applyAll u.bs).perform u.i).perform u.j))
+    (lastTyped : u.d.WritesTyped (((((u.st.applyAll u.as).applyAll u.bs).perform u.i).perform u.j).perform u.c))
+    {middle store : Store} (one : u.endWalk.store.put u.p (some (.owned u.y)) = some middle)
+    (two : middle.put u.q (some (.owned u.x)) = some store) (target : SecondTargetAt R src env start m prior) :
+    let acts := [u.i, u.j, u.c, u.d, Act.lit u.name .unit u.ty]
+    let events := [RowEvent.access { kind := .read, place := u.p } none, .access { kind := .read, place := u.q } none] ++
+      changeRecords u.p (some (.owned u.y)) ++ changeRecords u.q (some (.owned u.x))
+    WalkTaken ((u.st.applyAll u.as).applyAll u.bs) acts u.endWalk u.out
+      (fun es b => ValidOn m u.s u.f.readAct (u.acc ++ u.es ++ u.es') es ((u.st.applyAll u.as).applyAll u.bs) u.endWalk
+        (((u.st.applyAll u.as).applyAll u.bs).applyAll acts) b)
+      (fun _ v value => StandsFor u.rd (((u.st.applyAll u.as).applyAll u.bs).applyAll acts) u.e u.name v value) []
+      (.gives store events (.owned .unit)) := by
+  obtain ⟨⟨machine, path, agrees, _⟩, _, ordinary⟩ := u.located.stands
+  obtain ⟨well, formed⟩ := row.1.formed h.accepts h.reads h.laws
+  have last : (u.indirectSite via ty machine path agrees).last = u.d := by
+    have wd := u.wd
+    simp only [PlaceAt.writing, via, Option.some.injEq] at wd
+    exact wd
+  have done := exchange_finish h free reach writes u.ready u.found (u.indirectSite via ty machine path agrees)
+    (input := u.out) rfl rfl rfl ordinary (by rw [last]; exact row) well (by rw [last]; exact formed) runs found
+    (by rw [last]; exact readRight) leftType rightType (typedHeld_of_typed h.laws unit.2) firstTyped one
+    (by rw [last]; exact lastTyped)
+    (fun right reads sx sy named mid out first same placed next z hz cz v hv cv memo places took root old t base steps
+        write => by
+      rw [last] at next
+      exact target u middle right one reads sx sy named mid out first same placed next z hz cz v hv cv memo places took
+        root old t base steps write ref via)
+    two
+  dsimp only at done
+  rw [last] at done
+  obtain ⟨b, final, taken, stored, _, _, valid, value⟩ := done
+  refine ⟨b, final, taken, stored, ?_, fun z hz _ => ⟨(value z hz).1, fun t known => ?_⟩⟩
+  · exact Eq.mpr (congrArg (fun es => ValidOn m u.s u.f.readAct (u.acc ++ u.es ++ u.es') es
+      ((u.st.applyAll u.as).applyAll u.bs) u.endWalk _ b) (List.append_assoc ..)) valid
+  · cases Option.some.inj (unit.1.symm.trans known)
+    exact typedHeld_of_typed h.laws unit.2
+
 /-- A row that exchanges two places and its acts take the exchange together. -/
 theorem exchanges_at_cuts (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (selections : SelectionForm) (whole : SelectingSetsWhole)
@@ -70,9 +135,9 @@ theorem exchanges_at_cuts (places : PlacesStep) (forms : ReferencesForm) (entrie
   subst acts result
   have four : OnEdge R src m prior s f (as ++ bs ++ [i, j, c, d]) st a held :=
     OnEdge.next (later := [.lit name .unit ty]) (by simpa using row.1)
-  obtain ⟨_, _, _, writesTyped⟩ := exchange_writes_on_edge h.accepts h.reads h.laws fn_ four listed inside kids args left
+  obtain ⟨_, _, valueTypes, writesTyped⟩ := exchange_writes_on_edge h.accepts h.reads h.laws fn_ four listed inside kids args left
     right firstActs secondActs ri rj wc wd
-  simp only [State.applyAll_append] at writesTyped
+  simp only [State.applyAll_append] at writesTyped valueTypes
   have typedUnit := exchange_result_type h.accepts h.reads h.laws fn_ row.1 listed inside kids swap unit
   have ordinary := paths R w permits src env start received h free m prior so s f ready
   refine exchange_of_located (h := h) (reach := reach) (free := free) places forms entries selections given listed inside origin kids swap args left right
@@ -86,7 +151,8 @@ theorem exchanges_at_cuts (places : PlacesStep) (forms : ReferencesForm) (entrie
       there, po, qo, safe⟩
   by_cases some_ : ∃ v, out v ∧ CoversUnder (R.setting src) ((st.applyAll as).applyAll bs) c' v
   case neg => exact walk_without h.validity fun v hv cover => some_ ⟨v, hv, cover⟩
-  obtain ⟨tc, td⟩ := writesTyped (site.one_type places forms entries selections h free reach given some_)
+  have oneType := site.one_type places forms entries selections h free reach given some_
+  obtain ⟨tc, td⟩ := writesTyped oneType
   have inRow : InRow R src m prior s f (acc ++ es ++ es') [i, j, c, d, .lit name .unit ty]
       ((st.applyAll as).applyAll bs) c' out :=
     ⟨at_.last.on, by rw [List.append_assoc]; exact at_.valid.1, at_.last.placed⟩
@@ -120,11 +186,17 @@ theorem exchanges_at_cuts (places : PlacesStep) (forms : ReferencesForm) (entrie
       (second there used) wd beforeD.1 fd
     exact ⟨here, storage,
       reads l _ i ri _ _ _ _ _ inRow v hv cover p x here po⟩
-  exact exchange_completed (e := e) h free reach ready found plain takes ordinary inRow at_.stands ri rj wc wd po qo
-    one two safe runs found₂
-    (fun out' next z hz cover is_ => reads r _ j rj _ _ _ _ _ next z hz cover p' y is_ qo) tc td typedUnit
-    fun out' taken sx sy named =>
-      target R w permits src env start received h free m prior so site _ out' one taken sx sy named
+  have readRight := fun out' next z hz cover is_ =>
+    reads r _ j rj (acc ++ es ++ es' ++ [.access { kind := .read, place := p } none])
+      [c, d, .lit name .unit ty] _ _ out' next z hz cover p' y is_ qo
+  cases via : r.through with
+  | none =>
+    exact exchange_completed (e := e) h free reach ready found plain takes ordinary inRow at_.stands ri rj wc wd po qo
+      one two safe runs found₂ readRight tc td typedUnit via
+  | some ref =>
+    obtain ⟨t, _, typeL, _⟩ := valueTypes
+    exact exchange_indirect site h free reach takes via inRow runs found₂ readRight typeL (oneType.symm.trans typeL)
+      typedUnit tc td one two (target R w permits src env start received h free m prior so)
 
 /-- Conditional application when the caller has the general path theorem. -/
 theorem exchanges_of_found (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)

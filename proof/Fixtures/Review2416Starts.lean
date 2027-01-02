@@ -7,8 +7,9 @@ import Whitefoot.ExchangeOrigin
 referent, `rootSpots` starts its path only at a valid binding of that referent.
 The first write can end the only one: `entries` is selected by a key set the
 first operand holds, and the map's parameter was given another reference
-since. Then `TemporaryResolves` is false between the writes, so `ActTaken` and
-`SecondWrite` refuse an exchange that [OP-11] admits. -/
+since. Then `TemporaryResolves` is false between the writes. Where the first write
+saved nothing, `ActTaken` and `SecondWrite` refuse the write. [OP-11] admits the
+exchange, and its run saves the version of `entries` (`exchange_start_saved`). -/
 
 namespace Review2416Starts
 
@@ -47,19 +48,20 @@ theorem not_resolved (none_ : NoStart S a ref) (unheld : S.holdersOf ref = []) {
   rw [no_spots none_ mem] at spot
   cases spot
 
-/-- Neither way a run can take the second write is open there, whatever the first write saved. -/
-theorem not_taken (none_ : NoStart S a ref) (unheld : S.holdersOf ref = []) {h : Held} {ct ty : σ.Ty}
+/-- Neither way a run can take the second write is open there, where the arrival saves nothing. -/
+theorem not_taken (none_ : NoStart S a ref) (fresh : a.saved = none) (unheld : S.holdersOf ref = []) {h : Held} {ct ty : σ.Ty}
     (content : contentIn (evalAll σ v S) (S.canon ref) = some h) (typed : S.tyOf (S.canon ref) = some ct)
     (refers : σ.referent ct = some ty) {x : Place × σ.Ty} (place : x ∈ h.typedPlaces ty)
     {path : SPath} {w : WriteKind} {ver : String} : ¬ ActTaken σ S v a b (.through ref path w ver) := by
   rintro ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, resolves, _⟩
-  exact not_resolved none_ unheld content typed refers place resolves
+  exact not_resolved none_ unheld content typed refers place ((writeResolves_iff fresh).1 resolves)
 
-theorem not_second {s : Site σ} (none_ : NoStart S a s.ref) (unheld : S.holdersOf s.ref = []) {h : Held} {ct ty : σ.Ty}
+theorem not_second {s : Site σ} (none_ : NoStart S a s.ref) (fresh : a.saved = none) (unheld : S.holdersOf s.ref = [])
+    {h : Held} {ct ty : σ.Ty}
     (content : contentIn (evalAll σ v S) (S.canon s.ref) = some h) (typed : S.tyOf (S.canon s.ref) = some ct)
     (refers : σ.referent ct = some ty) {x : Place × σ.Ty} (place : x ∈ h.typedPlaces ty) :
     ¬ SecondWrite s S v a b := fun write =>
-  not_resolved none_ unheld content typed refers place write.resolves
+  not_resolved none_ unheld content typed refers place ((writeResolves_iff fresh).1 write.resolves)
 
 #print axioms not_taken
 #print axioms not_second

@@ -124,17 +124,17 @@ abbrev Renewed (σ : StateSetting) (S T : State σ) (w : SValuation) (a b : Arri
 
 /-- What is saved of a reference stays so at an arrival that saves the same, in a state
 with no other roots. -/
-theorem saved_within {S T : State σ} {before after : String → Prop} {saved : Option (String × List String)}
+theorem saved_within {S T : State σ} {before after : String → Prop} {saved : Option (List String × List String)}
     (roots : ∀ r, (T.rootVer r).isSome = true → (S.rootVer r).isSome = true)
-    (was : ∀ x rs, saved = some (x, rs) → (∀ r, (S.rootVer r).isSome = true → r ∈ rs) ∧
-      ((∀ r ∈ rs, (S.rootVer r).isSome = true) → S.has x = true ∧ before x))
+    (was : ∀ xs rs, saved = some (xs, rs) → (∀ r, (S.rootVer r).isSome = true → r ∈ rs) ∧
+      ((∀ r ∈ rs, (S.rootVer r).isSome = true) → ∀ x ∈ xs, S.has x = true ∧ before x))
     (move : ∀ x, S.has x = true → before x → after x) :
-    ∀ x rs, saved = some (x, rs) → (∀ r, (T.rootVer r).isSome = true → r ∈ rs) ∧
-      ((∀ r ∈ rs, (T.rootVer r).isSome = true) → S.has x = true ∧ after x) := by
-  intro x rs eq
-  obtain ⟨within, kept⟩ := was x rs eq
-  refine ⟨fun r some_ => within r (roots r some_), fun all => ?_⟩
-  obtain ⟨has, one⟩ := kept fun r mem => roots r (all r mem)
+    ∀ xs rs, saved = some (xs, rs) → (∀ r, (T.rootVer r).isSome = true → r ∈ rs) ∧
+      ((∀ r ∈ rs, (T.rootVer r).isSome = true) → ∀ x ∈ xs, S.has x = true ∧ after x) := by
+  intro xs rs eq
+  obtain ⟨within, kept⟩ := was xs rs eq
+  refine ⟨fun r some_ => within r (roots r some_), fun all x mem => ?_⟩
+  obtain ⟨has, one⟩ := kept (fun r mem => roots r (all r mem)) x mem
   exact ⟨has, move x has one⟩
 
 theorem aliveWith_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValuation} {a b : ArrivalAt σ}
@@ -151,8 +151,8 @@ theorem aliveWith_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValua
       σ.refValid a.history p.root = true ∧ P h)
     (roots : ∀ r ver, (r, ver) ∈ T.roots → ((r, ver) ∈ S.roots ∧ b.place r = a.place r ∧ T.formal? r = S.formal? r ∧
         ∀ p ty, S.formal? r = none → a.place r = some p → p.path = [] → A p ty → B p ty) ∨ RenewedWith σ S T w a b B after r ver)
-    (saved : ∀ x rs, b.saved = some (x, rs) → (∀ r, (T.rootVer r).isSome = true → r ∈ rs) ∧
-      ((∀ r ∈ rs, (T.rootVer r).isSome = true) → S.has x = true ∧ after x)) :
+    (saved : ∀ xs rs, b.saved = some (xs, rs) → (∀ r, (T.rootVer r).isSome = true → r ∈ rs) ∧
+      ((∀ r ∈ rs, (T.rootVer r).isSome = true) → ∀ x ∈ xs, S.has x = true ∧ after x)) :
     AliveWith σ T w b B after := by
   have hasS : ∀ {r ver}, (r, ver) ∈ S.roots → S.has ver = true := fun mem => has_of_isVer (wf_rootVer wS _ mem)
   have typeS : ∀ {r ver}, (r, ver) ∈ S.roots → T.tyOf ver = S.tyOf ver := fun mem =>
@@ -174,8 +174,9 @@ theorem aliveWith_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValua
     rcases roots r ver mem with ⟨old, place, same, _⟩ | new
     · exact .inl ⟨ver, old, (typeS old).symm, place, same⟩
     · exact new.older
-  refine ⟨aligned, inside, ?_, ?_, ?_, ?_, clean, ?_, ?_, ?_, ?_, fun x rs eq =>
-    ⟨(saved x rs eq).1, fun all => ⟨has_of_sub c.sub ((saved x rs eq).2 all).1, ((saved x rs eq).2 all).2⟩⟩⟩
+  refine ⟨aligned, inside, ?_, ?_, ?_, ?_, clean, ?_, ?_, ?_, ?_, fun xs rs eq =>
+    ⟨(saved xs rs eq).1, fun all x mem =>
+      ⟨has_of_sub c.sub ((saved xs rs eq).2 all x mem).1, ((saved xs rs eq).2 all x mem).2⟩⟩⟩
   · intro r ver p ty mem formal at_ typed
     rcases roots r ver mem with ⟨old, place, same, stay⟩ | new
     · have formalS := same.symm.trans formal
@@ -299,8 +300,8 @@ theorem alive_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValuation
       σ.refValid a.history p.root = true ∧ P h)
     (roots : ∀ r ver, (r, ver) ∈ T.roots → ((r, ver) ∈ S.roots ∧ b.place r = a.place r ∧ T.formal? r = S.formal? r ∧
         ∀ p ty, S.formal? r = none → a.place r = some p → p.path = [] → A p ty → B p ty) ∨ Renewed σ S T w a b B r ver)
-    (saved : ∀ x rs, b.saved = some (x, rs) → (∀ r, (T.rootVer r).isSome = true → r ∈ rs) ∧
-      ((∀ r ∈ rs, (T.rootVer r).isSome = true) → S.has x = true ∧ Tracked σ T w b.store B x)) :
+    (saved : ∀ xs rs, b.saved = some (xs, rs) → (∀ r, (T.rootVer r).isSome = true → r ∈ rs) ∧
+      ((∀ r ∈ rs, (T.rootVer r).isSome = true) → ∀ x ∈ xs, S.has x = true ∧ Tracked σ T w b.store B x)) :
     Alive σ T w b B := by
   exact aliveWith_next wS cover (fun _ => Inactive.tracked) al c aligned inside formals param valid roots saved
 

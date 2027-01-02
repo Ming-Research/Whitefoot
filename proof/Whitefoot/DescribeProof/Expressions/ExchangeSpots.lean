@@ -79,7 +79,7 @@ theorem exchange_spot_after (after : AfterTaken act S T a.store b.store v w)
       (r, ver) ∈ T.roots ∧ σ.refValid b.history p.root = true) :
     u ∈ rootSpots σ T w b root := by
   have carry := after.carried
-  unfold rootSpots at spot ⊢
+  unfold rootSpots versionSpots at spot ⊢
   rcases List.mem_append.1 spot with own | binding
   · apply List.mem_append_left
     cases typed : (S.rootVer root.root).bind S.tyOf with

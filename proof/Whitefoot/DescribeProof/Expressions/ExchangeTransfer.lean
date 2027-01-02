@@ -115,13 +115,15 @@ theorem exchange_moved_target (laws : StateLaws σ) (wf : S.WellFormed = true)
     exact source_kept laws al led put sel (fun _ z hz _ => settled.places z hz) safe (fun h => nomatch h)
 
 /-- For an unheld reference the old capture supplies its inputs.
-Only a formal needs a surviving starting point besides the root. -/
+Only a formal needs a starting point besides the root: one of a binding that
+is valid still, or one that the first write saved. -/
 def ExchangeOrigins (S T : State σ) (v w : SValuation) (a b : ArrivalAt σ) (ref : String) : Prop :=
   T.holdersOf ref = [] → S.holdersOf ref = [] ∧
     ∀ t g tr ty, (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t] →
       contentIn (evalAll σ v S) (S.canon ref) = some g → S.tyOf (S.canon ref) = some tr →
       σ.referent tr = some ty → S.formal? t.root ≠ none →
-      ∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootSpots σ T w b t, LedFrom σ a.store u.1 u.2 x.1 x.2
+      ∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootSpots σ T w b t ++ savedSpots σ T w b t,
+        LedFrom σ a.store u.1 u.2 x.1 x.2
 
 theorem exchange_temporary_resolves
     (write : Writes.Wrote S T a w root old bt base p steps (some (.owned y)))
@@ -136,7 +138,7 @@ theorem exchange_temporary_resolves
     (type : T.tyOf (T.canon ref) = some tr)
     (target : targetAt σ T w b.store tg g ty = true)
     (storage : TargetStorage T b w ref tg.root) :
-    TemporaryResolves σ T w b ref := by
+    WriteResolves σ T w b ref := by
   intro empty h t el val ht he
   cases Option.some.inj (value.symm.trans val)
   cases Option.some.inj (type.symm.trans ht)
@@ -153,7 +155,7 @@ theorem exchange_temporary_resolves
   refine ⟨spot_present there x mem,?_⟩
   by_cases own : S.formal? tg.root = none
   · obtain ⟨u,atRoot,way⟩ := paths x mem
-    refine ⟨u,?_,way⟩
+    refine ⟨u,List.mem_append_left _ ?_,way⟩
     unfold rootSpots
     apply List.mem_append_left
     unfold rootPlaces at atRoot

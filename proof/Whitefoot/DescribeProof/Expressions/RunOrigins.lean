@@ -41,7 +41,7 @@ def rootStart (root : String) : RefTarget := { cond := [], root, ver := root, pa
 theorem rootSpots_retarget {s t : RefTarget} (root : t.root = s.root)
     (free : t.writable = true → s.writable = true) {u : Place × σ.Ty} (mem : u ∈ rootSpots σ st v a s) :
     u ∈ rootSpots σ st v a t := by
-  unfold rootSpots at mem ⊢
+  unfold rootSpots versionSpots at mem ⊢
   rw [root]
   rcases List.mem_append.1 mem with top | spot
   · exact List.mem_append_left _ top
@@ -81,7 +81,7 @@ theorem RunOrigins.ordinary {ver : String} {p : Place} {keys : List Place}
   refine ⟨ver, ty, current, type, ?_⟩
   intro x mem
   obtain rfl := List.mem_singleton.mp mem
-  unfold rootSpots
+  unfold rootSpots versionSpots
   refine ⟨(p, ty), List.mem_append_left _ ?_, ledFrom_self _ _ _⟩
   simp [rootStart, own, place, current, type]
 
@@ -98,7 +98,7 @@ theorem RunOrigins.binding {r ver version : String} {base tr : σ.Ty} {p : Place
   refine ⟨version, base, current, type, ?_⟩
   intro x mem
   refine ⟨x, ?_, ledFrom_self _ _ _⟩
-  unfold rootSpots
+  unfold rootSpots versionSpots
   apply List.mem_append_right
   refine List.mem_flatMap.2 ⟨(r, ver), StateProof.mem_of_lookup _ binding, ?_⟩
   simp [content, typed, refers, one, place, valid, known, mem, ordinary]

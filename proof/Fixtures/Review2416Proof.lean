@@ -1,10 +1,8 @@
 import Lean
 import Whitefoot.DescribeProof.Expressions.ExchangeComposition
-import Whitefoot.DescribeProof.Expressions.ExchangeOrdinary
+import Whitefoot.DescribeProof.Expressions.ExchangeWithin
 
 open Kernel Kernel.DescribeProof
-
-example : ExchangeSourceFacts → ExchangeSecondTarget := exchange_second_of_sources
 
 -- ExchangeWords summarizes integer values. The fact that the moves
 -- really happened must come from the walk and acts, even for one move.
@@ -18,8 +16,8 @@ example {σ : StateSetting} {s : Store} {act : ActId} {x : String} {z : Int}
 
 open Lean Elab Command in
 run_cmd do
-  for n in [``ExchangeSite.cuts, ``ExchangePrefix.alias_value, ``ExchangePrefix.ordinary,
-            ``exchange_range_same, ``exchange_second_of_sources, ``exchanges_of_prefixes,
+  for n in [``ExchangeSite.cuts, ``ExchangePrefix.alias_value, ``ExchangePrefix.resolved,
+            ``exchange_range_same, ``exchange_second_at, ``exchanges_of_prefixes,
             ``values_of_prefixes, ``expressions_of_prefixes] do
     let axs ← liftCoreM <| collectAxioms n
     for ax in axs do
@@ -31,7 +29,7 @@ run_cmd do
 open Lean Elab Command in
 run_cmd do
   let env ← getEnv
-  for n in [``ExchangeSourceFacts, ``ExchangeSecondTarget] do
+  for n in [``ExchangeSecondTarget] do
     let some (.defnInfo d) := env.find? n | continue
     if !d.type.isProp || n.isInternal then continue
     let short := (n.replacePrefix `Kernel .anonymous).toString
@@ -110,6 +108,6 @@ run_cmd do
             ``values_of_prefixes, ``expressions_of_prefixes] do
     unless env.contains n do throwError "{n} is missing"
     if dependsOn env n ``WrittenPlacesLed then throwError "{n} depends on WrittenPlacesLed"
-  for n in [``ExchangeSourceFacts, ``ExchangeSecondTarget, ``exchange_second_of_sources, ``exchange_second_at] do
+  for n in [``ExchangeSecondTarget, ``exchange_second_at, ``ExchangePrefix.sources] do
     unless env.contains n do throwError "{n} is missing"
     if dependsOn env n uses then throwError "{n} depends on {uses}"

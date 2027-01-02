@@ -454,7 +454,7 @@ through, and each valid reference it holds is settled among them.
 - `own`: a parameter's binding is no referent root, nor has the name of one.
 - `apart`: no parameter was passed a reference into a binding of a reference type.
 - `filled`: the version of a binding of a reference type has a content, valid or not.
-- `saved`: the reference the first write of an exchange saved for the second, which its
+- `saved`: each reference the first write of an exchange saved for the second, which its
   binding may no longer be valid for [OP-11], while the state has the roots it had there. -/
 structure AliveWith (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (A : Place → σ.Ty → Prop)
     (track : String → Prop) :
@@ -480,8 +480,8 @@ structure AliveWith (σ : StateSetting) (st : State σ) (v : SValuation) (a : Ar
     (σ.referent t).isSome = true → (r', ver') ∈ st.roots → (st.formal? r').isSome = true → a.place r = some p →
     a.place r' = some p' → p.root ≠ p'.root
   filled : ∀ r ver, (r, ver) ∈ st.roots → Present σ st v ver
-  saved : ∀ x rs, a.saved = some (x, rs) → (∀ r, (st.rootVer r).isSome = true → r ∈ rs) ∧
-    ((∀ r ∈ rs, (st.rootVer r).isSome = true) → st.has x = true ∧ track x)
+  saved : ∀ xs rs, a.saved = some (xs, rs) → (∀ r, (st.rootVer r).isSome = true → r ∈ rs) ∧
+    ((∀ r ∈ rs, (st.rootVer r).isSome = true) → ∀ x ∈ xs, st.has x = true ∧ track x)
 
 abbrev Alive (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (A : Place → σ.Ty → Prop) :=
   AliveWith σ st v a A (Tracked σ st v a.store A)

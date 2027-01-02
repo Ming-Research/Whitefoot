@@ -565,6 +565,21 @@ theorem takeAct_valid {history : HistoryOf σ} {later : SValuation} {st : State 
     · cases h
   · cases h
 
+/-- It also goes through a bound one, or one taken from a root or a valid binding. -/
+theorem takeAct_resolves {history : HistoryOf σ} {later : SValuation} {st : State σ} {v : SValuation}
+    {a b : ArrivalAt σ} {ref : String} {place : SPath} {w : WriteKind} {ver : String}
+    (h : takeAct history later st v a (.through ref place w ver) = some b) : TemporaryResolves σ st v a ref := by
+  simp only [takeAct] at h
+  split at h
+  · simp only [Option.bind_eq_some_iff] at h
+    obtain ⟨_, _, _, _, h⟩ := h
+    split at h
+    · rename_i c
+      simp only [Bool.and_eq_true] at c
+      exact resolvesB_sound c.1.2
+    · cases h
+  · cases h
+
 theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
     {history : HistoryOf σ}
     {later : SValuation} {st : State σ} {v : SValuation}
@@ -601,7 +616,7 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
           exact List.mem_singleton.mpr rfl
         obtain ⟨hm, sel⟩ := List.mem_filter.mp hm
         exact ⟨t, p, written st v w, hm, sel, ht, .inl c1, hp, written_gives c0, hs, ⟨rfl, rfl, rfl, kept _ _⟩, c2, c3,
-          c4, c5, resolvesB_sound c6, leavesB_sound c7, markKept_none rfl, fun _ => rfl⟩
+          c4, c5, (resolvesB_sound c6).write, leavesB_sound c7, markKept_none rfl, fun _ => rfl⟩
       · cases h
     · cases h
   | declare y root x ver =>

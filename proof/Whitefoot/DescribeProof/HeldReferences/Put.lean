@@ -178,18 +178,20 @@ theorem valid_beside {S : State σ} {a b : ArrivalAt σ} {written r ver : String
   obtain ⟨was, kept⟩ := valid_beside_event apart hist memS off formal at_ held refers still
   exact ⟨was, spares_of_event gone kept⟩
 
-/-- What a write saves of a reference is of an ordinary binding, valid before the write. -/
-theorem markKept_source {st : State σ} {a b : ArrivalAt σ} {p : Place} {h : Option Held} {x : String}
-    {rs : List String} (after : markKept st a b p h = true) (eq : b.saved = some (x, rs)) :
-    rs = st.roots.map (·.1) ∧ ∃ r q g, (r, x) ∈ st.roots ∧ st.formal? r = none ∧ a.place r = some q ∧
+/-- Each version a write saves is of an ordinary binding whose reference is valid before the
+write. -/
+theorem markKept_source {st : State σ} {a b : ArrivalAt σ} {p : Place} {h : Option Held}
+    {xs rs : List String} (after : markKept st a b p h = true) (eq : b.saved = some (xs, rs)) :
+    rs = st.roots.map (·.1) ∧ ∀ x ∈ xs, ∃ r q g, (r, x) ∈ st.roots ∧ st.formal? r = none ∧ a.place r = some q ∧
       σ.refValid a.history q.root = true ∧ a.store.get? q = some g ∧ g.spared p h.isNone = true := by
   unfold markKept at after
   rw [eq, Option.all_some] at after
   obtain ⟨names, after⟩ := Bool.and_eq_true_iff.1 after
-  refine ⟨eq_of_beq names, ?_⟩
-  obtain ⟨⟨r, ver⟩, mem, one⟩ := List.any_eq_true.1 after
+  refine ⟨eq_of_beq names, fun x among => ?_⟩
+  obtain ⟨⟨r, ver⟩, mem, one⟩ := List.any_eq_true.1 (List.all_eq_true.1 after x among)
+  unfold sparedBinding at one
   rw [Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at one
-  obtain ⟨⟨rfl, formal⟩, one⟩ := one
+  obtain ⟨rfl, formal, one⟩ := one
   obtain ⟨q, at_, one⟩ := (Option.any_eq_true _ _).1 one
   obtain ⟨still, one⟩ := Bool.and_eq_true_iff.1 one
   obtain ⟨g, held, spared⟩ := (Option.any_eq_true _ _).1 one
@@ -221,15 +223,15 @@ theorem aliveWith_put (laws : StateLaws σ) {S T : State σ} (wS : S.WellFormed 
   have spot : ∀ x ty, x.path = [] → A x ty → Spared p A x ty := fun x ty empty one => ⟨one, root_covered empty⟩
   refine aliveWith_next wS cover empty al carried (spared_aligned al.aligned put) ?_ ?_ ?_ ?_ ?_ ?_
   rotate_right
-  · intro x rs eq
-    obtain ⟨names, r, q, g, mem, formal, at_, still, held, spared⟩ :=
-      markKept_source saved eq
-    refine ⟨fun r some_ => ?_, fun _ => ?_⟩
+  · intro xs rs eq
+    obtain ⟨names, each⟩ := markKept_source saved eq
+    refine ⟨fun r some_ => ?_, fun _ x among => ?_⟩
     · obtain ⟨z, here⟩ := Option.isSome_iff_exists.1 some_
       rw [names]
       rcases roots r z (mem_of_lookup _ here) with ⟨old, _⟩ | ⟨_, ⟨_, old, _⟩, _⟩
       · exact List.mem_map_of_mem old
       · exact List.mem_map_of_mem old
+    obtain ⟨r, q, g, mem, formal, at_, still, held, spared⟩ := each x among
     have has := has_of_isVer (wf_rootVer wS _ mem)
     refine ⟨has, move x has (fun h content => ?_) (al.held r x q mem at_ still)⟩
     have eq' := (ordinary_held cover mem formal at_).1.symm.trans held

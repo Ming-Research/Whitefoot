@@ -2,7 +2,9 @@ module
 
 public import Whitefoot.DescribeProof.ArrivalReads
 public import Whitefoot.DescribeProof.Expressions.ExchangeOneType
-public import Whitefoot.DescribeProof.Expressions.ExchangeSiteHeld
+public import Whitefoot.DescribeProof.Expressions.ExchangeHeld
+public import Whitefoot.DescribeProof.Expressions.ExchangeSite
+public import Whitefoot.DescribeProof.Expressions.ExchangeUnbound
 public import Whitefoot.DescribeProof.Expressions.WaitingLookup
 public import Whitefoot.OwnProofs.ConsumedNumbers
 public import Whitefoot.OwnProofs.LocalKeySets

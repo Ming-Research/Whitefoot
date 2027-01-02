@@ -66,7 +66,7 @@ theorem there_value {s : Store} {ty : σ.Ty} {h : Held} (there : ReferentThere �
 /-- A reference no binding holds refers to a value of its type where it resolves. -/
 theorem temporary_there (laws : StateLaws σ) {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     (cover : CoversUnder σ S a v) (was : TypedAt S v a) {ref : String}
-    (unheld : S.holdersOf ref = []) (resolves : TemporaryResolves σ S v a ref) {h : Held} {tr ty : σ.Ty}
+    (unheld : S.holdersOf ref = []) (resolves : WriteResolves σ S v a ref) {h : Held} {tr ty : σ.Ty}
     (content : contentIn (evalAll σ v S) (S.canon ref) = some h) (typed : S.tyOf (S.canon ref) = some tr)
     (refers : σ.referent tr = some ty) : ReferentThere σ a.store ty h := by
   obtain ⟨t, _, target, _, led⟩ := resolves unheld h tr ty content typed refers
@@ -74,7 +74,12 @@ theorem temporary_there (laws : StateLaws σ) {S : State σ} {v : SValuation} {a
     intro x mem
     obtain ⟨there, u, spot, way⟩ := led x mem
     refine led_value laws way (fun w hw => ?_) there
-    unfold rootSpots at spot
+    rcases List.mem_append.1 spot with spot | spot
+    rotate_left
+    · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, w', here, ok⟩ := mem_savedSpots.1 spot
+      obtain rfl := Option.some.inj (here.symm.trans hw)
+      exact ok
+    unfold rootSpots versionSpots at spot
     rcases List.mem_append.1 spot with spot | spot
     · cases formal : S.formal? t.root with
       | some d => simp [formal] at spot
@@ -151,7 +156,7 @@ theorem temporary_there (laws : StateLaws σ) {S : State σ} {v : SValuation} {a
 /-- What a reference that a write goes through refers to holds a value of its type. -/
 theorem used_there (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true) {v : SValuation} {a : ArrivalAt σ}
     (cover : CoversUnder σ S a v) {A : Place → σ.Ty → Prop} {track : String → Prop} (al : AliveWith σ S v a A track) (was : TypedAt S v a) {ref : String}
-    (valid : referenceValid S a v ref = true) (resolves : TemporaryResolves σ S v a ref)
+    (valid : referenceValid S a v ref = true) (resolves : WriteResolves σ S v a ref)
     (known : S.placesKnown ref = true) {h : Held} {tr ty : σ.Ty}
     (content : contentIn (evalAll σ v S) (S.canon ref) = some h) (typed : S.tyOf (S.canon ref) = some tr)
     (refers : σ.referent tr = some ty) : ReferentThere σ a.store ty h := by

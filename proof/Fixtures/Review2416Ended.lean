@@ -37,7 +37,7 @@ theorem ended_suffix {σ : StateSetting} {p : Place} {st : State σ} {ref name v
         Nonempty (ExchangeOrigin.Pending s a prior) := by
     intro b permit
     rcases permit.pending with valid | ⟨s, cut, last, pending, _⟩
-    · exact (ended_reference only bound placed ended v (valid v input covered)).elim
+    · exact (ended_reference only bound placed ended v (valid v input covered).1).elim
     · exact ⟨s, cut, last, pending⟩
   cases run with
   | @cons _ _ _ _ _ _ _ _ permit _ _ => exact split permit

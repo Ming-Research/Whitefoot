@@ -76,7 +76,7 @@ theorem through (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info
         TargetStorage S a v ref t.root ∧ TargetRegions S a t.root) →
     ActsTaken σ S [d] a b prior (FromAct S d a b prior) := by
   intro S d prior ok known history resolves
-  refine taken_here ?_ (.ordinary fun v hv cov => (resolves v hv cov).2.1)
+  refine taken_here ?_ (.ordinary fun v hv cov => ⟨(resolves v hv cov).2.1, (resolves v hv cov).2.2.1⟩)
   intro v hv cov
   obtain ⟨check, valid, temp, t, only, goes, storage, regions⟩ := resolves v hv cov
   obtain ⟨attributed, apart⟩ := check t p only goes
@@ -94,7 +94,7 @@ theorem through (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info
   have picked := List.mem_filter.mp (only.symm ▸ List.mem_singleton_self t :
     t ∈ (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)))
   refine ⟨t, p, some result.held, picked.1, picked.2, only, .inl valid, goes, gives, put, same, attributed,
-    apart, stored, history, temp, ?_, markKept_none unmarked, fun _ => unmarked⟩
+    apart, stored, history, temp.write, ?_, markKept_none unmarked, fun _ => unmarked⟩
   obtain ⟨c, rty, hc, hrty, sel⟩ := through_parts goes
   obtain ⟨there, _⟩ := storage c rty hc hrty
   obtain ⟨_, _, _, tq, _, _, pathed, _⟩ := selected_led laws sel there

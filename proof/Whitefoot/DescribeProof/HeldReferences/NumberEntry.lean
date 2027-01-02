@@ -35,7 +35,7 @@ theorem entry_tables {sig : EntrySig σ} {v : SValuation} {a : ArrivalAt σ}
   have selected : AliveNumbers (entryRoots σ sig) v a (EntryPlaces σ sig a v T) := by
     refine { al with
       held := fun r ver p mem hp valid => .inl ⟨al.held r ver p mem hp valid, ?_⟩
-      saved := fun x rs is => by rw [unmarked] at is; cases is }
+      saved := fun _ _ is => by rw [unmarked] at is; cases is }
     intro m es ks t ty value typed ref known tg among
     obtain ⟨tx, param⟩ := entry_known ha.1 mem known
     obtain ⟨q, g, at_, held, _, _, isRef⟩ := ha.2.2.2.1 r tx true param

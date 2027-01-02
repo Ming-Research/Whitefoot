@@ -1,18 +1,20 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.ExchangeDestination
+public import Whitefoot.DescribeProof.Expressions.ExchangeMark
 public import Whitefoot.DescribeProof.Expressions.ExchangeSpots
 public import Whitefoot.DescribeProof.Expressions.ExchangeTemporarySlots
+public import Whitefoot.DescribeProof.HeldReferences.WriteTyped
 
 /-!
 # A start of the second operand's path below a parameter [OP-11, REF-2]
 
 The path of a reference no binding holds starts at a place that a valid binding refers to,
 where it goes below a parameter's referent. The first write of the exchange may end such a
-binding, but only through a key set it depends on: the write is at or beside each element
-the second operand could select, and the binding's places are above one of them. So a start
-whose binding's key sets are apart from the write is still a start after it
-(`exchange_start_kept`). No other binding has to outlive the write.
+binding, through a key set it depends on. The arrival after the write saves the binding's
+version, so the place is one the second write may start from (`exchange_start_saved`): the
+write is at or beside each element the second operand could select, and leaves a value of
+its type at the binding's places. No binding has to outlive the write.
 -/
 
 @[expose] public section
@@ -39,7 +41,7 @@ def HeldStart (S : State σ) (v : SValuation) (a : ArrivalAt σ) (root : RefTarg
 /-- Every start below a parameter's referent is one that a valid binding gives. -/
 theorem HeldStart.of_spot {root : RefTarget} (formal : S.formal? root.root ≠ none) {x : Place × σ.Ty}
     (spot : x ∈ rootSpots σ S v a root) : ∃ r h, HeldStart S v a root r h x := by
-  unfold rootSpots at spot
+  unfold rootSpots versionSpots at spot
   rcases List.mem_append.1 spot with own | binding
   · cases is : S.formal? root.root with
     | none => exact (formal is).elim
@@ -59,7 +61,7 @@ theorem HeldStart.of_spot {root : RefTarget} (formal : S.formal? root.root ≠ n
 theorem HeldStart.spot {root : RefTarget} {r : String} {h : Held} {x : Place × σ.Ty} (start : HeldStart S v a root r h x) :
     x ∈ rootSpots σ S v a root := by
   obtain ⟨ver, pos, el, t, mem, loc, live, content, typed, known, one, same, usable, here⟩ := start
-  unfold rootSpots
+  unfold rootSpots versionSpots
   refine List.mem_append_right _ (List.mem_flatMap.2 ⟨(r, ver), mem, ?_⟩)
   dsimp only
   rw [content, typed, one]
@@ -95,24 +97,59 @@ theorem StoredSlots.emptied {s t : Store} (slots : StoredSlots s) (less : Emptie
   · rw [gone] at got
     cases got
 
-/-- The first write of an exchange leaves a start of a path to the element `slot`, where it
-is at no key set the binding depends on. -/
-theorem exchange_start_kept {l : PlaceAt} {right fresh root old : String} {into : RefTarget} {op : Act σ}
-    {prior out : SValuation → Prop} {A : Place → σ.Ty → Prop} {x y : Owned} {p base : Place} {steps : Path}
-    {bt : σ.Ty}
-    (wf : S.WellFormed = true) (once : RootsMade.OneEach S) (al : AliveNumbers S v a A)
-    (made : l.writing right fresh = some op) (taken : ActsTaken σ S [op] a b prior out) (given : prior v)
-    (cv : CoversUnder σ S a v) (dest : l.Is S a v p)
-    (saved : contentIn (evalAll σ v S) (S.canon right) = some (.owned y))
-    (first : a.store.get? p = some (.owned x))
-    (write : Writes.Wrote S (S.perform op) a w root old bt base p steps (some (.owned y)))
+/-- A write that the second place admits is at or beside each element of a run above that
+place, and is not above the run. -/
+theorem slots_spare {p q : Place} {g : Held}
+    (below : ∃ e, ((∃ ks, g = .ref e ks) ∨ ∃ b es ks, g = .range b es ks ∧ e ∈ es) ∧ e.covers q = true)
+    (slots : ∀ b es ks, g = .range b es ks → ExchangeSlots b.toPlace es)
+    (safe : p.covers q = true → p = q) (y : Held) : Spares p (some y) (some g) := by
+  obtain ⟨e, shape, above⟩ := below
+  rcases shape with ⟨ks, rfl⟩ | ⟨b, es, ks, rfl, mem⟩
+  · refine ⟨?_, (by intro _ _ _ eq; cases eq), ?_, by intro h; cases h⟩
+    all_goals
+      intro h eq x hx
+      cases eq
+      rw [List.mem_singleton.1 (show x ∈ [e] from hx)]
+      exact spared_above safe above
+  have held := (slots b es ks rfl).spares mem above safe
+  have off : p.covers b.toPlace = false := by
+    refine Bool.eq_false_iff.2 fun over => ?_
+    obtain ⟨stem, each⟩ := slots b es ks rfl
+    obtain ⟨i, rfl⟩ := each e mem
+    have below : b.toPlace.covers (b.toPlace.below (stem ++ [i])) = true :=
+      covers_iff.2 ⟨rfl, List.prefix_append ..⟩
+    have eq := held _ mem (covers_through over below)
+    have len := (covers_iff.1 over).2.length_le
+    rw [eq] at len
+    simp [Place.below] at len
+    omega
+  refine ⟨?_, ?_, ?_, by intro h; cases h⟩
+  · intro h eq x hx over
+    cases eq
+    rw [List.mem_singleton.1 (show x ∈ [b.toPlace] from hx), off] at over
+    cases over
+  · rintro _ _ _ eq
+    cases eq
+    exact off
+  · intro h eq x hx over
+    cases eq
+    exact held x hx over
+
+/-- The arrival after the first write saves a start of a path to the element `slot`, whether
+or not the write ended the binding that gives it. -/
+theorem exchange_start_saved (laws : StateLaws σ) {root old : String} {into : RefTarget}
+    {A : Place → σ.Ty → Prop} {x y : Owned} {p base : Place} {steps : Path} {bt tp : σ.Ty}
+    (wf : S.WellFormed = true) (al : AliveNumbers S v a A) (was : HeldReferences.TypedAt S v a)
+    (cv : CoversUnder σ S a v) (first : a.store.get? p = some (.owned x))
+    (put : a.store.put p (some (.owned y)) = some b.store)
+    (led : HeldReferences.Reached σ a.store A p tp) (ok : typedHeld σ (.owned y) tp = true)
+    (write : Writes.Wrote S T a w root old bt base p steps (some (.owned y)))
     (memo : evalAll σ w S = evalAll σ v S) (places : w.place = v.place) (took : w.took = v.took)
     {r : String} {h : Held} {start slot : Place × σ.Ty} (at_ : HeldStart S v a into r h start)
     (way : LedFrom σ a.store start.1 start.2 slot.1 slot.2) (slots : StoredSlots a.store)
-    (misses : ∀ name, l.through = some name → ∀ t ∈ S.targetsOf S.nodes.length name, r ≠ t.root)
-    (safe : p.covers slot.1 = true → p = slot.1) (keys : ∀ key ∈ h.selectors, p.covers key = false) :
-    start ∈ rootSpots σ (S.perform op) w b into := by
-  obtain ⟨own, refers, pos', loc', stored⟩ := at_.stored cv al
+    (safe : p.covers slot.1 = true → p = slot.1) :
+    start ∈ savedSpots σ T w (markedAt S a p b) into := by
+  obtain ⟨own, _, pos', loc', stored⟩ := at_.stored cv al
   obtain ⟨ver, pos, el, t, mem, loc, live, content, typed, known, one, same, usable, here⟩ := at_
   cases Option.some.inj (loc.symm.trans loc')
   have below : ∃ e, ((∃ ks, h = .ref e ks) ∨ ∃ b es ks, h = .range b es ks ∧ e ∈ es) ∧
@@ -126,44 +163,32 @@ theorem exchange_start_kept {l : PlaceAt} {right fresh root old : String} {into 
   have each : ∀ b es ks, h = .range b es ks → ExchangeSlots b.toPlace es := by
     rintro b es ks rfl
     exact slots pos'.root b es ks (OwnWriteHistory.holds_whole stored rfl).2
-  obtain ⟨now, _, valid⟩ := exchange_history_at made taken given cv dest saved first mem loc live stored
-    below each safe
-  have stays : (S.perform op).rootVer r = S.rootVer r := exchange_other_version made
-    (fun _ is => exchange_direct_misses cv own (dest.1 r is).1 first loc stored refers) misses
+  have spare := slots_spare below each safe (.owned y)
+  obtain ⟨tr, type, refers⟩ := Option.bind_eq_some_iff.1 typed
   have has_ := has_of_isVer (wf_rootVer wf _ mem)
-  have carry : Carried S (S.perform op) v w :=
+  have carry : Carried S T v w :=
     ⟨wf, write.wf.wellFormed, write.rooted.adds, write.rooted.known, fun _ _ => by rw [write.rooted.canon],
       fun _ _ => by rw [memo], took, places⟩
   have canon : S.has (S.canon ver) = true := by rw [canon_of_has wf has_]; exact has_
-  exact HeldStart.spot (r := r) (h := h) ⟨ver, pos', el, t, mem_of_lookup _ (stays.trans (once.listed_ver mem)), now,
-    valid.2 keys, (carry.content has_).trans content, by rw [carry.type has_]; exact typed,
+  have tracked := (al.held r ver pos' mem loc live).ordinary fun tg eq => by
+    cases (List.cons.inj (one.symm.trans eq)).1
+    have marks := (Bool.and_eq_true_iff.1 usable).1
+    cases long : t.entriesLength with
+    | false => rfl
+    | true => rw [long] at marks; cases marks
+  obtain ⟨_, _, settled⟩ := tracked h tr el content type refers known
+  have there := referent_put laws al.aligned settled.places
+    (was r ver pos' h tr el mem loc live content type refers known) led put spare
+    fun _ _ _ => ⟨by rw [ownedAt_some first]; rfl, y, rfl, ok⟩
+  refine mem_savedSpots.2 ⟨_, _, ver, h, tr, el, t, rfl, ?_,
+    mem_sparedVersions mem own loc live stored (spared_of_spares spare), (carry.content has_).trans content,
+    (carry.type has_).trans type, refers,
     (known_in wf write.wf.wellFormed write.rooted.adds.nodes has_).trans known,
-    (filter_carried carry (.inl has_) canon).trans one, same, usable, here⟩
+    (filter_carried carry (.inl has_) canon).trans one, same, usable, here, there_value there start here⟩
+  intro name listed
+  obtain ⟨⟨z, k⟩, at_, rfl⟩ := List.mem_map.1 listed
+  exact write.keeps z (ExitProof.lookup_isSome_of_mem (k := z) (b := k) at_)
 
 end Starts
-
-namespace ExchangeSite
-
-variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
-  {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-
-/-- The call that began the activation compared the key sets of its arguments with every
-write of the row, so the first write of an exchange is at none of them. -/
-theorem entry_missed (u : ExchangeSite R src m prior) (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
-    (so : DescribedSoFar (R := R) src env start received m prior) {key : Place}
-    (entry : ∀ fn j body, w.nodeOf u.f.point = some (fn, j) → (R.bodies src)[fn]? = some body →
-      EntryKey m.store body u.f.act key) : u.p.covers key = false := by
-  obtain ⟨_, prefix_, _, _⟩ := u.located.stands.stands
-  obtain ⟨good, run⟩ := row_runs (h.runsAt free (newest_reached so.execution)) u.ready u.found
-  obtain ⟨fn, j, body, _, _, point, bodyAt, nodeAt, state⟩ := RowPart.node_of good run
-  let part := RowPart.ofPrefix good (h.tries free).attempts run point bodyAt nodeAt state prefix_
-  obtain ⟨_, _, _, _, ⟨I⟩, count, _, _, gx, gy, _⟩ := EventCut.exchange_boundary part
-    (h.tries free).headers h.ownership.named h.ownership.states
-    (fun a b more path => h.ownership.exchanges free _ _ _ _ _ _ _ _ _
-      (Realized.run_running.mp run) point part.nodeAtRow a b more _ _ path) u.plain rfl
-  exact EventCut.exchange_entry_at_reads I count u.plain rfl gx gy key (entry fn j body point bodyAt)
-
-end ExchangeSite
 
 end Kernel.DescribeProof

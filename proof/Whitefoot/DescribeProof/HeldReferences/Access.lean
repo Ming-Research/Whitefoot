@@ -7,7 +7,7 @@ public import Whitefoot.DescribeProof.HeldReferences.Put
 
 A reference that a valid binding holds selects its target as the binding does
 (`tracked_ref`). One that no binding holds resolves by what the act asks of it
-(`TemporaryResolves`). Either way steps of types lead to each place it refers to, or the
+(`WriteResolves`). Either way steps of types lead to each place it refers to, or the
 place is a word below a parameter whose row writes nothing (`reference_spots`), so a
 write through it is at a place that steps lead to (`through_led`).
 -/
@@ -223,12 +223,33 @@ theorem through_writable {S : State σ} {v : SValuation} {ref ver : String} {pat
   simp only [Bool.and_eq_true] at both
   exact both.2.2
 
+/-- A reference a write can go through is taken from ones a write can go through. -/
+theorem marks_writable {s t : RefTarget} (marks : (!s.entriesLength && (s.writable || !t.writable)) = true)
+    (writes : t.writable = true) : s.writable = true := by
+  rcases Bool.or_eq_true_iff.1 (Bool.and_eq_true_iff.1 marks).2 with one | one
+  · exact one
+  · simp [writes] at one
+
+/-- A place that a tracked version refers to is one of `A`, or a word below a parameter
+which is only read. -/
+theorem tracked_start {st : State σ} {v : SValuation} {s : Store} {A : Place → σ.Ty → Prop} {ver : String}
+    (track : Tracked σ st v s A ver) {h : Held} {tv ty : σ.Ty} (content : contentIn (evalAll σ v st) ver = some h)
+    (typed : st.tyOf ver = some tv) (refers : σ.referent tv = some ty) (known : st.placesKnown ver = true)
+    {t target : RefTarget} (one : (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v (evalAll σ v st)) = [t])
+    (same : t.root = target.root) (free : t.writable = true) {u : Place × σ.Ty} (mem : u ∈ h.typedPlaces ty) :
+    A u.1 u.2 ∨ (Wordlike σ s A u.1 ∧ ReadOnly st target.root) := by
+  obtain ⟨tg, one', settled⟩ := track h tv ty content typed refers known
+  obtain rfl : t = tg := (List.cons.inj (one.symm.trans one')).1
+  rcases settled.places u mem with up | word
+  · exact .inl up
+  · exact .inr ⟨word.beside, by rw [← same]; exact (settled.word u mem word.beside).readOnly free⟩
+
 /-- Steps lead to each place that a reference in use refers to, or it is a word that a
 parameter which is only read was passed. -/
 theorem reference_spots (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {v : SValuation}
     {a : ArrivalAt σ} (cover : CoversUnder σ st a v) {A : Place → σ.Ty → Prop} (al : Alive σ st v a A) {ref : String}
     (has : st.has (st.canon ref) = true) (valid : referenceValid st a v ref = true)
-    (resolves : TemporaryResolves σ st v a ref) (known : st.placesKnown ref = true) {t : RefTarget}
+    (resolves : WriteResolves σ st v a ref) (known : st.placesKnown ref = true) {t : RefTarget}
     (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t]) {h : Held}
     {tr ty : σ.Ty} (content : contentIn (evalAll σ v st) (st.canon ref) = some h)
     (typed : st.tyOf (st.canon ref) = some tr) (ref' : σ.referent tr = some ty) (writes : t.writable = true) :
@@ -243,7 +264,13 @@ theorem reference_spots (laws : StateLaws σ) {st : State σ} (wf : st.WellForme
       rcases up with up | ⟨word, only⟩
       · exact .inl ⟨u.1, u.2, up, way⟩
       · exact .inr ⟨wordlike_below word (ledFrom_covers way), only⟩
-    unfold rootSpots at spot
+    rcases List.mem_append.1 spot with spot | spot
+    rotate_left
+    · obtain ⟨_, _, x, h', tv, ty', s, mark, all, among, contentV, typedV, refV, knownV, oneV, same, marks, spot, _⟩ :=
+        mem_savedSpots.1 spot
+      exact tracked_start ((al.saved _ _ mark).2 all x among).2 contentV typedV refV knownV oneV same
+        (marks_writable marks writes) spot
+    unfold rootSpots versionSpots at spot
     rcases List.mem_append.1 spot with spot | spot
     · cases formal : st.formal? t.root with
       | some d => simp [formal] at spot
@@ -284,21 +311,9 @@ theorem reference_spots (laws : StateLaws σ) {st : State σ} (wf : st.WellForme
             · next cond =>
               rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at cond
               obtain ⟨cond, marks⟩ := cond
-              have free : t''.writable = true := by
-                rcases Bool.or_eq_true_iff.1 (Bool.and_eq_true_iff.1 marks).2 with one | one
-                · exact one
-                · simp [writes] at one
               obtain ⟨p, at_, still⟩ := (Option.any_eq_true _ _).1 cond.1.1
-              obtain ⟨tg, oneV', settled⟩ := al.held r ver p root at_ still h' tv ty' contentV typedV' refV cond.1.2
-              have eq : t'' = tg := (List.cons.inj (oneV.symm.trans oneV')).1
-              have same : tg.root = t.root := by
-                rw [← eq]
-                exact eq_of_beq cond.2
-              rcases settled.places u spot with up | word
-              · exact .inl up
-              · exact .inr ⟨word.beside, by
-                  rw [← same]
-                  exact (settled.word u spot word.beside).readOnly (by rw [← eq]; exact free)⟩
+              exact tracked_start (al.held r ver p root at_ still) contentV typedV' refV cond.1.2 oneV (eq_of_beq cond.2)
+                (marks_writable marks writes) spot
             · cases spot
   · have tracked := tracked_ref laws wf cover al (referenceValid_held valid held) held
     obtain ⟨tg, one', settled⟩ := tracked_name canon tracked content typed ref' known
@@ -313,14 +328,14 @@ theorem savedTarget_there {st : State σ} {v : SValuation} {a : ArrivalAt σ} {r
     (typed : st.tyOf (st.canon ref) = some tr) (ref' : σ.referent tr = some ty) : ReferentThere σ a.store ty h :=
   saved.2 h ty content (by rw [typed]; exact ref')
 
-/-- The reference the first write saved for the second is tracked as the version saved. -/
+/-- The reference the first write saved for the second is tracked as a version saved. -/
 theorem savedTarget_tracked {st : State σ} {v : SValuation} {a : ArrivalAt σ} {A : Place → σ.Ty → Prop}
     {track : String → Prop} (al : AliveWith σ st v a A track) {ref : String} (saved : SavedTarget st a v ref)
     (copy : ∀ x y, track y → st.targetsOf st.nodes.length x = st.targetsOf st.nodes.length y →
       st.placesKnown x = st.placesKnown y → st.tyOf x = st.tyOf y →
       contentIn (evalAll σ v st) x = contentIn (evalAll σ v st) y → track x) : track (st.canon ref) := by
-  obtain ⟨⟨x, rs, eq, all, targets, known, types, content⟩, _⟩ := saved
-  exact copy _ x (((al.saved x rs eq).2 all).2) targets known types content
+  obtain ⟨⟨xs, rs, x, eq, among, all, targets, known, types, content⟩, _⟩ := saved
+  exact copy _ x (((al.saved xs rs eq).2 all x among).2) targets known types content
 
 theorem tracked_copy {st : State σ} {v : SValuation} {s : Store} {A : Place → σ.Ty → Prop} (x y : String)
     (was : Tracked σ st v s A y) (targets : st.targetsOf st.nodes.length x = st.targetsOf st.nodes.length y)
@@ -458,7 +473,7 @@ theorem readPlace_through {st : State σ} {v : SValuation} {s : Store} {ref : St
 theorem through_led (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {v : SValuation} {a : ArrivalAt σ}
     (cover : CoversUnder σ st a v) {A : Place → σ.Ty → Prop} (al : Alive σ st v a A) {ref : String}
     (has : st.has (st.canon ref) = true)
-    (resolves : TemporaryResolves σ st v a ref) (known : st.placesKnown ref = true) {t : RefTarget}
+    (resolves : WriteResolves σ st v a ref) (known : st.placesKnown ref = true) {t : RefTarget}
     (valid : referenceValid st a v ref = true ∨ SavedTarget st a v ref)
     (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t]) {place : SPath}
     {p : Place} (at_ : throughPlace σ st v a.store ref t place = some p)

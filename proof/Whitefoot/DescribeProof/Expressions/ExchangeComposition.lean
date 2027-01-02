@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.ExchangePoints
-public import Whitefoot.DescribeProof.Expressions.ExchangeStorage
+public import Whitefoot.DescribeProof.Expressions.ExchangeResolved
 public import Whitefoot.DescribeProof.Expressions.Composition
 public import Whitefoot.DescribeProof.ReferentVersions.LoopEntries
 public import Whitefoot.DescribeProof.ReferentVersions.CallRuns
@@ -87,7 +87,7 @@ theorem exchanges_of_prefixes (places : PlacesStep)
       (start : EntryStart) (received : start.Formed),
       DescribePremises w permits src env start received → RaceFreeRuns (R.started src start received) env →
       ∀ m prior, DescribedSoFar (R := R) src env start received m prior →
-      ∀ {site : ExchangeSite R src m prior} (c : ExchangePrefix site), ∃ A, ExchangeSources w c A) : EveryDescribed RowExchanges :=
+      ∀ {site : ExchangeSite R src m prior} (c : ExchangePrefix site), ∃ A, ExchangeSources c A) : EveryDescribed RowExchanges :=
   by
     have points : EveryDescribed ReadPoints := fun R w permits src env start received h free m prior so =>
       readPoints_of covered formed ways R w permits src env start received h free m prior so
@@ -116,7 +116,7 @@ theorem values_of_prefixes (places : PlacesStep)
       (start : EntryStart) (received : start.Formed),
       DescribePremises w permits src env start received → RaceFreeRuns (R.started src start received) env →
       ∀ m prior, DescribedSoFar (R := R) src env start received m prior →
-      ∀ {site : ExchangeSite R src m prior} (c : ExchangePrefix site), ∃ A, ExchangeSources w c A) : EveryDescribed ValuesTake :=
+      ∀ {site : ExchangeSite R src m prior} (c : ExchangePrefix site), ∃ A, ExchangeSources c A) : EveryDescribed ValuesTake :=
   values_of_exchange places forms entries selections whole covered formed typed ways selects refs known led keys writes others
     (exchanges_of_prefixes places forms entries selections whole covered formed typed ways selects refs known led
       keys others tables uses sources)
@@ -132,7 +132,7 @@ theorem expressions_of_prefixes (places : PlacesStep)
       (start : EntryStart) (received : start.Formed),
       DescribePremises w permits src env start received → RaceFreeRuns (R.started src start received) env →
       ∀ m prior, DescribedSoFar (R := R) src env start received m prior →
-      ∀ {site : ExchangeSite R src m prior} (c : ExchangePrefix site), ∃ A, ExchangeSources w c A) : ExpressionsTakeActs := by
+      ∀ {site : ExchangeSite R src m prior} (c : ExchangePrefix site), ∃ A, ExchangeSources c A) : ExpressionsTakeActs := by
   intro covered formed typed ways selects refs known led keys writes others
   have exchange := exchanges_of_prefixes places forms entries selections whole covered formed typed ways
     selects refs known led keys others tables uses sources
@@ -142,7 +142,7 @@ theorem expressions_of_prefixes (places : PlacesStep)
 #print axioms ExchangeSite.cuts
 #print axioms exchanges_of_prefixes
 #print axioms values_of_prefixes
-#print axioms exchange_second_of_sources
+#print axioms exchange_second_at
 #print axioms expressions_of_prefixes
 
 end Kernel.DescribeProof

@@ -36,7 +36,7 @@ theorem ended_destination {σ : StateSetting} {s : ExchangeOrigin.Site σ}
   intro stands
   have valid := (ExchangeOrigin.Destination.write_stands (s := s) resolved typed).mp stands
   rw [ended] at valid
-  cases valid
+  cases valid.1
 
 /-- Even with a pending first write and an address returning the right place, a rejected
 slot rules out the second write, however the run may take it. -/
@@ -75,7 +75,7 @@ theorem wrong_slot {σ : StateSetting} {e : ExchangeOrigin.Site σ}
 #print axioms Kernel.DescribeProof.exchange_same_version
 #print axioms Kernel.DescribeProof.exchange_moved_target
 #print axioms Kernel.DescribeProof.exchange_temporary_resolves
-#print axioms Kernel.DescribeProof.exchange_resolved
+#print axioms Kernel.DescribeProof.marked_run
 #print axioms Kernel.DescribeProof.exchange_marked
 #print axioms Kernel.DescribeProof.saved_target_of_holder
 #print axioms Kernel.DescribeProof.exchange_storage_paths

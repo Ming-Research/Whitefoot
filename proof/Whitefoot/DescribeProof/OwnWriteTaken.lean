@@ -193,7 +193,7 @@ theorem change_act (K : RowFacts R w permits src env start received m prior s f 
     have attributed := attributed_through K on hv cover wf formed at_ into put
     refine ⟨t, p, h, listed, selected, only, .inl valid, goes, gives, put,
       ⟨entry, place, took, kept_constants put (constant rfl value)⟩, attributed,
-      write_apart K outside on placed hv cover rfl at_ into put attributed, typed, ?_, resolves, leaves,
+      write_apart K outside on placed hv cover rfl at_ into put attributed, typed, ?_, resolves.write, leaves,
       markKept_none unmarked, fun _ => unmarked⟩
     rw [event_of gives wrote]
     exact after
@@ -367,7 +367,7 @@ theorem change_taken (K : RowFacts R w permits src env start received m prior s 
   have permit : ExchangeOrigin.Permit st act a a1 held := by
     refine .ordinary ?_
     cases act with
-    | through => exact fun v hv cover => (written v hv cover).2.1.2.1
+    | through => exact fun v hv cover => ⟨(written v hv cover).2.1.2.1, (written v hv cover).2.1.2.2.1⟩
     | _ => trivial
   refine ⟨a1, _, FormsProof.taken_here (fun v hv cover => ?_) permit, stored, place, valid⟩
   obtain ⟨at_, stands, leaves⟩ := written v hv cover
@@ -394,7 +394,7 @@ theorem exchange_taken (K : RowFacts R w permits src env start received m prior 
       ((site.written.tyOf (site.written.canon site.ref)).bind (R.setting src).referent).bind
       (pathTy (R.setting src) · site.right.path) = some site.ty)
     (resolved : ∀ v, held v → CoversUnder (R.setting src) site.written a v →
-      ExchangeOrigin.Resolved site site.written a v)
+      ExchangeOrigin.Resolved site.written a v site.ref site.right.path site.q)
     (saved : ∀ v, held v → CoversUnder (R.setting src) site.written a v →
       contentIn (evalAll (R.setting src) v site.written) (site.written.canon (site.name ++ " operand 0")) =
         some (.owned site.x) ∧ ValueTyped site.written v (site.name ++ " operand 0"))
@@ -411,7 +411,7 @@ theorem exchange_taken (K : RowFacts R w permits src env start received m prior 
         (site.written.perform site.last) a1 := by
   have written : ∀ v, held v → CoversUnder (R.setting src) site.written a v →
       WrittenAt site.written v a site.q (some (.owned site.x)) site.last ∧
-      TemporaryResolves (R.setting src) site.written v a site.ref ∧
+      WriteResolves (R.setting src) site.written v a site.ref ∧
       ValueTyped site.written v (site.name ++ " operand 0") := by
     intro v hv cv
     obtain ⟨content, value⟩ := saved v hv cv

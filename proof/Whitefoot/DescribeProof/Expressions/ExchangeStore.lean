@@ -117,9 +117,11 @@ private theorem exchange_capture (led : OrdinaryExchangePaths R src m prior s f)
   rw [tagsAt_below, ← at_]
   exact way
 
-/-- The remaining address obligation for a write through a reference.
-At the cut between the writes, only the reference determines the
-destination. A root also known for reading is unused by PlaceAt.writing. -/
+/-- What a second write through a reference needs at the cut between the writes, where only
+the reference determines the destination. The first write may have ended the reference, so
+this does not ask that it is valid: the arrival that saves what the first write spared
+finds the destination still (`ExchangeOrigin.Resolved`). A root also known for reading is
+unused by `PlaceAt.writing`. -/
 def ExchangeThrough (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) (acc : List RowEvent)
     (st : State (R.setting src)) (a : ArrivalAt (R.setting src)) (held : SValuation → Prop)
@@ -131,11 +133,11 @@ def ExchangeThrough (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
       ∀ v, held v → CoversUnder (R.setting src) st a v →
       evalAll (R.setting src) z st = evalAll (R.setting src) v st → z.place = v.place → z.took = v.took →
       ∀ root old ty base path, Writes.Wrote st (st.perform i) a z root old ty base p path (some (.owned y)) →
-      r.through ≠ none → ({ r with root := none } : PlaceAt).Is (st.perform i) b z q
+      ∀ ref, r.through = some ref → ExchangeOrigin.Resolved (st.perform i) (markedAt st a p b) z ref r.path q
 
 /-- The first write takes the right value. Keep the left value by its
-name through that write. Only the right address must be checked again
-at the intermediate arrival. -/
+name through that write. The second place is direct here. One through a
+reference is written by `exchange_finish`. -/
 theorem exchange_store (h : DescribePremises w permits src env start received)
     (writes : WritesTake R src env start m prior) (led : OrdinaryExchangePaths R src m prior s f)
     (ready : Ready m s f) (found : m.strand? s = some strand)
@@ -154,8 +156,7 @@ theorem exchange_store (h : DescribePremises w permits src env start received)
     (kept' : KeepsReferences ((st.perform i).perform j) f.readAct v last)
     (first : ∀ z, held z → CoversUnder (R.setting src) st a z → l.Is st a z p)
     (other : ∀ z, held z → CoversUnder (R.setting src) st a z → r.Is st a z q)
-    (safe : p.covers q = true → p = q)
-    (second : ExchangeThrough R src m prior s f acc st a held i j result ty p q r y mid) :
+    (safe : p.covers q = true → p = q) (direct : r.through = none) :
     let acts := [i, j, Act.lit result .unit ty]
     ∃ c out, ActsTaken (R.setting src) st acts a c held out ∧ c.store = last ∧ c.place = a.place ∧
       ValidOn m s f.readAct acc (changeRecords p (some (.owned y)) ++ changeRecords q (some (.owned x))) st a (st.applyAll acts) c ∧
@@ -175,40 +176,32 @@ theorem exchange_store (h : DescribePremises w permits src env start received)
     obtain ⟨v, hv, before, memo, same, took, root, address, old, t, base, path, change⟩ :=
       exchange_wrote h.laws wf wi (RootTypes.formed_one fi) taken places (p := p) (y := .owned y) (by rw [store]; exact one)
         (fun u hu cu => (FormsProof.writing_written wi (first u hu cu) (sy u hu cu)).1) hz covers
-    by_cases direct : r.through = none
-    · refine FormsProof.writing_written wj ?_ (saved z hz covers)
-      by_cases whole : r.path = []
-      · exact exchange_whole h.laws wf before same change direct whole (other v hv before)
-      by_cases here : r.root = some root
-      · obtain ⟨found, own⟩ := (other v hv before).1 root here
-        have ordinary := exchange_ordinary h row.1 (own direct)
-        have plain := FormsProof.unprojected ordinary
-        have loc : z.place root = some base := by rw [same, before.2.1, change.place]
-        refine ⟨fun name named => ?_, fun ref ref_ => by rw [direct] at ref_; cases ref_⟩
-        cases Option.some.inj (here.symm.trans named)
-        refine ⟨?_, own⟩
-        unfold placeUnder at found ⊢
-        rw [change.rooted.canon]
-        rw [← Writes.placeAtPath_val same memo] at found
-        refine exchange_path_same h.laws change plain loc ?_ safe
-          (FormsProof.known_subscripts (FormsProof.placeUnder_indexed (path := r.path) found)).2 found
-        rcases address with ⟨steps, atPath⟩ | ⟨ref, target, through, only, rfl, place⟩
-        · exact exchange_way change plain loc atPath
-        have on : OnEdge R src m prior s f [i] st a held :=
-          onEdge_first (xs := [i]) (ys := [j, .lit result .unit ty]) row.1
-        obtain ⟨_, validRef, resolves⟩ := (first v hv before).2 ref through
-        simp only [PlaceAt.writing, through, Option.some.injEq] at wi
-        rw [← wi] at on
-        have got : ownedAt a.store p = some x := by unfold ownedAt; rw [read]
-        exact exchange_capture led on hv before memo validRef resolves only place change ordinary got
-      exact exchange_direct_other wf change memo same direct here (other v hv before)
-    · have through : ({ r with root := none } : PlaceAt).writing left snd = some j := by
-        cases hr : r.through with
-        | none => exact absurd hr direct
-        | some ref => simpa only [PlaceAt.writing, hr] using wj
-      exact FormsProof.writing_written through
-        (second b after taken store places next z hz covers v hv before memo same took root old t base path change direct)
-        (saved z hz covers)
+    refine FormsProof.writing_written wj ?_ (saved z hz covers)
+    by_cases whole : r.path = []
+    · exact exchange_whole h.laws wf before same change direct whole (other v hv before)
+    by_cases here : r.root = some root
+    · obtain ⟨found, own⟩ := (other v hv before).1 root here
+      have ordinary := exchange_ordinary h row.1 (own direct)
+      have plain := FormsProof.unprojected ordinary
+      have loc : z.place root = some base := by rw [same, before.2.1, change.place]
+      refine ⟨fun name named => ?_, fun ref ref_ => by rw [direct] at ref_; cases ref_⟩
+      cases Option.some.inj (here.symm.trans named)
+      refine ⟨?_, own⟩
+      unfold placeUnder at found ⊢
+      rw [change.rooted.canon]
+      rw [← Writes.placeAtPath_val same memo] at found
+      refine exchange_path_same h.laws change plain loc ?_ safe
+        (FormsProof.known_subscripts (FormsProof.placeUnder_indexed (path := r.path) found)).2 found
+      rcases address with ⟨steps, atPath⟩ | ⟨ref, target, through, only, rfl, place⟩
+      · exact exchange_way change plain loc atPath
+      have on : OnEdge R src m prior s f [i] st a held :=
+        onEdge_first (xs := [i]) (ys := [j, .lit result .unit ty]) row.1
+      obtain ⟨_, validRef, resolves⟩ := (first v hv before).2 ref through
+      simp only [PlaceAt.writing, through, Option.some.injEq] at wi
+      rw [← wi] at on
+      have got : ownedAt a.store p = some x := by unfold ownedAt; rw [read]
+      exact exchange_capture led on hv before memo validRef resolves only place change ordinary got
+    exact exchange_direct_other wf change memo same direct here (other v hv before)
   obtain ⟨c, out, written, final, placed, valid', done⟩ :=
     exchange_write writes ready found next tj target
       made' kept' (by rw [store]; exact two)

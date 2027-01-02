@@ -16,7 +16,8 @@ namespace Kernel.DescribeProof
 open StateProof
 
 /-- The row reads both old values before the first change. The arrival
-does the same, and each write consumes its own row record. -/
+does the same, and each write consumes its own row record. The second
+place is direct. -/
 theorem exchange_completed {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     {received : start.Formed} {w : Witness R} {permits : HostPermits}
     {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
@@ -47,14 +48,7 @@ theorem exchange_completed {R : Reader} {src : SourceProgram} {env : Env} {start
     (tc : c.WritesTyped ((st.perform i).perform j))
     (td : d.WritesTyped (((st.perform i).perform j).perform c))
     (unit : rd.exprTy e = some ty ∧ (R.setting src).typed .unit ty = true)
-    (through : ∀ out, ActsTaken (R.setting src) st [i, j] a a held out →
-      Saved ((st.perform i).perform j) a out left (.owned x) →
-      Saved ((st.perform i).perform j) a out right (.owned y) →
-      (∀ z, out z → CoversUnder (R.setting src) ((st.perform i).perform j) a z →
-        l.Is ((st.perform i).perform j) a z p ∧ r.Is ((st.perform i).perform j) a z q) →
-      ExchangeThrough R src m prior s f
-        (acc ++ [.access { kind := .read, place := p } none, .access { kind := .read, place := q } none])
-        ((st.perform i).perform j) a out c d result ty p q r y mid) :
+    (direct : r.through = none) :
     let acts := [i, j, c, d, Act.lit result .unit ty]
     let events := [RowEvent.access { kind := .read, place := p } none, .access { kind := .read, place := q } none] ++
       changeRecords p (some (.owned y)) ++ changeRecords q (some (.owned x))
@@ -70,7 +64,7 @@ theorem exchange_completed {R : Reader} {src : SourceProgram} {env : Env} {start
   obtain ⟨b, final, taken, store, _, after, value⟩ :=
     exchange_store h writes led ready found wc wd edge tc td unit.2 sx sy px one two made (kept _)
       made' (kept' _) (fun z hz cover => (both z hz cover).1) (fun z hz cover => (both z hz cover).2)
-      safe (through out reads sx sy both)
+      safe direct
   refine ⟨b, final, reads.append taken, store, ?_, ?_⟩
   · have all := validOn_after valid after
     simp only [List.append_assoc] at all ⊢

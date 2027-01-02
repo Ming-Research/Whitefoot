@@ -856,7 +856,7 @@ theorem rootSpots_later (h : Later S T v w) (a : ArrivalAt σ) (target : RefTarg
     cases at_ : S.rootVer target.root with
     | none => rfl
     | some ver => exact h.type (h.version at_)
-  unfold rootSpots
+  unfold rootSpots versionSpots
   dsimp only
   rw [h.quiet.formal?, type, h.quiet.roots]
   apply congrArg (List.append _)

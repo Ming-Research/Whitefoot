@@ -458,7 +458,7 @@ theorem aliveWith_through {tr : Tracking σ} (rules : WriteRules tr) (laws : Sta
     (output : ActOutput S (.through ref place wk ver) u w)
     (coverT : CoversUnder σ (S.perform (.through ref place wk ver)) b w) :
     (∀ t p, (S.targetsOf S.nodes.length ref).filter (RefTarget.selected u (evalAll σ u S)) = [t] →
-      (referenceValid S a u ref = true ∨ SavedTarget S a u ref) → TemporaryResolves σ S u a ref → S.placesKnown ref = true →
+      (referenceValid S a u ref = true ∨ SavedTarget S a u ref) → WriteResolves σ S u a ref → S.placesKnown ref = true →
       throughPlace σ S u a.store ref t place = some p → attributedWrite S a t.root p true = true →
       ∃ tp, Reached σ a.store A p tp) →
     ∃ B, AfterWith tr S u a A (.through ref place wk ver) w b B := by

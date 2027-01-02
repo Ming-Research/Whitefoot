@@ -12,10 +12,11 @@ public import Whitefoot.StateProof.ExitView
 /-!
 # What the first write of an exchange saves for the second [OP-11]
 
-The first write may end the reference the second one goes through. Where a binding holds
-that reference, the arrival after the first write can save the binding's version
-(`marked_run`), and the second write finds its target by it (`saved_target_of_holder`). A
-reference no binding holds is a temporary, which nothing ends.
+The first write may end the reference the second one goes through. The arrival after it can
+save the version of every binding whose reference it spares (`marked_run`). Where a binding
+holds that reference, the second write finds its target by the binding's version
+(`saved_target_of_holder`). A reference no binding holds is a temporary, which nothing ends,
+but the binding it was taken from may have ended.
 -/
 
 @[expose] public section
@@ -75,17 +76,17 @@ theorem saved_target_of_holder (laws : StateLaws σ) {S T : State σ} {v w : SVa
     (carry : Carried S T v w) (canon : T.canon = S.canon)
     (plain : ∀ r ver n old y, (r, ver) ∈ S.roots → S.node? ver = some n →
       n.kind ≠ .ver (.write old [] (.value y))) {ref r ver : String} (mem : (r, ver) ∈ S.holdersOf ref)
-    {g : Held} {tr ty : σ.Ty} (content : contentIn (evalAll σ v S) (S.canon ref) = some g)
+    {g : Held} {tr ty : σ.Ty} {xs : List String} (content : contentIn (evalAll σ v S) (S.canon ref) = some g)
     (typed : S.tyOf (S.canon ref) = some tr) (refers : σ.referent tr = some ty)
     (keeps : ∀ x, (S.rootVer x).isSome = true → (T.rootVer x).isSome = true)
-    (mark : b.saved = some (ver, S.roots.map (·.1))) (there : ReferentThere σ b.store ty g) :
+    (mark : b.saved = some (xs, S.roots.map (·.1))) (among : ver ∈ xs) (there : ReferentThere σ b.store ty g) :
     SavedTarget T b w ref := by
   have has_ := has_of_tyOf typed
   obtain ⟨_, targets, known, types⟩ := HeldReferences.holder_link_of_plain laws carry.before plain mem
   have hasV : S.has ver = true := has_of_tyOf (types.symm.trans typed)
   have self := canon_of_has carry.before has_
   have selfV := canon_of_has carry.before hasV
-  refine ⟨⟨ver, _, mark, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
+  refine ⟨⟨_, _, ver, mark, among, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
   · intro x listed
     obtain ⟨⟨y, k⟩, at_, rfl⟩ := List.mem_map.1 listed
     exact keeps y (ExitProof.lookup_isSome_of_mem (k := y) (b := k) at_)
@@ -106,41 +107,45 @@ theorem saved_target_of_holder (laws : StateLaws σ) {S T : State σ} {v w : SVa
     obtain rfl : ty = rty := Option.some.inj (refers.symm.trans type)
     exact there
 
-/-- The arrival after a write, which saves the version `ver`. -/
-abbrev markedAt (st : State σ) (ver : String) (b : ArrivalAt σ) : ArrivalAt σ :=
-  { b with saved := some (ver, st.roots.map (·.1)) }
-
-theorem markKept_marked {st : State σ} {a b : ArrivalAt σ} {r ver : String} {p q : Place} {h : Option Held} {g : Held}
+/-- The first write saves the version of a binding whose reference is valid before it and
+which it spares. -/
+theorem mem_sparedVersions {st : State σ} {a : ArrivalAt σ} {r ver : String} {p q : Place} {g : Held}
     (root : (r, ver) ∈ st.roots) (formal : st.formal? r = none) (at_ : a.place r = some q)
     (still : σ.refValid a.history q.root = true) (stored : a.store.get? q = some g)
-    (spared : g.spared p h.isNone = true) : markKept st a (markedAt st ver b) p h = true := by
-  unfold markKept
-  refine Bool.and_eq_true_iff.2 ⟨beq_self_eq_true _, List.any_eq_true.2 ⟨(r, ver), root, ?_⟩⟩
-  simp [formal, at_, still, stored, spared]
+    (spared : g.spared p false = true) : ver ∈ sparedVersions st a p := by
+  refine List.mem_map.2 ⟨(r, ver), List.mem_filter.2 ⟨root, ?_⟩, rfl⟩
+  simp [sparedBinding, formal, at_, still, stored, spared]
 
-/-- The first write may save the version of a binding whose reference is valid before it and
-which it spares. -/
+/-- What the first write saves is what it may. -/
+theorem markKept_marked {st : State σ} {a b : ArrivalAt σ} {p : Place} {h : Option Held} (here : h.isNone = false) :
+    markKept st a (markedAt st a p b) p h = true := by
+  unfold markKept markedAt
+  refine Bool.and_eq_true_iff.2 ⟨beq_self_eq_true _, List.all_eq_true.2 fun x mem => ?_⟩
+  obtain ⟨⟨r, ver⟩, listed, rfl⟩ := List.mem_map.1 mem
+  obtain ⟨root, spared⟩ := List.mem_filter.1 listed
+  refine List.any_eq_true.2 ⟨(r, ver), root, Bool.and_eq_true_iff.2 ⟨beq_self_eq_true _, ?_⟩⟩
+  rw [here]
+  exact spared
+
+/-- The first write may save the version of every binding whose reference is valid before
+it and which it spares. -/
 theorem marked_run {st : State σ} {l : PlaceAt} {right fst : String} {act : Act σ} {a b : ArrivalAt σ}
     {held out : SValuation → Prop} (writes : l.writing right fst = some act)
     (taken : ActsTaken σ st [act] a b held out) (ordinary : ExchangeOrigin.Ordinary st a held act)
     {p : Place} {y : Held}
-    (written : ∀ v, held v → CoversUnder σ st a v → WrittenAt st v a p (some y) act)
-    {r ver : String} {q : Place} {g : Held} (root : (r, ver) ∈ st.roots) (formal : st.formal? r = none)
-    (at_ : a.place r = some q) (still : σ.refValid a.history q.root = true) (stored : a.store.get? q = some g)
-    (spared : g.spared p false = true) :
-    ∃ out', ActsTaken σ st [act] a (markedAt st ver b) held out' := by
+    (written : ∀ v, held v → CoversUnder σ st a v → WrittenAt st v a p (some y) act) :
+    ∃ out', ActsTaken σ st [act] a (markedAt st a p b) held out' := by
   refine ⟨_, taken_one (fun v hv cover => ?_) (.ordinary ordinary)⟩
   obtain ⟨batch, fresh, step⟩ := prepare_one taken v hv cover
   refine ⟨batch, fresh, ?_⟩
   have target := written v hv cover
   have memo := evalAll_supply v st batch fresh
   have saves : ∀ h : Option Held, WriteGives st (evalAll σ (v.supply batch) st) h (.value right) →
-      markKept st a (markedAt st ver b) p h = true := by
+      markKept st a (markedAt st a p b) p h = true := by
     intro h gives
-    refine markKept_marked root formal at_ still stored ?_
     cases h with
     | none => exact nomatch (gives.2 : false = true)
-    | some _ => exact spared
+    | some _ => exact markKept_marked rfl
   cases through : l.through with
   | some ref =>
     simp only [PlaceAt.writing, through, Option.some.injEq] at writes

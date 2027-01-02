@@ -67,7 +67,7 @@ theorem RunOrigins.held (laws : StateLaws σ) (wf : st.WellFormed = true)
   refine ⟨version, base, current, type, ?_⟩
   intro x hx
   refine ⟨x, ?_, ledFrom_self _ _ _⟩
-  unfold rootSpots
+  unfold rootSpots versionSpots
   apply List.mem_append_right
   refine List.mem_flatMap.2 ⟨(r, ver), root, ?_⟩
   change a.place r = some p at place

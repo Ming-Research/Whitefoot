@@ -110,16 +110,17 @@ structure Destination (st : State σ) (a : ArrivalAt σ) (v : SValuation)
     (ref : String) (path : SPath) (q : Place) : Prop where
   address : ∃ t, (st.targetsOf st.nodes.length ref).filter
     (RefTarget.selected v (evalAll σ v st)) = [t] ∧ throughPlace σ st v a.store ref t path = some q
-  resolves : TemporaryResolves σ st v a ref
+  resolves : WriteResolves σ st v a ref
 
 /-- What the second write needs of the store between the writes: the target it selects there,
 the storage of that target, and that the reference is valid there or that the arrival saved it
 from before the first write ended it. A captured address alone gives none of these. -/
-structure Resolved (s : Site σ) (st : State σ) (a : ArrivalAt σ) (v : SValuation) : Prop where
-  destination : Destination st a v s.ref s.right.path s.q
-  storage : ∀ t, (st.targetsOf st.nodes.length s.ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
-    TargetStorage st a v s.ref t.root
-  stands : referenceValid st a v s.ref = true ∨ SavedTarget st a v s.ref
+structure Resolved (st : State σ) (a : ArrivalAt σ) (v : SValuation)
+    (ref : String) (path : SPath) (q : Place) : Prop where
+  destination : Destination st a v ref path q
+  storage : ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
+    TargetStorage st a v ref t.root
+  stands : referenceValid st a v ref = true ∨ SavedTarget st a v ref
 
 end ExchangeOrigin
 
@@ -134,7 +135,8 @@ def FinishWrites (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (∀ v, held v → CoversUnder (R.setting src) site.written a v →
       ((site.written.tyOf (site.written.canon site.ref)).bind (R.setting src).referent).bind
       (pathTy (R.setting src) · site.right.path) = some site.ty) →
-    (∀ v, held v → CoversUnder (R.setting src) site.written a v → ExchangeOrigin.Resolved site site.written a v) →
+    (∀ v, held v → CoversUnder (R.setting src) site.written a v →
+      ExchangeOrigin.Resolved site.written a v site.ref site.right.path site.q) →
     (∀ v, held v → CoversUnder (R.setting src) site.written a v →
       contentIn (evalAll (R.setting src) v site.written) (site.written.canon (site.name ++ " operand 0")) =
         some (.owned site.x) ∧ ValueTyped site.written v (site.name ++ " operand 0")) →

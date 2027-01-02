@@ -265,7 +265,18 @@ theorem Alike.resolves {a : ArrivalAt σ} {ref : String} (from_ : TemporaryResol
   rw [h.selected, h.same] at one
   rw [h.target] at at_
   refine ⟨r, one, at_, kept, ?_⟩
-  unfold rootSpots at led
+  unfold rootSpots versionSpots at led
+  simp only [h.selected, h.same] at led
+  exact led
+
+theorem Alike.writes {a : ArrivalAt σ} {ref : String} (from_ : WriteResolves σ st v a ref) :
+    WriteResolves σ st w a ref := by
+  intro none_ x t ty content type referent
+  obtain ⟨r, one, at_, kept, led⟩ := from_ none_ x t ty (by rw [h.same]; exact content) type referent
+  rw [h.selected, h.same] at one
+  rw [h.target] at at_
+  refine ⟨r, one, at_, kept, ?_⟩
+  unfold rootSpots savedSpots versionSpots at led
   simp only [h.selected, h.same] at led
   exact led
 
@@ -304,7 +315,7 @@ theorem Alike.taken {st : State σ} {v w : SValuation} {act : Act σ} {a b : Arr
   | through ref place wk ver =>
     obtain ⟨t, p, c, mem, sel, one, valid, at_, gives, put, same, attributed, apart, typed, after, resolves, leaves⟩ := taken
     refine ⟨t, p, c, mem, ?_, ?_, valid.imp (h.reference _ _).symm.trans (h.savedTarget _ _).mp, (h.throughPlace _ _ _ _).symm.trans at_,
-      h.same ▸ gives, put, same, attributed, apart, typed, after, h.resolves resolves, leaves⟩
+      h.same ▸ gives, put, same, attributed, apart, typed, after, h.writes resolves, leaves⟩
     · rw [← h.selected, ← h.same]
       exact sel
     · rw [← h.selected, ← h.same]

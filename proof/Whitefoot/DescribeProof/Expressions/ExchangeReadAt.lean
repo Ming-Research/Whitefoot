@@ -107,7 +107,7 @@ theorem exchange_read_at (covered : RunsCovered) (formed : AcceptedCodeFormed)
     rw [State.actsFormed, Bool.and_eq_true] at all
     have places := FormsProof.reading_known reading all.1 noRoot ref through
     obtain ⟨_, valid, resolves⟩ := atPlace.2 ref through
-    refine ⟨used_there pr.laws well cv al types valid resolves places content typed refers, ?_⟩
+    refine ⟨used_there pr.laws well cv al types valid resolves.write places content typed refers, ?_⟩
     intro holders live
     exact exchange_held_selection (FormalsApart.runsKnown covered formed pr.static) pr.accepts ex
       row.1 given cv al places holders live content typed refers

@@ -100,7 +100,7 @@ theorem pinAct_ordinary {history : HistoryOf σ} {later : SValuation} {st : Stat
       have alike := (pinned.alike wf holds cover).trans
         (Alike.supply (st := st) c (pinsB_sound (Bool.and_eq_true_iff.1 ok).1).fresh).symm
       rw [alike.reference]
-      exact takeAct_valid took
+      exact ⟨takeAct_valid took, alike.symm.resolves (takeAct_resolves took)⟩
   | _ => trivial
 
 /-- **A checked list of acts is taken from the arrival under every valuation the

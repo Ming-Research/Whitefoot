@@ -160,7 +160,7 @@ structure SecondWrite (s : Site σ) (st : State σ) (v : SValuation) (mid b : Ar
     throughPlace σ st v mid.store s.ref t s.right.path = some s.q ∧
     attributedWrite st mid t.root s.q true = true ∧ PlaceApart st mid t.root s.q ∧
     (referenceValid st mid v s.ref = true ∨ SavedTarget st mid v s.ref)
-  resolves : TemporaryResolves σ st v mid s.ref
+  resolves : WriteResolves σ st v mid s.ref
   saved : WriteGives st (evalAll σ v st) (some (.owned s.x)) (.value (s.name ++ " operand 0"))
   typed : ((st.tyOf (st.canon s.ref)).bind σ.referent).bind (pathTy σ · s.right.path) = some s.ty
   value : typedHeld σ (.owned s.x) s.ty = true
@@ -171,9 +171,10 @@ structure SecondWrite (s : Site σ) (st : State σ) (v : SValuation) (mid b : Ar
   unmarked : b.saved = none
 
 /-- What an act outside an exchange's second write needs beside `ActTaken`:
-a write through a reference goes through a valid one [REF-2]. -/
+a write through a reference goes through a valid one [REF-2], taken from a root or
+from valid ones where no binding holds it. -/
 def Ordinary (st : State σ) (a : ArrivalAt σ) (prior : SValuation → Prop) : Act σ → Prop
-  | .through ref _ _ _ => ∀ v, prior v → CoversUnder σ st a v → referenceValid st a v ref = true
+  | .through ref _ _ _ => ∀ v, prior v → CoversUnder σ st a v → referenceValid st a v ref = true ∧ TemporaryResolves σ st v a ref
   | _ => True
 
 /-- Whether a run may take an act at this cut. The second write is that of one
@@ -269,7 +270,7 @@ theorem Site.ordinary_put (s : Site σ) {prior : SValuation → Prop}
   split at made
   · rename_i name via
     rw [← Option.some.inj made]
-    exact fun v hv cover => ((captured v hv cover).leftPlace.2 name via).2.1
+    exact fun v hv cover => ((captured v hv cover).leftPlace.2 name via).2
   · obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 made
     rw [← eq]
     trivial
@@ -324,7 +325,7 @@ theorem SecondWrite.of_written {s : Site σ} {st : State σ} {v : SValuation} {m
     (known : s.last.WritesTyped st)
     (typed : ((st.tyOf (st.canon s.ref)).bind σ.referent).bind (pathTy σ · s.right.path) = some s.ty)
     (value : ValueTyped st v (s.name ++ " operand 0"))
-    (resolves : TemporaryResolves σ st v mid s.ref)
+    (resolves : WriteResolves σ st v mid s.ref)
     (paths : ∀ t, (st.targetsOf st.nodes.length s.ref).filter
       (RefTarget.selected v (evalAll σ v st)) = [t] →
       attributedWrite st mid t.root s.q true = true ∧ PlaceApart st mid t.root s.q ∧

@@ -588,7 +588,7 @@ theorem edge_write_paths (covered : RunsCovered) (formed : AcceptedCodeFormed)
   have ordinary := writable_ordinary writes
   simp only [Act.formedIn, Bool.and_eq_true] at write
   obtain ⟨tr, type, refers⟩ := Option.bind_eq_some_iff.mp typed
-  have there := used_there h.laws entry.1 cover al was valid resolves write.2 content type refers
+  have there := used_there h.laws entry.1 cover al was valid resolves.write write.2 content type refers
   obtain ⟨target, spots⟩ := WithNumbers.write_target h.laws entry.1 cover al valid resolves write.2 one content typed writes
   obtain ⟨_, _, _, _, _, hr, _, ht, _⟩ := targetAt_open target ordinary
   obtain ⟨_, _, _, _, _, _, _, node⟩ :=
@@ -613,7 +613,7 @@ theorem edge_write_paths (covered : RunsCovered) (formed : AcceptedCodeFormed)
       have permitted := authority d formal
       intro x hx
       rcases number_reference_paths h.laws entry.1 cover al (StateProof.has_of_tyOf type)
-          valid resolves write.2 one content type refers writes x hx with ⟨_, leads⟩ | ⟨_, other, found, empty⟩
+          valid resolves.write write.2 one content type refers writes x hx with ⟨_, leads⟩ | ⟨_, other, found, empty⟩
       · exact leads d formal write.1.2 permitted
       obtain rfl := Option.some.inj (formal.symm.trans found)
       exact (permitted empty).elim

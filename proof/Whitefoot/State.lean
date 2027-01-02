@@ -2095,17 +2095,17 @@ def Models (σ : StateSetting) (st : State σ) (f : RelFrame σ.toRelSetting) : 
 the execution's history, the place of each root of the activation, and the
 input each join of the activation took most recently, which is the edge its
 activation took in the current iteration of each enclosing loop. Between the two
-writes of an exchange, `saved` is the version that held the reference the second
-one goes through, which the first write may have ended [OP-11], and the roots the
-state had there: it says nothing once one of them has left. An arrival of a
-machine has none. -/
+writes of an exchange, `saved` is versions that held valid references before the first
+write, which may have ended them [OP-11], and the roots the state had there: it says
+nothing once one of them has left. The second write goes through one of them, or
+through a reference taken from one. An arrival of a machine has none. -/
 structure ArrivalAt (σ : StateSetting) where
   store : Store
   entry : Store
   history : σ.History
   place : String → Option Place
   took : String → Option Nat
-  saved : Option (String × List String) := none
+  saved : Option (List String × List String) := none
 
 -- spec STATE-1 59f4085a10290ab4
 /-- STATE-1 for one arrival, under a valuation consistent with it: the

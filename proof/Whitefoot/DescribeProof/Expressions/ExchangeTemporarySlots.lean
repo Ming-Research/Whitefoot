@@ -1,6 +1,8 @@
 module
 
-public import Whitefoot.DescribeProof.Expressions.ExchangeSiteHeld
+public import Whitefoot.DescribeProof.Expressions.ExchangeHeld
+public import Whitefoot.DescribeProof.Expressions.ExchangeSite
+public import Whitefoot.DescribeProof.Expressions.ExchangeUnbound
 public import Whitefoot.DescribeProof.Expressions.ExchangeUnheld
 public import Whitefoot.DescribeProof.Expressions.RunElements
 public import Whitefoot.DescribeProof.Expressions.RunNames

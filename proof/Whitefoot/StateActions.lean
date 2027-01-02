@@ -916,12 +916,25 @@ def Held.spared (p : Place) (gone : Bool) (h : Held) : Bool :=
     | _ => true) &&
   (heldPlaces h).all fun x => !p.covers x || (p == x && !gone)
 
-/-- Whether what the arrival after a change of the store saves of a reference
-(`ArrivalAt.saved`) is of one that was valid before the change and that the change
-spares. -/
+/-- Whether the binding `r` holds a reference that is valid before a change of the store
+at `p` and that the change spares. -/
+def sparedBinding {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (p : Place) (gone : Bool) (r : String) : Bool :=
+  (st.formal? r).isNone && (a.place r).any fun q => σ.refValid a.history q.root && (a.store.get? q).any (Held.spared p gone)
+
+/-- Whether what the arrival after a change of the store saves (`ArrivalAt.saved`) is of
+references that were valid before the change and that the change spares. -/
 def markKept {σ : StateSetting} (st : State σ) (a a' : ArrivalAt σ) (p : Place) (h : Option Held) : Bool :=
-  a'.saved.all fun (x, rs) => rs == st.roots.map (·.1) && st.roots.any fun (r, ver) => ver == x &&
-    (st.formal? r).isNone && (a.place r).any fun q => σ.refValid a.history q.root && (a.store.get? q).any (Held.spared p h.isNone)
+  a'.saved.all fun (xs, rs) => rs == st.roots.map (·.1) && xs.all fun x =>
+    st.roots.any fun (r, ver) => ver == x && sparedBinding st a p h.isNone r
+
+/-- The versions the first write of an exchange at `p` saves: that of each binding whose
+reference is valid before it and is spared. -/
+def sparedVersions {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (p : Place) : List String :=
+  (st.roots.filter fun r => sparedBinding st a p false r.1).map (·.2)
+
+/-- The arrival `b` after the first write of an exchange, which saves all of them. -/
+abbrev markedAt {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (p : Place) (b : ArrivalAt σ) : ArrivalAt σ :=
+  { b with saved := some (sparedVersions st a p, st.roots.map (·.1)) }
 
 /-- An arrival that saves nothing makes no claim. -/
 theorem markKept_none {σ : StateSetting} {st : State σ} {a a' : ArrivalAt σ} {p : Place} {h : Option Held}
@@ -1128,13 +1141,24 @@ def TemporarySelects (σ : StateSetting) (st : State σ) (v : SValuation) (s : S
     st.tyOf (st.canon ref) = some t → σ.referent t = some ty →
       SelectedSource σ st v s ref h ty ∧ TargetKept σ st v ref
 
-/-- The places a reference with the target `target` of a root `root` is taken from, each with its
-type: that of the root, where no parameter's reference gives it, and each that a root with
-a valid binding refers to, where its version has a known place and selects a target in
-`root` too. No step leads on from a length of selected entries, so a reference to one is
-no such place. Nor is one that may be a length, as a loop's header saved it, for a target
-a write can go through: a reference taken from it may be a length as well
+/-- The places the version `ver` refers to, each with its type, where its reference stands
+(`stands`), the version has a known place and it selects a target in the root of `target`.
+No step leads on from a length of selected entries, so a reference to one is no such
+place. Nor is one that may be a length, as a loop's header saved it, for a target a write
+can go through: a reference taken from it may be a length as well
 (`RefTarget.writable`). -/
+def versionSpots (σ : StateSetting) (st : State σ) (v : SValuation) (memo : List (String × Option Held)) (target : RefTarget)
+    (stands : Bool) (ver : String) : List (Place × σ.Ty) :=
+  match contentIn memo ver, (st.tyOf ver).bind σ.referent,
+      (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v memo) with
+  | some h, some ty, [t] =>
+    if stands && st.placesKnown ver && t.root == target.root && (!t.entriesLength && (t.writable || !target.writable))
+    then h.typedPlaces ty else []
+  | _, _, _ => []
+
+/-- The places a reference with the target `target` is taken from, each with its
+type: that of the root, where no parameter's reference gives it, and each that a root with
+a valid binding refers to (`versionSpots`). -/
 def rootSpots (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (target : RefTarget) :
     List (Place × σ.Ty) :=
   let memo := evalAll σ v st
@@ -1142,28 +1166,123 @@ def rootSpots (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalA
     | none, some p, some ty => [(p, ty)]
     | _, _, _ => []) ++
   st.roots.flatMap fun (r, ver) =>
-    match contentIn memo ver, (st.tyOf ver).bind σ.referent,
-        (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v memo) with
-    | some h, some ty, [t] =>
-      if ((a.place r).any fun p => σ.refValid a.history p.root) && st.placesKnown ver && t.root == target.root &&
-          (!t.entriesLength && (t.writable || !target.writable))
-      then h.typedPlaces ty else []
-    | _, _, _ => []
+    versionSpots σ st v memo target ((a.place r).any fun p => σ.refValid a.history p.root) ver
+
+/-- The places that the versions the first write of an exchange saved refer to, each with
+its type, where it holds a value of the type still [OP-11]. They are places a reference is
+taken from as those of a valid binding are (`versionSpots`), though the first write may
+have ended the binding's reference. Once a root the state had at that write has left,
+there are none. -/
+def savedSpots (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (target : RefTarget) :
+    List (Place × σ.Ty) :=
+  match a.saved with
+  | some (xs, rs) =>
+    if rs.all fun r => (st.rootVer r).isSome then
+      (xs.flatMap (versionSpots σ st v (evalAll σ v st) target true)).filter fun u =>
+        (ownedAt a.store u.1).any fun w => typedHeld σ (.owned w) u.2
+    else []
+  | none => []
+
+theorem savedSpots_none {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ} (none_ : a.saved = none)
+    (target : RefTarget) : savedSpots σ st v a target = [] := by
+  unfold savedSpots
+  rw [none_]
+
+/-- A start that the first write of an exchange saved, with what selects it. -/
+theorem mem_savedSpots {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ} {target : RefTarget}
+    {u : Place × σ.Ty} : u ∈ savedSpots σ st v a target ↔
+      ∃ xs rs x h tr ty t, a.saved = some (xs, rs) ∧ (∀ r ∈ rs, (st.rootVer r).isSome = true) ∧ x ∈ xs ∧
+        contentIn (evalAll σ v st) x = some h ∧ st.tyOf x = some tr ∧ σ.referent tr = some ty ∧
+        st.placesKnown x = true ∧
+        (st.targetsOf st.nodes.length x).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧ t.root = target.root ∧
+        (!t.entriesLength && (t.writable || !target.writable)) = true ∧ u ∈ h.typedPlaces ty ∧
+        ∃ w, ownedAt a.store u.1 = some w ∧ typedHeld σ (.owned w) u.2 = true := by
+  unfold savedSpots
+  constructor
+  · intro mem
+    cases mark : a.saved with
+    | none =>
+      rw [mark] at mem
+      cases mem
+    | some saved =>
+      obtain ⟨xs, rs⟩ := saved
+      rw [mark] at mem
+      dsimp only at mem
+      split at mem
+      · next all =>
+        obtain ⟨mem, there⟩ := List.mem_filter.1 mem
+        obtain ⟨x, among, mem⟩ := List.mem_flatMap.1 mem
+        unfold versionSpots at mem
+        split at mem
+        · next h ty t content typed one =>
+          split at mem
+          · next ok =>
+            obtain ⟨ok, marks⟩ := Bool.and_eq_true_iff.1 ok
+            obtain ⟨ok, root⟩ := Bool.and_eq_true_iff.1 ok
+            obtain ⟨tr, typed, refers⟩ := Option.bind_eq_some_iff.1 typed
+            exact ⟨xs, rs, x, h, tr, ty, t, rfl, fun r at_ => List.all_eq_true.1 all r at_, among, content, typed,
+              refers, (Bool.and_eq_true_iff.1 ok).2, one, eq_of_beq root, marks, mem, (Option.any_eq_true _ _).1 there⟩
+          · cases mem
+        · cases mem
+      · cases mem
+  · rintro ⟨xs, rs, x, h, tr, ty, t, mark, all, among, content, typed, refers, known, one, root, marks, mem, there⟩
+    rw [mark]
+    dsimp only
+    rw [ite_eq_left (List.all_eq_true.2 all)]
+    refine List.mem_filter.2 ⟨List.mem_flatMap.2 ⟨x, among, ?_⟩, (Option.any_eq_true _ _).2 there⟩
+    unfold versionSpots
+    rw [content, typed, Option.bind_some, refers, one]
+    dsimp only
+    rw [ite_eq_left (Bool.and_eq_true_iff.2
+      ⟨Bool.and_eq_true_iff.2 ⟨Bool.and_eq_true_iff.2 ⟨rfl, known⟩, beq_iff_eq.2 root⟩, marks⟩)]
+    exact mem
 
 /-- A reference value that no binding of the state holds resolves in the store as one of
 a binding does (`SelectedSource`), its join inputs are recorded (`InputsKept`), and each
 place it holds has a value and is one that steps of types lead to from a place it is taken
-from (`rootSpots`). The target of a reference that a loop's header saved says only that it
+from, which `spots` gives of its target. The target of a reference that a loop's header saved says only that it
 lies somewhere below, so without the steps a write could pass that follows one of a whole
 variant above the place. The steps lead to each slot of a window, with a value or without,
 so they do not say that the place has one after a write of a shorter window. -/
-def TemporaryResolves (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (ref : String) : Prop :=
+def ResolvesFrom (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
+    (spots : RefTarget → List (Place × σ.Ty)) (ref : String) : Prop :=
   st.holdersOf ref = [] → ∀ h t ty, contentIn (evalAll σ v st) (st.canon ref) = some h →
     st.tyOf (st.canon ref) = some t → σ.referent t = some ty →
     ∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
       targetAt σ st v a.store t h ty = true ∧ InputsKept st t.cond ∧
       ∀ x ∈ h.typedPlaces ty, (ownedAt a.store x.1).isSome = true ∧
-        ∃ u ∈ rootSpots σ st v a t, LedFrom σ a.store u.1 u.2 x.1 x.2
+        ∃ u ∈ spots t, LedFrom σ a.store u.1 u.2 x.1 x.2
+
+/-- What an ordinary use of a reference that no binding holds asks (`ResolvesFrom`): it is
+taken from a root or from what a valid binding refers to (`rootSpots`). -/
+def TemporaryResolves (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (ref : String) : Prop :=
+  ResolvesFrom σ st v a (rootSpots σ st v a) ref
+
+/-- What the store asks of a write through a reference that no binding holds: it may also
+be taken from what the first write of an exchange saved (`savedSpots`). This gives no
+permission to write: every write but the second of an exchange asks `TemporaryResolves`
+beside it (`ExchangeOrigin.Ordinary`). -/
+def WriteResolves (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (ref : String) : Prop :=
+  ResolvesFrom σ st v a (fun t => rootSpots σ st v a t ++ savedSpots σ st v a t) ref
+
+theorem TemporaryResolves.write {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ} {ref : String}
+    (h : TemporaryResolves σ st v a ref) : WriteResolves σ st v a ref := by
+  intro unheld g t ty content typed refers
+  obtain ⟨target, one, at_, kept, places⟩ := h unheld g t ty content typed refers
+  refine ⟨target, one, at_, kept, fun x mem => ?_⟩
+  obtain ⟨there, u, spot, way⟩ := places x mem
+  exact ⟨there, u, List.mem_append_left _ spot, way⟩
+
+/-- At an arrival that saves nothing the two ask the same. -/
+theorem writeResolves_iff {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ} {ref : String}
+    (none_ : a.saved = none) : WriteResolves σ st v a ref ↔ TemporaryResolves σ st v a ref := by
+  refine ⟨fun h => ?_, TemporaryResolves.write⟩
+  intro unheld g t ty content typed refers
+  obtain ⟨target, one, at_, kept, places⟩ := h unheld g t ty content typed refers
+  refine ⟨target, one, at_, kept, fun x mem => ?_⟩
+  obtain ⟨there, u, spot, way⟩ := places x mem
+  rw [savedSpots_none none_, List.append_nil] at spot
+  exact ⟨there, u, spot, way⟩
 
 /-- Each of the places holds a value of the element type of `ty`. A step takes
 no value out of an element [OWN-1, WIN-3], so each element of a run a valid
@@ -1186,7 +1305,7 @@ write ended [OP-11]: the arrival saved a version with its targets and its conten
 the places it selects still hold values. This gives no permission to write.
 `ExchangeOrigin.Permit` does. -/
 def SavedTarget {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation) (ref : String) : Prop :=
-  (∃ x rs, a.saved = some (x, rs) ∧ (∀ r ∈ rs, (st.rootVer r).isSome = true) ∧
+  (∃ xs rs x, a.saved = some (xs, rs) ∧ x ∈ xs ∧ (∀ r ∈ rs, (st.rootVer r).isSome = true) ∧
     st.targetsOf st.nodes.length (st.canon ref) = st.targetsOf st.nodes.length x ∧
     st.placesKnown (st.canon ref) = st.placesKnown x ∧ st.tyOf (st.canon ref) = st.tyOf x ∧
     contentIn (evalAll σ v st) (st.canon ref) = contentIn (evalAll σ v st) x) ∧
@@ -1214,10 +1333,10 @@ elements of that one. The subscripts of the path a reference is formed with are 
 `u64` (`PathCounted`). What a write leaves is a value of the type
 of the place it names (`LeavesTyped`). A write through a reference no binding holds, such as one of the
 run of an element's place, asks that it resolves still and that steps of types lead to
-a value there still (`TemporaryResolves`): `referenceValid` asks of it only that it has a content,
+a value there still (`WriteResolves`): `referenceValid` asks of it only that it has a content,
 whatever was written since it was formed. Only the second write of an exchange may go
-through a reference that has ended (`SavedTarget`): every other one is valid where a run
-takes it (`ExchangeOrigin.Ordinary`). A branch edge is taken where the
+through a reference that has ended (`SavedTarget`), or one taken from it: every other one is valid
+and taken from valid ones where a run takes it (`ExchangeOrigin.Ordinary`). A branch edge is taken where the
 condition, a value of the truth type, holds that truth; a selection's arm
 where its facts hold, and a counted binder's edge likewise, where the reads
 `valuesFor` makes of the binder and the upper endpoint hold values
@@ -1255,7 +1374,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       a.store.put p h = some a'.store ∧ a.sameBut a' ∧
       attributedWrite st a t.root p true = true ∧ PlaceApart st a t.root p ∧
       StoreTyped σ (st.perform (.through ref place w ver)) a' ∧ historyAfter st a a' p h (w.event p) = true ∧
-      TemporaryResolves σ st v a ref ∧
+      WriteResolves σ st v a ref ∧
       LeavesTyped σ (((st.tyOf (st.canon ref)).bind σ.referent).bind (pathTy σ · place)) h ∧
       markKept st a a' p h = true ∧ (w = .effect → a'.saved = none)
   | .declare y root x ver =>

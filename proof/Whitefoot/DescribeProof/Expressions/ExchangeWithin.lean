@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.ExchangePoints
+public import Whitefoot.DescribeProof.Expressions.ExchangeResolved
 public import Whitefoot.DescribeProof.SavedPlaces.Argument
 
 /-!
@@ -13,8 +14,8 @@ consumes end none of what it selects (`ExchangePrefix.spare`). The first write k
 of these places and leaves a value there, so their names stand at the second write
 (`ExchangePrefix.within_points`).
 
-What an exchange still needs of its prefix is then where the key sets of the references it
-uses come from (`ExchangePrefix.sources`).
+What an exchange still needs of its prefix is then that no key set of a temporary is in a
+binding the second walk consumed (`ExchangePrefix.sources`).
 -/
 
 @[expose] public section
@@ -26,33 +27,6 @@ open StateProof StateProof.Growing StateProof.Extend FormsProof HeldReferences
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-
-/-- An argument of the call that began the activation depends on the key set. -/
-def ExchangeSite.KeyOfEntry (w : Witness R) (u : ExchangeSite R src m prior) (key : Place) : Prop :=
-  ∀ fn j body, w.nodeOf u.f.point = some (fn, j) → (R.bodies src)[fn]? = some body → EntryKey m.store body u.f.act key
-
-/-- Such a key set is in no binding of the activation. -/
-theorem ExchangeSite.entry_outside (u : ExchangeSite R src m prior)
-    (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
-    (so : DescribedSoFar (R := R) src env start received m prior) {key : Place} (entry : u.KeyOfEntry w key)
-    (x : String) : key.root ≠ .binding u.f.readAct x := by
-  intro same
-  have ran := h.runsAt free (newest_reached so.execution)
-  have act : u.f.readAct = u.f.act := Others.read_ready ran.toLandsAt u.ready
-  obtain ⟨_, prefix_, _, _⟩ := u.located.stands.stands
-  obtain ⟨good, run⟩ := row_runs ran u.ready u.found
-  obtain ⟨fn, j, body, _, _, point, bodyAt, nodeAt, state⟩ := RowPart.node_of good run
-  let part := RowPart.ofPrefix good (h.tries free).attempts run point bodyAt nodeAt state prefix_
-  obtain ⟨_, _, _, _, ⟨I⟩, _⟩ := EventCut.exchange_boundary part
-    (h.tries free).headers h.ownership.named h.ownership.states
-    (fun a b more path => h.ownership.exchanges free _ _ _ _ _ _ _ _ _
-      (Realized.run_running.mp run) point part.nodeAtRow a b more _ _ path) u.plain rfl
-  have away : outsideAct u.f.act key = true := EventCut.entry_key_outside I (entry fn j body point bodyAt)
-  rw [act] at same
-  unfold outsideAct at away
-  rw [same] at away
-  simp at away
 
 variable {u : ExchangeSite R src m prior} {A : Place → (R.setting src).Ty → Prop}
 
@@ -165,7 +139,7 @@ theorem ExchangePrefix.within_points (c : ExchangePrefix u) (covered : RunsCover
     exchange_spares settled sel u.safe (fun b es ks eq _ _ => by
       subst eq
       exact (c.slots h free so content).selected sel u.safe) (.owned u.y)
-  have there := used_there h.laws wf c.cv live saved.typed.1 valid resolves known content typed refer
+  have there := used_there h.laws wf c.cv live saved.typed.1 valid resolves.write known content typed refer
   have present : ∀ x ∈ heldPlaces g, (ownedAt c.b.store x).isSome = true := by
     intro x mem
     obtain ⟨_, got⟩ := Option.isSome_iff_exists.1 (present_of_there there x mem)
@@ -184,44 +158,31 @@ theorem ExchangePrefix.within_points (c : ExchangePrefix u) (covered : RunsCover
   · rw [same]
     exact (carry.content has_).trans content
 
-/-- A held operand needs the origin of selectors covered by the first write.
-For a temporary, check the bindings actually consumed by the second walk
-and the selectors of the starts used for its paths. -/
+/-- What the second write needs of its prefix. For a temporary, no key set that it depends
+on may be in a binding the second walk consumed. A binding that holds the reference needs
+nothing of its key sets: the first write may end it. -/
 theorem ExchangePrefix.sources (c : ExchangePrefix u) (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (ways : EveryDescribed KeepsWays) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (waits : ActiveCallTables R src (m :: prior))
-    (keys : ∀ g key, contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some g →
-      key ∈ g.selectors →
-      ((c.T.holdersOf c.ref ≠ [] ∧ u.p.covers key = true) ∨
-        (c.T.holdersOf c.ref = [] ∧ ∃ x k, Act.write x [] .consumed k ∈ u.bs ∧ key.root = .binding u.f.readAct x)) →
-      u.KeyOfEntry w key)
-    (starts : ∀ root r held x, HeldStart c.T c.v u.endWalk root r held x →
-      ∀ key ∈ held.selectors, u.p.covers key = true → u.KeyOfEntry w key) :
-    ∃ A, ExchangeSources w c A := by
+    (waits : ActiveCallTables R src (m :: prior)) (filled : ReferentVersions.FilledAtSource R src env start received)
+    (keys : c.T.holdersOf c.ref = [] → ∀ g,
+      contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some g →
+      ∀ key ∈ g.selectors, ∀ x k, Act.write x [] .consumed k ∈ u.bs → key.root ≠ .binding u.f.readAct x) :
+    ∃ A, ExchangeSources c A := by
   have spare : c.T.holdersOf c.ref = [] → ∀ g,
       contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some g →
-      PassedLive.Spared g u.endWalk u.bs := by
-    intro empty g value
-    apply c.spare h free so value
-    intro key mem x k used same
-    exact u.entry_outside h free so (keys g key value mem (.inr ⟨empty, x, k, used, same⟩)) x same
+      PassedLive.Spared g u.endWalk u.bs := fun empty g value => c.spare h free so value (keys empty g value)
+  obtain ⟨⟨A₀, live₀⟩, typed⟩ := c.live_points covered formed ways h free so waits
   have points : ∃ A, AliveNumbers c.T c.v u.endWalk A ∧ TracksEither c.T c.v u.endWalk.store A (c.T.canon c.ref) := by
     by_cases empty : c.T.holdersOf c.ref = []
     · exact c.tracked_points covered formed ways h free so waits (spare empty)
-    obtain ⟨⟨A, live⟩, _⟩ := c.live_points covered formed ways h free so waits
-    exact ⟨A, live, c.tracks h live fun missing => (empty missing).elim⟩
+    exact ⟨A₀, live₀, c.tracks h live₀ fun missing => (empty missing).elim⟩
   obtain ⟨A, live, tracked⟩ := points
-  refine ⟨A, live, fun held g key value mem hit => keys g key value mem (.inl ⟨held, hit⟩), fun _ => tracked, ?_,
+  exact ⟨A, live, typed, tracked,
+    fun t one place => c.storage covered formed h free so filled (ways R w permits src env start received h free m prior so)
+      live typed tracked one place,
     fun t one _ _ _ _ => c.within_points covered formed h free so ways waits live tracked spare one⟩
-  intro empty t one formal g tr ty content typed refer slot mem
-  obtain ⟨t', only, _, _, led⟩ :=
-    ((c.named c.v c.before c.cv).2.2 c.ref c.via).2.2 empty g tr ty content typed refer
-  cases (List.cons.inj (one.symm.trans only)).1
-  obtain ⟨_, x, spot, way⟩ := led slot mem
-  obtain ⟨r, held, from_⟩ := HeldStart.of_spot formal spot
-  exact ⟨r, held, x, from_, way, fun key inside hit => starts t r held x from_ key inside hit⟩
 
 #print axioms ExchangePrefix.within_points
 #print axioms ExchangePrefix.sources
