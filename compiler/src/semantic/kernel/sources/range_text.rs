@@ -359,7 +359,7 @@ pub(in crate::semantic::kernel) fn over_fields<'o>(
     let mut from = 0;
     for name in names(text).into_iter().filter(|name| name.text == binder) {
         let rest = &text[name.end..];
-        let selected = rest.strip_prefix('^').unwrap_or(rest).strip_prefix('.')?;
+        let selected = rest.strip_prefix('.')?;
         let field = &selected[..selected.bytes().take_while(word).count()];
         let below = &selected[field.len()..];
         let given = operand(field)?;
@@ -832,7 +832,7 @@ mod tests {
             Some("p.value <= m")
         );
         assert_eq!(at("it == it", "Same<Bool>(first: x, second: y)"), None);
-        let range = "forall low(k in 0_u64..n): it^.cells[k] <= it^.top";
+        let range = "forall low(k in 0_u64..n): it.cells[k] <= it.top";
         assert_eq!(
             at(range, "Row(cells: k, top: 3_u64)").as_deref(),
             Some("forall low(k_inner in 0_u64..m): k[k_inner] <= 3_u64")

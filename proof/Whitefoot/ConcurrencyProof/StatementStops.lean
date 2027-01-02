@@ -27,7 +27,7 @@ lies at a binding, a constant or a root a reference may select
 is stuck for (`guardStops_never`).
 
 Both are said of an execution that launches no parallel group
-(`Realized.MemberFree`). #2253 owes them where members run in order
+(`Realized.MemberFree`). #2482 owes them where members run in order
 (`InOrderGroupsGiveFacts`), and #2118 where a launch takes a site's permission
 (`OverlappedGroupsGiveFacts`).
 

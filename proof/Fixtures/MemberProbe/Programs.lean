@@ -416,6 +416,11 @@ def guardedPair : Source :=
   mainOf ([array "a" 2, "  let x = 5_u64;", "  if x < 4_u64 {", "    set a[0_u64] = 1_u64;", "  }",
     "  if 4_u64 <= x {", "    set a[0_u64] = 2_u64;", "  }"])
 
+def firstDeclaration : Program :=
+  { name := "a reference declared beside a write of what another names",
+    source := mainOf (oneTwo ++ ["  let r = &x;", "  set y = 5_u64;", "  let v = r^;"]),
+    watch := [("r", [2], refTo "x" [0]), ("y", [1], u64V 5), ("v", [4], u64V 1)], sites := pairAt 2, every := true }
+
 -- The final target is unchanged. Only the write between the inner join
 -- and the outer return shows which copy received the inner binding [REF-1].
 def innerWrite : Program :=
@@ -441,9 +446,7 @@ def programs : List Program := arrayRuns ++ [
       "  set r = &a[0_u64];", "  set a[0_u64] = 7_u64;", "  let v = r^;"],
     watch := [("r", [1], .ref { Place.binding ([], 0) (binderName "a" [0]) with path := [3, 0] }),
       ("v", [5], u64V 7)], sites := pairAt 3, every := true },
-  { name := "a reference declared beside a write of what another names",
-    source := mainOf (oneTwo ++ ["  let r = &x;", "  set y = 5_u64;", "  let v = r^;"]),
-    watch := [("r", [2], refTo "x" [0]), ("y", [1], u64V 5), ("v", [4], u64V 1)], sites := pairAt 2, every := true },
+  firstDeclaration,
   { name := "a reference rebound",
     source := mainOf (oneTwo ++ ["  let r = &x;", "  set r = &y;", "  let z = 3_u64;", "  let v = r^;"]),
     watch := [("r", [2], refTo "y" [1]), ("v", [5], u64V 2)], sites := pairAt 3, every := true },

@@ -315,7 +315,7 @@ fn pending_named_step(callee: &str, premise: &str) {
 
 struct Strip {{
   cells: Array<u64, 4>;
-  invariant(run): forall low(k in 0_u64..run^.cells.len): run^.cells[k] <= 9_u64;
+  invariant(run): forall low(k in 0_u64..run.cells.len): run.cells[k] <= 9_u64;
 }}
 
 fn pair() -> out: Pair pure waits {{

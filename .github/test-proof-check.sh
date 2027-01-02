@@ -258,7 +258,7 @@ proof = Path('.github/workflows/proof.yml').read_text()
 if not limits(script, fast, proof):
     raise SystemExit('proof-sources.pl: %limits differs from what fast.yml or proof.yml gives')
 for changed in ((script.replace('seconds => 600', 'seconds => 601'), fast, proof), (script, fast.replace('-lt 600 ]', '-lt 601 ]'), proof),
-                (script, fast.replace(' 15 300 16 8;', ' 15 300 16 7;'), proof), (script, fast, proof.replace('"$KEY" 8 300 ', '"$KEY" 9 300 '))):
+                (script, fast.replace(' 15 300 16 8 3;', ' 15 300 16 7 3;'), proof), (script, fast, proof.replace('"$KEY" 8 300 ', '"$KEY" 9 300 '))):
     if limits(*changed):
         raise SystemExit('a number changed alone was not told from the others')
 # .github/proof-join.sh reads that a part uploaded its products by this step's name.
@@ -333,6 +333,7 @@ PY
         cat "$work/push-$1-$2"
     }
     [ "$(push_scope push '')" = run=true ] || fail "an unverified push was not checked"
+    [ "$(push_scope push skip)" = run=false ] || fail "a machine pass asked for a rebuild"
     [ "$(push_scope push build)" = "build_only=true
 run=true" ] || fail "a verified pass did not request just a cache fill"
     [ "$(push_scope workflow_dispatch build)" = run=true ] || fail "a manual check reused a record"
@@ -2229,6 +2230,19 @@ divided_times
 105001 files yes
 - files yes
 NAMED
+    # A module no build has timed, named or imported, gives the build the limit
+    # of one without an estimate, and changes neither its budget nor what is kept.
+    for given in 'none 1260' 'Sub/Left 5400' 'Mid 5400' 'Sub/Right 1260'; do
+        divided_times
+        sed -i.bak "\\| ${given% *}\\.lean\$|d" proof/whitefoot-times && rm proof/whitefoot-times.bak
+        mkdir -p proof/.lake/build/{ir,lib/lean}/Sub
+        WHITEFOOT_PROOF_FILES=Sub/Left.lean WHITEFOOT_PROOF_BUILD_TIMEOUT=1260 WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT=5400 \
+            FAKE_LAKE_FINISHED='Base Mid Sub/Left' FAKE_LAKE_FAILS= \
+            bash "$script" "$work/limit-logs" > "$work/limit.log" 2>&1 || fail "a named build, no time of ${given% *}: $(cat "$work/limit.log")"
+        grep -q "^== START proof-build-part (limit ${given#* }s)" "$work/limit.log" && grep -qx files-narrow "$work/limit-logs/build-class" \
+            || fail "a named build, no time of ${given% *}: $(grep '^== START ' "$work/limit.log") $(cat "$work/limit-logs/build-class")"
+        rm -rf "$work/limit-logs" proof/.lake
+    done
     divided_times
     sed -i.bak 's|^20000 Sub/Left|105001 Sub/Left|' proof/whitefoot-times && rm proof/whitefoot-times.bak
     mkdir -p proof/.lake/build/{ir,lib/lean}/Sub
@@ -2242,7 +2256,10 @@ NAMED
     key=$(sed -n '/^key<</{n;p;}' "$work/named-key")
     [[ "$key" == fast-proof-v3-Linux-cfg-*-partial-* ]] && grep -qx false "$work/named-key" || fail "passed as whole: $key"
     divided_times
-    [ "$(perl "$sources" classify "$work/next" Sub/Left.lean Sub/Right.lean)" = '30.000 +Sub.Left +Sub.Right' ] || fail 'the next check counted a kept module'
+    [ "$(perl "$sources" classify "$work/next" Sub/Left.lean Sub/Right.lean)" = '30.000 0 +Sub.Left +Sub.Right' ] || fail 'the next check counted a kept module'
+    sed -i.bak '/ Sub\/Right/d' proof/whitefoot-times && rm proof/whitefoot-times.bak
+    [[ "$(perl "$sources" classify "$work/next" Sub/Left.lean Sub/Right.lean)" == [0-9]*' 1 +Sub.Left +Sub.Right' ]] || fail 'a named file with no previous time was not counted'
+    divided_times
     GITHUB_OUTPUT="$work/named-out" perl "$sources" share "$key" 8 31 "$work/named-base" Sub/Right.lean > "$work/named-share"
     grep -q 'estimated at 30 s, under 31 s' "$work/named-share" || fail "the named estimate: $(cat "$work/named-share")"
     rm -rf proof/.lake .github
@@ -2693,13 +2710,15 @@ for extra in {10..90}; do
 done
 FILES='Sub/Left.lean' fast_room 'a small target of a large build' 0 16 '' '' '[]' ''
 FILES='Extra10.lean Extra11.lean Extra12.lean Extra13.lean Extra14.lean' \
-    fast_room 'only the five named leaves' 0 16 '' room=true '[0,1]' '15 300 16 8'
+    fast_room 'only the five named leaves' 0 16 '' room=true '[0,1]' '15 300 16 8 3'
 [ "$(awk '/^[0-9]/ {print $2}' "$work/fast-room/base" | paste -sd' ' -)" = "$(echo Extra{10..14}.lean)" ] || fail "wrong modules divided: $(cat "$work/fast-room/base")"
-FILES=Whitefoot.lean fast_room 'a named root has no later job to build it' 0 16 '' room=true '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]' '15 300 16 8'
+FILES=Whitefoot.lean fast_room 'a named root has no later job to build it' 0 16 '' room=true '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]' '15 300 16 8 3'
 grep -q ' Whitefoot.lean$' "$work/fast-room/base" || fail 'left the named root to another job'
-fast_room 'a large build with room' 0 16 '' room=true '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]' '15 300 16 8'
-fast_room 'a large build where machines are short' 0 8 '' room=true '[0,1,2,3,4,5,6,7]' '15 300 16 8'
-fast_room 'a large build without room' 1 16 '' '' '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]' '15 300 16 8'
+fast_room 'a large build with room' 0 16 '' room=true '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]' '15 300 16 8 3'
+fast_room 'a large build where machines are short' 0 8 '' room=true '[0,1,2,3,4,5,6,7]' '15 300 16 8 3'
+fast_room 'a large build where machines are very short' 0 3 '' room=true '[0,1,2]' '15 300 16 8 3'
+grep -q '^machines 3$' "$work/fast-room/base" || fail 'the machines divide by another number than the parts'
+fast_room 'a large build without room' 1 16 '' '' '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]' '15 300 16 8 3'
 rm proof/Extra??.lean
 git checkout -q -- proof/Whitefoot.lean
 fast_room 'nothing to divide' 0 16 "proof-lake-v2-Linux-cfg-$(git rev-parse HEAD:proof)" '' '[]' ''
@@ -2733,14 +2752,14 @@ expect_room() {
     jq -n --argjson remaining "$3" '{resources: {core: {remaining: $remaining}}}' > "$FAKE_ROOM/rate"
     : > "$FAKE_ROOM/output"
     PATH=$work/room-bin:$PATH GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=100 GITHUB_JOB=${asks:-proof-start} GITHUB_OUTPUT=$FAKE_ROOM/output \
-        bash "$(dirname "$script")/proof-room.sh" 15 300 16 8 > "$work/room.txt" 2>&1 || status=$?
+        bash "$(dirname "$script")/proof-room.sh" 15 300 16 8 3 > "$work/room.txt" 2>&1 || status=$?
     [ "$status" = "$4" ] && grep -q "$5" "$work/room.txt" || fail "room, $1: status $status: $(cat "$work/room.txt")"
     [ "$(cat "$FAKE_ROOM/output")" = "${6:+machines=$6}" ] || fail "room, $1: gave '$(cat "$FAKE_ROOM/output")'"
 }
 expect_room 'a machine at once' 14 5000 0 'waited 14 s' 16
 expect_room 'machines begin to be short' 15 5000 0 'over 8 machines' 8
 expect_room 'a short wait' 299 1500 0 'waited 299 s' 8
-expect_room 'machines are short' 300 5000 1 'machines are short'
+expect_room 'machines are very short' 300 5000 0 'over 3 machines' 3
 expect_room 'few requests left' 3 1499 1 '1499 requests are left'
 FAKE_ROOM_FAILS=jobs expect_room 'no jobs listed' 3 5000 1 'do not say how long'
 FAKE_ROOM_FAILS=rate expect_room 'no allowance' 3 5000 1 'could not be read'
@@ -3498,6 +3517,7 @@ LEAN
 for file in Whitefoot/Low Whitefoot/High Whitefoot/Axioms Fixtures/Case; do
     "$(dirname "$0")/lean" $file.lean --setup x > /dev/null || exit 1
 done
+for more in ${FAKE_PAST_MORE:-}; do sleep 1; "$(dirname "$0")/lean" Whitefoot/More$more.lean --setup x > /dev/null || exit 1; done
 [ -z "${FAKE_PAST_LATE:-}" ] || { setsid bash -c 'sleep 2; echo late > .lake/build/late' & sleep 9; }
 [ -z "${FAKE_PAST_LEFT:-}" ] || { echo "✖ [2/3] Building $FAKE_PAST_LEFT (1s)"; exit 1; }
 LAKE
@@ -3524,11 +3544,33 @@ error: Whitefoot/High.lean:4:2: type mismatch' ] || fail "the errors past a fail
         || fail 'going on past a failed module does not say that it was stopped'
     sleep 1.5
     [ -z "$(find "$past/checkout/proof/.lake/build" "$past/tmp" -mindepth 1)" ] || fail 'a stopped build past a failed module left a file or a mount'
+    # It goes on past its quiet time while errors come, to its end or the longest time.
+    past_failed FAKE_PAST_MORE='1 2 3 4 5 6' WHITEFOOT_PROOF_PAST_SECONDS=3 > "$past/more"
+    grep -q '^error: Whitefoot/More6.lean' "$past/more" && ! grep -q 'stopped' "$past/more" || fail "going on past a failed module stops while errors come: $(cat "$past/more")"
+    past_failed FAKE_PAST_MORE="$(seq -s' ' 30)" WHITEFOOT_PROOF_PAST_SECONDS=2 | grep -q 'stopped at its time limit' \
+        || fail 'going on past a failed module has no longest time'
+    past_failed FAKE_PAST_MORE='1 2 3 4 5 6 7 8 9' WHITEFOOT_PROOF_PAST_SECONDS=3 WHITEFOOT_PROOF_DEADLINE="$(date +%s)" | grep -q 'stopped at its time limit' \
+        || fail 'going on past a failed module passes the deadline of the check'
     # After a divided build the errors shown are those of the parts' logs.
     echo 'proof-build-parts 1' > "$past/logs/stages"
     echo 'error: Whitefoot/High.lean:4:2: type mismatch' > "$past/part.log"
     past_failed A=1 "$past/logs/proof-build-cached.log" "$past/part.log" "$past/none.log" | grep -qx 'proof-past: no more errors in the modules compiled' \
         || fail 'errors the parts showed are shown again past a failed module'
+    # A failed module is compiled past only where a wanted one imports it.
+    printf 'module\n\npublic import Whitefoot.Middle\n' > "$past/checkout/proof/Fixtures/Case.lean"
+    mkdir "$past/checkout/proof/Whitefoot"
+    echo 'import all Whitefoot.Low' > "$past/checkout/proof/Whitefoot/Middle.lean"
+    : > "$past/checkout/proof/Whitefoot/Low.lean"
+    printf '✖ [1/2] Building Whitefoot.Low (1s)\nerror: build failed\n' > "$past/part.log"
+    past_failed A=1 "$past/part.log" | grep -q '1 more errors\|2 more errors' || fail 'a failed module that another imports is not compiled past'
+    past_failed WHITEFOOT_PROOF_FILES=Whitefoot/Low.lean "$past/part.log" | grep -qx 'proof-past: nothing that was asked for imports a module that failed' \
+        || fail 'a failed module that nothing imports is compiled again'
+    # Of several machines, or of a build that was stopped, more may be left to compile.
+    past_failed WHITEFOOT_PROOF_FILES=Whitefoot/Low.lean FAKE_PAST_ASKED='+Whitefoot.Low:olean' "$past/part.log" "$past/none.log" | grep -q 'compiling on past' \
+        || fail 'a divided build is taken to have compiled all it could'
+    echo '✖ [1/2] Building Whitefoot.Low (1s)' > "$past/part.log"
+    past_failed WHITEFOOT_PROOF_FILES=Whitefoot/Low.lean "$past/part.log" | grep -q 'compiling on past' \
+        || fail 'a build that was stopped is taken to have compiled all it could'
     echo 'proof-theorems 1' > "$past/logs/stages"
     [ -z "$(past_failed A=1)" ] || fail 'a check whose build passed goes on past a failed module'
 else
@@ -3734,7 +3776,10 @@ run_cases() {
     "$1"
 }
 
-difference_cases() { bash "$(dirname "$script")/test-proof-difference.sh"; }
+difference_cases() {
+    bash "$(dirname "$script")/test-proof-difference.sh"
+    bash "$(dirname "$script")/test-take-build.sh"
+}
 
 pending=
 for cases in difference_cases join_cases timing_cases stage_cases history_cases sweep_cases restored_cases unfinished_cases \

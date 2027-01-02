@@ -96,12 +96,11 @@ def checked_machine(entry):
         raise ValueError("invalid build machine call")
 
 
-def adopted_check(full):
+def adopted_check(full, call=None):
     app_id = os.environ.get("WHITEFOOT_AGENTS_APP_ID", "")
     if not re.fullmatch(r"[1-9][0-9]*", app_id):
         raise ValueError("the engine's GitHub App ID is unavailable")
     tail = os.environ["GITHUB_SHA"]
-    event = parse(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     runs = list_api(
         f"commits/{tail}/check-runs", "check_runs", "-f", f"check_name={NAME}",
         "-F", f"app_id={app_id}", "-f", "filter=all",
@@ -113,11 +112,13 @@ def adopted_check(full):
     # The engine publishes then pushes, often in one GitHub timestamp second.
     # A tie cannot substitute another change: the App's record must still match
     # both ends of this push, the manifest digest and every workflow below.
-    pushed_at = event["repository"].get("pushed_at")
-    if not number(pushed_at):
-        pushed_at = timestamp(pushed_at)
-    if timestamp(found.get("completed_at")) > pushed_at:
-        raise ValueError("the check record completed after this push's timestamp second")
+    if call is None:
+        event = parse(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+        pushed_at = event["repository"].get("pushed_at")
+        if not number(pushed_at):
+            pushed_at = timestamp(pushed_at)
+        if timestamp(found.get("completed_at")) > pushed_at:
+            raise ValueError("the check record completed after this push's timestamp second")
     slug = found["app"]["slug"]
     if not isinstance(slug, str) or not re.fullmatch(r"[a-zA-Z0-9-]+", slug) or not number(found.get("id")):
         raise ValueError("the check record lacks a GitHub App slug or check run ID")
@@ -127,7 +128,7 @@ def adopted_check(full):
         raise ValueError("unsupported check record version")
     digest = record["sha256"]
     manifest = manifest_with_digest(record["manifest"], digest)
-    if manifest["tail"] != tail or manifest["base"] != event["before"]:
+    if manifest["tail"] != tail or (call is None and manifest["base"] != event["before"]):
         raise ValueError("the recorded batch does not match the push's base and head")
     workflows = full["workflows"]
     if not isinstance(record["runs"], list) or not workflows or [run["workflow"] for run in record["runs"]] != workflows:
@@ -139,13 +140,17 @@ def adopted_check(full):
     whole = full.get("whole", {}).get("workflows", []) if version == 2 else []
     if version == 2 and not set(whole) & set(workflows):
         raise ValueError("version 2 needs a workflow declared for the machine")
+    if call is not None and ("proof.yml" not in whole or "proof.yml" not in workflows):
+        raise ValueError("no machine proof for this build")
     for run in record["runs"]:
         if run["workflow"] in whole:
             checked_machine(run)
+            if call is not None and run["workflow"] == "proof.yml" and run["call"] != call:
+                raise ValueError("the machine proof is for another call")
         else:
             checked_run(run, f"{slug}[bot]", tail, digest)
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
-    return f"{server}/{os.environ['GITHUB_REPOSITORY']}/runs/{found['id']}"
+    return whole, f"{server}/{os.environ['GITHUB_REPOSITORY']}/runs/{found['id']}"
 
 
 def main():
@@ -153,6 +158,12 @@ def main():
     with declaration.open("rb") as config:
         project = tomllib.load(config)
     full = project.get("ci", {}).get("full", {})
+    if sys.argv[1:] == ["--receive"]:
+        try:
+            adopted_check(full, os.environ["MACHINE_CALL"])
+        except (KeyError, TypeError, AttributeError, ValueError, zipfile.BadZipFile, RuntimeError) as error:
+            sys.exit(f"batch check record: {error}")
+        return
     # Batches always publish. Only lots can opt into the old merge heuristic.
     if full.get("publish_runs") is not True and project.get("pull_request", {}).get("batches") is not True:
         print("disabled")
@@ -164,12 +175,12 @@ def main():
             workflow, = sys.argv[1:]
         if workflow not in full["workflows"]:
             raise ValueError(f"{workflow} was not checked")
-        url = adopted_check(full)
+        whole, url = adopted_check(full)
         if len(sys.argv) == 1:
             print(url)
         else:
             print(f"Verified batch check {url}", file=sys.stderr)
-            print("build" if workflow == "proof.yml" else "skip")
+            print("build" if workflow == "proof.yml" and workflow not in whole else "skip")
     except (KeyError, TypeError, AttributeError, ValueError, zipfile.BadZipFile, RuntimeError) as error:
         print(f"batch check record: {error}", file=sys.stderr)
 

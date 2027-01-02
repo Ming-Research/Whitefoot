@@ -207,7 +207,7 @@ structure LaunchStep (c : SiteCode) (env : Env) (a n : Machine SourcePt) (s : St
     y.frames = ReplayEffects.orderedFrames f0.origin d ms ++ { f0 with point := next } :: callers
 
 /-- Beginning a site's members in order records no event. -/
-private theorem inOrder_trace (o : StrandId) (site : Nat) : ∀ (es : List (SourcePt × List (String × Held)))
+theorem inOrder_trace (o : StrandId) (site : Nat) : ∀ (es : List (SourcePt × List (String × Held)))
     (m : Machine SourcePt) (i : Nat), (inOrderMembers m o site i es).1.trace = m.trace
   | [], _, _ => rfl
   | (entry, args) :: rest, m, i => by

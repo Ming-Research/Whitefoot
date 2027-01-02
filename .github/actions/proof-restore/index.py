@@ -10,7 +10,7 @@ from pathlib import Path
 temp = Path(os.environ['RUNNER_TEMP'])
 index = temp / 'anchor.json'
 expected = temp / 'work.json'
-packed = Path('../../proof-difference')
+packed = temp / 'proof-difference' if sys.argv[1] == 'send' else Path('../../proof-difference')
 
 
 def fingerprint(path):
@@ -52,7 +52,7 @@ def report(label, paths):
 
 
 def select(here, convert):
-    candidates = here if convert else names((temp / 'candidates').read_bytes())
+    candidates = here if convert or command == 'send' else names((temp / 'candidates').read_bytes())
     if index.exists():
         anchor = json.loads(index.read_text())
         now = fingerprints(candidates)
@@ -65,7 +65,7 @@ def select(here, convert):
             report('New or different content', content)
             report('Different kind or mode with equal content', changed - content)
             report('Only time differs', {p for p in here - changed if os.lstat(p).st_mtime_ns != times[p]})
-        elif os.environ['KEY'].startswith('proof-lake-'):
+        elif command == 'pack' and os.environ['KEY'].startswith('proof-lake-'):
             # A large formal difference becomes an anchor. Reuse untouched hashes.
             anchor.update(now)
             for p in gone:

@@ -7,7 +7,7 @@ import Whitefoot.StateRows
 `Fixtures/Calls.lean` gives single rows with the answer each has. Here every
 row of one entry and of two over the paths of a type, and every row of three in
 canonical order, is judged twice: by `eff1Check` over part L3's types, and by a
-reading of EFF-1's conditions 1 to 8 (`spec/kernel-spec.md`) that sees a
+reading of EFF-1's conditions 1 to 9 (`spec/kernel-spec.md`) that sees a
 path as the words that write it and takes from a table which paths a type
 supplies and which places are windows [WIN-1, MSR-1, REF-4]. So a row refused
 though the specification accepts it is found, as one accepted though the specification refuses
@@ -45,12 +45,12 @@ def shapes : List Shape := [
     unsupplied := [["head"]] },
   { name := "Paged<u8>", ty := pagedU8, windows := [[]],
     supplied := [[], ["len"], ["cap"], ["pages.len"], ["pages[k]"], ["pages[k]", "len"], ["pages[k]", "[k]"], ["last"],
-      ["next"], ["[k]"], ["[j..k]"], ["[j..k]", "len"]],
+      ["next"], ["[k]"], ["[j..k]"], ["[j..k]", "len"], ["[x]"], ["[x..k]", "len"], ["pages[x]"]],
     unsupplied := [["head"], ["pages[k]", "cap"], ["last", "len"]] },
   { name := "Ring<u8, 4>", ty := ringU8x4, windows := [[]],
     supplied := [[], ["len"], ["cap"], ["head"], ["last"], ["free"], ["[k]"]],
     unsupplied := [["pages.len"], ["pages[k]"]] },
-  { name := "Array<u8, 4>", ty := arrayU8x4, windows := [], supplied := [[], ["len"], ["[k]"]],
+  { name := "Array<u8, 4>", ty := arrayU8x4, windows := [], supplied := [[], ["len"], ["[k]"], ["[x]"], ["[k..x]"]],
     unsupplied := [["cap"], ["last"]] },
   { name := "Segments<u8>", ty := segmentsU8, windows := [], supplied := [[], ["len"]],
     unsupplied := [["cap"], ["next"]] },
@@ -82,31 +82,32 @@ def covers (o e : Cat × Words) : Bool :=
   (word o.2).isPrefixOf (word e.2) &&
     ((o.1 == .writes && e.1 == .reads) || (o.1 == e.1 && (word o.2).length < (word e.2).length))
 
-/-- Conditions 1 and 3 to 6 of the entry `e` after the entries `before`, each
-entry having a reference parameter as its root. Conditions 1 and 4 are one
+/-- Conditions 1 and 3 to 7 of the entry `e` after the entries `before`, each
+entry having a reference parameter as its root. Conditions 1 and 5 are one
 answer of the model, as they have one site. -/
 def formed (s : Shape) (before : Row) (e : Cat × Words) : Option (Nat × Nat) :=
   let same := before.filter (·.1 == e.1)
   if e.1 == .reads && before.any (·.1 == .writes) then some (1, 0)
   else if s.unsupplied.contains e.2 then some (3, e.2.length - 1)
+  else if e.2.any (["[x]", "[k..x]", "[x..k]", "pages[x]"].contains ·) then some (4, 0)
   else if same.any fun o => decide (spelled e.2 < spelled o.2) then some (1, 0)
   else if e.1 == .writes && (e.2.getLast?.any (["len", "cap", "head", "bytes", "pages.len"].contains ·)) &&
-      !(e.2.getLast? == some "len" && s.windows.contains e.2.dropLast) then some (5, 0)
-  else if same.any fun o => word o.2 == word e.2 then some (6, 0)
+      !(e.2.getLast? == some "len" && s.windows.contains e.2.dropLast) then some (6, 0)
+  else if same.any fun o => word o.2 == word e.2 then some (7, 0)
   else none
 
 /-- The first step at which a path names a part or a page of a window whose
 length the row does not name. -/
 def lengthOwed (row : Row) (p : Words) : Option Nat :=
   (List.range p.length).find? fun k =>
-    (["filled", "last", "next", "free", "pages[k]"].contains (p.getD k "")) &&
+    (["filled", "last", "next", "free", "pages[k]", "pages[x]"].contains (p.getD k "")) &&
       !row.any fun o => word o.2 == p.take k ++ ["len"] || o.2.isPrefixOf (p.take k)
 
 def specified (s : Shape) (row : Row) : Answer :=
   let at_ := row.zipIdx
   (at_.findSome? fun (e, i) => (formed s (row.take i) e).map (i, ·)).or
-    ((at_.findSome? fun (e, i) => (at_.find? fun (o, j) => i != j && covers o e).map fun (_, j) => (i, 7, j)).or
-      (at_.findSome? fun (e, i) => (lengthOwed row e.2).map fun k => (i, 8, k)))
+    ((at_.findSome? fun (e, i) => (at_.find? fun (o, j) => i != j && covers o e).map fun (_, j) => (i, 8, j)).or
+      (at_.findSome? fun (e, i) => (lengthOwed row e.2).map fun k => (i, 9, k)))
 
 /-! ## The model's answer -/
 
@@ -119,8 +120,12 @@ def stepOf (fields : List String) (t : String) : RStep :=
     | "next" => .part .next
     | "free" => .part .free
     | "pages[k]" => .page "k"
+    | "pages[x]" => .page "x"
     | "[k]" => .index "k"
     | "[j..k]" => .range "j" "k"
+    | "[x]" => .index "x"
+    | "[k..x]" => .range "k" "x"
+    | "[x..k]" => .range "x" "k"
     | "pages.len" => .measure "len"
     | m => .measure m
 
@@ -128,15 +133,17 @@ def entryOf (s : Shape) (e : Cat × Words) : Entry :=
   { cat := e.1, root := "w", steps := e.2.map (stepOf s.fields), pageCount := e.2.getLast? == some "pages.len" }
 
 def model (s : Shape) (row : Row) : Answer :=
-  (eff1Check [l3Param "w" s.ty, l3Param "j" Ty.u64 .owned, l3Param "k" Ty.u64 .owned] (row.map (entryOf s))).map fun f =>
+  (eff1Check [l3Param "w" s.ty, l3Param "j" Ty.u64 .owned, l3Param "k" Ty.u64 .owned, l3Param "x" (.int 64 true) .owned]
+      (row.map (entryOf s))).map fun f =>
     (f.entry, match f.why with
       | .notCanonical => (1, 0)
       | .rootNotReference => (2, 0)
       | .stepNotSupplied k => (3, k)
-      | .measureNotWritable => (5, 0)
-      | .repeated => (6, 0)
-      | .covered j => (7, j)
-      | .lengthMissing k => (8, k))
+      | .positionNotU64 _ => (4, 0)
+      | .measureNotWritable => (6, 0)
+      | .repeated => (7, 0)
+      | .covered j => (8, j)
+      | .lengthMissing k => (9, k))
 
 /-! ## The rows compared -/
 
@@ -171,7 +178,7 @@ def report (bad : List String) : IO Unit :=
 
 -- The rows reach every condition compared, and rows accepted with a part, a
 -- page and a written length.
-#guard [1, 3, 5, 6, 7, 8].all fun c => shapes.any fun s => (rows s).any fun r => (specified s r).any (·.2.1 == c)
+#guard [1, 3, 4, 6, 7, 8, 9].all fun c => shapes.any fun s => (rows s).any fun r => (specified s r).any (·.2.1 == c)
 #guard ["last", "pages[k]", "len"].all fun t => shapes.any fun s => (rows s).any fun r =>
   specified s r == none && r.any fun e => e.1 == .writes && e.2.contains t
 

@@ -1,0 +1,10 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn again(p: &Paged<u64>, k: i64) -> result: u64 reads(p.len), reads(p.pages[k]) {
+  return again(p: p, k: k);
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}

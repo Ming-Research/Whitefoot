@@ -29,7 +29,7 @@ struct Outer {
 
 struct Zeroes {
   cells: Array<u64, 2>;
-  invariant(it): forall zero(k in 0_u64..2_u64): it^.cells[k] == 0_u64;
+  invariant(it): forall zero(k in 0_u64..2_u64): it.cells[k] == 0_u64;
 }
 
 fn take(it: Sealed) -> result: unit pure {
@@ -366,7 +366,7 @@ fn use_full() -> result: unit pure {{
         format!(
             "struct Row<const n: u64> {{
   cells: Array<u64, n>;
-  invariant(it): forall low(k in 0_u64..n): it^.cells[k] <= n;
+  invariant(it): forall low(k in 0_u64..n): it.cells[k] <= n;
 }}
 
 fn both() -> result: unit pure {{

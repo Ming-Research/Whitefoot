@@ -363,7 +363,8 @@ The organization and Whitefoot limit the Actions cache to 120 GB with a monthly 
 - replaced: A 30 GB limit was on main; the owner changed it, because a divided Lean check could lose its starting build before the last job restored it and spend about 50 minutes rebuilding modules (data: `research/investigations/lean-cache-size/README.md`).
 
 ### decision verified-proofs-fill-the-hosted-cache
-After a verified hosted or machine proof, a main push selected by `proof.yml` only builds and keeps the model and timings, divided as a check is, and only when the matching formal build is missing.
+Only a batch that built the proof can supply its build. A job without a checkout handles the draft. A read-only job verifies the machine receipt and all default Lake targets before saving the formal cache. A verified hosted check still fills a missing build on push.
+- replaced: Filling a missing build on GitHub after a machine check was on main; the owner changed it, because the batch had built the same commit and works taking main rebuilt it while they waited.
 - replaced: Running every proof stage and the cleanup test again on a push was on main; the overseer changed it for the owner, because the machine already judged the tip but its build is unavailable to hosted checks.
 
 ### decision lake-traces-files-read-during-elaboration
@@ -416,12 +417,17 @@ Each machine of a divided Lean build times the same small modules, and machine 0
 - rejected: an agent proposed that each machine works out the division itself; the architect rejected it for the owner, because machines that saw different speeds could then follow two divisions.
 - rejected: an agent proposed only spreading the exchange of products over the build; the architect rejected it for the owner, because it was forecast to save about 30 s and slow machines would still queue (data: `research/investigations/test-economy/lean-machine-speeds.md`).
 
+### decision a-red-lean-check-goes-on-while-it-finds-errors
+A red fast Lean check compiles what imports its failed modules until none more had an error for 300 s, at most 1,800 s.
+- replaced: Stopping after 300 s was on main; the overseer changed it for the owner, because it cut off checks that were still finding errors, each costing one check more (data: `research/investigations/test-economy/lean-past-failures.md`).
+
 ### decision the-last-lean-job-starts-with-the-parts
 The job that joins a divided fast Lean build starts with the parts, restores the kept build meanwhile and then waits for them.
 - replaced: Starting it once all parts had ended was on main; the overseer changed it for the owner, because it then prepared for 142 s in the median before it could join anything, though a machine now waits with the parts (data: `research/investigations/test-economy/lean-split-fast.md`).
 
 ### decision wide-fast-lean-checks-build-on-the-machines-that-are-free
-A fast Lean build estimated at 600 s or more is divided over sixteen machines, eight if its first job waited 15 s for one, and is left to one from 300 s on.
+A fast Lean build estimated at 600 s or more is divided over sixteen machines, eight if its first job waited 15 s for one, and three from 300 s on.
+- replaced: One machine from a wait of 300 s on was on main; the overseer changed it for the owner, because four checks whose first job waited just over 300 s in a rush then ran 50 to 61 minutes and had not ended (data: `research/investigations/test-economy/lean-split-fast.md`).
 - replaced: Sixteen whenever the wait was under 300 s was on main; the overseer changed it for the owner, because 81 jobs then waited, the median 121 s, while 176 ran, and eight machines take a quarter less machine time (data: `research/investigations/test-economy/lean-split-fast.md`).
 - replaced: Fewer machines and then one from 300 fast jobs on was on main; the overseer changed it for the owner, because it kept three builds on one machine for over 34 minutes while no job waited 81 s (data: `research/investigations/test-economy/lean-split-fast.md`).
 - replaced: Trying eight machines first was on main; the overseer changed it for the owner, because one rebuild compiled in 1,074 s on eight and 718 s on sixteen with the same exchange (data: `research/investigations/test-economy/lean-machine-speeds.md`).
