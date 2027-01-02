@@ -1,0 +1,10 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+interface Look {
+  fn look(values: &Array<u64, 4>, at: u64) -> result: u64 reads(values[at]);
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}

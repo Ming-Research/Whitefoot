@@ -116,10 +116,10 @@ def pastCount : BodyView FTy :=
 -- `.` comes before `[`, a name before one it begins, and an uppercase letter
 -- before a lowercase one: `p.len`, `p.length`, `p[i]`, and `p.Some.value`
 -- before `p.len`.
-#guard eff1Check [refP "p"]
+#guard eff1Check [refP "p", valP "i"]
     [ent .writes "p" [.payload "Some" "value"], ent .writes "p" [.field "len"], ent .writes "p" [.field "length"],
      ent .writes "p" [.index "i"]] == none
-#guard eff1Check [refP "p"] [ent .writes "p" [.index "i"], ent .writes "p" [.field "len"]] == some ⟨1, .notCanonical⟩
+#guard eff1Check [refP "p", valP "i"] [ent .writes "p" [.index "i"], ent .writes "p" [.field "len"]] == some ⟨1, .notCanonical⟩
 #guard eff1Check [refP "p"] [ent .writes "p" [.field "length"], ent .writes "p" [.field "len"]] == some ⟨1, .notCanonical⟩
 #guard eff1Check [refP "p"] [ent .writes "p" [.field "len"], ent .writes "p" [.payload "Some" "value"]] ==
   some ⟨1, .notCanonical⟩
@@ -132,10 +132,10 @@ def pastCount : BodyView FTy :=
 #guard eff1Check [refP "p"] [ent .reads "p" [.payload "Some" "value"], ent .writes "p" []] ==
   some ⟨0, .covered 1⟩
 -- A write of an element is covered by the write of the whole parameter.
-#guard eff1Check [refP "v"] [ent .writes "v" [], ent .writes "v" [.index "i"]] == some ⟨1, .covered 0⟩
+#guard eff1Check [refP "v", valP "i"] [ent .writes "v" [], ent .writes "v" [.index "i"]] == some ⟨1, .covered 0⟩
 -- A read of one element beside a write of another is no cover: neither path
 -- is the other followed by suffixes.
-#guard eff1Check [refP "v"] [ent .reads "v" [.index "i"], ent .writes "v" [.index "j"]] == none
+#guard eff1Check [refP "v", valP "i", valP "j"] [ent .reads "v" [.index "i"], ent .writes "v" [.index "j"]] == none
 -- The rejection names the first covering entry in written order: `reads(p.x.y)`
 -- is covered by `writes(p)` (1) and by `writes(p.x)` (2).
 #guard eff1Check [refP "p"]

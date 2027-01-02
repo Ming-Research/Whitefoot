@@ -399,6 +399,13 @@ pub(super) fn resolve_uses_deferred(
             // may have the name; the semantic stage, which knows the type,
             // judges a name that neither lookup finds.
             [] if use_record.role == LexicalUseRole::InvariantFact => {}
+            // [EFF-1] A row's root and its positions name parameters of the
+            // callable; the semantic stage judges a name that finds none, at
+            // its entry.
+            [] if matches!(
+                use_record.role,
+                LexicalUseRole::EffectRoot | LexicalUseRole::EffectIndex
+            ) => {}
             [] if !invisible.is_empty() && use_record.role != LexicalUseRole::BreakLabel => {
                 invisible.sort_by(|left, right| {
                     conflict_key(left, declarations).cmp(&conflict_key(right, declarations))

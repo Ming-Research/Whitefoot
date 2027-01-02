@@ -7,6 +7,10 @@ inputs:
   key:
     description: The cache's key.
     required: true
+outputs:
+  kept:
+    description: Whether the exact entry can be found after saving.
+    value: ${{ steps.kept.outputs.cache-hit }}
 runs:
   using: composite
   steps:

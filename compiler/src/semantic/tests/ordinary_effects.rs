@@ -7,7 +7,7 @@
 
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
-use super::{assert_rule_kind, with_semantics};
+use super::{assert_rule_at, assert_rule_kind, with_semantics};
 
 fn assert_complete(source: &[u8]) {
     with_semantics(source, |outcome| {
@@ -279,6 +279,126 @@ fn live_effect_categories_keep_eff1_canonical_order_and_multiplicity() {
         SemanticRule::Eff1,
         |kind| matches!(kind, SemanticIssueKind::InvalidEffectRow { .. }),
     );
+}
+
+/// A name in a row that finds no parameter is judged with the other conditions
+/// of its entry [EFF-1, TYPE-6], so the rejection cites the entry, and an
+/// earlier failed entry is reported before it.
+#[test]
+fn a_row_name_that_finds_no_parameter_is_refused_at_its_entry() {
+    for (signature, body, cited) in [
+        ("() -> result: unit reads(missing)", "", "reads(missing)"),
+        (
+            "() -> result: unit reads(local)",
+            "  let local = 0_u64;\n",
+            "reads(local)",
+        ),
+        ("() -> result: unit reads(result)", "", "reads(result)"),
+        (
+            "(values: &[u64]) -> result: unit reads(values[local])",
+            "  let local = 0_u64;\n",
+            "reads(values[local])",
+        ),
+        (
+            "(values: &[u64], lo: u64) -> result: unit reads(values[lo..missing])",
+            "",
+            "reads(values[lo..missing])",
+        ),
+        (
+            "(values: &[u64]) -> result: unit reads(values.nothing), reads(missing)",
+            "",
+            "reads(values.nothing)",
+        ),
+        // The step after the position is judged first.
+        (
+            "(values: &[u64]) -> result: unit reads(values[missing].nothing)",
+            "",
+            "reads(values[missing].nothing)",
+        ),
+        // A page is one selected page, not a range of them.
+        (
+            "(p: &Paged<u64>, lo: u64, hi: u64) -> result: unit reads(p.len), reads(p.pages[lo..hi])",
+            "",
+            "reads(p.pages[lo..hi])",
+        ),
+        (
+            "(p: &Paged<u64>) -> result: unit reads(p.len), reads(p.pages.nothing)",
+            "",
+            "reads(p.pages.nothing)",
+        ),
+    ] {
+        let source = format!(
+            "fn probe{signature} {{\n{body}  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        );
+        assert_rule_at(source.as_bytes(), SemanticRule::Eff1, cited);
+    }
+}
+
+/// The repair of the one rejected row of `probe`, a function whose body does
+/// nothing else.
+fn row_repair(signature: &str) -> String {
+    let source = format!(
+        "fn probe{signature} {{\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+    );
+    with_semantics(source.as_bytes(), |outcome| {
+        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
+            panic!("expected a rejected row, got {outcome:?}");
+        };
+        assert_eq!(issue.rule(), SemanticRule::Eff1, "{issue:?}");
+        let SemanticIssueKind::InvalidEffectRow { mechanical_fix, .. } = issue.kind() else {
+            panic!("expected an invalid row, got {issue:?}");
+        };
+        mechanical_fix.clone()
+    })
+}
+
+/// Of several names along one path that are no `u64` value parameter, the
+/// rejection carries the first [EFF-1, condition 4].
+#[test]
+fn a_row_reports_the_first_name_that_is_no_u64_parameter() {
+    for (signature, first) in [
+        (
+            "(rows: &Array<Array<u64, 4>, 4>, x: u8, y: i64) -> result: unit reads(rows[y][x])",
+            "`y: u64`",
+        ),
+        (
+            "(values: &[u64], x: u8, y: i64) -> result: unit reads(values[y..x])",
+            "`y: u64`",
+        ),
+        (
+            "(rows: &Array<Array<u64, 4>, 4>, x: u8) -> result: unit reads(rows[missing][x])",
+            "`missing`",
+        ),
+    ] {
+        let repair = row_repair(signature);
+        assert!(repair.contains(first), "{signature}: {repair}");
+    }
+}
+
+/// The root of an entry has to stay a reference parameter [EFF-1, condition 2],
+/// so where a position names the root, making that parameter a `u64` value
+/// leaves the same entry rejected, which a repair may not do [DIAG-5].
+#[test]
+fn a_position_that_names_the_root_is_not_repaired_by_changing_the_root() {
+    let repair = row_repair("(values: &Array<u64, 4>) -> result: unit reads(values[values])");
+    assert!(!repair.contains("`values: u64`"), "{repair}");
+}
+
+/// A range of a shape that forms no range reference [REF-4] is a step its type
+/// does not supply, in a generic declaration too, whose capacity is no number.
+#[test]
+fn a_row_names_a_range_only_of_a_shape_that_forms_one() {
+    for (generics, shape) in [
+        ("", "&Ring<u64, 4>"),
+        ("<const n: u64>", "&Ring<u64, n>"),
+        ("", "&Segments<u64>"),
+        ("", "&Entries<u64>"),
+    ] {
+        let source = format!(
+            "fn probe{generics}(base: {shape}, lo: u64, hi: u64) -> result: unit reads(base[lo..hi]) {{\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        );
+        assert_rule_at(source.as_bytes(), SemanticRule::Eff1, "reads(base[lo..hi])");
+    }
 }
 
 #[test]

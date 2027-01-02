@@ -15,9 +15,10 @@
 # the specification, the model, the conformance cases, the bound context
 # example, this workflow or its scripts runs it on every
 # push, drafts included, so a covered rule or a compared case cannot change
-# without the model changing in the same work. A machine run leaves no GitHub
-# cache and a hosted save can fail with only a warning. After either verified
-# result, main fills a missing build on one runner without repeating the checks.
+# without the model changing in the same work. The builder ran the five stages and
+# the cleanup regression when in scope. After a verified machine result,
+# take-build.yml receives its build. Only a verified hosted result can
+# need a cache fill here.
 #
 # An anchor holds proof/.lake whole. Other builds name that anchor and
 # hold only the difference. Both keys include the Lean toolchain, lakefile
@@ -53,7 +54,7 @@
 #           `lake build --wfail` first among Lean's. Lake compares hashes, so it
 #           builds here whatever a part did not finish or made from other bytes.
 #
-# The build of a main that a batch has checked, which only fills the cache, is
+# The build of a main that a hosted lot has checked, which only fills the cache, is
 # divided alike: until it is kept, every check from that main rebuilds the same.
 #
 # `proof` runs after a failed part too, so that every error of Lean is in its log
@@ -229,7 +230,10 @@ jobs:
         run: |
           if [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF == refs/heads/main ]]; then
             action=$(python3 -B .github/lot-check.py proof.yml)
-            if [[ $action == build ]]; then
+            if [[ $action == skip ]]; then
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            elif [[ $action == build ]]; then
               echo "build_only=true" >> "$GITHUB_OUTPUT"
             fi
           fi
@@ -667,6 +671,16 @@ jobs:
         with:
           path: ${{ steps.packed.outputs.path }}
           key: ${{ steps.packed.outputs.key }}
+
+      - name: Leave the anchor index for the build machine
+        if: ${{ !cancelled() && steps.packed.outputs.path == 'proof/.lake' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.packed.outputs.key }}
+          path: proof/.lake/whitefoot-anchor.json
+          include-hidden-files: true
+          retention-days: 90
 
       - name: Keep the module timings
         if: ${{ !cancelled() && steps.keep.outputs.passed == 'true' && steps.times-cache.outputs.cache-hit != 'true' && hashFiles('proof/whitefoot-times') != '' }}

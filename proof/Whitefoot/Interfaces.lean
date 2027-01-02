@@ -31,11 +31,11 @@ that they describe one program (`ViewsAgree`, `ViewsAgree.lean`). What L6 reads 
 
 namespace Kernel
 
--- spec EFF-1 f55888f8083f517a
+-- spec EFF-1 6ab9bdbded5dc7ca
 /-- One step of a path as its root's type reads it: a field selection, an
 enum payload step, a measure, a window part [WIN-2], a page selection
 [REF-4], or a whole-index or range position. A position names a value
-parameter of the callable in a signature, and the caller's value at a call
+parameter of type `u64` of the callable in a signature, and the caller's value at a call
 (`subst` in `Calls.lean`); a signature holds no index expression. Which
 written `.IDENT` step is a field, a measure or a window part is the reading
 of the root's type, part L3's; the written form is `EffStep` (`Effects.lean`).
@@ -274,8 +274,9 @@ does not supply the step [EFF-1, MSR-1, TYPE-10, WIN-2, REF-4]. A field is
 one of its struct's declared fields, and a payload field one of its
 variant's, each at the type's arguments; a measure is one the type's Measures
 cell names, the page count apart, whose path names the length's word [EFF-1,
-OP-15]; an index selects the element type where the Subscript cell gives
-a subscript, and a range the range reference the type forms; a page, where
+OP-15]; an index selects as the Subscript cell says, an element, a whole
+segment or an entry under a key of a key set [TYPE-12], and a range the range
+reference the type forms; a page, where
 the Subscript cell gives pages, selects a run of the elements; and a window
 part, where the Measures cell gives both `len` and `cap` [WIN-1], selects an
 element slot (`next`, `last`) or the run of the filled or free slots. A type
@@ -310,7 +311,12 @@ def l3Step (inv : Inventory) : Ty → RStep → Option Ty
         (·.ty.subst ts cs fs)
     | _, _ => none
   | t, .measure n => if (measuresOf inv t).any (fun m => m.name == n && m != .pageCount) then some Ty.u64 else none
-  | t, .index _ => if (rowOf inv t).subscript.any (· != .noSubscript) then elementType inv t else none
+  | t, .index _ =>
+    match (rowOf inv t).parts, t with
+    | .entriesReached, .named _ (v :: _) _ _ => some (Ty.option v)
+    | _, _ =>
+      if (rowOf inv t).subscript.contains .segmentOffset then (elementType inv t).map (Ty.run false)
+      else if (rowOf inv t).subscript.any (· != .noSubscript) then elementType inv t else none
   | t, .range _ _ => rangeReference inv t
   | t, .page _ =>
     if (rowOf inv t).subscript.contains .page then (elementType inv t).map (Ty.run false) else none
