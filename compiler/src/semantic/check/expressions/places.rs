@@ -28,6 +28,7 @@ use super::super::super::places::{
 use super::super::references::{
     OWN1_ROOTED_CONSUME, ReferenceSelection, SelectedType, WIN3_NO_TAKE,
 };
+use super::super::repairs::writer_references;
 use super::super::separations::BindingNames;
 use super::super::write_admission::WriteAdmission;
 use crate::semantic::kernel::sources::separations::OpenPlace;
@@ -975,15 +976,13 @@ impl<'unit> Checker<'_, 'unit> {
             .parent(caret)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         if !inner.mode.is_reference() {
+            let mechanical_fix =
+                self.types
+                    .caret_on_value_repair(caret, inner.ty, inner.range_referent)?;
             return self.types.declarations.issue_node(
                 SemanticRule::Type7,
                 place,
-                SemanticIssueKind::MissingDereference {
-                    mechanical_fix:
-                        "a Box's content is its field inner [TYPE-9]; an owned place is named \
-                         as itself"
-                            .to_owned(),
-                },
+                SemanticIssueKind::MissingDereference { mechanical_fix },
             );
         }
         if inner.mode.is_range() {
@@ -1076,6 +1075,38 @@ impl<'unit> TypeContext<'unit> {
         })
     }
 
+    /// [TYPE-7] the repair of the referent step `caret` written after a value
+    /// of type `ty` that is no reference: the written place without that step,
+    /// or, where the value is a `Box`, with its content's field in its place.
+    /// A `run` of elements is no `Box`, whatever its element type `ty` is.
+    pub(in crate::semantic::check) fn caret_on_value_repair(
+        &self,
+        caret: NodeId,
+        ty: CheckedType,
+        run: bool,
+    ) -> Result<String, CheckStop> {
+        let tree = &self.declarations.tree;
+        let place = tree
+            .parent(caret)?
+            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+        let written = tree.source_spelling(place)?;
+        let (start, _) = tree.byte_range(place)?;
+        let (caret_start, caret_end) = tree.byte_range(caret)?;
+        let (Some(before), Some(after)) = (
+            written.get(..caret_start - start),
+            written.get(caret_end - start..),
+        ) else {
+            return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
+        };
+        let cell = match ty {
+            CheckedType::Nominal(nominal) if !run => {
+                matches!(self.nominal(nominal)?.kind, CheckedNominalKind::Box { .. })
+            }
+            _ => false,
+        };
+        Ok(writer_references::caret_on_value(before, after, cell))
+    }
+
     /// Form one storage member. Access, move and write judgments consume this
     /// result; none of them resolves a field or a Box member independently.
     pub(in crate::semantic::check) fn elaborate_place_member(
@@ -1097,8 +1128,7 @@ impl<'unit> TypeContext<'unit> {
                     .parent(suffix)?
                     .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?,
                 SemanticIssueKind::MissingDereference {
-                    mechanical_fix: "apply `^` only to a reference; name an owned place as itself"
-                        .to_owned(),
+                    mechanical_fix: self.caret_on_value_repair(suffix, ty, false)?,
                 },
             );
         }

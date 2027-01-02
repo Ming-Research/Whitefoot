@@ -54,7 +54,7 @@ fn main() -> status: std::process::ExitStatus pure {
         repaired: &[br#"struct Zeroes {
   marker: u64;
   cells: Array<u64, 1>;
-  invariant(z): forall zero(k in 0_u64..z^.cells.len): z^.cells[k] == z^.cells[k];
+  invariant(z): forall zero(k in 0_u64..z.cells.len): z.cells[k] == z.cells[k];
 }
 
 fn main() -> status: std::process::ExitStatus pure {

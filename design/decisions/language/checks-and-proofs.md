@@ -99,9 +99,10 @@ A struct may declare invariants over its own fields, owed at each construction a
 - rejected: an agent proposed type invariants that relate a value to another value, such as an arena node's index into another table; the owner rejected it, because a type cannot name the other value, so such relations stay contracts.
 
 ### decision explicit-invariant-binder
-A type invariant is `invariant name(binder):` and any relation, after its struct's fields, judged as a requirement of a function whose only parameter is it.
+A type invariant is `invariant name(binder):` and any relation, after its struct's fields, judged as a requirement of a function whose only parameter is it, a value read with no `^`.
 - rejected: an agent proposed an implicit `self` or `this` binder; the owner rejected it, because no other construct has a receiver, so `self` would be a reserved word that names a value in this one clause.
 - rejected: an agent proposed bare field names in the relation; the owner rejected it, because a field name alone is a place in no other clause, so judging the relation would need a second name-resolution rule.
+- replaced: reading a range invariant's binder as a reference, written `r^.cells[k]`, was on main; the overseer changed it for the owner, because one spelling for both kinds of invariant needs no exception in the specification.
 
 ### decision a-type-carries-the-invariants-of-its-parts
 A type carries its parts' invariants through fields, payloads, Box contents and elements, until a nominal type repeats or a third bound variable is needed, each held only under its variants.

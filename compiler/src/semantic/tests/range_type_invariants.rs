@@ -1,7 +1,7 @@
 //! REL-3 range sites, nested element identity and placed OP-10 writes.
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
-const CONTEXT: &str = "struct Block {\n  entry_slot: u64;\n  owner: u64;\n  normal_y: i64;\n}\n\nenum Flow {\n  Open(block: u64);\n  Close(block: u64);\n}\n\nstruct Order {\n  payloads: Slots<Flow, 64>;\n}\n\nstruct Context {\n  orders: Slots<Order, 16>;\n  blocks: Slots<Block, 64>;\n  invariant(c): forall slot(b in 0_u64..c^.orders.len, k in 0_u64..c^.orders[b].payloads.len) when c^.orders[b].payloads[k].Open.block < c^.blocks.len: c^.blocks[c^.orders[b].payloads[k].Open.block].entry_slot == k, c^.blocks[c^.orders[b].payloads[k].Open.block].owner == b;\n}\n\n";
+const CONTEXT: &str = "struct Block {\n  entry_slot: u64;\n  owner: u64;\n  normal_y: i64;\n}\n\nenum Flow {\n  Open(block: u64);\n  Close(block: u64);\n}\n\nstruct Order {\n  payloads: Slots<Flow, 64>;\n}\n\nstruct Context {\n  orders: Slots<Order, 16>;\n  blocks: Slots<Block, 64>;\n  invariant(c): forall slot(b in 0_u64..c.orders.len, k in 0_u64..c.orders[b].payloads.len) when c.orders[b].payloads[k].Open.block < c.blocks.len: c.blocks[c.orders[b].payloads[k].Open.block].entry_slot == k, c.blocks[c.orders[b].payloads[k].Open.block].owner == b;\n}\n\n";
 
 /// What owes the relation instance, by the source text of its site.
 fn site_kind(site: &str) -> &'static str {
@@ -354,7 +354,7 @@ fn constant_construction_is_judged_by_the_range_derivation() {
         let source = format!(
             "struct Zeroes {{
   cells: Array<u64, 1>;
-  invariant(c): forall zero(k in 0_u64..c^.cells.len): c^.cells[k] == 0_u64;
+  invariant(c): forall zero(k in 0_u64..c.cells.len): c.cells[k] == 0_u64;
 }}
 
 const zeroes: Zeroes = Zeroes(cells:[{value}_u64]);
@@ -452,7 +452,7 @@ fn copying_a_changed_collection_does_not_recover_its_old_contents() {
     );
 }
 
-const ZEROES: &str = "struct Zeroes {\n  cells: Array<u64, 1>;\n  invariant(c): forall zero(k in 0_u64..c^.cells.len): c^.cells[k] == 0_u64;\n}\n\n";
+const ZEROES: &str = "struct Zeroes {\n  cells: Array<u64, 1>;\n  invariant(c): forall zero(k in 0_u64..c.cells.len): c.cells[k] == 0_u64;\n}\n\n";
 
 #[test]
 fn an_atomic_guard_is_a_premise_at_its_leaving_edge() {

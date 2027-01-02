@@ -1317,13 +1317,13 @@ impl<'unit> Checker<'_, 'unit> {
                 .as_ref()
                 .is_some_and(|local| local.mode.is_reference())
         {
+            let mechanical_fix =
+                self.types
+                    .caret_on_value_repair(written_suffixes[0], root_type, false)?;
             return self.types.declarations.issue_node(
                 SemanticRule::Type7,
                 place_node,
-                SemanticIssueKind::MissingDereference {
-                    mechanical_fix: "apply `^` only to a reference; name an owned place as itself"
-                        .to_owned(),
-                },
+                SemanticIssueKind::MissingDereference { mechanical_fix },
             );
         }
         let length_prefix = if let Some((&last, prefix)) = written_suffixes.split_last()
