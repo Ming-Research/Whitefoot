@@ -100,10 +100,14 @@ theorem parameter_named (laws : StateLaws σ) (ha : EntryArrival σ sig a)
       (fun _ eq => by rw [plain] at eq; cases eq)
     rw [rootLoc_one _ (by rw [plain]; rfl), plain] at loc
     rw [hm]
-    refine NamesHeld.direct (t := paramTarget σ sig x) (q := []) (el := ty) loc ref
-      (fun _ eq => by cases eq) ⟨q, rfl, by simp⟩ List.mem_cons_self (.here _ _) (NamedPlaces.PartsAbove.nil _)
-      fun c hc => ?_
-    obtain rfl := List.mem_singleton.1 hc
+    refine NamesHeld.direct (t := paramTarget σ sig x) (q := []) (el := ty)
+      (c0 := captureContents a.store (.ref q ks)) loc ref (fun _ eq => by cases eq) ⟨q, rfl, by simp⟩ (.here _ _)
+      (NamedPlaces.PartsAbove.nil _) fun c hc => ?_
+    have same : c = captureContents a.store (.ref q ks) := by
+      rcases List.mem_cons.1 hc with h | h
+      · exact h
+      · exact List.mem_singleton.1 h
+    subst same
     refine ⟨?_, NamedPlaces.KindsKept.refl _ _⟩
     cases hw : ownedAt a.store q with
     | none => rw [hw] at value; cases value

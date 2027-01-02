@@ -13,8 +13,9 @@ alone: after each act of each edge of whole programs, for each binding whose
 reference is valid and has a known place, whether the locations of what it was
 taken of name each place that one holds (`heldWithin`).
 
-`Slots` has the one fact of the store this rests on beside the kept tags: how
-many slots there are above the part. `Split` and `Page` supply the acts, the
+`Slots` checks that a location names a slot by the steps of the type alone: a
+vacant slot and one the version has no room for are named like a full one, and a
+part that is no slot is not. `Split` and `Page` supply the acts, the
 arrival and the valuation, since `takeAct` follows no program with a window or a
 page: a window cut below the end of the run, which ends the reference to the run
 and keeps the element's, and an element of a page.
@@ -154,7 +155,7 @@ def left (p : Part) : Bool := !p.parentHeld && p.parentRun
 
 end ParentPlaces
 
-/-! ## How many slots there are -/
+/-! ## Which slots a location names -/
 
 namespace ParentPlaces.Slots
 
@@ -162,20 +163,23 @@ open Kernel RelProbe StateProbe StateCounter
 open StateCounter.CallValues (slots list)
 open StateCounter.CallPremises
 
-/-- The run of the first two slots of the window a parameter refers to. -/
-def run (w : Owned) : Bool :=
+/-- The run of the first two parts of the field `field` of the window a parameter
+refers to. -/
+def run (w : Owned) (field : Nat := Layout.slots) : Bool :=
   let l : HeaderLoc := { root := "p^", steps := [.run .range], mode := some .contiguous }
   let src : RangeSource := ⟨"p^", "run", none, [l]⟩
-  let slot := fun k => (pl "xs").below [Layout.slots, k]
+  let slot := fun k => (pl "xs").below [field, k]
   src.within formals (some (pl "xs")) none (some (.range (pl "xs").run [slot 0, slot 1])) (some (T.ref list))
     (some list) (some w)
 
 #guard run (slots [7, 8] 4)
 -- The last of them taken: the slot is vacant, and named still.
 #guard run (slots [7] 4)
--- With the same tags and the same first element, but no second slot, the run
--- is not within. That the first element is there still does not show it.
-#guard !run (slots [7] 1)
+-- With room for one slot only, the second is named too: a location says where a
+-- place lies, and a write or a read at it finds its own room.
+#guard run (slots [7] 1)
+-- Parts beside the slots are not within, whatever the window has.
+#guard !run (slots [7, 8] 4) Layout.len
 
 end ParentPlaces.Slots
 

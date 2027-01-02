@@ -5,6 +5,7 @@ public import Whitefoot.DescribeProof.SavedPlaces.EnteringVersion
 public import Whitefoot.DescribeProof.HeldReferences.NumberSummary
 public import Whitefoot.DescribeProof.HeldReferences.NumberArrival
 public import Whitefoot.StateProof.Header.ReturnedPlaces
+public import Whitefoot.StateProof.Header.TargetLocations
 public import Whitefoot.StateProof.Header.HeadsAbove
 public import Whitefoot.DescribeProof.VersionsKept
 public import Whitefoot.DescribeProof.HeldReferences.HeaderPaths

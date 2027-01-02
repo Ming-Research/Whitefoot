@@ -278,7 +278,7 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
     rw [hty, tyOf_of_mem (wf_parts wt).1 mem]
     refine NamesHeld.direct_run (t := tg) (mode := mode) (steps := tg.capture.steps)
       (keyed := Locations.keyedRef (S.perform (.formRange name len root path ty sel e)) name) ?_
-      (capture_apart laws cover hr) lands (List.mem_cons_of_mem _ List.mem_cons_self) walk parents
+      (capture_apart laws cover hr) lands walk parents
       (agree_of stored whole alike.above) elem0 newType below
     have loc := locations_direct wt hasT member noParent fun l eq => by
       rw [show sel.canonical S.canon = .saved l from eq] at isRun noParent

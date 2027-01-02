@@ -44,8 +44,8 @@ theorem named_write {σ : StateSetting} {st : State σ} {a : ArrivalAt σ}
   constructor
   · obtain ⟨_, _, each⟩ := names
     intro q hq
-    obtain ⟨d, hd, root, _, path, _, _, _, placed, _⟩ := each q hq
-    exact ⟨d, hd, root, path, placed⟩
+    obtain ⟨d, hd, root, _, ks, s, _, _, _, placed, _⟩ := each q hq
+    exact ⟨d, hd, root, ks.path ++ s, placed⟩
   · refine NamedReference.heldWithin (a := a) (g := g) laws ?_ ?_ (writable_ordinary writes)
     · rw [canon]
       exact names

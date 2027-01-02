@@ -63,7 +63,7 @@ theorem trail_root (keyed : Bool) (t : RefTarget) (T : SPath) : trail (rootLoc k
 /-- A location names a place along values one content has, where the others have
 values of the same kinds. -/
 theorem StepsAlong.direct {loc : HeaderLoc} {T : SPath} {projected : Bool} {ty el : σ.Ty} {q : Path}
-    {c0 : Option Owned} (mem : c0 ∈ cs) (steps : TagSteps σ projected ty (trail loc T) (tagsTo c0 q) el)
+    {c0 : Option Owned} (steps : TagSteps σ projected ty (trail loc T) (tagsTo c0 q) el)
     (parents : PartsAbove c0 q) (agree : ∀ c ∈ cs, c.isSome = true ∧ KindsKept c0 c q) :
     ∃ ks : KindPath, ks.path = q ∧ StepsAlong σ loc projected ty T el ks [] ∧
       ∀ c ∈ cs, c.isSome = true ∧ HasKinds c ks := by
@@ -82,14 +82,14 @@ the others have values of the same kinds above its end. -/
 theorem NamesHeld.direct {locs : List HeaderLoc} (loc : directLoc t ∈ locs)
     {p : Place} {q : Path} {u el : σ.Ty} (type : refTy.bind σ.referent = some el)
     (apart : Apart projection parent) (lands : LandsFrom projection base parent p q)
-    {c0 : Option Owned} (mem : c0 ∈ cs) (steps : TagSteps σ projection.isSome u t.path (tagsTo c0 q) el)
+    {c0 : Option Owned} (steps : TagSteps σ projection.isSome u t.path (tagsTo c0 q) el)
     (parents : PartsAbove c0 q) (agree : ∀ c ∈ cs, c.isSome = true ∧ KindsKept c0 c q) :
     NamesHeld σ locs t.root projection base parent (some u) refTy (.ref p ks) cs := by
   intro z hz
   obtain rfl := List.mem_singleton.1 (show z ∈ [p] from hz)
   have way := direct_steps true steps
   rw [trail_root] at way
-  obtain ⟨kinds, rfl, along, all⟩ := StepsAlong.direct mem way parents agree
+  obtain ⟨kinds, rfl, along, all⟩ := StepsAlong.direct way parents agree
   exact ⟨_, loc, rfl, rfl, kinds, [], [], u, el, by rw [List.append_nil]; exact path_of_lands apart lands, rfl, type,
     along, all⟩
 
@@ -320,14 +320,14 @@ base. The base needs no reference type of its own. -/
 theorem NamesHeld.direct_run {locs : List HeaderLoc} {steps : List RangeStep} {keyed : Bool}
     (loc : runLoc (rootLoc keyed t) steps (some mode) ∈ locs) (apart : Apart projection parent)
     {q : Path} {bt u el : σ.Ty} (lands : LandsFrom projection base parent b.toPlace q)
-    {c0 : Option Owned} (mem : c0 ∈ cs) (walk : TagSteps σ projection.isSome bt t.path (tagsTo c0 q) u)
+    {c0 : Option Owned} (walk : TagSteps σ projection.isSome bt t.path (tagsTo c0 q) u)
     (parents : PartsAbove c0 q) (agree : ∀ c ∈ cs, c.isSome = true ∧ KindsKept c0 c q)
     (element : σ.element u = some el) (type : (newTy.bind σ.referent).bind σ.element = some el)
     (slots : ∀ p ∈ es, ∃ k, p = b.below (σ.toRelSetting.slotPath u k)) :
     NamesHeld σ locs t.root projection base parent (some bt) newTy (.range b es keys) cs := by
   intro p hp
   obtain ⟨k, rfl⟩ := slots p hp
-  obtain ⟨kinds, rfl, along, all⟩ := StepsAlong.direct mem (direct_steps keyed walk) parents agree
+  obtain ⟨kinds, rfl, along, all⟩ := StepsAlong.direct (direct_steps keyed walk) parents agree
   have lands : LandsFrom projection base parent b.toPlace (kinds.path ++ []) := by
     rw [List.append_nil]
     exact lands

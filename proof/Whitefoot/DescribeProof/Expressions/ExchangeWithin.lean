@@ -168,7 +168,7 @@ theorem ExchangePrefix.within_points (c : ExchangePrefix u) (covered : RunsCover
   have there := used_there h.laws wf c.cv live saved.typed.1 valid resolves known content typed refer
   have present : ∀ x ∈ heldPlaces g, (ownedAt c.b.store x).isSome = true := by
     intro x mem
-    obtain ⟨_, got⟩ := Option.isSome_iff_exists.1 (SavedInput.present_of_there there x mem)
+    obtain ⟨_, got⟩ := Option.isSome_iff_exists.1 (present_of_there there x mem)
     obtain ⟨_, now⟩ := exchange_occupied (a := u.endWalk) (b := c.b) c.put (ownedAt_get got) (spared.held g rfl x mem)
     rw [now]
     rfl

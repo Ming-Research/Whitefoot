@@ -20,7 +20,7 @@ two speak also of a self-tail transfer whose activation, or one that replaced
 it, returned (`TransferReturn`): the same is asked of the writes and lengths
 in the replaced activation's own versions.
 
-- `ArgumentPlacesNamed` (#2257): the saved locations of each reference the call
+- `ArgumentPlacesNamed` (#2317): the saved locations of each reference the call
   passes name what it holds in the caller's version.
 - `WrittenPartsResolve`: each entry the call writes selects places in the
   store and in the version, and the two lists are the same.

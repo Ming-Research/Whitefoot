@@ -223,13 +223,15 @@ theorem headerPlaced_with_numbers (laws : StateLaws σ) (wf : E.WellFormed = tru
   rcases alt with ⟨short, at_⟩ |
     ⟨mark, path, projected, c, ty, parent, word, value, proj, place, cap, ht, view, same, type, hc, size, apart⟩ |
     ⟨unwritten, single, word, same, bound, type, inside⟩
-  · obtain ⟨d, hd, dr, _, q, T, bt, el, path, hbt, type, _, ns⟩ := at_ p hp
-    obtain ⟨z, hz, named⟩ := ns _ (List.mem_singleton_self _)
+  · obtain ⟨d, hd, dr, _, ks, q, T, bt, el, path, hbt, type, named, all⟩ := at_ p hp
+    obtain ⟨there, has⟩ := all _ (List.mem_singleton_self _)
+    obtain ⟨z, hz⟩ := Option.isSome_iff_exists.1 there
+    rw [hz] at has
     have hbt' : S.tyOf t.ver = some bt := hbt
     have hc' : contentValue memo t.ver = some z := hz
     rw [type, hbt', hc']
     exact placed_of_named (t := t) laws describes hr hl hv hd dr path (empty r ls hr l hl) short
-      (SavedPaths.numbered_none short) named
+      (SavedPaths.numbered_none short) named has
   · rw [← root] at projected
     obtain ⟨exact_, nil⟩ := projected_exact formed describes hr hl nonplain hv one root number mark path projected
     have loc : p = word.place := List.mem_singleton.mp (by rw [same] at hp; exact hp)
