@@ -89,6 +89,31 @@ impl Step {
             | Self::Tag => Vec::new(),
         }
     }
+
+    /// The step with each value it names replaced by what `of` gives for it.
+    pub(crate) fn with(&self, of: &dyn Fn(ValueId) -> ValueId) -> Self {
+        match *self {
+            Self::Index(value) => Self::Index(of(value)),
+            Self::Key(value) => Self::Key(of(value)),
+            Self::Entries(value) => Self::Entries(of(value)),
+            Self::Page(value) => Self::Page(of(value)),
+            Self::Tail(value) => Self::Tail(of(value)),
+            Self::Range { start, end } => Self::Range {
+                start: of(start),
+                end: of(end),
+            },
+            Self::Part { part, length } => Self::Part {
+                part,
+                length: length.map(of),
+            },
+            Self::Field(_)
+            | Self::Payload { .. }
+            | Self::Deref
+            | Self::All
+            | Self::Measure(_)
+            | Self::Tag => *self,
+        }
+    }
 }
 
 pub(crate) type Path = Vec<Step>;
@@ -322,10 +347,11 @@ pub(crate) enum Node {
     },
     /// An integer constant a storage row's Result value cell names.
     Constant(i128),
-    /// The product of two or more values, one of them a constant expression
-    /// over const generics, exact whatever its size and no value of the
-    /// program, as a sum is none [REL-2]. [`super::State::product`] alone
-    /// builds one: its factors are sorted, and none is a product, an integer
+    /// The product of two or more values, exact whatever its size and no value
+    /// of the program, as a sum is none [REL-2]: one of them is a constant
+    /// expression over const generics, or it is the form two values are
+    /// compared by ([`super::State::exact_form`]). [`super::State::product`]
+    /// alone builds one: its factors are sorted, and none is a product, an integer
     /// constant or, but for a product of two sums, a sum.
     Product(Vec<ValueId>),
     /// The symbolic constant a const generic is at the symbolic instance,

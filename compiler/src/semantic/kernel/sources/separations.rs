@@ -27,6 +27,7 @@ use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
     Application, DomainSide, Read, Root, SelectedRow, Shared, Step as ReadStep, Sum, Version,
 };
+use crate::semantic::kernel::state::exact::ExactForms;
 use crate::semantic::kernel::state::sides::Side;
 use crate::semantic::kernel::state::values::{Step, ValueId};
 use crate::semantic::kernel::state::{Point, State, StateFailure};
@@ -297,8 +298,8 @@ enum Followed {
 /// the function, lies at or below one of `named` [EFF-5], with the first that
 /// does not; `None` where a place is not known.
 ///
-/// Two positions are one where they hold the same value [OWN-7, STATE-3]: no
-/// fact is asked.
+/// Two positions are one where they hold the same value [OWN-7, STATE-3],
+/// however the program computes it ([`State::exact_form`]): no fact is asked.
 fn passed_on(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
@@ -344,6 +345,23 @@ fn passed_on(
         };
         places.push(place);
     }
+    // What a position holds is one value however the program computes it.
+    let mut forms = ExactForms::new();
+    let positions = places
+        .iter()
+        .flat_map(|(_, steps)| steps)
+        .chain(&state.places().steps_along(read.node))
+        .flat_map(Step::values)
+        .collect::<Vec<_>>();
+    for position in positions {
+        state.exact_form(position, &mut forms)?;
+    }
+    let formed = |step: Step| step.with(&|value| forms[&value]);
+    for (_, steps) in &mut places {
+        for step in steps {
+            *step = formed(*step);
+        }
+    }
     // The sets of named places some path agrees with so far, each once.
     let sets = RefCell::new(Vec::<Vec<usize>>::new());
     let open = |depth: usize, set: Vec<usize>| {
@@ -374,6 +392,7 @@ fn passed_on(
     let one_below = |above: Followed, step: Step| match above {
         Followed::Open { .. } if matches!(step, Step::Tail(_)) => Followed::Unknown,
         Followed::Open { depth, named } => {
+            let step = formed(step);
             let set = sets.borrow()[named]
                 .iter()
                 .copied()

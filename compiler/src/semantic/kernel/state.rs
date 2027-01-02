@@ -25,6 +25,7 @@ pub(crate) mod compare;
 pub(crate) mod conditions;
 pub(crate) mod constants;
 mod dependencies;
+pub(crate) mod exact;
 pub(crate) mod fact_chain;
 pub(crate) mod facts;
 mod graph;

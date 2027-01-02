@@ -771,7 +771,7 @@ fn a_read_through_a_rebound_parameter_is_not_the_value_its_contract_names() {
 fn a_position_names_a_place_by_its_value_however_it_was_computed() {
     let source = |named: &str, body: &str| {
         format!(
-            "fn need(v: &Array<u64, 8>, at: u64) -> r: u64 pure contract {{\n  requires at < 8_u64;\n  requires v^[at] <= 18446744073709551615_u64;\n}} {{\n  return 0_u64;\n}}\n\nfn low(v: &Array<u64, 8>, small: u8) -> r: u64 pure contract {{\n  define wide = cvt::<u8, u64>(small);\n  define at = iand(wide, 3_u64);\n  requires at < 8_u64;\n  requires v^[at] <= 18446744073709551615_u64;\n}} {{\n  return 0_u64;\n}}\n\nfn probe(v: &Array<u64, 8>, i: u64, small: u8, f: Bool) -> r: u64 pure contract {{\n  define wide = cvt::<u8, u64>(small);\n  define at = {named};\n  requires i < 8_u64;\n  requires at < 8_u64;\n  requires v^[at] <= 18446744073709551615_u64;\n}} {{\n{body}}}\n"
+            "fn need(v: &Array<u64, 8>, at: u64) -> r: u64 pure contract {{\n  requires at < 8_u64;\n  requires v^[at] <= 18446744073709551615_u64;\n}} {{\n  return 0_u64;\n}}\n\nfn low(v: &Array<u64, 8>, small: u8) -> r: u64 pure contract {{\n  define wide = cvt::<u8, u64>(small);\n  define at = iand(wide, 3_u64);\n  requires at < 8_u64;\n  requires v^[at] <= 18446744073709551615_u64;\n}} {{\n  return 0_u64;\n}}\n\nfn probe(v: &Array<u64, 8>, i: u64, small: u8, f: Bool) -> r: u64 pure contract {{\n  define wide = cvt::<u8, u64>(small);\n  define sum = i + 1_u64;\n  define at = {named};\n  requires i < 8_u64;\n  requires at < 8_u64;\n  requires v^[at] <= 18446744073709551615_u64;\n}} {{\n{body}}}\n"
         )
     };
     let refused = Rejected("EFF-5", "");
@@ -780,9 +780,11 @@ fn a_position_names_a_place_by_its_value_however_it_was_computed() {
             "  let spot = 0_u64;\n  if f {{\n    set spot = i;\n  }} else {{\n    set spot = {other};\n  }}\n  return need(v: v, at: spot);\n"
         )
     };
-    let masked = |mask: &str| {
+    let masked =
+        |mask: &str| format!("  let spot = iand(i, {mask});\n  return need(v: v, at: spot);\n");
+    let summed = |by: &str| {
         format!(
-            "  let spot = iand(i, {mask});\n  if spot < 8_u64 {{\n    let seen = need(v: v, at: spot);\n  }}\n  return 0_u64;\n"
+            "  let other = {by} + i;\n  let spot = iand(other, 3_u64);\n  return need(v: v, at: spot);\n"
         )
     };
     let given = "  return low(v: v, small: small);\n";
@@ -793,6 +795,12 @@ fn a_position_names_a_place_by_its_value_however_it_was_computed() {
             joined("i"),
             Accepted,
         ),
+        (
+            "one value computed in two ways",
+            "i + 0_u64",
+            joined("0_u64 + i"),
+            Accepted,
+        ),
         ("two values", "i + 0_u64", joined("1_u64"), refused),
         (
             "a mask in the body",
@@ -801,6 +809,18 @@ fn a_position_names_a_place_by_its_value_however_it_was_computed() {
             Accepted,
         ),
         ("another mask", "iand(i, 3_u64)", masked("1_u64"), refused),
+        (
+            "a mask of one sum",
+            "iand(sum, 3_u64)",
+            summed("1_u64"),
+            Accepted,
+        ),
+        (
+            "a mask of another sum",
+            "iand(sum, 3_u64)",
+            summed("2_u64"),
+            refused,
+        ),
         (
             "a mask in both clauses",
             "iand(wide, 3_u64)",
@@ -824,7 +844,7 @@ fn a_position_names_a_place_by_its_value_however_it_was_computed() {
 fn a_read_at_a_computed_position_meets_another_argument_s_write() {
     let source = |target: &str| {
         format!(
-            "fn put(v: &Array<u64, 8>, i: u64, x: &u64) -> r: unit writes(x) contract {{\n  define at = iand(i, 3_u64);\n  requires at < 8_u64;\n  requires v^[at] <= 18446744073709551615_u64;\n}} {{\n  set x^ = 0_u64;\n  return unit;\n}}\n\nfn probe(i: u64) -> r: unit pure {{\n  let v = array_filled::<u64, 8>(value: 1_u64);\n  let other = 0_u64;\n  let at = iand(i, 3_u64);\n  if at < 8_u64 {{\n    put(v: &v, i: i, x: &{target});\n  }}\n  return unit;\n}}\n"
+            "fn put(v: &Array<u64, 8>, i: u64, x: &u64) -> r: unit writes(x) contract {{\n  define at = iand(i, 3_u64);\n  requires at < 8_u64;\n  requires v^[at] <= 18446744073709551615_u64;\n}} {{\n  set x^ = 0_u64;\n  return unit;\n}}\n\nfn probe(i: u64) -> r: unit pure {{\n  let v = array_filled::<u64, 8>(value: 1_u64);\n  let other = 0_u64;\n  let at = iand(i, 3_u64);\n  put(v: &v, i: i, x: &{target});\n  return unit;\n}}\n"
         )
     };
     assert_verdicts(&[

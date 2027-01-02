@@ -129,6 +129,20 @@ impl<'s> Failure<'s> {
             },
         }
     }
+
+    /// Whether it is a place a callee's contract reads that `function` does
+    /// not name [EFF-5].
+    fn unnamed(&self, function: &CheckedFunction) -> bool {
+        let Claim::Separation(number) = self.answer.goal.claim else {
+            return false;
+        };
+        function
+            .separations
+            .get(number as usize)
+            .is_some_and(|separation| {
+                matches!(separation.judgment, CheckedSeparationJudgment::Named { .. })
+            })
+    }
 }
 
 /// What the checker rejects a function for.
@@ -748,7 +762,7 @@ impl TypeContext<'_> {
             ) => SemanticIssueKind::UnpassedContractRead {
                 unnamed: self.render_open_place(place, names)?,
                 callee: callee.clone(),
-                mechanical_fix: *repair,
+                mechanical_fix: repair,
             },
             (
                 CheckedSeparationJudgment::Call {
@@ -1336,7 +1350,10 @@ fn first_reported<'s>(
     // [REL-3, REL-6] a call owes its requirements in written order, though the
     // walk judges the ones without a record after the others: they stand where
     // the first of them was judged, by their clauses. The records of one
-    // judgment of places share its answer and its order, and stay as listed.
+    // judgment of places share its answer and its order, and stay as listed. A
+    // place a requirement of the call reads that the function does not name is
+    // rejected before the requirement: of two rejections at one node, the one
+    // whose rule is defined first stands [DIAG-4, EFF-5].
     let mut calls: HashMap<&NodePath, usize> = HashMap::new();
     for failure in &body {
         if let Some((site, _)) = failure.called() {
@@ -1345,9 +1362,13 @@ fn first_reported<'s>(
         }
     }
     let place = |failure: &Failure<'_>| {
-        failure
-            .called()
-            .map_or(failure.answer.order, |(site, _)| calls[site])
+        let call = match failure.called() {
+            Some((site, _)) => calls.get(site),
+            None if failure.unnamed(function) => calls.get(failure.site()),
+            None => None,
+        };
+        let order = failure.answer.order;
+        call.map_or(order, |first| order.min(*first))
     };
     let first = body
         .into_iter()

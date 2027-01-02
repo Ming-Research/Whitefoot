@@ -227,7 +227,7 @@ impl OpenPairs {
                 read: read.clone(),
                 named: named.clone(),
                 callee: callee.clone(),
-                repair: *repair,
+                repair,
                 names: self.names.clone(),
             },
             OpenRule::Preserved { preservation, .. } => CheckedSeparationJudgment::Preserved {
