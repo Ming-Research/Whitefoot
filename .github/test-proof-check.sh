@@ -3498,6 +3498,7 @@ LEAN
 for file in Whitefoot/Low Whitefoot/High Whitefoot/Axioms Fixtures/Case; do
     "$(dirname "$0")/lean" $file.lean --setup x > /dev/null || exit 1
 done
+for more in ${FAKE_PAST_MORE:-}; do sleep 1; "$(dirname "$0")/lean" Whitefoot/More$more.lean --setup x > /dev/null || exit 1; done
 [ -z "${FAKE_PAST_LATE:-}" ] || { setsid bash -c 'sleep 2; echo late > .lake/build/late' & sleep 9; }
 [ -z "${FAKE_PAST_LEFT:-}" ] || { echo "✖ [2/3] Building $FAKE_PAST_LEFT (1s)"; exit 1; }
 LAKE
@@ -3524,19 +3525,33 @@ error: Whitefoot/High.lean:4:2: type mismatch' ] || fail "the errors past a fail
         || fail 'going on past a failed module does not say that it was stopped'
     sleep 1.5
     [ -z "$(find "$past/checkout/proof/.lake/build" "$past/tmp" -mindepth 1)" ] || fail 'a stopped build past a failed module left a file or a mount'
+    # It goes on past its quiet time while errors come, to its end or the longest time.
+    past_failed FAKE_PAST_MORE='1 2 3 4 5 6' WHITEFOOT_PROOF_PAST_SECONDS=3 > "$past/more"
+    grep -q '^error: Whitefoot/More6.lean' "$past/more" && ! grep -q 'stopped' "$past/more" || fail "going on past a failed module stops while errors come: $(cat "$past/more")"
+    past_failed FAKE_PAST_MORE="$(seq -s' ' 30)" WHITEFOOT_PROOF_PAST_SECONDS=2 | grep -q 'stopped at its time limit' \
+        || fail 'going on past a failed module has no longest time'
+    past_failed FAKE_PAST_MORE='1 2 3 4 5 6 7 8 9' WHITEFOOT_PROOF_PAST_SECONDS=3 WHITEFOOT_PROOF_DEADLINE="$(date +%s)" | grep -q 'stopped at its time limit' \
+        || fail 'going on past a failed module passes the deadline of the check'
     # After a divided build the errors shown are those of the parts' logs.
     echo 'proof-build-parts 1' > "$past/logs/stages"
     echo 'error: Whitefoot/High.lean:4:2: type mismatch' > "$past/part.log"
     past_failed A=1 "$past/logs/proof-build-cached.log" "$past/part.log" "$past/none.log" | grep -qx 'proof-past: no more errors in the modules compiled' \
         || fail 'errors the parts showed are shown again past a failed module'
     # A failed module is compiled past only where a wanted one imports it.
-    printf 'module\n\npublic import Whitefoot.Low\n' > "$past/checkout/proof/Fixtures/Case.lean"
+    printf 'module\n\npublic import Whitefoot.Middle\n' > "$past/checkout/proof/Fixtures/Case.lean"
     mkdir "$past/checkout/proof/Whitefoot"
+    echo 'import all Whitefoot.Low' > "$past/checkout/proof/Whitefoot/Middle.lean"
     : > "$past/checkout/proof/Whitefoot/Low.lean"
-    echo '✖ [1/2] Building Whitefoot.Low (1s)' > "$past/part.log"
+    printf '✖ [1/2] Building Whitefoot.Low (1s)\nerror: build failed\n' > "$past/part.log"
     past_failed A=1 "$past/part.log" | grep -q '1 more errors\|2 more errors' || fail 'a failed module that another imports is not compiled past'
     past_failed WHITEFOOT_PROOF_FILES=Whitefoot/Low.lean "$past/part.log" | grep -qx 'proof-past: nothing that was asked for imports a module that failed' \
         || fail 'a failed module that nothing imports is compiled again'
+    # Of several machines, or of a build that was stopped, more may be left to compile.
+    past_failed WHITEFOOT_PROOF_FILES=Whitefoot/Low.lean FAKE_PAST_ASKED='+Whitefoot.Low:olean' "$past/part.log" "$past/none.log" | grep -q 'compiling on past' \
+        || fail 'a divided build is taken to have compiled all it could'
+    echo '✖ [1/2] Building Whitefoot.Low (1s)' > "$past/part.log"
+    past_failed WHITEFOOT_PROOF_FILES=Whitefoot/Low.lean "$past/part.log" | grep -q 'compiling on past' \
+        || fail 'a build that was stopped is taken to have compiled all it could'
     echo 'proof-theorems 1' > "$past/logs/stages"
     [ -z "$(past_failed A=1)" ] || fail 'a check whose build passed goes on past a failed module'
 else
