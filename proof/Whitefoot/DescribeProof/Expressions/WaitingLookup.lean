@@ -194,8 +194,8 @@ theorem found_target {prm : RowParams} {src : Source} {fn : SourceFn} {pt : Sour
       ∀ os : List ObjId, os.length = ((atomicTargets s0.stmt).map (·.2)).length → ∀ z ∈ atomicTargets s0.stmt,
         Makes { kind := .write, place := Place.binding act (binderName z.1 (pt.pos ++ [0])) } (k os) := by
     obtain ⟨pi, info, stmt, scope, fuels, _⟩ := position_info stands
-    have stage : listStage? prm src pt.fn s0.stmt pt.phase = none := by simp [listStage?, kind]
-    simp only [sourceRowOf, sourceRowWith, caller, fn_, info, stmt, scope, stage, Opening.whole_atomic kind] at ran ⊢
+    have stage : listStage? prm src pt.fn s0.stmt pt.phase = none := by simp [listStage_eq, kind]
+    simp only [sourceRowOf, sourceRowWith, caller, fn_, info, stmt, scope, stage, statementMove_none (Opening.whole_atomic kind)] at ran ⊢
     simp only [stmtRow, first, Formed.early0, stmt, kind, scope, fuels, ↓reduceIte] at ran ⊢
     cases choice : atomicChoice prm src pt (atomicTargets s0.stmt).length with
     | error why =>

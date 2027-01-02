@@ -108,7 +108,7 @@ private theorem interfaceBodiless {m : ModId} {fi : FileId} {dI : DeclView}
 
 /-- MOD-15 compares an interface declaration with the definition
 `definitionOf` finds, its first: it reports every later one. -/
-private theorem definitionHeader {m n : ModId} {f : FileId} {d dI : DeclView}
+theorem definitionHeader {m n : ModId} {f : FileId} {d dI : DeclView}
     (graph : p.isBundleModule m = false) (clean : Modules.mod15 pr p m = [])
     (listed : dI ∈ (p.view m.interfaceFile).decls) (func : dI.kind = .func)
     (found : Modules.definitionOf p (.decl m dI.name) = some (n, f, d)) :

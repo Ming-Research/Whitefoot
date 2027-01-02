@@ -648,6 +648,25 @@ theorem partMove_whole {s0 : Tree} (R : Root s0.stmt) {m : PartMove} (e : partMo
 
 variable {f : SourceFn} {pos : SPos} {prm : RowParams} {src : Source}
 
+/-- Restoration uses the atoms of the original statement even when its
+whole rewrite is not installed at the current phase. -/
+theorem whole_reads {s0 : Tree} {scope : List (String × String)} {m : PartMove}
+    (R : Root s0.stmt) (moves : partMove? scope s0.stmt = some m) : HeldReads (beforeGuard s0) m.held := by
+  rw [partMove_whole R moves]
+  refine partMove_reads moves fun e he a ha => ?_
+  rcases row_sourced R he with S | ⟨w, k, is, own, place, rfl⟩
+  · obtain ⟨own, atom⟩ := operands_own R S a ha
+    exact own_operand R own atom
+  · have only : operandsOf (.node "expr" [.node "atom" [.leaf w, k]]) = [.node "atom" [.leaf w, k]] := by
+      unfold operandsOf
+      rfl
+    obtain ⟨e', he', a', ha', moved⟩ := partMove_moves moves
+    cases let_one is he he'
+    rw [only] at ha ha'
+    cases List.mem_singleton.1 ha
+    cases List.mem_singleton.1 ha'
+    exact taken_operand own place moved
+
 /-- Each value a part move at a position holds is of an atom the reading types
 there. -/
 theorem held_reads (body : ∀ s ∈ f.body, Each Derived s) {s0 : Tree} (hs : stmtAt f.body pos = some s0)
@@ -659,7 +678,7 @@ theorem held_reads (body : ∀ s ∈ f.body, Each Derived s) {s0 : Tree} (hs : s
   split at hm
   · next es i _ stage =>
     obtain ⟨e, he, moves⟩ := Option.bind_eq_some_iff.1 (Option.mem_toList.1 hm)
-    unfold listStage? at stage
+    rw [listStage_eq] at stage
     split at stage
     · next is =>
       have is := eq_of_beq is
@@ -683,21 +702,7 @@ theorem held_reads (body : ∀ s ∈ f.body, Each Derived s) {s0 : Tree} (hs : s
       obtain ⟨own, atom⟩ := operands_own R (sourced_own R own) a ha
       exact own_operand R own atom
     · cases stage
-  · have moves := Option.mem_toList.1 hm
-    rw [partMove_whole R moves]
-    refine partMove_reads moves fun e he a ha => ?_
-    rcases row_sourced R he with S | ⟨w, k, is, own, place, rfl⟩
-    · obtain ⟨own, atom⟩ := operands_own R S a ha
-      exact own_operand R own atom
-    · have only : operandsOf (.node "expr" [.node "atom" [.leaf w, k]]) = [.node "atom" [.leaf w, k]] := by
-        unfold operandsOf
-        rfl
-      obtain ⟨e', he', a', ha', moved⟩ := partMove_moves moves
-      cases let_one is he he'
-      rw [only] at ha ha'
-      cases List.mem_singleton.1 ha
-      cases List.mem_singleton.1 ha'
-      exact taken_operand own place moved
+  · exact whole_reads R (statementMove_some (Option.mem_toList.1 hm))
 
 /-! ## What the source says of them -/
 
@@ -796,6 +801,7 @@ theorem acts_selected_base {rd : ActReads σ} {name : String} {fuel : Nat} {p : 
     unfold selectedTy
     rw [parts_below hk hb reach]
     exact ⟨_, rfl⟩
+  have made := h
   cases fuel with
   | zero =>
     unfold placeActs at h
@@ -809,8 +815,9 @@ theorem acts_selected_base {rd : ActReads σ} {name : String} {fuel : Nat} {p : 
       dsimp only at h
       split at h
       · next s rest hd =>
+        obtain ⟨⟨last, tail⟩, selected, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨rb, forms, h⟩ := Option.bind_eq_some_iff.1 h
-        obtain ⟨_, hrun, h⟩ := Option.bind_eq_some_iff.1 h
+        obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨⟨_, path'⟩, hsteps, _⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨cut, ranged⟩ := cut_first _ _ hd
         have no : ∀ a ∈ steps.takeWhile fun s => !hasNode s.kids "range_tail", hasNode a.kids "range_tail" = false :=
@@ -823,21 +830,16 @@ theorem acts_selected_base {rd : ActReads σ} {name : String} {fuel : Nat} {p : 
             (congrArg (List.take (steps.takeWhile fun s => !hasNode s.kids "range_tail").length) cut).trans
               (take_own _ _)
           rw [hk, List.take_succ_cons, own] <;> rfl
-        rw [shape] at forms hrun
-        have base : rb.base =
-            .node p.prod (.node "pbase" [.leaf x] :: steps.takeWhile fun s => !hasNode s.kids "range_tail") := by
-          rw [run_base forms]
-          show Tree.node p.prod ((Tree.node "pbase" [.leaf x] :: (steps.takeWhile fun s =>
-            !hasNode s.kids "range_tail")) ++ [s]).dropLast = _
-          rw [List.dropLast_concat]
-        obtain ⟨held, above, reach⟩ := run_below hrun base no
+        rw [shape] at selected
+        have full := hk.trans (congrArg (Tree.node "pbase" [.leaf x] :: ·) cut)
+        have range : hasNode s.kids "range_tail" = true := by simpa using ranged
+        obtain ⟨first, held, path, initial, reach⟩ := place_initial made full no range
         have fs : Fit s := (fit.kid (k := s) (by
           rw [hk]
           refine List.mem_cons_of_mem _ ?_
           rw [cut]
           exact List.mem_append_right _ List.mem_cons_self)).self
-        exact ⟨_, selected_after fs (hk.trans (congrArg (Tree.node "pbase" [.leaf x] :: ·) cut)) hb no
-          (by simpa using ranged) reach forms (steps_as _ _ _ _ _ hsteps)⟩
+        exact ⟨_, selected_suffix fs full hb no range reach initial selected forms (steps_as _ _ _ _ _ hsteps)⟩
       · cases steps with
         | nil => exact below (held := false) (path := []) hk hb ⟨rfl, trivial⟩
         | cons s rest =>

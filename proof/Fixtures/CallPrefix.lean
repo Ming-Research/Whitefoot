@@ -419,6 +419,13 @@ theorem turns : ∀ n, n ≤ 2 → CallProof.CallsAt prog code real judge launch
     (answersOf prog real fnName) (nodesOf layout) real.val ms n :=
   replay basis (run_to.before (by decide)) none_yet (fun _ le => arrival le)
 
+/-- At the launch landing only earlier calls need judgments. The launch
+itself is still checked separately below. -/
+example (prior : ∀ j, j < 2 → CallsJudgedTrulyAt code takeAll prog real (ms j)) :
+    CallProof.PathsKept prog code real takeAll entryCall ms 2 :=
+  (CallProof.givenPaths basis (run_to.before (by decide)) none_yet
+    (J := judge) (R := launchReading) (fun _ le => (arrival le).toSeparationInputs) prior).kept
+
 -- The next step takes the permission.
 #guard (ms 3).members.any fun x => x.2.taken
 

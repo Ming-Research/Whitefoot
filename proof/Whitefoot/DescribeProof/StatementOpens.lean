@@ -163,8 +163,8 @@ theorem listEdges_closed (rd : ActReads σ) (fuel : Nat) (es : List Tree) (i : N
     EdgesClosed (listEdges prm sp src f pt rd fuel es i second) := by
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ rd e leaves, Closed leaves → EdgesClosed (value rd e leaves) := by
-    intro rd e leaves h
+  have hValue : ∀ rd e, EdgesClosed (value rd e) := by
+    intro rd e
     simp only [value]
     split
     · split
@@ -173,18 +173,19 @@ theorem listEdges_closed (rd : ActReads σ) (fuel : Nat) (es : List Tree) (i : N
     · split
       · next made _ =>
         exact edges_map (fun _ => rfl) (mkEdge_closed
-          (closed_append (closed_append (closed_rootless (atom_rootless made)) (closed_one rfl)) h))
+          (closed_append (closed_rootless (atom_rootless made)) (closed_one rfl)))
       · exact edges_nil
     · exact edges_nil
     · split
-      · next made => exact mkEdge_closed (closed_append (closed_rootless (expr_rootless made)) h)
+      · next made => exact mkEdge_closed (closed_rootless (expr_rootless made))
       · exact edges_nil
   split
   · exact edges_nil
-  · split
-    · exact hValue _ _ _ closed_nil
+  · dsimp only [listedItem, ListedItem.resume]
+    split
+    · exact hValue _ _
     · split
-      · exact hValue _ _ _ (closed_map fun _ => rfl)
+      · exact hValue _ _
       · split
         · next made => exact mkEdge_closed (moves_closed made)
         · exact edges_nil
@@ -375,7 +376,7 @@ theorem opens_atomless {R : Reader} {src : SourceProgram} (reads : R.Reads src) 
     simp only [symEdgesOf, at_, stage] at he
     exact listEdges_closed _ _ _ _ _ e he
   | none =>
-    simp only [symEdgesOf, at_, stage, whole] at he
+    simp only [symEdgesOf, at_, stage, statementMove_none whole] at he
     exact stmtEdges_atomless _ _ zero kind e he
 
 end SiteEdges

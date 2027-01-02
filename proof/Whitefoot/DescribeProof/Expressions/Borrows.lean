@@ -238,7 +238,7 @@ of the state after the read of the selection's holder, whose value the walk and 
 state agree on, that the reference is valid and resolves, that the map has its table,
 and that the one target the reference selects is a run whose number its root's
 version gives (`EntriesFacts`). The word is there, as for `ReferencesForm`. Nothing
-is said of the act that forms the reference, or of what it makes. #2259 proves it. -/
+is said of the act that forms the reference, or of what it makes. #2471 proves it. -/
 def EntriesForm : Prop :=
   ∀ (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt)
@@ -835,11 +835,12 @@ theorem entries_shape {base holder : Tree} {as : List (Act σ)} {at_ : PlaceAt}
   dsimp only at found
   split at found
   · next s' tail cut =>
+    obtain ⟨⟨formed, suffix⟩, selected, found⟩ := Option.bind_eq_some_iff.1 found
     obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
     obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
     obtain ⟨⟨bs, path⟩, made, _⟩ := Option.bind_eq_some_iff.1 found
-    obtain ⟨cutAt, many⟩ := cut_first _ (first :: rest) cut
-    have many : hasNode s'.kids "range_tail" = true := by simpa using many
+    obtain ⟨above, step, cutAt, _, ranged⟩ := placeSuffix_parts kids cut selected
+    have many := ranged (by simpa using (cut_first _ (first :: rest) cut).2)
     rcases before_last (tails.trans cutAt) with is | is | mem
     · rw [is, pair, show hasNode [Tree.leaf u, Tree.leaf f] "range_tail" = false from rfl] at many
       cases many

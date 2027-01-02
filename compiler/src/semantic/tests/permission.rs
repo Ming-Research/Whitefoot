@@ -42,7 +42,7 @@ fn decide(cell: &DecisionCell, holder: &VerdictHolder) -> result: unit reads(cel
   return unit;
 }
 
-fn main() -> result: unit pure {
+fn work() -> result: unit pure {
   let cell = decision_cell_new();
   let other = decision_cell_share(cell: &cell);
   let holder = VerdictHolder(cell: move other);
@@ -94,7 +94,7 @@ fn plain_factory_pair() -> result: unit pure {
   return unit;
 }
 
-fn main() -> result: unit pure {
+fn work() -> result: unit pure {
   cell_factory_pair();
   plain_factory_pair();
   return unit;
@@ -569,7 +569,7 @@ fn text(source: &[u8]) -> &str {
 /// Distinct scalar places admit independent ordinary mutating calls.
 #[test]
 fn writes_to_independent_scalar_places_are_permitted() {
-    let source = br#"fn main(out: u64, err: u64) -> status: std::process::ExitStatus pure {
+    let source = br#"fn write_pair(out: u64, err: u64) -> status: std::process::ExitStatus pure {
   let values = array_filled::<u8, 2>(value: 65_u8);
   let bytes = slots_from_array::<u8, 2>(values: values);
   let window = &bytes[0_u64..2_u64];
@@ -579,7 +579,7 @@ fn writes_to_independent_scalar_places_are_permitted() {
 }
 "#;
     let table = permission_of(source);
-    let pair = pair_of(&table, "main", "write_marker", "write_marker");
+    let pair = pair_of(&table, "write_pair", "write_marker", "write_marker");
     assert_eq!(pair.verdict, Verdict::Granted);
 }
 
@@ -589,7 +589,7 @@ fn writes_to_independent_scalar_places_are_permitted() {
 /// conflict on the place both rows reach.
 #[test]
 fn two_writes_of_one_scalar_deny_overlap() {
-    let source = br#"fn main(out: u64) -> status: std::process::ExitStatus pure {
+    let source = br#"fn write_pair(out: u64) -> status: std::process::ExitStatus pure {
   let values = array_filled::<u8, 2>(value: 65_u8);
   let bytes = slots_from_array::<u8, 2>(values: values);
   let window = &bytes[0_u64..2_u64];
@@ -599,7 +599,7 @@ fn two_writes_of_one_scalar_deny_overlap() {
 }
 "#;
     let table = permission_of(source);
-    let pair = pair_of(&table, "main", "write_marker", "write_marker");
+    let pair = pair_of(&table, "write_pair", "write_marker", "write_marker");
     assert!(left_overlapping(pair), "{:?}", pair.verdict);
 }
 
@@ -2725,7 +2725,7 @@ fn probe(x: u64, name: std::text::HostString) -> result: u64 pure {
 /// cannot hide a read of the first statement's result.
 #[test]
 fn a_scrutinee_call_with_independent_arms_forms_a_pair() {
-    let source = br#"fn main(out: u64, err: u64) -> status: std::process::ExitStatus pure {
+    let source = br#"fn write_pair(out: u64, err: u64) -> status: std::process::ExitStatus pure {
   let values = array_filled::<u8, 2>(value: 65_u8);
   let bytes = slots_from_array::<u8, 2>(values: values);
   let window = &bytes[0_u64..2_u64];
@@ -2741,7 +2741,7 @@ fn a_scrutinee_call_with_independent_arms_forms_a_pair() {
 "#;
     let table = permission_of(source);
     assert_eq!(
-        pair_of(&table, "main", "write_marker", "write_marker").verdict,
+        pair_of(&table, "write_pair", "write_marker", "write_marker").verdict,
         Verdict::Granted
     );
 }
@@ -2750,7 +2750,7 @@ fn a_scrutinee_call_with_independent_arms_forms_a_pair() {
 /// first statement; source order does not exclude its scrutinee call.
 #[test]
 fn a_scrutinee_call_written_first_with_independent_arms_forms_a_pair() {
-    let source = br#"fn main(out: u64, err: u64) -> status: std::process::ExitStatus pure {
+    let source = br#"fn write_pair(out: u64, err: u64) -> status: std::process::ExitStatus pure {
   let values = array_filled::<u8, 2>(value: 65_u8);
   let bytes = slots_from_array::<u8, 2>(values: values);
   let window = &bytes[0_u64..2_u64];
@@ -2766,7 +2766,7 @@ fn a_scrutinee_call_written_first_with_independent_arms_forms_a_pair() {
 "#;
     let table = permission_of(source);
     assert_eq!(
-        pair_of(&table, "main", "write_marker", "write_marker").verdict,
+        pair_of(&table, "write_pair", "write_marker", "write_marker").verdict,
         Verdict::Granted
     );
 }

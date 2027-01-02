@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.Forms.Landing
+public import Whitefoot.DescribeProof.Forms.Returning.ExitNames
 public import Whitefoot.DescribeProof.RootTypes.Rowed
 
 /-!
@@ -48,8 +48,8 @@ theorem list_intermediate {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : 
     split <;> omega
   unfold listEdges
   extract_lets nm value
-  have each : ∀ reads e leaves, Intermediate (value reads e leaves) := by
-    intro reads e leaves
+  have each : ∀ reads e, Intermediate (value reads e) := by
+    intro reads e
     simp only [value]
     split
     · split
@@ -66,42 +66,14 @@ theorem list_intermediate {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : 
       · exact intermediate_nil
   split
   · exact intermediate_nil
-  · split
-    · exact each _ _ _
+  · dsimp only [listedItem, ListedItem.resume]
+    split
+    · exact each _ _
     · split
-      · exact each _ _ _
+      · exact each _ _
       · split
         · exact intermediate_mk here (by unfold Finishing; omega)
         · exact intermediate_nil
-
-theorem row_exit (here : stmtAt f.body pt.pos = some s0) :
-    ExitsAs (statementExit prm sp src f pt.pos (RootTypes.rowStmt f pt.pos s0)) (symEdgesOf prm sp src f pt) := by
-  unfold symEdgesOf
-  rw [here]
-  dsimp only
-  split
-  · intro e he x eq
-    have none_ := (list_intermediate here e he).1
-    rw [none_] at eq
-    cases eq
-  · split
-    · next plain =>
-      rw [rowStmt_none plain]
-      exact stmtEdges_exit _ _ _ _ _
-    · next m moved =>
-      simp only [RootTypes.rowStmt, moved]
-      split
-      · split
-        · intro e he x eq
-          cases List.mem_singleton.1 he
-          cases eq
-        · exact continues_nil
-      · split
-        · apply continues_map
-          · intro e
-            cases e.call <;> rfl
-          · exact stmtEdges_exit (pt := { pt with phase := 0 }) _ _ _ _ _
-        · exact stmtEdges_exit _ _ _ _ _
 
 theorem recorded_exit {R : Reader} {program : SourceProgram} (reads : R.Reads program)
     (hf : f ∈ (R.source program).fns) {x : ExitPoint (R.setting program)}
@@ -111,6 +83,6 @@ theorem recorded_exit {R : Reader} {program : SourceProgram} (reads : R.Reads pr
       (RootTypes.rowStmt f x.point.pos s0) = some ⟨x.value, x.info⟩ := by
   obtain ⟨e, he, pos, exit⟩ := ending_at reads hf hx same
   rw [← pos] at here ⊢
-  exact row_exit here e he _ exit
+  exact symEdges_exit reads hf here e he _ exit
 
 end Kernel.DescribeProof.CalleeEnds

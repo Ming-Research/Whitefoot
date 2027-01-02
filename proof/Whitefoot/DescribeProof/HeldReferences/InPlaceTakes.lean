@@ -170,8 +170,9 @@ theorem read_take {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (named :
   cases stage : listStage? prm src f.name s0.stmt pt.phase with
   | none =>
     rw [stage] at read
-    obtain ⟨stmt0, staged, read⟩ := Option.bind_eq_some_iff.1 read
-    obtain rfl : s0.stmt = stmt0 := Option.some.inj staged
+    dsimp only at read
+    split at read
+    · cases read
     obtain ⟨s, rowed, e', aty⟩ : ∃ s, Rowed f pt s0 s ∧ ∃ e', RowCall s e' := by
       rcases symEdges_sited stands h (.inl (by rw [called]; exact Option.some_ne_none _)) with
         ⟨_, s, _, _, _, rowed, _, _, _, _, kind, _, _, _, y, _, _, _, _, _, sole, made, _⟩ |
@@ -233,9 +234,8 @@ theorem read_take {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (named :
   | some x =>
     obtain ⟨es, i, second⟩ := x
     rw [stage] at read
-    obtain ⟨stmt0, staged, read⟩ := Option.bind_eq_some_iff.1 read
-    have staged : (es[i]?.map fun e => Tree.node "return_stmt" [e]) = some stmt0 := staged
-    obtain ⟨e0, there, rfl⟩ := Option.map_eq_some_iff.1 staged
+    obtain ⟨e0, there, read⟩ := Option.bind_eq_some_iff.1 read
+    dsimp only [listedItem] at read
     have expr0 : e0.prod = "expr" := by
       obtain ⟨_, rfl, _⟩ := stage_facts stage
       exact eq_of_beq (List.mem_filter.1 (List.mem_of_getElem? there)).2
@@ -249,12 +249,12 @@ theorem read_take {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (named :
       exact takes.2 es i second stage e _ ⟨e0, there, .inl ⟨moved, same.symm, rfl⟩⟩
     | some m' =>
       rw [moved] at read
-      have read : some (m'.stmt, m'.names pt.pos ++ scopeAt f pt.pos, pi.fuel) = some (stmt, scope, fuel) := read
+      have read : some (m'.stmt, (listedItem (scopeAt f pt.pos) i e0).names pt.pos m' ++ scopeAt f pt.pos, pi.fuel) = some (stmt, scope, fuel) := read
       cases read
       have two : second = true := by
         cases second with
         | true => rfl
-        | false => simp [listedExpr, there, moved] at listed
+        | false => simp [listedExpr, there, listedItem, moved] at listed
       have head : e = (rowExprs m'.stmt).headD e0 := by
         cases all : rowExprs m'.stmt with
         | nil =>

@@ -152,6 +152,7 @@ private theorem list_origin {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i 
   split
   · exact empty
   · rename_i e he
+    dsimp only [listedItem, ListedItem.evaluated]
     split
     · rename_i whole
       repeat' first
@@ -204,7 +205,8 @@ private theorem edge_argument {ed : SymEdge σ} (caller : pt.caller = none)
       split at own
       · rename_i still
         obtain ⟨zero, e, op, a, at_, object⟩ := stmt_origin ed own obj
-        exact ⟨_, _, _, _, argued_first here stands derived stage zero still at_ object⟩
+        exact ⟨_, _, _, _, argued_first here stands derived stage zero
+          ((statementMove_at_zero zero stage _).symm.trans still) at_ object⟩
       · rename_i m moved
         split at own
         · split at own

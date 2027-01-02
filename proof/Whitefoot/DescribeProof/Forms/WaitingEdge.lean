@@ -102,9 +102,9 @@ theorem waiting_edge (H : Here R src m prior s f strand fn tree st inputs)
   obtain ⟨some_, listed, _⟩ := H.listed accepts reads
   generalize eq : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point = edges at some_ listed ⊢
   have stage : listStage? (R.params src) (R.source src) fn.name tree.stmt f.point.phase = none := by
-    simp [listStage?, kind]
+    simp [listStage_eq, kind]
   have test : testKind? tree.stmt = none := by simp [testKind?, valueForm?, kind]
-  simp only [symEdgesOf, H.stands, stage, Opening.whole_atomic kind] at eq
+  simp only [symEdgesOf, H.stands, stage, statementMove_none (Opening.whole_atomic kind)] at eq
   simp only [stmtEdges, first, early0, test, kind, Option.getD_none, ↓reduceIte] at eq
   split at eq
   · rename_i b bs handles binds gs dest bound read made guarded into

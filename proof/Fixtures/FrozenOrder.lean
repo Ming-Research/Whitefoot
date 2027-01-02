@@ -343,7 +343,7 @@ private theorem stoppedWith (base : R.TrustedBase permits src env start)
       execRow r (Code.rowAt (R.code src) (Code.entry (R.code src)) a) store [] ≠
         .ok out es (.host fn args waits dest writes next)) (p : Place) :
     R.TrustedBase permits src (stopped other p) start := by
-  refine ⟨base.entry, ?_, base.supplied, ?_, ?_⟩
+  refine ⟨base.entry, ?_, base.supplied, ?_, ?_, base.frozen⟩
   · refine ⟨?_, ?_, ?_, status⟩
     · intro m path
       rw [onlyStart path]

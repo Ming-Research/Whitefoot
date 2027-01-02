@@ -107,12 +107,12 @@ theorem own_end {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f) {q : SPos}
     have prod : prodAt f.body e.src.pos = some s.stmt.prod := by unfold prodAt; rw [at']; rfl
     simp only [prod, Option.some.injEq] at kind
     have stage : listStage? prm src f.name s.stmt e.src.phase = none := by
-      rcases kind with h | h <;> simp [listStage?, h]
+      rcases kind with h | h <;> simp [listStage_eq, h]
     rw [at'] at mem
     dsimp only at mem
     rw [stage] at mem
     dsimp only at mem
-    cases moved : partMove? (scopeAt f e.src.pos) s.stmt with
+    cases moved : statementMove? prm src f.name (scopeAt f e.src.pos) s.stmt with
     | none =>
       rw [moved] at mem
       obtain ⟨called, rest, first⟩ := entering_stmt (prm := prm) (sp := sp) (src := src) (f := f)

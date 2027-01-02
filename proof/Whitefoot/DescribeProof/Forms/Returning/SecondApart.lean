@@ -61,6 +61,7 @@ theorem Here.held_place_named (h : Here R src m prior s f strand fn s0 st0 input
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (none_ : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
     (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move)
+    (kind : s0.stmt.prod = "let_stmt")
     {p : Tree} {y : Tok} (held : move.held.lookup y.text = some (.node "atom" [wordLeaf "move", p]))
     (moved : (movedPart? (.node "atom" [wordLeaf "move", p])).isSome = true)
     {t : (R.setting src).Ty} (typed : (R.stateParams src).exprTy fn f.point.pos (placeExpr p) = some t)
@@ -77,14 +78,16 @@ theorem Here.held_place_named (h : Here R src m prior s f strand fn s0 st0 input
     rw [h.stands]
     dsimp only
     rw [← h.named, none_]
-    exact Option.mem_toList.2 moves
+    apply Option.mem_toList.2
+    simp [statementMove?, stagedList?, kind, moves]
   have names := held_at reads h.mem map wf wanted mem
   have rooted : Rooted (secondReads R src fn f.point move) (nameTy (R.stateParams src) fn f.point.pos move rootTy) st0 := by
     rcases names.same with H | gone
     · exact second_rooted reads h.mem map here wf wanted mem H
-    refine rooted_by (words reads h.mem) here (roots_typed reads h.mem map.toMapGiven wf wanted)
+    refine rooted_by none (words reads h.mem) here (roots_typed reads h.mem map.toMapGiven wf wanted)
       names.atoms (fun _ free => nameTy_scope free) ?_ (fun _ => rfl) rfl
     intro x a ha ver ty hv _
+    simp only [saveIndex, SPt.of_plain h.caller, h.stands, Option.bind_some, ← h.named, none_, Option.map_none] at gone
     rw [gone (x, a) (StateProof.mem_of_lookup _ ha)] at hv
     cases hv
   have named : nameTy (R.stateParams src) fn f.point.pos move rootTy y.text = some t := by
@@ -95,7 +98,7 @@ theorem Here.held_place_named (h : Here R src m prior s f strand fn s0 st0 input
     rw [ite_eq_left moved]
     exact typed
   obtain ⟨u, read, same⟩ := place_value laws gives whole wf formed rooted (o := some t) (by
-    refine ⟨fun x steps held path t' u' hk below start walk => ?_, fun x above s rest _ _ _ _ _ _ _ hk => ?_⟩
+    refine ⟨fun x steps held path t' u' hk below start walk => ?_, fun x above s rest _ _ _ _ _ hk => ?_⟩
     · have hk : [Tree.node "pbase" [.leaf y]] = .node "pbase" [.leaf x] :: steps := hk
       cases hk
       obtain ⟨off, as⟩ := below
@@ -166,7 +169,7 @@ theorem Here.second_apart (h : Here R src m prior s f strand fn s0 st0 inputs)
       List.any_eq_true.2 ⟨fl, (List.mem_filter.1 hl).1, (List.mem_filter.1 hl).2⟩
     obtain ⟨struct, names⟩ := premises.reads.places.destructured fn h.mem (f.point.pos, s0)
       (List.mem_filterMap.2 ⟨_, here, by rw [h.stands]; rfl⟩) has kind p tag fields t found callee typed
-    exact ⟨names, t, h.held_place_named premises.accepts premises.reads premises.laws none_ moves
+    exact ⟨names, t, h.held_place_named premises.accepts premises.reads premises.laws none_ moves kind
       (y := { shape := .lower, text := z.1, start := 0, stop := 0 }) lookup part typed, struct⟩
   · obtain ⟨wf, formed, _⟩ := edge_rooted premises.accepts premises.reads premises.laws h.fn_ edge
     obtain ⟨_, look⟩ := direct_root gives direct at_
@@ -193,7 +196,7 @@ theorem Here.second_apart_step (h : Here R src m prior s f strand fn s0 st0 inpu
   refine h.second_noncall H.base expressions H.writes none_ moves second ret passed jumps ?_
   intro pi fuel stmt enough row begun
   refine ⟨h.spent_apart H.base H.free H.reach expressions H.writes none_ moves second kind mem place form jumps,
-    h.second_apart H.base none_ moves kind mem place stmt enough row
+    opening_of_takes <| h.second_apart H.base none_ moves kind mem place stmt enough row
       (placeReads now _ _ _ inputs _ _ _ _ _ _ row.atReads fuel (Nat.le_refl _)) begun, ?_⟩
   rw [stmt]
   exact first_lands (by simp [Formed.prodAt, h.stands, Formed.partMove_prod moves]) rfl

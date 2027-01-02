@@ -127,14 +127,13 @@ def boundaryOf {T K : Type} (prog : Prog T K) (n : String) : Option (Boundary T 
   (prog.fn? n).map (·.boundary)
 
 -- spec FN-7 51b6617c28db6f50
--- spec FN-7 ef7672d3da44ee3b
--- spec FN-7 23266b33e26a7928
+-- spec FN-7 6b51c4105c50a78b
+-- spec FN-7 20fc720f090f1553
 -- spec WAIT-1 1544768c4d738780
 /-- A program's entry: an ordinary function of the program, which the build
-selects and calls with ordinary arguments [PROG-3]. Every rule of a function
-holds of it, and no judgment of chapter 9 has a case of its own for it, so
-selecting the entry, building its arguments and reading its result select no
-verdict; it may wait, and it runs in the root context [WAIT-2], the strand
+selects and calls with ordinary arguments [PROG-3]. After the signature
+check, ordinary calls still use its declared effects and contracts.
+It may wait, and it runs in the root context [WAIT-2], the strand
 `[]` that `Machine.start` begins. -/
 def Prog.entry? {T K : Type} (prog : Prog T K) (name : String) : Option (Fn T K) :=
   prog.fn? name

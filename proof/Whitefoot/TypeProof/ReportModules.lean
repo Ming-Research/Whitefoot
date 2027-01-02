@@ -181,6 +181,22 @@ theorem selected {u : BoundUnit} (bound : Modules.boundUnit q = .ok u) :
         have closed := (steps (names q rs) (q.graphAt q.stdRoot).rows).2
         exact List.mem_cons.mpr (.inr (List.mem_map.mpr ⟨c, closed hc, rfl⟩))
 
+/-- A graph keeps its bound unit. The bundle proof needs only the root,
+since erasure need not retain every standard module in the closure. -/
+theorem entryModule {v : BoundUnit} (bound : Modules.boundUnit q.untyped = .ok v)
+    (member : m ∈ q.unitModules)
+    (root : ∀ files, q.main = .bundle files → m = ⟨q.ownRoot, []⟩) :
+    m ∈ q.untyped.unitModules := by
+  cases hm : q.main with
+  | graph dir =>
+    unfold Modules.Program.unitModules
+    rw [graph hm]
+    exact member
+  | bundle files =>
+    obtain ⟨_, _, order⟩ := bundle (p := q.untyped) hm bound
+    simp only [Modules.Program.unitModules, bound, order]
+    exact List.mem_cons.mpr (.inl (root files hm))
+
 /-! ## Declaration lookup and aliases -/
 
 private theorem locals (r : RecordView) : r.untyped.locals = r.locals := by

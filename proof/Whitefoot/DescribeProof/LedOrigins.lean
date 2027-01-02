@@ -39,7 +39,8 @@ theorem DirectSource.place (src : DirectSource f rd) {p : Tree} {name : String} 
       have no := src.names _ _ named y
       dsimp only at made
       split at made
-      · obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+      · obtain ⟨⟨_, _⟩, _, made⟩ := Option.bind_eq_some_iff.1 made
+        obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
         obtain ⟨⟨_, _⟩, _, made⟩ := Option.bind_eq_some_iff.1 made
         obtain ⟨⟨_, _⟩, _, made⟩ := Option.bind_eq_some_iff.1 made
         cases made
@@ -92,10 +93,10 @@ theorem direct_row {src : Source} {prm : RowParams} {sp : SourceStateParams σ} 
     rcases List.mem_append.1 mem with mem | mem
     · obtain ⟨m, _, eq⟩ := List.mem_map.1 mem
       cases eq
-      refine ⟨local_names (extra := m.names pt.pos) plain ?_, fun _ _ _ hit => ⟨pt.pos, hit⟩⟩
+      refine ⟨local_names (extra := m.savedNames pt.pos (saveIndex prm src f pt.pos (SPt.of pt).phase)) plain ?_, fun _ _ _ hit => ⟨pt.pos, hit⟩⟩
       intro p h
       obtain ⟨⟨x, _⟩, _, rfl⟩ := List.mem_map.1 h
-      exact ⟨x, pt.pos, rfl⟩
+      exact ⟨saveKey (saveIndex prm src f pt.pos (SPt.of pt).phase) x, pt.pos, rfl⟩
     split at mem
     case isFalse => cases mem
     cases List.mem_singleton.1 mem

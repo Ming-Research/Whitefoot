@@ -291,8 +291,8 @@ theorem listEdges_third (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
     To (Third f.body pt.pos) (listEdges prm sp src f pt rd fuel es i second) := by
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ rd e leaves, To (Third f.body pt.pos) (value rd e leaves) := by
-    intro rd e leaves
+  have hValue : ∀ rd e, To (Third f.body pt.pos) (value rd e) := by
+    intro rd e
     simp only [value]
     split
     · split
@@ -307,10 +307,11 @@ theorem listEdges_third (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
       · exact to_nil
   split
   · exact to_nil
-  · split
-    · exact hValue _ _ _
+  · dsimp only [listedItem, ListedItem.resume]
+    split
+    · exact hValue _ _
     · split
-      · exact hValue _ _ _
+      · exact hValue _ _
       · split
         · exact third_mk third_own
         · exact to_nil

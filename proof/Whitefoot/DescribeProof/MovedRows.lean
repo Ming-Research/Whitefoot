@@ -1027,22 +1027,20 @@ theorem walks_moved {rd : ActReads σ} (measure : rd.measure = measured? prm src
         dsimp only
         split
         · rename_i s rest dropped
-          have inside : ∀ t ∈ s :: rest, t ∈ steps := fun t mem => List.mem_of_mem_drop (dropped ▸ mem)
+          refine gives_bind (Q := fun z => runSuffix? _ _ = some z) (fun _ e => e) fun ⟨last, tail⟩ cut => ?_
+          obtain ⟨above, step, whole, rfl, _⟩ := placeSuffix_parts kids dropped cut
           refine gives_bind (Q := fun run => runBorrow? _ = some run) (fun _ h => h) fun run is => ?_
           refine gives_bind (ih.run _ _ _ _ is) fun ⟨_, _⟩ h => ?_
           refine gives_bind (ih.steps _ _ _) fun ⟨_, _⟩ h' => gives_some ⟨⟨x, steps, kids⟩, fun m => ?_, fun no => ?_⟩
           · rcases moved_append m with m | m
             · obtain ⟨y, ss, kids', t, mem, moves⟩ := h m
               refine ⟨x, steps, kids, t, ?_, moves⟩
-              rw [kids] at kids'
-              simp only [Tree.kids, List.take_succ_cons, List.cons_append, List.cons.injEq] at kids'
+              simp only [Tree.kids, List.cons_append, List.cons.injEq] at kids'
               rw [← kids'.2] at mem
-              rcases List.mem_append.1 mem with mem | mem
-              · exact List.mem_of_mem_take mem
-              · rw [List.mem_singleton.1 mem]
-                exact inside s List.mem_cons_self
+              rw [whole, List.append_cons]
+              exact List.mem_append_left _ mem
             · obtain ⟨t, mem, moves⟩ := h'.1 m
-              exact ⟨x, steps, kids, t, inside t (List.mem_cons_of_mem _ mem), moves⟩
+              exact ⟨x, steps, kids, t, by rw [whole]; exact List.mem_append_right _ (List.mem_cons_of_mem _ mem), moves⟩
           · cases no
         · split
           · rename_i s rest _
@@ -1373,9 +1371,13 @@ theorem stmtRow_taken (H : ∀ e, RowCall pi.stmt e → CallMoves prm src pi.sco
 
 /-- The names in scope for the expression a stage of a result list evaluates. -/
 def stageNames (scope : List (String × String)) (pos : SPos) (es : List Tree) (i : Nat) : List (String × String) :=
-  match es[i]?.bind fun e => partMove? scope (.node "return_stmt" [e]) with
+  match es[i]? with
   | none => scope
-  | some m => m.names pos ++ scope
+  | some e =>
+    let item := listedItem scope i e
+    match item.move? with
+    | none => scope
+    | some m => item.names pos m ++ scope
 
 /-- So has the row of a stage of a result list. -/
 theorem listRow_taken {es : List Tree} {i : Nat} {second : Bool}
@@ -1417,12 +1419,12 @@ theorem listRow_taken {es : List Tree} {i : Nat} {second : Bool}
     split
     · rename_i whole
       exact value e _ (by simp only [listedExpr, there, Option.bind_some, whole]) _
-        (by simp only [stageNames, there, Option.bind_some, whole])
+        (by simp only [stageNames, there, whole])
     · rename_i m whole
       split
       · rename_i second_
         exact value _ _ (by simp only [listedExpr, there, Option.bind_some, whole, second_, ↓reduceIte]) _
-          (by simp only [stageNames, there, Option.bind_some, whole])
+          (by simp only [stageNames, there, whole])
       · exact .of_quiet ((holdRow_quiet (ph := 0)).mono fun c h => by
           cases c <;> first | exact True.intro | exact h.elim)
 

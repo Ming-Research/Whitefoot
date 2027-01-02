@@ -271,7 +271,7 @@ def pointGroup {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
         | none => .returning
       else .taking
     | none =>
-      match partMove? pi.scope pi.stmt with
+      match statementMove? prm src pt.fn pi.scope pi.stmt with
       | none => stmtGroup prm sp src pt.fn pi.stmt pt.phase
       | some m =>
         if pt.phase = 0 then .taking

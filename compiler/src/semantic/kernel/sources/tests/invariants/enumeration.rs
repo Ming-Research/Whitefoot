@@ -98,7 +98,7 @@ impl Shape {
                 text.push_str(&format!("  invariant low{place}(s): s.v <= 9_u64;\n"));
             } else {
                 text.push_str(&format!(
-                    "  invariant(s): forall low{place}(k in 0_u64..s^.cells.len): s^.cells[k] <= 9_u64;\n"
+                    "  invariant(s): forall low{place}(k in 0_u64..s.cells.len): s.cells[k] <= 9_u64;\n"
                 ));
             }
         }

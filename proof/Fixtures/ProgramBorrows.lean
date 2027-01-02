@@ -30,7 +30,7 @@ private def passed (borrow : String) := bundle (pair ++
   "  let e = see(p: " ++ borrow ++ ");\n  return unit;\n}\n")
 
 private def judged (p : SourceProgram) :=
-  (checksPass (R p) p, (project (inputs p none 64) p).referencesFit)
+  (functionChecks (R p) p, (project (inputs p none 64) p).referencesFit)
 
 #guard [once "&r^.left" "s^", once "&r^" "s^.left", again "&r^.left", param "&r^.left", passed "&r^.left"].all
   fun p => judged p == (true,true)

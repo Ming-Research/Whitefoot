@@ -181,7 +181,10 @@ fn module_failures(
             .lock()
             .expect("one owner per prepared module")
             .take();
-        check.run_using(graph, limits, None, prepared).err()
+        let entries = super::entry_signatures::named_entries(graph, check.target);
+        check
+            .run_using(graph, limits, None, prepared, &entries)
+            .err()
     })
     .into_iter()
     .flatten()

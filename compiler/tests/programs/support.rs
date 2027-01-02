@@ -211,12 +211,12 @@ fn link_module_with_driver_and_counters(
 
 #[test]
 fn a_checked_library_entry_stops_before_the_program_harness_links() {
-    let source = b"fn main() -> result: u8 pure {\n  return 7_u8;\n}\n";
+    let source = b"fn seven() -> result: u8 pure {\n  return 7_u8;\n}\n";
     let llvm = compile(
         &[SourceInput::new("entry.wf", source)],
         CompilerLimits::default(),
     )
-    .expect("a u8 entry is valid library source");
+    .expect("a u8 library function is valid library source");
     let sequence = NEXT_EXECUTION.fetch_add(1, Ordering::Relaxed);
     let directory = std::env::temp_dir().join(format!(
         "whitefoot-entry-stop-{}-{sequence}",
@@ -246,9 +246,9 @@ fn a_checked_library_entry_stops_before_the_program_harness_links() {
 }
 
 #[test]
-fn unit_and_exit_status_repairs_keep_running_in_the_program_harness() {
+fn waiting_and_direct_exit_status_entries_keep_running_in_the_program_harness() {
     for (source, expected) in [
-        (&b"fn main() -> result: unit pure {\n  return unit;\n}\n"[..], 0),
+        (&b"fn main() -> status: std::process::ExitStatus pure waits {\n  return std::process::exit_status(code: 0_u8);\n}\n"[..], 0),
         (
             &b"fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 7_u8);\n}\n"[..],
             7,
@@ -268,24 +268,24 @@ fn unit_and_exit_status_repairs_keep_running_in_the_program_harness() {
 
 #[test]
 fn a_host_driver_can_call_a_checked_library_without_the_bundled_runner() {
-    let source = b"fn main() -> result: u8 pure {\n  return 7_u8;\n}\n";
+    let source = b"fn seven() -> result: u8 pure {\n  return 7_u8;\n}\n";
     let llvm = sanitized(
         compile(
             &[SourceInput::new("entry.wf", source)],
             CompilerLimits::default(),
         )
-        .expect("a u8 entry is valid library source"),
+        .expect("a u8 library function is valid library source"),
     )
     .into_string();
     // The C host supplies the program body the linked floor runtime calls.
     whitefoot::require_executable_runner(&llvm)
         .expect_err("a library module has no generated runner");
     let driver = r#"#include <stdint.h>
-extern uint8_t wf_main(void);
+extern uint8_t wf_seven(void);
 extern int wf__floor_run(int, char **);
 int wf__main_body(int argc, char **argv) {
     (void)argc; (void)argv;
-    return wf_main();
+    return wf_seven();
 }
 int main(int argc, char **argv) { return wf__floor_run(argc, argv); }
 "#;

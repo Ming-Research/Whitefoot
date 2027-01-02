@@ -112,6 +112,24 @@ theorem formed_references {C P T : Type} [Code C P] [DecidableEq T] {σ : RelSet
       (stateBeforeLast d.context d.input d.node.evs) p v := checked.1
   rw [held, held_of_selection ref (sel.trans selected.formed) (keys.trans selected.keys.symm)]
 
+/-- Match the supplied last event and argument list to the row's own
+checked call. This comparison needs neither a continuation nor the
+post-call store, so it also applies to a start. -/
+theorem formed_at_last {C P T : Type} [Code C P] [DecidableEq T] {σ : RelSetting}
+    {params : List (RootEntry σ)} (d : RowDone C P T)
+    {fn : String} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {next : P}
+    (ctl : d.ctl = .host fn args waits dest writes next)
+    {e : Ev T} {hs : List Held} (last : d.node.evs.getLast? = some e)
+    (passed : hostPassed d.context (d.R.val d.m d.f) d.store d.f.act e args = some hs)
+    (formed : ∀ (k : Nat) u, (params.map (·.held))[k]? = some u → u.targets.isSome = true →
+      ∃ i p, k = i + callOffset e ∧ (CallAccess.callActuals e)[i]? = some (.ref p) ∧
+        u.sel? = resolveFormation d.context (d.R.val d.m d.f) d.store d.f.act [] p ∧
+        u.selectors = pathSelectors d.store d.f.act (fun _ => none) p) : HostReferencesAt params hs := by
+  obtain ⟨hc⟩ := HostPlaces.host_call d ctl
+  obtain rfl := Option.some.inj (last.symm.trans hc.last)
+  rw [Option.some.inj (passed.symm.trans (hc.passed fn args waits next ctl))]
+  exact formed_references d hc formed
+
 /-- The order of the operands, from the references the paths form. -/
 theorem HostReferencesFormed.ordered {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env}
     {start : EntryStart} {received : start.Formed} {prior : List (Machine SourcePt)}

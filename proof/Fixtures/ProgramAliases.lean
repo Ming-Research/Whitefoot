@@ -10,7 +10,7 @@ local instance aliasGuardTyEq : DecidableEq Ty := Ty.decEq
   let p := beside b
   let r := project (inputs p none 64) p
   letI := r.built.typeSys
-  (checksPass (R p) p,coarseCallsOk r.calls.functions r.calls.nodeStates)) == [(true,false),(true,true)]
+  (functionChecks (R p) p,coarseCallsOk r.calls.functions r.calls.nodeStates)) == [(true,false),(true,true)]
 #guard [true,false].map (sample ∘ oneArray) == [(false,[17]),(false,[])]
 #guard [true,false].all fun a =>
   stages (oneArray a) == ["the length a subscript by [0].0 written offset 0 selects in"]

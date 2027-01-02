@@ -221,7 +221,6 @@ rule MOD-16
 # whole content another rule owns.
 outside PROG-1 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside PROG-2 53e87809fe712882 Rejection: none. states no behavior of the machine
-outside PROG-3 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside MOD-2 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside PROG-3 48c5d3950837d64d compiler: the call ABI, result transfer and an engine's internal waiting are the build's [BUILD-1]
 outside PROG-3 f26b7ce99796df4d what lies outside the source outcome guarantee is SCOPE-3's (part L14)
@@ -581,7 +580,7 @@ outside DIAG-3 3450b87d09c5f7ed compiler: a request of the toolchain that rewrit
 outside DIAG-3 53e87809fe712882 Rejection: none. states no behavior of the machine
 
 # BUILD-1's lines.
-outside BUILD-1 d3bc56c7a723bb4a a supplied definition is SCOPE-3's (part L14), the entry a build selects PROG-3's and MOD-9's (part L13), and what the build does with the returned value is outside the execution
+outside BUILD-1 38e04962ed66a718 a supplied definition is SCOPE-3's (part L14), the entry a build selects PROG-3's and MOD-9's (part L13), and what the build does with the returned value is outside the execution
 outside BUILD-1 9384e41c36ba63ea compiler: a request that rewrites sources, outside acceptance; the rendering is FORM-2's (part L2)
 outside BUILD-1 53e87809fe712882 Rejection: none. states no behavior of the machine
 

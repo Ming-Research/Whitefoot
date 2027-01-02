@@ -1,6 +1,6 @@
 struct ZeroesAliasGiveDistinct {
   cells: Array<u64, 1>;
-  invariant(c): forall zero(k in 0_u64..c^.cells.len): c^.cells[k] == 0_u64;
+  invariant(c): forall zero(k in 0_u64..c.cells.len): c.cells[k] == 0_u64;
 }
 
 fn need_aliasgivedistinct(z: &ZeroesAliasGiveDistinct) -> result: unit pure {

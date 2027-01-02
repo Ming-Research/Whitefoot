@@ -572,7 +572,7 @@ fn update(state: Shared<Ordered>) -> result: unit pure waits {
 
 const REBOUND_RANGE: &str = "struct Zeroes {
   cells: Array<u64, 1>;
-  invariant(c): forall zero(k in 0_u64..c^.cells.len): c^.cells[k] == 0_u64;
+  invariant(c): forall zero(k in 0_u64..c.cells.len): c.cells[k] == 0_u64;
 }
 
 fn update(state: Shared<Zeroes>) -> result: unit pure waits {
@@ -1300,8 +1300,8 @@ fn the_rules_judge_a_range_invariant_by_every_read_of_its_binder() {
     };
     let mut wrong = Vec::new();
     for invariant in [
-        "invariant(c): forall bounded(k in 0_u64..c^.cells.len): k < 4_u64;",
-        "invariant(c): forall zeroes(k in 0_u64..4_u64) when c^.cells[k] == 0_u64: k < 4_u64;",
+        "invariant(c): forall bounded(k in 0_u64..c.cells.len): k < 4_u64;",
+        "invariant(c): forall zeroes(k in 0_u64..4_u64) when c.cells[k] == 0_u64: k < 4_u64;",
     ] {
         if let Err(failure) = judge(&declared(invariant)) {
             wrong.push(format!("{invariant}: {failure}"));
@@ -1590,4 +1590,438 @@ fn a_test_of_the_cancellation_after_a_write_to_a_generic_state_is_decided() {
     assert_eq!(cited, "state^.fired", "{failure}");
     let test = source.find("if state^.fired").unwrap() + "if ".len();
     assert_eq!(span(&failure).start, test, "{failure}");
+}
+
+/// The one line of `failure`'s text that begins with `field`, without it.
+fn field_line(failure: &CompilationFailure, field: &str) -> String {
+    let text = failure.to_string();
+    text.lines()
+        .find_map(|line| line.trim_start().strip_prefix(field))
+        .map_or_else(|| format!("<no {field} in {text}>"), str::to_owned)
+}
+
+/// `items` with the blank line [FORM-2] asks for between two items.
+fn spaced(items: &str) -> String {
+    items
+        .replace("}\nfn ", "}\n\nfn ")
+        .replace("}\nstruct ", "}\n\nstruct ")
+        .replace("}\nconst ", "}\n\nconst ")
+        .replace(";\nfn ", ";\n\nfn ")
+}
+
+const ZERO_ROW: &str = "struct Row {
+  cells: Array<u64, 2>;
+  invariant(r): forall zero(k in 0_u64..r.cells.len): r.cells[k] == 0_u64;
+}
+";
+
+/// [REL-3, REL-6, DIAG-1] a range type invariant's binder is a value, so an
+/// instance a rejection writes is the clause over the place or the operand
+/// that holds the value there: no `&`, and no `^` but a reference's own.
+#[test]
+fn a_rejected_range_invariant_is_written_over_the_value_at_each_site() {
+    let need = "fn need(p: &Row) -> result: unit pure {\n  return unit;\n}\n";
+    let zeroed =
+        "  let cells = array_filled::<u64, 2>(value: 0_u64);\n  let row = Row(cells: cells);\n";
+    let clause = |place: &str| format!("forall zero(k in 0_u64..{place}.len): {place}[k] == 0_u64");
+    let mut wrong = Vec::new();
+    for (site, items, expected) in [
+        (
+            "a construction",
+            "fn build() -> result: Row pure {\n  let given = array_filled::<u64, 2>(value: 1_u64);\n  return Row(cells: given);\n}\n".to_owned(),
+            clause("given"),
+        ),
+        (
+            "an exit of a written parameter",
+            "fn spoil(p: &Row) -> result: unit writes(p) {\n  set p^.cells[0_u64] = 1_u64;\n  return unit;\n}\n".to_owned(),
+            clause("p^.cells"),
+        ),
+        (
+            "a borrowed argument",
+            format!("{need}fn spoil() -> result: unit pure {{\n{zeroed}  set row.cells[0_u64] = 1_u64;\n  need(p: &row);\n  return unit;\n}}\n"),
+            clause("row.cells"),
+        ),
+        (
+            "an argument by value",
+            format!("fn take(p: Row) -> result: unit pure {{\n  return unit;\n}}\nfn spoil() -> result: unit pure {{\n{zeroed}  set row.cells[0_u64] = 1_u64;\n  take(p: row);\n  return unit;\n}}\n"),
+            clause("row.cells"),
+        ),
+        (
+            "a forwarded reference",
+            format!("{need}fn spoil(q: &Row) -> result: unit writes(q) {{\n  set q^.cells[0_u64] = 1_u64;\n  need(p: q);\n  return unit;\n}}\n"),
+            clause("q^.cells"),
+        ),
+        (
+            "an argument that is a field",
+            format!("struct Outer {{\n  held: Row;\n}}\n{need}fn spoil(o: Outer) -> result: unit pure {{\n  set o.held.cells[0_u64] = 1_u64;\n  need(p: &o.held);\n  return unit;\n}}\n"),
+            clause("o.held.cells"),
+        ),
+        (
+            "an argument that is an element",
+            format!("{need}fn spoil(rows: &Array<Row, 3>, i: u64) -> result: unit writes(rows) contract {{\n  requires i < 3_u64;\n}} {{\n  set rows^[i].cells[0_u64] = 1_u64;\n  need(p: &rows^[i]);\n  return unit;\n}}\n"),
+            clause("rows^[i].cells"),
+        ),
+        (
+            "a returned value",
+            "fn spoil(row: Row) -> result: Row pure {\n  set row.cells[1_u64] = 1_u64;\n  return row;\n}\n".to_owned(),
+            clause("row.cells"),
+        ),
+        (
+            "an atomic statement's target",
+            "fn spoil(s: Shared<Row>) -> result: unit pure waits {\n  atomic a = &s {\n    set a^.cells[0_u64] = 1_u64;\n  }\n  return unit;\n}\n".to_owned(),
+            clause("a^.cells"),
+        ),
+    ] {
+        let source = spaced(&format!("{ZERO_ROW}{items}{MAIN}"));
+        match judge(&source) {
+            Ok(()) => wrong.push(format!("{site}: accepted")),
+            Err(failure) => {
+                let instance = field_line(&failure, "instance: ");
+                if failure.rule_id() != Some("REL-6") || instance != expected {
+                    wrong.push(format!("{site}: expected `{expected}`, got {failure}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [REL-3, PRF-2, INV-2] programs that read a range type invariant's binder
+/// as a value are accepted in bounds, guards, conclusions, through a `Box`
+/// field, over a const generic, in a constant and in a named step; one edit
+/// that breaks the relation is refused.
+#[test]
+fn a_range_invariant_over_the_value_is_proved_and_still_refused() {
+    let bounded = "struct Row {
+  cells: Array<u64, 4>;
+  count: u64;
+  top: u64;
+  invariant within(r): r.count <= 4_u64;
+  invariant(r): forall under(k in 0_u64..r.count) when r.top <= 9_u64: r.cells[k] <= r.top;
+}
+fn build() -> result: Row pure {
+  let cells = array_filled::<u64, 4>(value: 4_u64);
+  return Row(cells: cells, count: 2_u64, top: 4_u64);
+}
+";
+    let sorted = "struct Row {
+  cells: Array<u64, 4>;
+  invariant(r): forall sorted(i in 0_u64..r.cells.len, j in i..r.cells.len): r.cells[i] <= r.cells[j];
+}
+fn build() -> result: Row pure {
+  let cells = array_filled::<u64, 4>(value: 1_u64);
+  return Row(cells: cells);
+}
+fn spoil(p: &Row) -> result: unit writes(p) {
+  set p^.cells[3_u64] = p^.cells[3_u64];
+  return unit;
+}
+";
+    let boxed = "struct Row {
+  cells: Box<Array<u64>>;
+  invariant(r): forall zero(k in 0_u64..r.cells.inner.len): r.cells.inner[k] == 0_u64;
+}
+fn build() -> result: Row pure {
+  let cells = box_array_filled::<u64>(count: 3_u64, value: 0_u64);
+  return Row(cells: move cells);
+}
+";
+    let generic = "struct Row<const n: u64> {
+  cells: Array<u64, n>;
+  invariant(r): forall zero(k in 0_u64..r.cells.len): r.cells[k] == 0_u64;
+}
+fn build() -> result: Row<2> pure {
+  let cells = array_filled::<u64, 2>(value: 0_u64);
+  return Row<2>(cells: cells);
+}
+";
+    let constant = format!("{ZERO_ROW}const it: Row = Row(cells:[0_u64, 0_u64]);\n");
+    let step = format!(
+        "{ZERO_ROW}fn probe(row: &Row, i: u64) -> result: unit pure contract {{
+  requires i < 2_u64;
+}} {{
+  invariant z: row^.cells[i] == 0_u64 {{
+    use zero(row^, i);
+  }}
+  return unit;
+}}
+"
+    );
+    let mut wrong = Vec::new();
+    for (case, items, from, to) in [
+        (
+            "a guard and a field bound",
+            bounded.to_owned(),
+            "count: 2_u64, top: 4_u64",
+            "count: 2_u64, top: 3_u64",
+        ),
+        (
+            "two bound variables",
+            sorted.to_owned(),
+            "set p^.cells[3_u64] = p^.cells[3_u64];",
+            "set p^.cells[3_u64] = 0_u64;",
+        ),
+        (
+            "a Box field",
+            boxed.to_owned(),
+            "count: 3_u64, value: 0_u64",
+            "count: 3_u64, value: 1_u64",
+        ),
+        (
+            "a const generic",
+            generic.to_owned(),
+            "(value: 0_u64)",
+            "(value: 1_u64)",
+        ),
+        ("a constant", constant, "[0_u64, 0_u64]", "[0_u64, 1_u64]"),
+        (
+            "a named step",
+            step,
+            "row^.cells[i] == 0_u64 {",
+            "row^.cells[i] == 1_u64 {",
+        ),
+    ] {
+        let kept = spaced(&format!("{items}{MAIN}"));
+        if let Err(failure) = judge(&kept) {
+            wrong.push(format!("{case}: expected acceptance, got {failure}"));
+        }
+        assert!(kept.contains(from), "{case}: {from}");
+        match judge(&kept.replace(from, to)) {
+            Ok(()) => wrong.push(format!("{case}: the broken relation is accepted")),
+            Err(failure) if !matches!(failure.rule_id(), Some("REL-6" | "INV-1" | "PRF-1")) => {
+                wrong.push(format!("{case}: refused for another reason: {failure}"));
+            }
+            Err(_) => {}
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Judges `source`, which writes `^` after a value that is no reference, and
+/// the source its TYPE-7 repair gives, with `written` replaced by `repaired`.
+fn caret_repair(case: &str, source: &str, written: &str, repaired: &str) -> Option<String> {
+    assert!(source.contains(written), "{case}: {written}");
+    let failure = match judge(source) {
+        Ok(()) => return Some(format!("{case}: accepted")),
+        Err(failure) => failure,
+    };
+    let fix = field_line(&failure, "mechanical_fix: ");
+    if failure.rule_id() != Some("TYPE-7") || !fix.contains(&format!("`{repaired}`")) {
+        return Some(format!(
+            "{case}: expected TYPE-7 naming `{repaired}`, got {failure}"
+        ));
+    }
+    judge(&source.replacen(written, repaired, 1))
+        .err()
+        .map(|failure| format!("{case}: the repaired source is refused: {failure}"))
+}
+
+/// [TYPE-7, DIAG-5] `^` after a range type invariant's binder, or after a
+/// field of it, in a bound, a guard, a conclusion or a subscript is refused,
+/// and the repair it names compiles.
+#[test]
+fn a_caret_anywhere_in_a_range_invariant_has_a_repair_that_compiles() {
+    let row = |clause: &str| {
+        format!(
+            "struct Row {{\n  cells: Array<u64, 4>;\n  count: u64;\n  invariant within(r): r.count < 4_u64;\n  {clause}\n}}\n{MAIN}"
+        )
+    };
+    let boxed =
+        |clause: &str| format!("struct Row {{\n  cells: Box<Array<u64>>;\n  {clause}\n}}\n{MAIN}");
+    let mut wrong = Vec::new();
+    for (case, source, written, repaired, named) in [
+        (
+            "a bound's field",
+            row("invariant(r): forall z(k in 0_u64..r^.count): r.cells[k] == r.cells[k];"),
+            "r^.count)",
+            "r.count)",
+            "r.count",
+        ),
+        (
+            "a bound's measure",
+            row("invariant(r): forall z(k in 0_u64..r^.cells.len): r.cells[k] == r.cells[k];"),
+            "r^.cells.len",
+            "r.cells.len",
+            "r.cells.len",
+        ),
+        (
+            "a guard",
+            row(
+                "invariant(r): forall z(k in 0_u64..r.cells.len) when r^.count < 4_u64: r.cells[k] == r.cells[k];",
+            ),
+            "when r^.count",
+            "when r.count",
+            "r.count",
+        ),
+        (
+            "a right side",
+            row("invariant(r): forall z(k in 0_u64..r.cells.len): r.cells[k] == r^.cells[k];"),
+            "r^.cells[k]",
+            "r.cells[k]",
+            "r.cells[k]",
+        ),
+        (
+            "a subscript",
+            row(
+                "invariant(r): forall z(k in 0_u64..r.cells.len): r.cells[r^.count] == r.cells[r.count];",
+            ),
+            "r^.count]",
+            "r.count]",
+            "r.count",
+        ),
+        (
+            "an array field",
+            row("invariant(r): forall z(k in 0_u64..r.cells.len): r.cells^[k] == r.cells[k];"),
+            "r.cells^[k]",
+            "r.cells[k]",
+            "r.cells[k]",
+        ),
+        (
+            "a Box field's element",
+            boxed("invariant(r): forall z(k in 0_u64..r.cells.inner.len): r.cells^[k] == 0_u64;"),
+            "r.cells^[k]",
+            "r.cells.inner[k]",
+            "r.cells.inner[k]",
+        ),
+        (
+            "a Box field's measure",
+            boxed("invariant(r): forall z(k in 0_u64..r.cells^.len): r.cells.inner[k] == 0_u64;"),
+            "r.cells^.len",
+            "r.cells.inner.len",
+            "r.cells.inner.len",
+        ),
+        (
+            "an ordinary invariant",
+            row("invariant low(r): r^.count < 4_u64;"),
+            "r^.count <",
+            "r.count <",
+            "r.count",
+        ),
+    ] {
+        assert!(source.contains(written), "{case}: {written}");
+        let failure = match judge(&source) {
+            Ok(()) => {
+                wrong.push(format!("{case}: accepted"));
+                continue;
+            }
+            Err(failure) => failure,
+        };
+        let fix = field_line(&failure, "mechanical_fix: ");
+        if failure.rule_id() != Some("TYPE-7") || !fix.contains(&format!("`{named}`")) {
+            wrong.push(format!(
+                "{case}: expected TYPE-7 naming `{named}`, got {failure}"
+            ));
+        } else if let Err(failure) = judge(&source.replacen(written, repaired, 1)) {
+            wrong.push(format!("{case}: the repaired source is refused: {failure}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [TYPE-7, DIAG-5] `^` after a value or a `Box` in a contract, a loop's
+/// header and a body is refused, and the repair it names compiles.
+#[test]
+fn a_caret_after_a_value_elsewhere_has_a_repair_that_compiles() {
+    let look = "fn look(v: &u64) -> result: u64 reads(v) {\n  return v^;\n}\n";
+    let mut wrong = Vec::new();
+    for (case, items, written, repaired) in [
+        ("a Box's measure in a clause", "fn probe(owner: Box<Array<u64>>) -> result: unit pure contract {\n  requires 0_u64 < owner^.len;\n} {\n  return unit;\n}\n".to_owned(), "owner^.len", "owner.inner.len"),
+        ("a Box element in a clause", "fn probe(owner: Array<Box<u64>, 2>) -> result: unit pure contract {\n  requires owner[0_u64]^ <= 5_u64;\n} {\n  return unit;\n}\n".to_owned(), "owner[0_u64]^", "owner[0_u64].inner"),
+        ("a referenced Box in a clause", "fn probe(p: &Box<u64>) -> result: unit pure contract {\n  requires p^^ <= 5_u64;\n} {\n  return unit;\n}\n".to_owned(), "p^^", "p^.inner"),
+        ("a referent's field in a clause", "struct P {\n  x: u64;\n}\nfn probe(p: &P) -> result: unit pure contract {\n  requires p^.x^ <= 5_u64;\n} {\n  return unit;\n}\n".to_owned(), "p^.x^", "p^.x"),
+        ("a result in a postcondition", "fn probe(n: u64) -> result: u64 pure contract {\n  ensures result^ == n;\n} {\n  return n;\n}\n".to_owned(), "result^", "result"),
+        ("a local invariant", "fn probe(n: u64) -> result: unit pure {\n  invariant low: n^ <= n;\n  return unit;\n}\n".to_owned(), "n^", "n"),
+        ("a loop's header", "fn probe(n: u64) -> result: unit pure {\n  for (\n    i in 0_u64..n,\n    invariant low: i <= n^\n  ) {\n  }\n  return unit;\n}\n".to_owned(), "n^", "n"),
+        ("a referenced Box read", "fn probe(p: &Box<u64>) -> result: u64 reads(p) {\n  let x = p^^;\n  return x;\n}\n".to_owned(), "p^^", "p^.inner"),
+        ("a referent's field read", "struct P {\n  x: u64;\n}\nfn probe(p: &P) -> result: u64 reads(p) {\n  let v = p^.x^;\n  return v;\n}\n".to_owned(), "p^.x^", "p^.x"),
+        ("a set of a value", "fn probe(n: u64) -> result: u64 pure {\n  set n^ = 1_u64;\n  return n;\n}\n".to_owned(), "n^", "n"),
+        ("a set of a Box", "fn probe(owner: Box<u64>) -> result: unit pure {\n  set owner^ = 1_u64;\n  return unit;\n}\n".to_owned(), "owner^", "owner.inner"),
+        ("a set of a field", "struct P {\n  x: u64;\n}\nfn probe(pair: P) -> result: P pure {\n  set pair.x^ = 1_u64;\n  return pair;\n}\n".to_owned(), "pair.x^", "pair.x"),
+        ("an operand", "fn probe(n: u64) -> result: u64 pure {\n  let v = n^ +wrap 1_u64;\n  return v;\n}\n".to_owned(), "n^", "n"),
+        ("a returned value", "fn probe(n: u64) -> result: u64 pure {\n  return n^;\n}\n".to_owned(), "n^", "n"),
+        ("a Box's measure read", "fn probe(owner: Box<Array<u64>>) -> result: u64 pure {\n  let v = owner^.len;\n  return v;\n}\n".to_owned(), "owner^.len", "owner.inner.len"),
+        ("a Box's element read", "fn probe(owner: Box<Array<u64>>) -> result: u64 pure contract {\n  requires 0_u64 < owner.inner.len;\n} {\n  let v = owner^[0_u64];\n  return v;\n}\n".to_owned(), "owner^[0_u64]", "owner.inner[0_u64]"),
+        ("a Box's element borrowed", format!("{look}fn probe(owner: Box<Array<u64>>) -> result: u64 pure contract {{\n  requires 0_u64 < owner.inner.len;\n}} {{\n  let v = look(v: &owner^[0_u64]);\n  return v;\n}}\n"), "owner^[0_u64]", "owner.inner[0_u64]"),
+        ("a constant read", "const k: u64 = 3_u64;\nfn probe() -> result: u64 pure {\n  let v = k^;\n  return v;\n}\n".to_owned(), "k^", "k"),
+        ("a constant borrowed", format!("const k: u64 = 3_u64;\n{look}fn probe() -> result: u64 pure {{\n  let v = look(v: &k^);\n  return v;\n}}\n"), "k^", "k"),
+    ] {
+        let source = spaced(&format!("{items}{MAIN}"));
+        wrong.extend(caret_repair(case, &source, written, repaired));
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [TYPE-7, DIAG-5] a run of `Box` elements is no `Box`: a body that writes
+/// `^` after one is refused, and no repair offers it a `Box`'s field. A range
+/// reference's run is refused as a referent used whole [TYPE-7]; a segment's
+/// or a page's run selector is no base of `^` [OP-4].
+#[test]
+fn a_caret_after_a_run_of_boxes_in_a_body_offers_no_box_field() {
+    let look = "fn look(v: &[Box<u64>]) -> result: unit pure {\n  return unit;\n}\n";
+    let segments = |body: &str| {
+        format!(
+            "fn probe(s: &Segments<Box<u64>>) -> result: unit reads(s) contract {{\n  requires 0_u64 < s^.len;\n  requires 0_u64 < s^[0_u64].len;\n}} {{\n{body}  return unit;\n}}\n"
+        )
+    };
+    let range = |body: &str| {
+        format!(
+            "fn probe(xs: &[Box<u64>]) -> result: unit reads(xs) {{\n{body}  return unit;\n}}\n"
+        )
+    };
+    let paged = |body: &str| {
+        format!(
+            "fn probe(w: &Paged<Box<u64>>) -> result: unit reads(w) contract {{\n  requires 0_u64 < w^.pages.len;\n  requires 0_u64 < w^.pages[0_u64].len;\n}} {{\n{body}  return unit;\n}}\n"
+        )
+    };
+    let mut wrong = Vec::new();
+    for (case, rule, items) in [
+        (
+            "a segment's measure",
+            "OP-4",
+            segments("  let n = s^[0_u64]^.len;\n"),
+        ),
+        (
+            "a segment's element",
+            "OP-4",
+            segments("  let n = s^[0_u64]^[0_u64].inner;\n"),
+        ),
+        (
+            "a segment borrowed",
+            "OP-4",
+            format!("{look}{}", segments("  look(v: &s^[0_u64]^);\n")),
+        ),
+        (
+            "a range's measure",
+            "TYPE-7",
+            range("  let n = xs^^.len;\n"),
+        ),
+        (
+            "a range's element",
+            "TYPE-7",
+            range("  let n = xs^^[0_u64].inner;\n"),
+        ),
+        (
+            "a range borrowed",
+            "TYPE-7",
+            format!("{look}{}", range("  look(v: &xs^^);\n")),
+        ),
+        (
+            "a page's measure",
+            "OP-4",
+            paged("  let n = w^.pages[0_u64]^.len;\n"),
+        ),
+    ] {
+        match judge(&spaced(&format!("{items}{MAIN}"))) {
+            Ok(()) => wrong.push(format!("{case}: accepted")),
+            Err(failure) => {
+                let text = failure.to_string();
+                if failure.rule_id() != Some(rule) || text.contains("a Box's content") {
+                    wrong.push(format!(
+                        "{case}: expected {rule} and no Box field, got {text}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

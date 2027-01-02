@@ -227,33 +227,37 @@ omit [Code C P] [PointReading P] [DecidableEq Ty] in
 theorem moving_idle {q : Point P} (moves : moving R q = true) : idle R q = true := by
   cases q <;> first | exact moves | cases moves
 
-/-- The steps of the run keep the values of the captured symbols, as those of
-the execution do. -/
-theorem Ordered.captures (h : Ordered R sizes last)
-    (kept : ∀ u w src, Crossed R.code R.env last u src w →
-      CapturesKeptOn R.code R.env R.tc R.pr R.prog R.nodeOf R.val u w src)
-    (a b : Machine (Point P)) (src : StepSource) : (S).capturesKeptOn a b src := by
-  intro t t' st st' g g' _ ne goes found mem found' act
-  have goes : schedule R sizes last (Piece R sizes last) a src b := goes
-  rcases goes with ⟨u, w, start, timed, finish, rfl, rfl, _⟩ |
-    ⟨u, t₀, w, start, timed, finish, rfl, before, after, _, _, keeping⟩
-  · have p : Passed R sizes last u := ⟨start, .step _ _ _ _ timed.1 finish⟩
-    have pw : Passed R sizes last w := ⟨start.tail timed, finish⟩
-    obtain ⟨x, fx, rx⟩ := Shows.reads (last := last) (.inl rfl) found
+/-- The original step behind a projected transition, with the frame
+and capture evidence at its two boundaries. -/
+def CaptureTurn (R : Realized C P Ty) (sizes : Extra) (last : Machine P)
+    (a : Machine (Point P)) (src : StepSource) (b : Machine (Point P)) : Prop :=
+  ∃ u w, Reaches R.code R.env (Machine.start R.code) u ∧ stepAt R.code R.env u src = some w ∧
+    Stood R.nodeOf R.prog u ∧ Stood R.nodeOf R.prog w ∧ NoneTaken w ∧
+    CapturesKeptOn R.code R.env R.tc R.pr R.prog R.nodeOf R.val u w src ∧
+    ((a = project (ofExtra sizes) R.nodeOf u ∧ b = project (ofExtra sizes) R.nodeOf w) ∨
+      ∃ t, PieceOf R sizes last u t w a src b)
+
+theorem captures_of_turn {goes : Machine (Point P) → StepSource → Machine (Point P) → Prop}
+    {a b : Machine (Point P)} {src : StepSource}
+    (turn : goes a src b → CaptureTurn R sizes last a src b) :
+    (run R (ofExtra sizes) (order last) goes).capturesKeptOn a b src := by
+  intro t t' st st' g g' _ ne goesAt found mem found' act
+  obtain ⟨u, w, reach, step, stoodU, stoodW, limit, kept, shape⟩ := turn goesAt
+  rcases shape with ⟨rfl, rfl⟩ | ⟨t₀, _, _, _, rfl, before, after, _, _, keeping⟩
+  · obtain ⟨x, fx, rx⟩ := Shows.reads (R := R) (sizes := sizes) (last := last) (u := u) (.inl rfl) found
     obtain ⟨y, fy, rfl⟩ := view_strand found'
-    have all := carried_view (kept u w src ⟨p.reach, timed.1, finish⟩) (h.stood p) (h.stood pw) p.reach (h.untaken pw) ne timed.1 fx rx mem fy act
+    have all := carried_view (R := R) (sizes := sizes) (last := last) kept stoodU stoodW reach limit ne step fx rx mem fy act
     exact ⟨fun rest shape => .inr (all.1 rest shape), all.2⟩
-  have p : Passed R sizes last u := ⟨start, .step _ _ _ _ timed.1 finish⟩
   obtain ⟨x, fx, rx⟩ := Shows.reads (last := last) (before.imp id fun mid => ⟨t₀, mid⟩) found
   rcases after with rfl | mid
-  · have pw : Passed R sizes last w := ⟨start.tail timed, finish⟩
-    obtain ⟨y, fy, rfl⟩ := view_strand found'
-    have all := carried_view (kept u w (.strand t₀.id) ⟨p.reach, timed.1, finish⟩) (h.stood p) (h.stood pw) p.reach (h.untaken pw) ne timed.1 fx rx mem fy act
+  · obtain ⟨y, fy, rfl⟩ := view_strand found'
+    have all := carried_view (R := R) (sizes := sizes) (last := last) kept stoodU stoodW reach limit ne step fx rx mem fy act
     exact ⟨fun rest shape => .inr (all.1 rest shape), all.2⟩
   obtain ⟨y, fy, ry⟩ := Shows.reads (last := last) (.inr ⟨t₀, mid⟩) found'
   have memX := List.mem_of_find?_eq_some fx
   -- both frames show the one frame of their activation
-  have one : g' ∈ st'.frames → t = t' ∧ (S).val b g' = (S).val a g := by
+  have one : g' ∈ st'.frames → t = t' ∧
+      (run R (ofExtra sizes) (order last) goes).val b g' = (run R (ofExtra sizes) (order last) goes).val a g := by
     intro mem'
     obtain ⟨k, hk, same, val⟩ := pick rx mem
     obtain ⟨k', hk', same', val'⟩ := pick ry mem'
@@ -261,11 +265,11 @@ theorem Ordered.captures (h : Ordered R sizes last)
     obtain ⟨f', hf', actF'⟩ := List.mem_map.mp (stack_acts hk')
     have acts : f.act = f'.act := (actF.trans same).trans (act.symm.trans (actF'.trans same').symm)
     have origins : f.origin = f'.origin :=
-      (StrandOrigins.homes p.reach _ _ fx f hf).symm.trans
-        ((congrArg Prod.fst acts).trans (StrandOrigins.homes p.reach _ _ fy f' hf'))
-    obtain rfl := StrandOrigins.originsApart p.reach fx fy hf hf' origins
+      (StrandOrigins.homes reach _ _ fx f hf).symm.trans
+        ((congrArg Prod.fst acts).trans (StrandOrigins.homes reach _ _ fy f' hf'))
+    obtain rfl := StrandOrigins.originsApart reach fx fy hf hf' origins
     obtain rfl := Option.some.inj (fx.symm.trans fy)
-    obtain rfl := unique (stack_nodup p.reach memX) hk hk' (same.trans (act.symm.trans same'.symm))
+    obtain rfl := unique (stack_nodup reach memX) hk hk' (same.trans (act.symm.trans same'.symm))
     exact ⟨rfl, val'.symm.trans val⟩
   have stirs : ¬ ((S).Calm a ∧ (S).Calm b) := by
     rintro ⟨_, calm⟩
@@ -313,8 +317,33 @@ theorem Ordered.captures (h : Ordered R sizes last)
     obtain ⟨k0, ks', shown', _, _, later⟩ := split_ ry
     obtain ⟨rfl, rfl⟩ := List.cons.inj (shown.symm.trans shown')
     obtain ⟨k', hk', same', _⟩ := pick later mem'
-    have nd := stack_nodup p.reach memX
+    have nd := stack_nodup reach memX
     rw [shown, List.map_cons, List.nodup_cons] at nd
     exact absurd (List.mem_map.mpr ⟨k', hk', same'.trans (act.trans same.symm)⟩) nd.1
+
+/-- The steps of the run keep the values of the captured symbols, as those of
+the execution do. -/
+theorem Ordered.captures (h : Ordered R sizes last)
+    (kept : ∀ u w src, Crossed R.code R.env last u src w →
+      CapturesKeptOn R.code R.env R.tc R.pr R.prog R.nodeOf R.val u w src)
+    (a b : Machine (Point P)) (src : StepSource) : (S).capturesKeptOn a b src := by
+  apply captures_of_turn (R := R) (sizes := sizes) (last := last)
+    (goes := schedule R sizes last (Piece R sizes last))
+  intro edge
+  have atStep : ∀ u w, StepPath (Timed R.code R.env sizes) (Machine.start R.code) u →
+      Timed R.code R.env sizes u src w → Reaches R.code R.env w last →
+      ((a = view u ∧ b = view w) ∨ ∃ t, PieceOf R sizes last u t w a src b) →
+      CaptureTurn R sizes last a src b := by
+    intro u w start timed finish shape
+    have p : Passed R sizes last u := ⟨start, .step _ _ _ _ timed.1 finish⟩
+    have pw : Passed R sizes last w := ⟨start.tail timed, finish⟩
+    exact ⟨u, w, p.reach, timed.1, h.stood p, h.stood pw, h.untaken pw,
+      kept u w src ⟨p.reach, timed.1, finish⟩, shape⟩
+  rcases edge with ⟨u, w, start, timed, finish, from_, to_, _⟩ | ⟨u, t, w, piece⟩
+  · exact atStep u w start timed finish (.inl ⟨from_, to_⟩)
+  · have timed : Timed R.code R.env sizes u src w := by
+      rw [piece.2.2.2.1]
+      exact piece.2.1
+    exact atStep u w piece.1 timed piece.2.2.1 (.inr ⟨t, piece⟩)
 
 end Kernel.InOrder

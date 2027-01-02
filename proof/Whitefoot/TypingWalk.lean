@@ -910,11 +910,12 @@ def listed (pt : SourcePt) (pi : PosInfo) (es : List Tree) (i : Nat) (second : B
       | none, some (t, as), _ => target x tc prm src scope pi.fuel t as
       | none, none, some (op, as) => object x tc prm src scope pi.fuel op as
       | none, none, none => discard (expr x tc prm src scope pi.fuel e)
-    match partMove? pi.scope (.node "return_stmt" [e]) with
+    let item := listedItem pi.scope i e
+    match item.move? with
     | none => value pi.scope e
     | some m =>
-      if second then value (m.names pt.pos ++ pi.scope) ((rowExprs m.stmt).headD e)
-      else hold x tc prm src pi m
+      if second then value (item.names pt.pos m ++ pi.scope) (item.evaluated m)
+      else hold x tc prm src pi (item.saving m)
 
 end Walk
 
@@ -945,7 +946,8 @@ def sourceWalk (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) : 
       match listStage? prm src pt.fn pi.stmt pt.phase with
       | some (es, i, second) => .listed x tc prm src pt pi es i second
       | none =>
-        match rowStmt pt pi, partMove? pi.scope pi.stmt with
+        if (stagedList? prm src pt.fn pi.stmt).isSome then .stmt x tc prm src pt act f pi
+        else match rowStmt pt pi, partMove? pi.scope pi.stmt with
         | some (pt', pi'), _ => .stmt x tc prm src pt' act f pi'
         | none, some m => .hold x tc prm src pi m
         | none, none => .untyped
@@ -978,47 +980,64 @@ def siteWalk (src : Source) (s : SourceSite) (pt : SourcePt) : Walk T Unit :=
   | some f, .run => if s.ready f pt then pure () else refsWalk (usedRefs f s.positions)
   | _, _ => pure ()
 
-/-- The walk of the header of a counted loop that is a site (`loopHeaderRow`):
-its binder, its bound and the reference variables its iterations name. -/
-def loopHeaderWalk (f : SourceFn) (pt : SourcePt) : Walk T Unit := do
+/-- Only the endpoints affect type progress. The row copies the remaining
+values without inspecting them, and only for a nonempty range. -/
+def loopEndpoints (f : SourceFn) (pt : SourcePt) : Walk T Unit := do
   if (posInfo f pt.pos).isNone then .outside whyNormalExit
   else
     Walk.word tc "a counted loop binder that is no u64"
     Walk.word tc "a counted loop binder that is no u64"
-    refsWalk (usedRefs f [pt.pos])
+
+/-- Static typing covers all possible copies, even for an empty range. -/
+def loopHeaderWalk (f : SourceFn) (pt : SourcePt) : Walk T Unit := do
+  loopEndpoints tc f pt
+  refsWalk (usedRefs f [pt.pos])
+
+/-- Keep the static header and the progress walk on the same dispatch,
+including when a member runs a nested counted loop. -/
+structure RowWalk (α : Type) where
+  progress : Walk α Unit
+  header : Option (SourceFn × SourcePt) := none
 
 /-- The walk of `SiteCode.plainRow`, also used inside a statement member.
 After the iterations, `loopEndRow` reads only the upper endpoint and writes
 the binder directly. The edge out of a run reads nothing. -/
-def plainWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
+def plainPlan (code : SiteCode) (pt : SourcePt) (act : ActId) : RowWalk T :=
   match code.base.source.fn? pt.fn with
-  | none => sourceWalk x tc code.base.params code.base.source pt act
+  | none => ⟨sourceWalk x tc code.base.params code.base.source pt act, none⟩
   | some f =>
-    if pt.phase == 2 && code.isLoop pt.fn pt.pos then loopHeaderWalk tc f pt
+    if pt.phase == 2 && code.isLoop pt.fn pt.pos then
+      ⟨loopEndpoints tc f pt, if (posInfo f pt.pos).isSome then some (f, pt) else none⟩
     else if pt.phase == loopLaunchPhase && code.isLoop pt.fn pt.pos then
-      if (posInfo f pt.pos).isNone then .outside whyNormalExit
-      else Walk.word tc "a counted loop binder that is no u64"
-    else if pt.phase == runLeavePhase && code.inRun pt.fn pt.pos then pure ()
-    else sourceWalk x tc code.base.params code.base.source pt act
+      if (posInfo f pt.pos).isNone then ⟨.outside whyNormalExit, none⟩
+      else ⟨Walk.word tc "a counted loop binder that is no u64", none⟩
+    else if pt.phase == runLeavePhase && code.inRun pt.fn pt.pos then ⟨pure (), none⟩
+    else ⟨sourceWalk x tc code.base.params code.base.source pt act, none⟩
 
 /-- The walk of the row at a point of a source's code (`SiteCode.rowAt`). A
 member runs the statement in another activation (`MemberAt.row`). Its marks
 displace no value (`SiteCode.marking`), and a member's return reads nothing. -/
-def codeWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
+def codePlan (code : SiteCode) (pt : SourcePt) (act : ActId) : RowWalk T :=
   match code.siteAt pt, pt.caller with
-  | some s, _ => siteWalk code.base.source s pt
-  | none, none => plainWalk x tc code pt act
+  | some s, _ => ⟨siteWalk code.base.source s pt, none⟩
+  | none, none => plainPlan x tc code pt act
   | none, some (.call _) =>
     if code.inRun pt.fn pt.pos then
-      if pt.returnsMember then pure ()
-      else if pt.phase == 0 then memberWalk x tc code.base.params code.base.source pt
-      else sourceWalk x tc code.base.params code.base.source pt act
-    else sourceWalk x tc code.base.params code.base.source pt act
+      if pt.returnsMember then ⟨pure (), none⟩
+      else if pt.phase == 0 then ⟨memberWalk x tc code.base.params code.base.source pt, none⟩
+      else ⟨sourceWalk x tc code.base.params code.base.source pt act, none⟩
+    else ⟨sourceWalk x tc code.base.params code.base.source pt act, none⟩
   | none, some (.member w) =>
     if code.hasMember w then
-      if pt.phase == memberReturnPhase then pure () else plainWalk x tc code.marking { pt with caller := none } act
-    else sourceWalk x tc code.base.params code.base.source pt act
-  | none, some (.launch _ _ _) => sourceWalk x tc code.base.params code.base.source pt act
+      if pt.phase == memberReturnPhase then ⟨pure (), none⟩ else plainPlan x tc code.marking { pt with caller := none } act
+    else ⟨sourceWalk x tc code.base.params code.base.source pt act, none⟩
+  | none, some (.launch _ _ _) => ⟨sourceWalk x tc code.base.params code.base.source pt act, none⟩
+
+def plainWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
+  (plainPlan x tc code pt act).progress
+
+def codeWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
+  (codePlan x tc code pt act).progress
 
 /-- The walk of the guard of the atomic statement at a point
 (`atomicHeader`). -/

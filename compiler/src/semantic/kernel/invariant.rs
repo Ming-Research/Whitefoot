@@ -325,12 +325,7 @@ impl<'l> Lifting<'l> {
                 steps.push(Step::Referent);
             }
             steps.extend(self.path.iter().cloned());
-            // A range invariant's binder is a holder: its `^` names the
-            // value the subject gives.
-            match read.steps.first() {
-                Some(Step::Referent) => &read.steps[1..],
-                _ => &read.steps,
-            }
+            &read.steps
         } else {
             &read.steps
         };

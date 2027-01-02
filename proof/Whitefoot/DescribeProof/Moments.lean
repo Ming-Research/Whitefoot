@@ -158,6 +158,70 @@ structure MomentSteps (R : Reader) (src : SourceProgram) (env : Env) (start : En
         ∀ p walk, Pending.release p walk ∈ st.pending → OwedOrMade st'.pending new p walk
   joined : JoinInterval R src m prior s f
 
+/-- The view of a scope exit replays a subset of the recorded
+consumptions and scope ends. Only the binding in question must not
+be rebound between the exit step and the later reading. -/
+theorem exit_valid {m n n1 : Machine SourcePt} {s : StrandId} {act owner : ActId} {x : String}
+    {store : Store} {events : List RowEvent} {names : List String}
+    {strand : Strand SourcePt} {rel : List (Place × (Owned → List ObjId))}
+    {scopes new : List Event} {σ : StateSetting} (record : n.record = true)
+    (trace1 : n1.trace = (n.afterRow s store events).trace ++ scopes.toArray)
+    (trace2 : m.trace = n1.trace ++ new.toArray)
+    (quiet1 : ∀ e ∈ scopes, Unbinding e)
+    (quiet2 : ∀ e ∈ new, ∀ q ts b, e.kind = .refBind q ts b → q ≠ .binding act x)
+    (scopeEnds : names ≠ [] → ∃ e ∈ scopes, e.kind = .scopeEnd (names.map (Root.binding owner)))
+    (own : names ≠ [] → owner = act)
+    (owed : ∀ z ∈ rel, ∃ e ∈ new,
+      e.kind = .access { kind := .consume, place := z.1.redirectBy strand.reach.redirect })
+    (state : State σ) (left : List Root)
+    (now : Kernel.refValid m.trace (.binding act x) = true) :
+    Kernel.refValid ((n.afterRow s store (events ++ owedConsumes strand.reach left rel)).trace.push
+      ⟨[], .scopeEnd (endedIn state act (names.map (Root.binding act))), [], false⟩) (.binding act x) = true := by
+  have whole : m.trace = (n.afterRow s store events).trace ++ (scopes ++ new).toArray := by
+    rw [trace2, trace1, Array.append_assoc]
+    simp
+  rw [whole] at now
+  obtain ⟨old, spared⟩ := valid_since (scopes ++ new) _ (fun e he q ts b kind => by
+    rcases List.mem_append.mp he with he | he
+    · exact (quiet1 e he q ts b kind).elim
+    · exact quiet2 e he q ts b kind) now
+  obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid old
+  have spared := spared i ts base last
+  have joined : ∀ (T : Array Event) (A : List Event) (e : Event),
+      (T ++ A.toArray).push e = T ++ (A ++ [e]).toArray := by
+    intro T A e
+    apply Array.ext'
+    simp
+  rw [afterRow_more record, joined]
+  refine (valid_quiet _ _ last fun e he => ?_).mpr ⟨old, fun e he => ?_⟩
+  · rcases List.mem_append.mp he with he | he
+    · obtain ⟨y, hy, rfl⟩ := List.mem_map.mp he
+      obtain ⟨z, _, rfl⟩ := List.mem_map.mp hy
+      intro _ _ _ kind
+      cases kind
+    · rw [List.mem_singleton.mp he]
+      intro _ _ _ kind
+      cases kind
+  · rcases List.mem_append.mp he with he | he
+    · obtain ⟨y, hy, rfl⟩ := List.mem_map.mp he
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
+      refine ⟨?_, Creation.completes_none fun _ kind => by cases kind⟩
+      obtain ⟨e', he', kind⟩ := owed z (List.mem_filter.mp hz).1
+      refine spares_kind (e := e') (by rw [kind]; rfl) (spared e' (List.mem_append_right _ he') ?_).1
+      intro _ _ _ binds
+      rw [kind] at binds
+      cases binds
+    · rw [List.mem_singleton.mp he]
+      refine ⟨?_, Creation.completes_none fun _ kind => by cases kind⟩
+      by_cases some_ : names = []
+      · subst some_
+        exact spares_none rfl
+      · obtain ⟨e', he', kind⟩ := scopeEnds some_
+        refine spares_scopes kind rfl (fun y hy => ?_)
+          (spared e' (List.mem_append_left _ he') (quiet1 e' he')).1
+        rw [own some_]
+        exact (List.mem_filter.mp hy).1
+
 /-- A binding of the activation at an arrival's machine and at its moment.
 
 - A reference valid at the machine was valid at the moment, with the ends of
@@ -227,52 +291,13 @@ theorem moment_back_of_steps {m : Machine SourcePt} {prior : List (Machine Sourc
       · cases due
       · rw [there] at none_
         cases none_
-    have whole : m.trace = (n.afterRow s store events).trace ++ (scopes ++ new).toArray := by
-      rw [trace2, trace1, Array.append_assoc]
-      simp
-    rw [whole] at now
-    obtain ⟨old, spared⟩ := valid_since (scopes ++ new) _ (fun e he q ts b kind => by
-      rcases List.mem_append.mp he with he | he
-      · exact (quiet1 e he q ts b kind).elim
-      · exact quiet2 e he q ts b kind x) now
-    obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid old
-    have spared := spared i ts base last
-    have joined : ∀ (T : Array Event) (A : List Event) (e : Event),
-        (T ++ A.toArray).push e = T ++ (A ++ [e]).toArray := by
-      intro T A e
-      apply Array.ext'
-      simp
-    rw [shape, afterRow_more record, joined]
-    refine (valid_quiet _ _ last fun e he => ?_).mpr ⟨old, fun e he => ?_⟩
-    · rcases List.mem_append.mp he with he | he
-      · obtain ⟨y, hy, rfl⟩ := List.mem_map.mp he
-        obtain ⟨z, _, rfl⟩ := List.mem_map.mp hy
-        intro _ _ _ kind
-        cases kind
-      · rw [List.mem_singleton.mp he]
-        intro _ _ _ kind
-        cases kind
-    · rcases List.mem_append.mp he with he | he
-      · obtain ⟨y, hy, rfl⟩ := List.mem_map.mp he
-        obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
-        refine ⟨?_, Creation.completes_none fun _ kind => by cases kind⟩
-        rcases owed _ _ (owes z (List.mem_filter.mp hz).1) with due | ⟨e', he', kind⟩
-        · rw [nothing] at due
-          cases due
-        · refine spares_kind (e := e') (by rw [kind]; rfl) (spared e' (List.mem_append_right _ he') ?_).1
-          intro _ _ _ binds
-          rw [kind] at binds
-          cases binds
-      · rw [List.mem_singleton.mp he]
-        refine ⟨?_, Creation.completes_none fun _ kind => by cases kind⟩
-        by_cases some_ : names = []
-        · subst some_
-          exact spares_none rfl
-        · obtain ⟨e', he', kind⟩ := scopeEnds some_
-          refine spares_scopes kind rfl (fun y hy => ?_)
-            (spared e' (List.mem_append_left _ he') (quiet1 e' he')).1
-          rw [own]
-          exact (List.mem_filter.mp hy).1
+    rw [shape]
+    refine exit_valid (strand := strand) (rel := rel) record trace1 trace2 quiet1 (fun e he q ts b kind => quiet2 e he q ts b kind x) scopeEnds (fun _ => own) ?_ state left now
+    intro z hz
+    rcases owed _ _ (owes z hz) with due | made
+    · rw [nothing] at due
+      cases due
+    exact made
   by_cases joins : ∃ next, c = .join next
   · obtain ⟨next, rfl⟩ := joins
     obtain ⟨rfl, n1, sub, rfl⟩ := what

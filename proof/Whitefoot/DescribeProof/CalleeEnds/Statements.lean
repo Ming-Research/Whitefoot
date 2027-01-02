@@ -174,20 +174,31 @@ theorem row_delivery (reads : StateReading src prm sp bound) (laws : StateLaws �
       Option.eq_none_iff_forall_ne_some.2 fun ⟨es, i, second⟩ h => staged es i second h
     split at mem
     · next plain =>
-      rw [rowStmt_none plain] at record need
+      obtain ⟨record, need⟩ : statementExit prm sp src f pt.pos s0.stmt = some ex ∧ Needed s0.stmt e := by
+        by_cases listed : (stagedList? prm src f.name s0.stmt).isSome = true
+        · refine ⟨(staged_exit reads hf stands listed).symm.trans record, ?_⟩
+          unfold Needed at need ⊢
+          rw [rowStmt_prod] at need
+          exact need
+        · have raw : partMove? (scopeAt f pt.pos) s0.stmt = none := by
+            unfold statementMove? at plain
+            rw [ite_eq_right listed] at plain
+            exact plain
+          rw [rowStmt_none raw] at record need
+          exact ⟨record, need⟩
       have written := written_none (m := noMove) rfl
       have back : Back s0 noMove s0.stmt :=
         ⟨HeldAtoms.nil, rfl, (map_same fun k _ => written k).symm, .inl written⟩
       exact statement_delivery (rd := scopeReads prm sp src f pt.pos) reads laws counts hf map here stands back
         (fun _ => ⟨scope_walks, scope_rooted reads hf map here wf typed⟩) wf record result packed _ mem same need
     · next m moves =>
-      rw [rowStmt_some moves] at record need
+      rw [rowStmt_some (statementMove_some moves)] at record need
       have held := unstaged_held stands stage
       rw [moves] at held
       have hm : m ∈ heldMoves prm src f pt.pos pt.phase := by rw [held]; exact List.mem_cons_self
       have all := held_reads (body_derived reads hf) stands hm
       have atoms : HeldAtoms m.held := fun x hx => ⟨(all x hx).1, (all x hx).2.1⟩
-      have back := moved_exit_back (pt := pt) (stmt_derived reads hf stands) atoms moves record
+      have back := moved_exit_back (pt := pt) (stmt_derived reads hf stands) atoms (statementMove_some moves) record
       split at mem
       · split at mem
         · cases List.mem_singleton.1 mem

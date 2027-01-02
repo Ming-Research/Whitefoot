@@ -3,6 +3,6 @@ fn open_config(factory: &std::io::HandleFactory, base: &std::fs::DirectoryRead, 
   return std::fs::open_host_read(factory: factory, paths: base, base: base, path: path);
 }
 
-fn main() -> result: u8 pure {
+fn test() -> result: u8 pure {
   return 0_u8;
 }

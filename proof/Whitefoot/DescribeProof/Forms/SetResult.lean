@@ -77,7 +77,7 @@ theorem set_second (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns)
   have rows : rowExprs s0.stmt = [.node "expr" e] := by
     rw [eq]
     simp [rowExprs, Tree.prod, Tree.kids]
-  have mem : pm ∈ heldMoves prm src fn pos 1 := by simp [heldMoves, hs, unstaged_one, moves]
+  have mem : pm ∈ heldMoves prm src fn pos 1 := by simp [heldMoves, hs, unstaged_one, statementMove?, stagedList?, kind, moves]
   have held := held_reads (body_derived reads hf) hs mem
   have back := second_back root (fun x hx => ⟨(held x hx).1, (held x hx).2.1⟩) moves
     (fun is => absurd (kind.symm.trans is) (by decide))
@@ -128,10 +128,10 @@ theorem SetRead.place_typed (S : SetRead sp fn pos s0 s rd written pm p e) (fit 
     refine typed.below x steps held path t u hk below ?_ hu
     rw [nameTy_scope (m := noMove) rfl, ← nameTy_scope (m := pm) (base hk).2]
     exact ht
-  · intro x above s rest held path run path' ty t u hk no range reach named forms as offset borrow refers hu
+  · intro x above s rest run path' ty t u hk start walk range named forms as offset borrow refers hu
     obtain ⟨whole, free⟩ := base hk
     have prod : p.prod = "place" := by rw [whole]; rfl
-    refine typed.run x above s rest held path run path' ty t u hk no range reach ?_ forms as offset ?_ refers hu
+    refine typed.run x above s rest run path' ty t u hk start walk range ?_ forms as offset ?_ refers hu
     · rw [S.names, lookup_append] at named
       unfold PartMove.names at named
       rw [lookup_names, free] at named
@@ -294,7 +294,7 @@ theorem assigned_back {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src fn pt) 
   refine ⟨same, first, ?_⟩
   rw [same] at hs update
   have stmt := (RootTypes.rowStmt_prod fn pt.pos s0).trans kind
-  have stage : listStage? prm src fn.name s0.stmt pt.phase = none := by simp [listStage?, kind]
+  have stage : listStage? prm src fn.name s0.stmt pt.phase = none := by simp [listStage_eq, kind]
   unfold evalPhase at first
   rw [hs, Option.bind_some] at first
   unfold symEdgesOf at he
@@ -302,6 +302,9 @@ theorem assigned_back {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src fn pt) 
   dsimp only at he
   rw [stage] at he
   dsimp only at he
+  have raw : statementMove? prm src fn.name (scopeAt fn pt.pos) s0.stmt =
+      partMove? (scopeAt fn pt.pos) s0.stmt := by simp [statementMove?, stagedList?, kind]
+  rw [raw] at he
   cases moves : partMove? (scopeAt fn pt.pos) s0.stmt with
   | none =>
     rw [moves] at he first

@@ -174,7 +174,7 @@ theorem returned_batch (htr : TransfersExtend) (hrow : TableReads) :
           ((callValued σ st info).addValue info.result (callResult σ st info) info.resultTy, startMap st info)).1 v w' a'.entry S)
       (f : RelFrame σ.toRelSetting) (R : List ReadUse) hR hF hO =>
     refs_value (f := f) (R := R) hl C Fm.site (callRefs st info)
-      ((callValued σ st info).addValue info.result (callResult σ st info) info.resultTy) (startMap st info) hnodup hF hg0 hR
+      ((callValued σ st info).addValue info.result (callResult σ st info) info.resultTy) (startMap st info) hnodup hF hg0 hR rfl
       (fun _ _ _ => ⟨rfl, rfl, rfl⟩) (Grow.refl _) hO
   have hin := k7 _ (Grow.refl _) (InputsOf.nil _ _)
   have hr0 : ((callValued σ st info).addValue info.result (callResult σ st info) info.resultTy).has info.result = true := by

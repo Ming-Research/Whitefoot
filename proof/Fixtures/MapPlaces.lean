@@ -2,6 +2,12 @@ import Whitefoot.Interface.Relations
 import Whitefoot.TypeProof.Storage
 import Whitefoot.Interpreter
 import Whitefoot.Prelude.MapRows
+import Whitefoot.OwnProofs.RowPrefixReferences
+import Whitefoot.Safety
+import Whitefoot.EventReads
+import Whitefoot.DescribeProof.Expressions.RunForms
+import Whitefoot.DescribeProof.Expressions.Operands
+import Fixtures.ChapterSetting
 
 /-! # PRE-1 entry places and the lifetime of a captured selection -/
 
@@ -407,6 +413,219 @@ private def heldSelection : Store :=
 
 private def selected : Held := .range base.keyedBase [atKey [], atKey [0, 255]] [first]
 private def viewBody : Body Ty := { params := [("view", viewTy, .ref)] }
+private def sparseArg (es : List Place) := Held.range localMap.keyedBase es []
+private def sparseStart (es : List Place) : EntryStart :=
+  { args := [("view", sparseArg es), (entryName "view", sparseArg es)]
+    caller := [("table", .emptyMap 0)] }
+private def callerStore (es : List Place) : Store :=
+  { acts := (sparseStart es).acts, roots := (sparseStart es).roots }
+private def callerRoots (es : List Place) : Root → Option Ty := stackRootTy [viewBody]
+  { node := fun (_ : Unit) => none, caller := fun x => if x == "table" then some (mapOf Ty.u8) else none }
+  [] (callerStore es)
+
+-- Sparse defaults make arbitrarily many distinct slots readable. These
+-- local checks alone give no bound on the size of a caller's selection.
+private theorem sparseSlots (n : Nat) :
+    ∃ es : List Place, es.length = n ∧
+      rangeHeldOk (localMap.root, .range localMap.keyedBase es []) = true ∧
+      placesApart es = true ∧
+      ∀ p ∈ es, (callerStore es).placeExists p = true ∧ (callerStore es).get? p = some (.owned missing) := by
+  refine ⟨(List.range n).map (fun i => localMap.below [Layout.slots, i]), by simp, ?_,
+    DescribeProof.slots_list_apart localMap List.nodup_range, ?_⟩
+  · apply Bool.and_eq_true_iff.mpr
+    constructor
+    · apply List.all_eq_true.mpr
+      intro p mem
+      obtain ⟨i, _, rfl⟩ := List.mem_map.mp mem
+      apply beq_iff_eq.mpr
+      rfl
+    · apply RowPrefixReferencesProof.distinct_of_nodup
+      refine ov_nodup_map_on _ _ ?_ List.nodup_range
+      intro i _ j _ eq
+      exact congrArg (fun p : Place => p.path.getLastD 0) eq
+  · intro p mem
+    obtain ⟨i, _, rfl⟩ := List.mem_map.mp mem
+    exact ⟨rfl, rfl⟩
+
+private theorem sparseBinding {es : List Place} {a : String × Held}
+    (mem : a ∈ (sparseStart es).args) : a.2 = sparseArg es := by
+  rcases List.mem_cons.mp mem with direct | copy
+  · exact congrArg Prod.snd direct
+  · exact congrArg Prod.snd (List.mem_singleton.mp copy)
+
+private theorem sparseFormed {es : List Place}
+    (ok : rangeHeldOk (localMap.root, .range localMap.keyedBase es []) = true) :
+    (sparseStart es).Formed where
+  args := by
+    change ["view", entryName "view"].Nodup
+    decide
+  caller := by simp [sparseStart]
+  refs a mem p hit := by
+    rw [sparseBinding mem] at hit
+    have root : p.root = localMap.root := by
+      rcases hit with slot | support
+      · obtain ⟨j, rfl⟩ := (ov_range_ok ok).1 p slot
+        rfl
+      · have eq : p = localMap := List.mem_singleton.mp support
+        rw [eq]
+    rw [root]
+    exact ⟨rfl, List.mem_cons_self⟩
+  known o mem := by
+    change o ∈ ([] : List ObjId) at mem
+    cases mem
+  counted i x hit := by simp [sparseStart] at hit
+
+private theorem sparseTyped {es : List Place}
+    (ok : rangeHeldOk (localMap.root, .range localMap.keyedBase es []) = true) :
+    StartTyped tc (some viewBody) [] (sparseStart es) (fun _ => mapOf Ty.u8) (fun _ => Ty.unit) where
+  objects i x hit := by simp [sparseStart] at hit
+  caller x v mem := by
+    obtain ⟨rfl, rfl⟩ : x = "table" ∧ v = Owned.emptyMap 0 := by simpa [sparseStart] using mem
+    refine ⟨rfl, Bool.eq_false_iff.mpr ?_, by decide +kernel⟩
+    unfold Ne
+    rw [machineName, Bool.or_eq_true_iff, String.startsWith_string_iff, String.startsWith_string_iff]
+    decide +kernel
+  args b eq := by cases eq; simp [viewBody]
+  refs b eq x t param h mem := by
+    cases eq
+    obtain ⟨rfl, rfl⟩ : x = "view" ∧ t = viewTy := by simpa [viewBody] using param
+    have same : h = sparseArg es := sparseBinding mem
+    rw [same]
+    unfold startSelects
+    exact Bool.and_eq_true_iff.mpr ⟨Bool.or_eq_true_iff.mpr (.inl ok), rfl⟩
+
+private theorem sparseStartFormed {es : List Place}
+    (ok : rangeHeldOk (localMap.root, .range localMap.keyedBase es []) = true) :
+    StartFormed tc (some viewBody) (sparseStart es) where
+  formed := sparseFormed ok
+  typed := ⟨_, _, sparseTyped ok, trivial⟩
+  kept b _ := by
+    intro x t h _ mem p hit o frozen
+    have admitted := (sparseFormed ok).refs (x, h) mem p hit
+    rw [frozen] at admitted
+    obtain ⟨i, z, _, found, _⟩ := admitted
+    simp [sparseStart] at found
+
+private def sparseSetting := ({ ChapterSettingCases.input with inv := Inventory.of [] } : ChapterInput).chapterSetting
+
+private def sparseSig : EntrySig sparseSetting :=
+  let ty := MT.ref (.one viewTy)
+  { fn := "main", params := [("view", ty, true)], ranges := [("view", .run)]
+    ctx := { params := [("view", ty)] }
+    contract := { params := ["view"], result := "result", requires := [], ensures := [] } }
+
+private def sparseArrival (es : List Place) : ArrivalAt sparseSetting :=
+  let point : SourcePt := { fn := "main", pos := [] }
+  arrivalRead sparseSetting ValidityDigest.ofTrace referentBinding none []
+    { point, act := (sparseStart es).act, origin := [] } (Machine.startAt point [] (sparseStart es))
+
+private theorem sparseMeets {es : List Place}
+    (capture : captureTyped sparseSetting (MT.owned viewTy) (some .run)
+      (callerStore es) localMap (sparseArg es) = true) :
+    EntryMeets sparseSetting sparseSig (sparseArrival es) ∧
+      WritesNoFrozen sparseSetting sparseSig (sparseArrival es) := by
+  have parts : comparisonParts sparseSetting sparseSig (sparseArrival es).entry
+      (entryFrame sparseSetting sparseSig (sparseArrival es)).roots = some [] := by rfl
+  refine ⟨⟨?_, ?_, ?_, ?_⟩, ?_⟩
+  · intro x ty isRef param
+    change (x, ty, isRef) ∈ [("view", MT.ref (.one viewTy), true)] at param
+    obtain ⟨rfl, tail⟩ := Prod.mk.inj (List.mem_singleton.mp param)
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj tail
+    refine ⟨Place.binding (sparseStart es).act "view", sparseArg es, rfl, rfl, rfl, ?_, ?_⟩
+    · intro bad
+      cases bad
+    · intro _
+      exact ⟨rfl, localMap, MT.owned viewTy, rfl, rfl, capture⟩
+  · unfold comparedApart
+    rw [parts]
+    rfl
+  · intro s mem
+    cases mem
+  · intro x c mem
+    change (x, c, PlaceKind.requirement) ∈ [] at mem
+    cases mem
+  · intro ps eq
+    have empty := Option.some.inj (eq.symm.trans parts)
+    subst ps
+    intro p mem
+    cases mem
+
+-- The typed start and both argument bindings pass their checks,
+-- even though the selection length cannot be represented in a word.
+private theorem sparseStartUncounted : ∃ es : List Place,
+    sparseSig.formed = true ∧
+    StartFormed tc (some viewBody) (sparseStart es)
+      (StatesMeet (σ := sparseSetting) MT.ownedTy? (sparseArrival es).history
+        (sparseArrival es).store (sparseStart es)) ∧
+    Receives sparseSig.params (sparseStart es).args ∧
+    referencesFormed [viewBody] (fun _ _ => some true) (sparseStart es).args = true ∧
+    EntryMeets sparseSetting sparseSig (sparseArrival es) ∧
+    WritesNoFrozen sparseSetting sparseSig (sparseArrival es) ∧
+    EntryArguments tc (callerStore es) (callerRoots es) viewBody
+      (sparseStart es).act (sparseStart es).args ∧
+    ¬ (sparseArg es).counted ∧ ¬ DescribeProof.StoreCounts (sparseArrival es).store := by
+  obtain ⟨es, size, ok, apart, reads⟩ := sparseSlots (2 ^ 64)
+  have capture : captureTyped sparseSetting (MT.owned viewTy) (some .run)
+      (callerStore es) localMap (sparseArg es) = true := by
+    change (placesApart es && true &&
+      es.all (fun q => localMap.covers q && (ownedAt (callerStore es) q).any
+        (fun w => typedHeld sparseSetting (.owned w) (MT.owned item)))) = true
+    refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨apart, rfl⟩, ?_⟩
+    apply List.all_eq_true.mpr
+    intro q mem
+    obtain ⟨i, rfl⟩ := (ov_range_ok ok).1 q mem
+    exact Bool.and_eq_true_iff.mpr ⟨ov_covers_below localMap [Layout.slots, i], rfl⟩
+  have ref : ReferenceAt tc (callerStore es) (callerRoots es) viewTy (sparseArg es) := by
+    refine ⟨ok, item, by decide, ?_⟩
+    intro p mem
+    obtain ⟨presentAt, value⟩ := reads p mem
+    refine ⟨presentAt, ?_, ?_⟩
+    · unfold holdsFitExcept
+      rw [value]
+      change fitsTyExcept tc item missing [] = true
+      decide
+    · obtain ⟨j, rfl⟩ := (ov_range_ok ok).1 p mem
+      rfl
+  have arg : ∀ x t, (x, t, BindMode.ref) ∈ viewBody.params →
+      ∀ v, (x, v) ∈ (sparseStart es).args → t = viewTy ∧ v = sparseArg es := by
+    intro x t param v mem
+    obtain ⟨rfl, rfl⟩ : x = "view" ∧ t = viewTy := by simpa [viewBody] using param
+    exact ⟨rfl, sparseBinding mem⟩
+  obtain ⟨met, writes⟩ := sparseMeets capture
+  have uncounted : ¬ (sparseArg es).counted := Nat.not_lt.mpr (Nat.le_of_eq size.symm)
+  have start := sparseStartFormed ok
+  obtain ⟨caller, objects, typed, _⟩ := start.typed
+  refine ⟨es, by decide +kernel, ⟨start.formed, start.kept, caller, objects, typed, ?_⟩,
+    ⟨rfl, rfl⟩, rfl, met, writes,
+    ⟨rfl, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, rfl, ?_, ?_, ?_⟩,
+    uncounted, fun counts => uncounted (counts (Place.binding (sparseStart es).act "view") (sparseArg es) rfl)⟩
+  · intro i x hit
+    simp [sparseStart] at hit
+  · simp [entriesPaired, viewBody, sparseStart, Held.sameRef, sparseArg, Held.targets]
+  · intro x t param v mem
+    obtain ⟨rfl, rfl⟩ := arg x t param v mem
+    exact ⟨.elems localMap.keyedBase es, rfl, Bool.or_eq_true_iff.mpr (.inl ok)⟩
+  · simp [viewBody]
+  · intro x t param v mem
+    obtain ⟨rfl, rfl⟩ := arg x t param v mem
+    exact ⟨ref, rfl⟩
+  · intro x t param v mem
+    obtain ⟨rfl, rfl⟩ := arg x t param v mem
+    rfl
+  · intro x t _ writes
+    cases writes
+  · rintro q ⟨x, param, h, get, mem⟩
+    obtain rfl := List.mem_singleton.mp param
+    have eq : some (sparseArg es) = some h := get
+    cases Option.some.inj eq
+    cases mem
+  · intro q mem
+    cases mem
+  · intro q mem
+    cases mem
+
+#print axioms sparseStartUncounted
+
 private def viewCtx : Ctx Ty := { ctx with body := viewBody }
 private def viewStore : Store :=
   (incoming.setRoot (.binding act "view") (some selected)).setRoot

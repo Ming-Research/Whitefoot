@@ -3,6 +3,6 @@ fn wait(deadline: std::time::Instant) -> result: unit pure waits {
   return unit;
 }
 
-fn main() -> result: u8 pure {
+fn test() -> result: u8 pure {
   return 0_u8;
 }

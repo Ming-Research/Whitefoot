@@ -35,7 +35,7 @@ fn decision_cell_claims_do_not_gain_loop_overlap() {
   return unit;
 }
 
-fn main() -> result: unit pure {
+fn work() -> result: unit pure {
   let cell = decision_cell_new();
   return decide(cell: &cell);
 }
@@ -2068,7 +2068,7 @@ fn an_ordinary_directory_wrapper_writes_enclosing_storage() {
   }
 }
 
-fn main(factory: &std::io::HandleFactory, root: &std::fs::DirectoryRead) -> result: unit reads(root), writes(factory) waits {
+fn work(factory: &std::io::HandleFactory, root: &std::fs::DirectoryRead) -> result: unit reads(root), writes(factory) waits {
   let total = 0_u64;
   for @scan (i in 0_u64..4_u64) {
     let seen = probe(factory: factory, root: root);
@@ -2077,7 +2077,7 @@ fn main(factory: &std::io::HandleFactory, root: &std::fs::DirectoryRead) -> resu
   return unit;
 }
 "#;
-    assert_eq!(excluded(source, "main"), Exclusion::MayWait);
+    assert_eq!(excluded(source, "work"), Exclusion::MayWait);
 }
 
 /// The direct PRE-1 declaration's ordinary factory, input and destination
@@ -2087,7 +2087,7 @@ fn main(factory: &std::io::HandleFactory, root: &std::fs::DirectoryRead) -> resu
 /// read_next waits, and the waiting condition refuses the loop first.
 #[test]
 fn a_direct_read_state_transition_writes_enclosing_storage() {
-    let source = br#"fn main(factory: &std::io::HandleFactory, input: &std::io::InputStream, destination: &[u8]) -> result: unit writes(factory), writes(input), writes(destination) waits contract {
+    let source = br#"fn work(factory: &std::io::HandleFactory, input: &std::io::InputStream, destination: &[u8]) -> result: unit writes(factory), writes(input), writes(destination) waits contract {
   requires 1_u64 <= destination^.len;
 } {
   let total = 0_u64;
@@ -2101,7 +2101,7 @@ fn a_direct_read_state_transition_writes_enclosing_storage() {
   return unit;
 }
 "#;
-    assert_eq!(excluded(source, "main"), Exclusion::MayWait);
+    assert_eq!(excluded(source, "work"), Exclusion::MayWait);
 }
 
 // ----------------------------------------------------------------------

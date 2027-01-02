@@ -284,10 +284,10 @@ $mode eq 'share' && @ARGV >= 4 || $mode =~ /\A(?:classify|cold|report)\z/ && @AR
         . " | anchor COMMIT CONFIG | select CONFIG USE | split KEY MACHINES SECONDS | files | report FILE... | share KEY MACHINES SECONDS BASE [FILE...] | assign BASE SPEEDS OUT | keep LOGS CONFIG USE KEPT MATCHED | sweep [KEY COMMIT] | estimate REQUEST\n";
 
 # When a check's build is divided, by its use: at least so many estimated seconds,
-# over at most so many machines, the first number that finds room. The workflows
+# over at most so many machines. The workflows
 # name the same numbers (.github/test-proof-check.sh compares them).
 my %limits = (
-    fast => { seconds => 600, machines => [8, 6, 3] },
+    fast => { seconds => 600, machines => [16, 8, 3] },
     formal => { seconds => 300, machines => [8] },
 );
 
@@ -1583,8 +1583,12 @@ sub sweep {
         next if $gone{ $kept->{key} };
         my $trees = superseded_trees($kept->{commit}, $in_main);
         for my $entry (@entries) {
-            next if $gone{ $entry->{key} } || $entry->{config} ne $kept->{config};
+            next if $gone{ $entry->{key} };
             next if $entry->{key} eq $kept->{key} || !$trees->{ $entry->{tree} };
+            # A work that has come to main's configuration (CONFIG) does not go back to an
+            # earlier one. One that tries a configuration of its own may.
+            next if $entry->{config} ne $kept->{config}
+                && ($entry->{tree} eq $kept->{tree} || $kept->{config} ne ($ENV{CONFIG} // ''));
             # Two checks of the same sources may finish in either order: of them,
             # a build supersedes only one that finished no more than it did, and a
             # whole one no difference: the conversion deletes the whole one.

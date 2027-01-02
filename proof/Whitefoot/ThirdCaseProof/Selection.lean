@@ -32,8 +32,9 @@ private theorem unitNone {s t : Select} (same : ∀ xs, s xs = none → t xs = n
 
 private theorem transfer {α : Type} {s t : Select} (same : ∀ xs, s xs = none → t xs = none)
     {pr : Params} {fuel : Nat} {others : List ModuleJudgment} {ic : InstanceChecks α}
-    {supplied : DeclRef → Bool} {p : Program} (h : check pr fuel s others ic supplied p = .accept) :
-    check pr fuel t others ic supplied p = .accept := by
+    {supplied : DeclRef → Bool} {p : Program} {selected : Option DeclRef}
+    (h : check pr fuel s others ic supplied p selected = .accept) :
+    check pr fuel t others ic supplied p selected = .accept := by
   unfold check at h ⊢
   cases hu : boundUnit p <;> rw [hu] at h <;> try contradiction
   dsimp only at h ⊢
@@ -59,8 +60,9 @@ private theorem transfer {α : Type} {s t : Select} (same : ∀ xs, s xs = none 
 /-- The choice of which rejection to report cannot affect acceptance. -/
 theorem check_accept_iff {α : Type} {s t : Select} (same : ∀ xs, s xs = none ↔ t xs = none)
     (pr : Params) (fuel : Nat) (others : List ModuleJudgment) (ic : InstanceChecks α)
-    (supplied : DeclRef → Bool) (p : Program) :
-    check pr fuel s others ic supplied p = .accept ↔ check pr fuel t others ic supplied p = .accept :=
+    (supplied : DeclRef → Bool) (p : Program) (selected : Option DeclRef := none) :
+    check pr fuel s others ic supplied p selected = .accept ↔
+    check pr fuel t others ic supplied p selected = .accept :=
   ⟨transfer (fun xs => (same xs).mp), transfer (fun xs => (same xs).mpr)⟩
 
 end Kernel.Modules

@@ -55,7 +55,7 @@ theorem first_unlisted (fn_ : src.fn? pt.fn = some fn) (stands : stmtAt fn.body 
     cases moved : partMove? (scopeAt fn pt.pos) s0.stmt with
     | none => rfl
     | some m =>
-      simp only [moved] at group
+      simp only [statementMove_at_zero first listed, moved] at group
       rw [ite_eq_left first] at group
       cases group
 
@@ -120,7 +120,7 @@ theorem opening_takes {pm : PartMove}
       pi.stmt.kids.find? (·.prod == "expr") = some e → ∀ tag v ws, targetActs rd fuel tag v p = some ws →
       (rd.exprTy e).isSome = true)
     (begun : Begun R src m prior s f st0 inputs strand fn pt pi acc a held) :
-    Takes R src m prior s f st0 inputs strand fn pt pi rd fuel a.store acc := by
+    OpeningTakes R src m prior s f st0 inputs strand fn pt pi rd fuel a.store acc := by
   obtain ⟨name, pos, phase, caller⟩ := pt
   obtain rfl : phase = 0 := first
   have at_ : pos = f.point.pos := row.pos
@@ -128,7 +128,8 @@ theorem opening_takes {pm : PartMove}
   have stays : ∀ k, leavesAtomic fn.body pos pos (leavePhase k) = false := fun k => Formed.own_stays stands' _
   obtain ⟨calls, passed, kinds⟩ := plain_opening group
   rcases kinds with kind | ⟨kind, form, value⟩
-  · simp only [List.mem_cons, List.not_mem_nil, or_false] at kind
+  · apply opening_of_takes
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at kind
     rcases kind with kind | kind | kind | kind | kind | kind | kind | kind
     · exact loop_takes row kind begun
     · exact invariant_takes row kind begun
@@ -263,6 +264,7 @@ theorem opening_takes {pm : PartMove}
       obtain ⟨call, declared, _, object, _, _⟩ := calls e'
         (by simp [rowExprs, kind, kids, letRights, side, leaf_prod, expr])
       have test : testKind? s0.stmt = some "if_stmt" := by simp [testKind?, tests0, Tree.prod]
+      apply opening_of_takes
       refine value_if_takes row kind form tests side expr ?_ call declared object ?_ stays
         (test_quiet stands' (.inr (by rw [tests0]; rfl))) begun
       · rw [back]
@@ -371,7 +373,10 @@ theorem plain_takes (h : Here R src m prior s f strand fn s0 st0 inputs)
       (fun kind p e target expr => assigns_given h premises.accepts premises.reads kind _
         (by rw [← stmt]; exact target) (by rw [← stmt]; exact expr)) begun
     rw [source, read.row, read.edges, ← h.own]
-    exact takes
+    obtain ⟨pi0, info, _, scope, _⟩ := position_info h.stands
+    have empty : savedOperandEnds posInfo fn f.point.pos (scopeAt fn f.point.pos) = [] := by
+      simp [savedOperandEnds, info, scope]
+    exact ⟨fun t events c ok => (takes.1 t events c ok).resolve_right (fun bad => bad.1 empty), takes.2⟩
   · obtain ⟨pi, rd, fuel, written, read⟩ := plain_row (sp := R.stateParams src) h.caller h.fn_ h.stands group
     have takes := onward_takes (h.atRow ordinary premises.static expressions writes read) first (read.group.trans group) unnamed
       (h.begun premises.validity source read)

@@ -396,6 +396,14 @@ def lean_file_cases(files, directory):
             path = module.split(":")[0].replace("«", "").replace("»", "").replace(".", "/") + ".lean" if module else ""
             diagnostics.setdefault(path, {})["\n".join(said) or f"Lake failed to build {module}"] = None
 
+    # What proof-past.sh compiled after the build failed, a failed proof taken as given.
+    past = {}
+    lines = list(lines_of([os.path.join(directory, "proof-logs", "past-errors")], False))
+    for kind, path, row, column, message in lean_diagnostics([line for line in lines if not line.startswith("proof-past: ")]):
+        said = "\n".join(message).rstrip()
+        past.setdefault(path, {})[f"{kind}: {path}:{row}:{column}: {said}"] = None
+    stopped = [line for line in lines if line.startswith("proof-past: stopped")]
+
     # A passing Lake invocation also verifies unchanged files. For a failed
     # build only trust progress recorded by this run, never a restored record
     # alone (the driver might have failed before reaching Lake).
@@ -407,6 +415,11 @@ def lean_file_cases(files, directory):
         errors = [text for dep in info["needs"] for text in diagnostics.get(dep, {})]
         if status != "0" and (errors or not recorded or not info["built"]):
             errors.extend(diagnostics.get("", {}))
+            later = [] if info["built"] else [text for dep in info["needs"] for text in past.get(dep, {})]
+            if later:
+                errors += ["Found past the failed build; some may only follow from the errors above:"] + later
+            if not info["built"]:
+                errors += stopped
             cases.append(("proof/" + path, "failed", "\n".join(errors) or f"Lake did not finish {path}."))
         else:
             cases.append(("proof/" + path, "passed", ""))
@@ -1729,7 +1742,7 @@ class Tests(unittest.TestCase):
                                       env={**os.environ, "RUNNER_TEMP": directory, "PROOF_CHECK": tools,
                                            "GITHUB_SHA": "HEAD", "GITHUB_OUTPUT": os.path.join(directory, "outputs"),
                                            "STAGE": "success", "WHITEFOOT_TIME_BUDGET_RECORD": record,
-                                           "CHOSEN": "skipped", "JOIN": "skipped", "REPORT": "skipped", "PARTS": "skipped",
+                                           "CHOSEN": "skipped", "LEAN": "success", "WAITED": "success", "JOIN": "skipped", "REPORT": "skipped", "PARTS": "skipped",
                                            "SAID": "",
                                            **env})
 
@@ -1767,6 +1780,10 @@ class Tests(unittest.TestCase):
             self.assertIn("overruns are listed and do not fail the job", overrun.stdout)
             self.assertIsNone(report("success", "success", "success"))
             self.assertIsNone(report("success", "success", "success", JOIN="success", PARTS="success"))
+            self.assertIn("the step Install the pinned Lean toolchain failed",
+                          report("failure", "skipped", "skipped", LEAN="failure").get("message"))
+            self.assertIn("the step Wait for the parts failed",
+                          report("skipped", "skipped", "skipped", WAITED="failure").get("message"))
             self.assertIn("the step Require the choice of the kept build failed",
                           report("skipped", "skipped", "skipped", CHOSEN="failure").get("message"))
 
@@ -1774,7 +1791,7 @@ class Tests(unittest.TestCase):
             # pass or whose products are not there, and says which.
             [require] = [step for step in proof if step[0].strip() == "- name: Require every part"]
             self.assertLess(proof.index(require), proof.index(report_step))
-            self.assertIn("          RESULT: ${{ needs.proof-part.result }}", require)
+            self.assertIn("          RESULT: ${{ steps.waited.outputs.result }}", require)
             for result, listed, missing, said in (
                     ("success", "0 success 70\n1 success 71\n", "", None),
                     ("success", "0 success 70\n1 unknown -\n", "", "not every Lean part passed: 1 ended in unknown"),
@@ -2713,7 +2730,10 @@ class Tests(unittest.TestCase):
             self.assertEqual(tuple(self.condition(job, 4, **values) for job in (start, named, proof)), expected)
         self.assertIn("      - *file-results", named)
         self.assertIn("      - *join-parts", named)
-        self.assertEqual(named.count("        if: ${{ needs.proof-start.outputs.parts == '[]' }}"), 2)
+        self.assertEqual(named.count("        if: ${{ needs.proof-start.outputs.parts == '[]' }}"), 1)
+        steps = [line for line in named if line.startswith("      - ")]
+        self.assertLess(steps.index("      - *warn-lake"), steps.index("      - name: Compile on past the failed modules"))
+        self.assertLess(steps.index("      - name: Compile on past the failed modules"), steps.index("      - *file-results"))
 
     def test_named_lean_files_report_each_import_error_only_where_it_matters(self):
         files = {"A.lean": {"needs": ["A.lean", "Base.lean", "More.lean"], "built": 0},
@@ -2747,6 +2767,15 @@ class Tests(unittest.TestCase):
                 self.assertIn("Base.lean:3:2: second", cases[name])
             self.assertIn("third", cases["proof/A.lean"])
             self.assertNotIn("third", cases["proof/B.lean"])
+            put("proof-logs/past-errors", "proof-past: 1 more errors in 1 modules\nerror: A.lean:5:0: fourth\n"
+                "error: C.lean:1:0: fifth\nproof-past: stopped at its time limit\n")
+            cases = report(1)
+            self.assertTrue(cases["proof/A.lean"].endswith("third\nFound past the failed build; some may only follow "
+                            "from the errors above:\nerror: A.lean:5:0: fourth\nproof-past: stopped at its time limit"))
+            self.assertNotIn("fourth", cases["proof/B.lean"])
+            # It changes no verdict: this run built C.
+            self.assertIsNone(cases["proof/C.lean"])
+            os.remove(os.path.join(directory, "proof-logs/past-errors"))
             shutil.rmtree(os.path.join(directory, "parts"))
             put("proof-logs/stages", "proof-build-part 1\n")
             put("proof-logs/proof-build-part.log", "✖ [1/2] Building Base\nerror: cannot read input\n")
@@ -2806,7 +2835,7 @@ class Tests(unittest.TestCase):
             [asked] = [line.strip() for line in steps[name] if line.startswith("        if: ")]
             asked = asked.removeprefix("if: ${{ ").removesuffix(" }}")
             asked = asked.replace("!cancelled()", "True").replace("&&", " and ").replace("||", " or ")
-            asked = asked.replace("needs.proof-part.result", repr(part))
+            asked = asked.replace("steps.waited.outputs.result", repr(part))
             asked = asked.replace("steps.join.outputs.failed", repr(outcomes.get("failed", "")))
             asked = re.sub(r"steps\.([a-z]+)\.outcome", lambda found: repr(outcomes[found.group(1)]), asked)
             return eval(asked, {"__builtins__": {}})
@@ -2858,7 +2887,7 @@ class Tests(unittest.TestCase):
             subprocess.run(git + arguments, check=True)
         env = {**os.environ, "RUNNER_TEMP": temp, "GITHUB_ENV": os.path.join(temp, "env"),
                "GITHUB_OUTPUT": os.path.join(temp, "output"), "GITHUB_SHA": "new", "RESULT": "failure",
-               "CHOSEN": "skipped", "JOIN": "success", "REPORT": "success", "PARTS": "failure", "STAGE": "skipped",
+               "CHOSEN": "skipped", "LEAN": "success", "WAITED": "success", "JOIN": "success", "REPORT": "success", "PARTS": "failure", "STAGE": "skipped",
                "TIMING": "skipped", "BUDGET": "skipped"}
 
         def step(name, **more):

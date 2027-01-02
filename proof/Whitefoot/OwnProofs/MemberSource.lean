@@ -232,12 +232,15 @@ theorem Ordered.creation_own (h : Ordered R sizes last) {u : Machine P} {s : Str
     cases row
   · exact lib.own
 
-/-- Each frame the run executes is one of the execution. -/
-theorem Ordered.source (h : Ordered R sizes last) {v : Machine (Point P)} {s : StrandId} {t : Strand (Point P)}
-    {g : Frame (Point P)} (running : (S).Running v s t g) :
-    ∃ u st f rest gs, v = view u ∧ Passed R sizes last u ∧ Faces R sizes u s t g gs st f rest := by
-  obtain ⟨⟨at_, busy, calm⟩, live, found, pending, md, gs, top⟩ := running
-  obtain ⟨u, rfl, p⟩ := h.boundary at_ calm
+omit [DecidableEq Ty] in
+/-- Identify a running frame using only its source boundary. -/
+theorem faces_at_view {u : Machine P} {s : StrandId} {t : Strand (Point P)} {g : Frame (Point P)}
+    {goes : Machine (Point P) → StepSource → Machine (Point P) → Prop}
+    (reach : Reaches R.code R.env (Machine.start R.code) u)
+    (stood : Stood R.nodeOf R.prog u)
+    (running : (run R (ofExtra sizes) (order last) goes).Running (view u) s t g) :
+    ∃ st f rest gs, Faces R sizes u s t g gs st f rest := by
+  obtain ⟨⟨_, busy, _⟩, live, found, pending, md, gs, top⟩ := running
   unfold project at found
   rw [lookup] at found
   cases here : u.strand? s with
@@ -257,8 +260,8 @@ theorem Ordered.source (h : Ordered R sizes last) {v : Machine (Point P)} {s : S
       cases top
     | cons f rest =>
       rw [frames] at top
-      have running : RunningFrame R.code R.env u s st f := ⟨p.reach, live, here, pending, run, rest, frames⟩
-      have stand := (h.stood p st (List.mem_of_find?_eq_some here)).1
+      have running : RunningFrame R.code R.env u s st f := ⟨reach, live, here, pending, run, rest, frames⟩
+      have stand := (stood st (List.mem_of_find?_eq_some here)).1
       have id : st.id = s := by simpa using List.find?_some here
       rw [frames, id] at stand
       have speaks_ : speaks R.nodeOf f rest := by
@@ -273,7 +276,16 @@ theorem Ordered.source (h : Ordered R sizes last) {v : Machine (Point P)} {s : S
             exact absurd (busy.symm.trans idle_) Bool.false_ne_true
       obtain ⟨g', gs', shape, orig, act, node, code⟩ := speaking_head R.code speaks_
       obtain ⟨rfl, rfl⟩ := List.cons.inj (top.symm.trans shape)
-      exact ⟨u, st, f, rest, gs, rfl, p, running, rfl, frames, stand, top, speaks_, orig, act, node, code⟩
+      exact ⟨st, f, rest, gs, running, rfl, frames, stand, top, speaks_, orig, act, node, code⟩
+
+/-- Each frame the run executes is one of the execution. -/
+theorem Ordered.source (h : Ordered R sizes last) {v : Machine (Point P)} {s : StrandId} {t : Strand (Point P)}
+    {g : Frame (Point P)} (running : (S).Running v s t g) :
+    ∃ u st f rest gs, v = view u ∧ Passed R sizes last u ∧ Faces R sizes u s t g gs st f rest := by
+  obtain ⟨u, rfl, p⟩ := h.boundary running.1.1 running.1.2.2
+  obtain ⟨st, f, rest, gs, k⟩ := faces_at_view (R := R) (sizes := sizes) (last := last)
+    (goes := schedule R sizes last (Piece R sizes last)) p.reach (h.stood p) running
+  exact ⟨u, st, f, rest, gs, rfl, p, k⟩
 
 namespace Faces
 

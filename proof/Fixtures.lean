@@ -250,6 +250,7 @@ import Fixtures.KeptFactsTesting
 import Fixtures.KeptFactsCornersTesting
 import Fixtures.RangeFactsTesting
 import Fixtures.GrownFactsTesting
+import Fixtures.RowResultsTesting
 import Fixtures.SuccessiveRowsTesting
 import Fixtures.ReachedSlotsTesting
 import Fixtures.HeaderFactsTesting
@@ -432,6 +433,7 @@ import Fixtures.ReturnArgumentStops
 import Fixtures.ReturnReads
 import Fixtures.ReturnSlotModes
 import Fixtures.OverlapStatesTesting
+import Fixtures.FirstWrites
 import Fixtures.MemberPrefixDomain
 import Fixtures.OverlapFacts
 import Fixtures.OverlapFacts.Early
@@ -601,6 +603,7 @@ import Fixtures.SuppliedCallStates
 import Fixtures.ThirdCase
 import Fixtures.SuppliedCallTesting
 import Fixtures.CalleeNames
+import Fixtures.EntryExhaustion
 import Fixtures.SuppliedTables
 import Fixtures.CallEntry
 import Fixtures.AppendHistory
@@ -724,8 +727,12 @@ import Fixtures.ReadRecordsTesting
 import Fixtures.ReadRecordsRoundTesting
 import Fixtures.ReadBodies
 import Fixtures.ReadBodyLaunches
+import Fixtures.StandingLaunch
+import Fixtures.MemberBorrows
+import Fixtures.LoopIterations
 import Fixtures.PreparedReferenceShapesTesting
 import Fixtures.ReadBodyRows
+import Fixtures.ReturnedPartsTesting
 import Fixtures.ReadBodyTypes
 import Fixtures.ProgramAccess
 import Fixtures.ProgramCallables
@@ -816,6 +823,7 @@ import Fixtures.ReferentWritesTesting
 import Fixtures.ReferentVersionsTesting
 import Fixtures.VersionCutsTesting
 import Fixtures.ArgumentCuts
+import Fixtures.ArgumentValues
 import Fixtures.ReturnedWriteCuts
 import Fixtures.MeasureOnlyReturn
 import Fixtures.PrefixDescription
@@ -865,6 +873,7 @@ import Fixtures.ProgramAliasesDefs
 import Fixtures.ProgramAliases
 import Fixtures.ProgramFileTypes
 import Fixtures.ProgramEntryPoints
+import Fixtures.ProcessStorage
 import Fixtures.ProgramRanges
 import Fixtures.ProgramWindows
 import Fixtures.ProgramBorrows
@@ -880,5 +889,7 @@ import Fixtures.Review2400Lookup
 import Fixtures.Review2400Trace
 import Fixtures.ForwardedPrograms
 import Fixtures.DeclarationFormsTesting
+import Fixtures.LoopNodeAnswers
+import Fixtures.KeptReferences
 import Fixtures.ContractBoundaries
 import Fixtures.WholeValuesTesting

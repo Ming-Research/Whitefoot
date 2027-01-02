@@ -119,8 +119,8 @@ theorem atomic_changes {bound : List (String × Owned)} (reads : StateReading sr
     (phase : pt.phase = 0) (kind : stmt.stmt.prod = "atomic_stmt")
     {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src fn pt) :
     Changes e.acts (namesAt stmt.stmt pt.pos) := by
-  have listed : listStage? prm src fn.name stmt.stmt pt.phase = none := by simp [listStage?, kind]
-  simp only [symEdgesOf, stands, listed, Opening.whole_atomic kind] at he
+  have listed : listStage? prm src fn.name stmt.stmt pt.phase = none := by simp [listStage_eq, kind]
+  simp only [symEdgesOf, stands, listed, statementMove_none (Opening.whole_atomic kind)] at he
   refine statement_changes ?_ silent phase kind he
   intro x r scope
   have here : pt.pos ∈ fnPositions fn := mem_bodyPositions stands

@@ -2,11 +2,9 @@
 
 单文件模块叫 `pkg`。多模块程序用 `modules.wfg` 列模块和依赖。每个模块一个目录，`module.wfm` 写接口，同目录的 `.wf` 共用声明表。包是带图的目录。
 
-- 声明和字段默认私有，只有 `module.wfm` 里写了 `public` 的，别的模块才用得到。
-- 别的模块的名字写完整路径，以 `pkg`、`std`、绑定的包名或别名开头；别名写在文件开头，只在本文件里有效。
-- 标准库随编译器带，不用绑定。每个模块的公开签名在 `lib/std/**/module.wfm`，`lib/std/modules.wfg` 列出全部模块。单文件程序直接写 `std::process::ExitStatus` 这样的路径；模块程序还要在用它的模块的图行里列出 `std::process`。
+声明和字段默认私有。跨模块用完整路径或文件内的别名。标准库随编译器提供，接口见 `lib/std/**/module.wfm`。单文件可直接用 `std::process`，模块程序还要把它列入依赖。
 
-下面前六条是单文件的例子；后面的模块程序由几个围栏合成，每个围栏标出自己是哪个文件。被拒的那组只写被换掉的文件，其余都取自前面最近那个能过的程序。
+多文件例子按围栏标明文件名。被拒例子只列出相对最近能过的程序改动的文件。
 
 ## 单文件程序里不写 `public`
 
@@ -160,13 +158,13 @@ fn width() -> result: u8 pure {
 
 ## 模块图里的依赖只能指向更早的行
 
-每一行登记一个模块，方括号里列它用的模块，写的是 `pkg::` 开头的路径，每个都要是前面已经登记的行。这样图不会成环。下面是后几条共用的能过的程序：`pkg::app` 用 `pkg::data`，入口 `run` 是 `pkg::app` 里公开的 `report`。
+每行登记一个模块，方括号列依赖。本包的依赖须先登记，以免成环。下面几例共用这个程序，入口是公开函数 `pkg::app::report`。
 
 能过：
 
 ```whitefoot part=modules.wfg
 pkg::data: [];
-pkg::app: [pkg::data];
+pkg::app: [pkg::data, std::process];
 
 entry run = pkg::app::report;
 ```
@@ -182,20 +180,20 @@ fn answer() -> result: u8 pure {
 ```
 
 ```whitefoot part=app/module.wfm
-public fn report() -> result: u8 pure doc "Reports the answer.";
+public fn report() -> result: std::process::ExitStatus pure doc "Reports the answer.";
 ```
 
 ```whitefoot part=app/report.wf
-fn report() -> result: u8 pure {
+fn report() -> result: std::process::ExitStatus pure {
   let value = pkg::data::answer();
-  return value;
+  return std::process::exit_status(code: value);
 }
 ```
 
 被拒：`pkg::app` 排在它依赖的 `pkg::data` 前面，只换图这一个文件。
 
 ```whitefoot part=modules.wfg over=previous reject MOD-1
-pkg::app: [pkg::data];
+pkg::app: [pkg::data, std::process];
 pkg::data: [];
 
 entry run = pkg::app::report;
@@ -211,7 +209,7 @@ entry run = pkg::app::report;
 
 ```whitefoot part=modules.wfg over=previous reject MOD-5
 pkg::data: [];
-pkg::app: [];
+pkg::app: [std::process];
 
 entry run = pkg::app::report;
 ```
@@ -271,16 +269,29 @@ public fn answer() -> result: u8 pure doc "The answer.";
 public fn later() -> result: u8 pure doc "Not written yet.";
 ```
 
-## 入口只能点名公开的函数
+## 具名入口只能点名公开的非泛型函数
 
-图里的 `entry` 一行点名一个模块里公开的、不带泛型的函数。
+程序图里每个 `entry` 都要点名公开的非泛型函数，没被选中的也一样。它们和构建另选的无名入口都遵守第 1 章的入口签名。无名入口可以是私有函数。未选作入口的 `main` 仍是普通函数。
 
 能过：上面那个程序。
 
 被拒：`report` 在接口里没有 `public`。
 
 ```whitefoot part=app/module.wfm over=previous reject MOD-9
-fn report() -> result: u8 pure doc "Reports the answer.";
+fn report() -> result: std::process::ExitStatus pure doc "Reports the answer.";
+```
+
+被拒：把入口改成直接返回 `u8`，即使接口和实现一致也不行。
+
+```whitefoot part=app/module.wfm over=previous reject PROG-3
+public fn report() -> result: u8 pure doc "Reports the answer.";
+```
+
+```whitefoot part=app/report.wf
+fn report() -> result: u8 pure {
+  let value = pkg::data::answer();
+  return value;
+}
 ```
 
 ## 用别的包，要在图里用相对路径绑定
@@ -363,13 +374,13 @@ entry main = pkg::main;
 ```
 
 ```whitefoot part=main.wf
-fn main() -> result: u64 pure {
-  return 0_u64;
+fn main() -> result: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
 }
 ```
 
 ```whitefoot part=module.wfm
-public fn main() -> result: u64 pure doc "Returns zero.";
+public fn main() -> result: std::process::ExitStatus pure doc "Returns zero.";
 ```
 
 被拒：写了一个不存在的标准库模块。

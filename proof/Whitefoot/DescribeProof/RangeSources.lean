@@ -272,7 +272,8 @@ theorem walks_sourced (rd : ActReads σ) : ∀ fuel, WalksSourced rd fuel
       · refine gives_bind (gives_any _) fun r _ => ?_
         dsimp only
         split
-        · refine gives_bind (gives_any _) fun _ _ => ?_
+        · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+          refine gives_bind (gives_any _) fun _ _ => ?_
           refine gives_bind (ih.run _ _ _) fun ⟨_, _⟩ h => ?_
           refine gives_bind (ih.steps _ _ _) fun ⟨_, _⟩ h' => gives_some ⟨sourced_append h.1 h', fun ref is _ => ?_⟩
           have is : some _ = some ref := is

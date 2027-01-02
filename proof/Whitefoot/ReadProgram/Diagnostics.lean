@@ -18,12 +18,14 @@ theorem reportKey_injective {x y : Report} (h : reportKey x = reportKey y) : x =
   rcases x with ⟨s,rule,⟨⟨path,file⟩,start,stop⟩,payload,repair⟩
   rcases y with ⟨t,rule',⟨⟨path',file'⟩,start',stop'⟩,payload',repair'⟩
   have chars := congrArg String.toList h
-  simp only [reportKey, String.toList_ofList] at chars
+  simp only [reportKey, offsetChars, String.toList_ofList] at chars
   obtain ⟨stage, chars⟩ := natChars_injective chars
   have stage := Nat.add_left_cancel stage
   obtain ⟨rfl, h0⟩ := stringFrame chars
   obtain ⟨rfl, h1⟩ := component_injective h0
+  obtain ⟨_, h1⟩ := natChars_injective h1
   obtain ⟨rfl, h2⟩ := natChars_injective h1
+  obtain ⟨_, h2⟩ := natChars_injective h2
   obtain ⟨rfl, h3⟩ := natChars_injective h2
   obtain ⟨rfl, h4⟩ := component_injective h3
   obtain ⟨rfl, h5⟩ := stringFrame h4

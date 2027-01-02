@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Forms.Holding
 public import Whitefoot.DescribeProof.Forms.Returning.ScopeActs
+public import Whitefoot.DescribeProof.Forms.Returning.ExitNames
 
 /-!
 # Every edge carries the bindings due where it arrives (part L8, #2124)
@@ -157,63 +158,101 @@ variable (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (real : z 
 include reads hf real accepts
 
 set_option maxHeartbeats 8000000 in
-/-- The edges of a statement's row carry the bindings that are due where they
-arrive. -/
-theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads σ) (fuel : Nat) :
-    Kept (deferredTuple prm sp src f) f z (stmtEdges prm sp src f pt (RootTypes.rowStmt f pt.pos s0) rd fuel) := by
+/-- Collection and cleanup use the original return statement. Only a row
+that evaluates operands needs the rewritten tree. -/
+private theorem selected_kept {s : Tree} (stands : stmtAt f.body pt.pos = some s0)
+    (choice : s = RootTypes.rowStmt f pt.pos s0 ∨ (s = s0.stmt ∧ s.prod = "return_stmt" ∧ pt.phase ≠ 0 ∧ ¬20 ≤ pt.phase))
+    (rd : ActReads σ) (fuel : Nat) :
+    Kept (deferredTuple prm sp src f) f z (stmtEdges prm sp src f pt s rd fuel) := by
   let deferred := deferredTuple prm sp src f
-  have B := row_binds reads hf stands
   have bare : s0.stmt.stmt = s0.stmt := RootTypes.stmt_same (RootTypes.stmt_bare_at reads hf stands)
+  have B : SameBinds s0 s := by
+    rcases choice with rfl | ⟨rfl, _⟩
+    · exact row_binds reads hf stands
+    · exact SameBinds.original bare
   have aAgain : pt.phase = 0 → Flows deferred f z pt.pos pt.phase [] (some ((pt.pos, 1), []))
-      (Taken deferred f z pt.pos s0 (RootTypes.rowStmt f pt.pos s0) 1 ∨ Given f z pt.pos (RootTypes.rowStmt f pt.pos s0) 1) :=
-    flow_again reads hf stands
+      (Taken deferred f z pt.pos s0 s 1 ∨ Given f z pt.pos s 1) := by
+    rcases choice with rfl | ⟨_, _, later, _⟩
+    · exact flow_again reads hf stands
+    · exact fun zero => absurd zero later
   have aResume : pt.phase = 0 → ∀ (q : Option Arrival) (b : Prop), Flows deferred f z pt.pos pt.phase [] q b →
       Flows deferred f z pt.pos pt.phase [] (q.map (stmtContinuation posInfo f pt.pos))
-        (b ∨ Taken deferred f z pt.pos s0 (RootTypes.rowStmt f pt.pos s0) 1 ∨
-          Given f z pt.pos (RootTypes.rowStmt f pt.pos s0) 1) :=
-    fun zero _ _ next => flow_resume reads hf stands zero next
-  have aTaken : Taken deferred f z pt.pos s0 (RootTypes.rowStmt f pt.pos s0) pt.phase → Due deferred f z pt.pos pt.phase :=
-    fun h => .inr ⟨s0, stands, .inl h⟩
-  have aGiven : Given f z pt.pos (RootTypes.rowStmt f pt.pos s0) pt.phase → Due deferred f z pt.pos pt.phase :=
-    fun h => .inr ⟨s0, stands, .inr (.inl h)⟩
+        (b ∨ Taken deferred f z pt.pos s0 s 1 ∨
+          Given f z pt.pos s 1) := by
+    rcases choice with rfl | ⟨_, _, later, _⟩
+    · exact fun zero _ _ next => flow_resume reads hf stands zero next
+    · exact fun zero => absurd zero later
+  have aTaken : Taken deferred f z pt.pos s0 s pt.phase → Due deferred f z pt.pos pt.phase := by
+    rcases choice with rfl | ⟨_, kind, _⟩
+    · exact fun h => .inr ⟨s0, stands, .inl h⟩
+    · exact fun h => absurd (kind.symm.trans h.2.2.1) (by decide)
+  have aGiven : Given f z pt.pos s pt.phase → Due deferred f z pt.pos pt.phase := by
+    rcases choice with rfl | ⟨_, kind, _⟩
+    · exact fun h => .inr ⟨s0, stands, .inr (.inl h)⟩
+    · exact fun h => absurd (kind.symm.trans h.2.1) (by decide)
   have aPast : leavePhase 0 ≤ pt.phase → Flows deferred f z pt.pos pt.phase [] (testEdge f.body pt.pos
-      (RootTypes.rowStmt f pt.pos s0) (followingWith f.body pt.pos) (pt.phase - leavePhase 0)) (Due deferred f z pt.pos pt.phase) := by
-    intro high
-    have high : 20 ≤ pt.phase := high
-    exact (flow_test reads hf stands (open_high (by omega)) B).more fun h => test_due reads hf stands B bare high h
-  have aJump : ∀ d, (RootTypes.rowStmt f pt.pos s0).prod = d →
+      s (followingWith f.body pt.pos) (pt.phase - leavePhase 0)) (Due deferred f z pt.pos pt.phase) := by
+    rcases choice with rfl | ⟨_, _, _, early⟩
+    · intro high
+      have high : 20 ≤ pt.phase := high
+      exact (flow_test reads hf stands (open_high (by omega)) B).more fun h => test_due reads hf stands B bare high h
+    · exact fun high => absurd high early
+  have aJump : ∀ d, s.prod = d →
       d = "give_stmt" ∨ d = "break_stmt" ∨ d = "continue_stmt" → (pt.phase = 0 ∨ pt.phase = 1 ∨ pt.phase = 13) →
-      Flows deferred f z pt.pos pt.phase [] (jump f pt.pos (RootTypes.rowStmt f pt.pos s0))
-        ((RootTypes.rowStmt f pt.pos s0).prod = "give_stmt" ∧
+      Flows deferred f z pt.pos pt.phase [] (jump f pt.pos s)
+        (s.prod = "give_stmt" ∧
           ∃ q x, enclosingInit f.body pt.pos = some (q, x) ∧ z ∈ own f q) := by
-    intro d is kind at_
-    refine flow_jump reads hf stands rfl (by rw [← B.prod, is]; exact kind) (fun jumps => ?_) at_
-    have none_ : rowExprs s0.stmt = [] := by
-      rw [B.prod] at jumps
-      rcases jumps with e | e <;> simp [rowExprs, e]
-    rw [bare_row none_]
-  have aName : (RootTypes.rowStmt f pt.pos s0).prod = "let_stmt" → ∀ (r a : Tree) (x : Tok) (rest : List Tree),
-      r ∈ (RootTypes.rowStmt f pt.pos s0).kids → r.prod ∈ letRights →
-      (RootTypes.rowStmt f pt.pos s0).kids = a :: .leaf x :: rest →
-      bindsAfter (RootTypes.rowStmt f pt.pos s0) = [x.text] :=
-    fun is _ _ _ _ mem right kids => let_name reads hf stands is mem right kids
-  have aSpawn : ∀ x ck, spawnBinding? (RootTypes.rowStmt f pt.pos s0) = some (x, ck) →
-      bindsAfter (RootTypes.rowStmt f pt.pos s0) = [x] ∧ ∃ ck0, spawnBinding? s0 = some (x, ck0) :=
-    fun _ _ h => ⟨spawn_name reads hf stands h, row_spawn accepts hf stands B h⟩
-  have aStart : (RootTypes.rowStmt f pt.pos s0).prod = "let_stmt" → ∀ (rhs e : Tree) (x : String × List (String × Tree)),
-      (RootTypes.rowStmt f pt.pos s0).kids.find? (·.prod == "ordinary_let_rhs") = some rhs →
-      rhs.kids.find? (·.prod == "expr") = some e → startedCall? prm src f.name e = some x → spawnBinding? s0 ≠ none :=
-    fun is _ _ _ right expr call => started_binds hf stands accepts is right expr call
-  have aField : (RootTypes.rowStmt f pt.pos s0).prod = "let_stmt" → ∀ k,
-      formOf (RootTypes.rowStmt f pt.pos s0) = some (k, "destructure") → ∀ b ∈ bindsAfter (RootTypes.rowStmt f pt.pos s0),
-      ∃ fld, (fld, b) ∈ (((RootTypes.rowStmt f pt.pos s0).kids.filter (·.prod == "fieldbind_list")).flatMap
+    rcases choice with rfl | ⟨_, kind, _⟩
+    · intro d is kind at_
+      refine flow_jump reads hf stands rfl (by rw [← B.prod, is]; exact kind) (fun jumps => ?_) at_
+      have none_ : rowExprs s0.stmt = [] := by
+        rw [B.prod] at jumps
+        rcases jumps with e | e <;> simp [rowExprs, e]
+      rw [bare_row none_]
+    · intro d is jump
+      rw [← is, kind] at jump
+      simp at jump
+  have aName : s.prod = "let_stmt" → ∀ (r a : Tree) (x : Tok) (rest : List Tree),
+      r ∈ s.kids → r.prod ∈ letRights →
+      s.kids = a :: .leaf x :: rest →
+      bindsAfter s = [x.text] := by
+    rcases choice with rfl | ⟨_, kind, _⟩
+    · exact fun is _ _ _ _ mem right kids => let_name reads hf stands is mem right kids
+    · exact fun is => absurd (kind.symm.trans is) (by decide)
+  have aSpawn : ∀ x ck, spawnBinding? s = some (x, ck) →
+      bindsAfter s = [x] ∧ ∃ ck0, spawnBinding? s0 = some (x, ck0) := by
+    rcases choice with rfl | ⟨rfl, kind, _⟩
+    · exact fun _ _ h => ⟨spawn_name reads hf stands h, row_spawn accepts hf stands B h⟩
+    · intro x ck spawned
+      simp [spawnBinding?, bare, kind] at spawned
+  have aStart : s.prod = "let_stmt" → ∀ (rhs e : Tree) (x : String × List (String × Tree)),
+      s.kids.find? (·.prod == "ordinary_let_rhs") = some rhs →
+      rhs.kids.find? (·.prod == "expr") = some e → startedCall? prm src f.name e = some x → spawnBinding? s0 ≠ none := by
+    rcases choice with rfl | ⟨_, kind, _⟩
+    · exact fun is _ _ _ right expr call => started_binds hf stands accepts is right expr call
+    · exact fun is => absurd (kind.symm.trans is) (by decide)
+  have aField : s.prod = "let_stmt" → ∀ k,
+      formOf s = some (k, "destructure") → ∀ b ∈ bindsAfter s,
+      ∃ fld, (fld, b) ∈ ((s.kids.filter (·.prod == "fieldbind_list")).flatMap
         Tree.kids).filterMap fun fb => match fb.kids with
           | [.leaf fld, _, .leaf b] => some (fld.text, b.text)
-          | _ => none :=
-    fun is _ form _ mem => destructure_field reads hf stands is form mem
-  have aIf := if_row (z := z) reads hf stands
-  have aMatch := match_row reads hf stands
-  generalize RootTypes.rowStmt f pt.pos s0 = s at B aAgain aResume aTaken aGiven aPast aJump aName aSpawn aStart aField aIf aMatch ⊢
+          | _ => none := by
+    rcases choice with rfl | ⟨_, kind, _⟩
+    · exact fun is _ form _ mem => destructure_field reads hf stands is form mem
+    · exact fun is => absurd (kind.symm.trans is) (by decide)
+  have aIf : (testKind? s).getD s.prod = "if_stmt" →
+    s0.stmt.prod ≠ "for_stmt" ∧ s0.stmt.prod ≠ "atomic_stmt" ∧ (∀ k blk, boundIn s0 k blk = []) ∧
+      (z ∈ own f pt.pos → 2 ≤ (blocksOf s0).length) := by
+    rcases choice with rfl | ⟨_, kind, _⟩
+    · exact if_row (z := z) reads hf stands
+    · simp [testKind?, valueForm?, kind]
+  have aMatch : (testKind? s).getD s.prod = "match_stmt" →
+    s0.stmt.prod ≠ "for_stmt" ∧ s0.stmt.prod ≠ "atomic_stmt" ∧ s.prod ≠ "expr_stmt" ∧
+      (armsOf s).length = (blocksOf s0).length ∧
+      ∀ a ∈ armsOf s, ∃ tk rest, a.kids = .leaf tk :: rest := by
+    rcases choice with rfl | ⟨_, kind, _⟩
+    · exact match_row reads hf stands
+    · simp [testKind?, valueForm?, kind]
   have mine : z ∈ own f pt.pos → ∃ x ∈ bindsAfter s, z = binderName x pt.pos := own_row B stands
   have noLet : s.prod ≠ "let_stmt" → z ∉ own f pt.pos := fun no mem => by
     rw [own_none stands (by rw [← B.prod]; exact no)] at mem
@@ -948,12 +987,18 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
     · exact kept_nil
   · exact kept_nil
 
+/-- The edges of a statement's row carry the bindings that are due where they
+arrive. -/
+theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads σ) (fuel : Nat) :
+    Kept (deferredTuple prm sp src f) f z (stmtEdges prm sp src f pt (RootTypes.rowStmt f pt.pos s0) rd fuel) := by
+  exact selected_kept reads hf real accepts stands (.inl rfl) rd fuel
+
 omit real accepts in
 /-- The edges of a result list's expressions carry the bindings due where they
 arrive. -/
-theorem listEdges_kept (real : z ∈ bindingRoots f) (stands : stmtAt f.body pt.pos = some s0) {rd : ActReads σ}
+theorem listEdges_kept (stands : stmtAt f.body pt.pos = some s0) {rd : ActReads σ}
     {fuel : Nat} {x : List Tree × Nat × Bool} (stage : listStage? prm src f.name s0.stmt pt.phase = some x)
-    (names : rd.names = scopeAt f pt.pos) : Kept (deferredTuple prm sp src f) f z (listEdges prm sp src f pt rd fuel x.1 x.2.1 x.2.2) := by
+    : Kept (deferredTuple prm sp src f) f z (listEdges prm sp src f pt rd fuel x.1 x.2.1 x.2.2) := by
   obtain ⟨kind, range, _⟩ := RootTypes.stage_return stage
   obtain ⟨es, i, second⟩ := x
   have o : Open f pt.pos pt.phase := by
@@ -968,45 +1013,34 @@ theorem listEdges_kept (real : z ∈ bindingRoots f) (stands : stmtAt f.body pt.
     split <;> omega
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ rd e leaves, Off z leaves → Kept (deferredTuple prm sp src f) f z (value rd e leaves) := by
-    intro rd e leaves off
+  have hValue : ∀ rd e, Kept (deferredTuple prm sp src f) f z (value rd e) := by
+    intro rd e
     simp only [value]
     split
     · split
       · next made =>
         refine kept_mk (on _ later) (off_rootless (Opening.call_rootless made)) (fun c eq => ?_) False.elim
         cases eq
-        exact off
+        exact off_nil
       · exact kept_nil
     · split
       · next made _ =>
         exact kept_map (fun _ => ⟨rfl, rfl, rfl, rfl⟩) (kept_mk (on _ later)
-          (off_append (off_append (off_rootless (atom_rootless made)) (off_one nofun)) off)
+          (off_append (off_rootless (atom_rootless made)) (off_one nofun))
           (fun _ h => by cases h) False.elim)
       · exact kept_nil
     · exact kept_nil
     · split
       · next made =>
-        exact kept_mk (on _ later) (off_append (off_rootless (expr_rootless made)) off) (fun _ h => by cases h) False.elim
+        exact kept_mk (on _ later) (off_rootless (expr_rootless made)) (fun _ h => by cases h) False.elim
       · exact kept_nil
   split
   · exact kept_nil
-  · next e he =>
+  · dsimp only [listedItem, ListedItem.resume]
     split
-    · exact hValue _ _ _ off_nil
-    · next m moves =>
-      have held : RootTypes.Numbered m.held := by
-        refine RootTypes.held_numbered (pos := pt.pos) (phase := pt.phase) reads hf ?_
-        unfold heldMoves
-        rw [stands]
-        dsimp only
-        rw [stage]
-        dsimp only
-        rw [names] at moves
-        rw [he, Option.bind_some, moves]
-        exact List.mem_singleton.2 rfl
-      split
-      · exact hValue _ _ _ (off_held reads hf real held _)
+    · exact hValue _ _
+    · split
+      · exact hValue _ _
       · split
         · next made =>
           exact kept_mk (on _ (by omega)) (off_within (_root_.Kernel.FormsProof.partMoveActs_within made))
@@ -1022,13 +1056,27 @@ theorem symEdges_kept : Kept (deferredTuple prm sp src f) f z (symEdgesOf prm sp
     have kept := fun rd fuel => stmtEdges_kept (pt := pt) reads hf real accepts stands rd fuel
     dsimp only
     split
-    · next es i second stage => exact listEdges_kept (x := (es, i, second)) reads hf real stands stage rfl
+    · next es i second stage => exact listEdges_kept (x := (es, i, second)) reads hf stands stage
     · next none' =>
       split
       · next none_ =>
-        rw [RootTypes.rowStmt_none none_] at kept
-        exact kept _ _
+        unfold statementMove? at none_
+        split at none_
+        · next listed =>
+          obtain ⟨kind, _, _⟩ := _root_.Kernel.FormsProof.staged_counts reads hf stands listed
+          obtain ⟨es, staged⟩ := Option.isSome_iff_exists.mp listed
+          have later : pt.phase ≠ 0 := by
+            intro zero
+            exact none' es 0 false (by simp [listStage?, staged, zero])
+          have early : ¬20 ≤ pt.phase := by
+            intro high
+            exact none' es ((pt.phase - 20) / 2) ((pt.phase - 20) % 2 == 1)
+              (by simp [listStage?, staged, later, high])
+          exact selected_kept (pt := pt) (s := s0.stmt) reads hf real accepts stands (.inr ⟨rfl, kind, later, early⟩) _ _
+        · rw [RootTypes.rowStmt_none none_] at kept
+          exact kept _ _
       · next m moves =>
+        have raw := statementMove_some moves
         split
         · next first =>
           split
@@ -1061,9 +1109,9 @@ theorem symEdges_kept : Kept (deferredTuple prm sp src f) f z (symEdgesOf prm sp
             obtain ⟨e0, he0, rfl⟩ := List.mem_map.1 he
             have at0 : e0.src = { pt with phase := 0 } :=
               ((stmtEdges_fine (f := f) (pt := { pt with phase := 0 }) prm sp src m.stmt _ _
-                (by simp [prodAt, stands, partMove_prod moves]) (partMove_binds (f := f) stands moves)).2.1 e0 he0).1
+                (by simp [prodAt, stands, partMove_prod raw]) (partMove_binds (f := f) stands raw)).2.1 e0 he0).1
             have kept0 := stmtEdges_kept (pt := { pt with phase := 0 }) reads hf real accepts stands
-            rw [RootTypes.rowStmt_some moves] at kept0
+            rw [RootTypes.rowStmt_some raw] at kept0
             have carries := kept0 _ _ e0 he0
             unfold Carries at carries
             rw [at0] at carries
@@ -1088,7 +1136,7 @@ theorem symEdges_kept : Kept (deferredTuple prm sp src f) f z (symEdgesOf prm sp
               split at mem
               · cases mem
               · exact leaves _ mem rfl
-          · rw [RootTypes.rowStmt_some moves] at kept
+          · rw [RootTypes.rowStmt_some raw] at kept
             exact kept _ _
 
 /-- Each edge between the points of the function carries the bindings due where

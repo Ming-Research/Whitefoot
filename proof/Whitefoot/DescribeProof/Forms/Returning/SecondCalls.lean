@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Forms.FirstForms
+public import Whitefoot.DescribeProof.Forms.SecondRow
 public import Whitefoot.DescribeProof.Forms.Returning.CallReturn
 public import Whitefoot.RowActsStatements.SecondRows
 
@@ -46,7 +47,8 @@ theorem Here.taking_second (h : Here R src m prior s f strand fn s0 st0 inputs)
   refine ⟨move, moves, ?_⟩
   obtain ⟨pi, info, stmt, scope, _⟩ := position_info h.stands
   have nonzero : f.point.phase ≠ 0 := by rw [second]; decide
-  simp only [Reader.rowGroup, pointGroup, h.fn_, Option.bind_some, info, stmt, stage, scope, moves,
+  have chosen := second_choice h.stands h.named second stage moves (h.listed accepts reads).1
+  simp only [Reader.rowGroup, pointGroup, h.fn_, Option.bind_some, info, stmt, stage, scope, chosen,
     ite_eq_right nonzero, ite_eq_left second] at group
   rw [h.named] at group
   cases opening : openingGroup (R.params src) (R.stateParams src) (R.source src) fn.name move.stmt <;>

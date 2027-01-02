@@ -71,7 +71,7 @@ theorem transfer_forwards (accepts : R.Accepts src) (reads : R.Reads src) (laws 
     · exact .inr (.inl at_)
     · exact .inr (.inr at_)
   have delivers := (edge_delivery (prior := fun _ => True) accepts reads laws hf (.inr he) state stands
-    (row_exit stands e row ex exit) result (fun h => by rw [h] at exit; cases exit) (.inl ending)).2
+    (symEdges_exit reads hf stands e row ex exit) result (fun h => by rw [h] at exit; cases exit) (.inl ending)).2
     fun done_ => by
       unfold FinishingAt RootTypes.Finishing at done_
       omega

@@ -34,6 +34,8 @@ theorem Here.call_tree (h : Here R src m prior s f strand fn s0 st0 inputs)
   obtain rfl := Option.some.inj (pos.symm.trans pos')
   obtain ⟨q, _, _, read, _⟩ := at_.row
   simp only [statementRead, pos, Option.bind_eq_bind, Option.bind_some, stage, Option.pure_def] at read
+  split at read
+  · cases read
   rw [stmt, scope] at read
   cases move : partMove? (scopeAt fn f.point.pos) s0.stmt with
   | none =>
