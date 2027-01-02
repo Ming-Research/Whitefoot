@@ -1,0 +1,10 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn again(values: &[u64], lo: u64, hi: i64) -> result: u64 reads(values[lo..hi]) {
+  return again(values: values, lo: lo, hi: hi);
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}

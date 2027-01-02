@@ -31,6 +31,11 @@ A single owned input or no argument describes what invocation supplies.
 Returning ExitStatus makes the program state its exit code explicitly.
 Source calls keep the ordinary function rules. BUILD-1 leaves the
 selected entry to MOD-9 and PROG-3, so selecting one can reject it.
+## 2027-01-01 Name a position in an effect row by a `u64` parameter
+
+Rules: changed EFF-1
+
+Summary: The name of an index, a range endpoint or a page number in an effect row resolves to a value parameter of type `u64`, the offset type that the value `offset` of TYPE-12's Subscript column states, and a name that does not is a rejected condition at its entry. Before, any value parameter was admitted, so the row of a signature without a body could name a position by an `i64`. The owner decided it on 2027-01-01 in #2473.
 
 ## 2026-12-31 Select nested ranges and compare borrowed offsets at calls
 

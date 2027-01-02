@@ -57,15 +57,50 @@ theorem eff1Check_entry {params : List (BoundaryParam T)} {row : EffRow} (h : ef
         · cases at_
         · split at at_
           · cases at_
-          · rename_i fixed
-            refine ⟨?_, fun p hp => ?_, last⟩
-            · cases hc : ((params.filter fun p => p.mode != .owned).map (·.name)).contains e.root with
-              | true => exact List.contains_iff_mem.mp hc
-              | false => exact absurd (by rw [hc]; rfl) root
-            · rw [hp] at fixed
-              cases hw : e.writesOtherMeasure p.type with
-              | false => rfl
-              | true => exact absurd hw fixed
+          · split at at_
+            · cases at_
+            · rename_i fixed
+              refine ⟨?_, fun p hp => ?_, last⟩
+              · cases hc : ((params.filter fun p => p.mode != .owned).map (·.name)).contains e.root with
+                | true => exact List.contains_iff_mem.mp hc
+                | false => exact absurd (by rw [hc]; rfl) root
+              · rw [hp] at fixed
+                cases hw : e.writesOtherMeasure p.type with
+                | false => rfl
+                | true => exact absurd hw fixed
+
+/-- Each position along an entry of a row EFF-1 accepts is named by a value
+parameter of type `u64`. -/
+theorem eff1Check_names {params : List (BoundaryParam T)} {row : EffRow} (h : eff1Check params row = none)
+    {e : Entry} (he : e ∈ row) : ∀ s ∈ e.steps, ∀ n ∈ s.names, ∃ p ∈ params, p.name = n ∧ p.mode = .owned ∧
+      TypeSys.intRange p.type = some (0, 18446744073709551615) := by
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
+  have hr : i ∈ List.range row.length := List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1
+  unfold eff1Check at h
+  dsimp only at h
+  have at_ := List.filterMap_eq_nil_iff.mp
+    (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp (List.head?_eq_none_iff.mp h)).1).1 i hr
+  simp only [hi] at at_
+  have named : e.misnamed params = none := by
+    cases hm : e.misnamed params with
+    | none => rfl
+    | some n =>
+      simp only [hm] at at_
+      split at at_
+      · cases at_
+      · split at at_
+        · cases at_
+        · split at at_ <;> cases at_
+  intro s hs n hn
+  have shown := List.find?_eq_none.mp named n (List.mem_flatMap.mpr ⟨s, hs, hn⟩)
+  have shown : namesU64 params n = true := by
+    cases eq : namesU64 params n with
+    | true => rfl
+    | false => exact absurd (by rw [eq]; rfl) shown
+  obtain ⟨p, hp, all⟩ := List.any_eq_true.mp shown
+  obtain ⟨front, range⟩ := Bool.and_eq_true_iff.mp all
+  obtain ⟨name, mode⟩ := Bool.and_eq_true_iff.mp front
+  exact ⟨p, hp, eq_of_beq name, eq_of_beq mode, eq_of_beq range⟩
 
 /-- A part or page has a companion on the same parameter. Keep the
 written path so that callers can substitute their own argument. -/
@@ -277,7 +312,8 @@ private theorem write_entry (agrees : CallViewsAgree name sig tyOf b) {x : Strin
   obtain ⟨e, he, kind, root, steps⟩ := of_entriesOf hp
   exact ⟨e, he, kind, root, by rw [steps]; exact hw⟩
 
-private theorem region_entry (agrees : CallViewsAgree name sig tyOf b) (form : eff1Check b.params b.row = none)
+/-- Each region of an accepted row is the region of one of its entries. -/
+theorem region_entry (agrees : CallViewsAgree name sig tyOf b) (form : eff1Check b.params b.row = none)
     {x : String} {r : RowRegion} (h : r ∈ rowRegions σ name x) :
     ∃ e ∈ b.row, e.root = x ∧ writtenAs r e.steps = true := by
   rcases mem_rowRegions.mp h with h | h

@@ -10,6 +10,28 @@ pub(in crate::semantic::check) fn by_value_effect_root(name: &str) -> String {
     )
 }
 
+/// [EFF-1] a row's position names a parameter of another type or mode.
+pub(in crate::semantic::check) fn position_parameter_type(name: &str) -> String {
+    format!(
+        "declare the parameter as `{name}: u64`, so that the call passes the position itself, and convert at each call an argument of another type"
+    )
+}
+
+/// [EFF-1] a row's position names a reference parameter that an entry of the
+/// same row is rooted at, so that parameter stays a reference.
+pub(in crate::semantic::check) fn position_at_a_root(name: &str) -> String {
+    format!(
+        "`{name}` is the root of an entry of this row and stays a reference parameter: add a value parameter of type `u64` for the position, name it in place of this `{name}` in the row and where the body selects by it, and pass the position at each call"
+    )
+}
+
+/// [EFF-1] a row's position names no parameter of the callable.
+pub(in crate::semantic::check) fn position_without_a_parameter(name: &str) -> String {
+    format!(
+        "`{name}` is no parameter of this function: add a value parameter of type `u64` for the position, name it in the row and the body, and pass the value at each call"
+    )
+}
+
 pub(in crate::semantic::check) fn array_range_argument(place: &str) -> String {
     format!(
         "pass a range reference `&{place}[0_u64..n]`, with `n <= {place}.len` proved, or `&{place}[0_u64..{place}.len]` for the whole array; extend the enclosing effect row to cover any reads through reference parameters [EFF-2]"

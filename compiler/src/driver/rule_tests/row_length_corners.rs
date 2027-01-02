@@ -53,7 +53,7 @@ fn windows(path: &str) -> Vec<&str> {
         .collect()
 }
 
-/// EFF-1's conditions 5 to 8 read from the specification's text: the entry the first failed one is
+/// EFF-1's conditions 6 to 9 read from the specification's text: the entry the first failed one is
 /// cited at, and words of that condition's sentence.
 fn answer<'path>(entries: &[Entry<'path>]) -> Option<(Entry<'path>, &'static str)> {
     for (at, &(write, path)) in entries.iter().enumerate() {

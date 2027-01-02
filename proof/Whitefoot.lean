@@ -2373,6 +2373,8 @@ public import Whitefoot.StateCallsAgree
 public import Whitefoot.StateCallLengths
 public import Whitefoot.WindowRecords
 public import Whitefoot.CallPlaces
+public import Whitefoot.DescribeProof.RowPositions
+public import Whitefoot.DescribeProof.RowPositionTypes
 public import Whitefoot.CallPlacesProof
 public import Whitefoot.ReadProgram.RegionProof
 public import Whitefoot.ReadProgram.WindowProof
