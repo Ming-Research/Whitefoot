@@ -130,9 +130,9 @@ def Machine.readEvent (m : Machine SourcePt) (xs : List (ActId × MemberAt)) (e 
 def Machine.asSource (m : Machine SourcePt) : Machine SourcePt :=
   { m with store := m.store.renamed (viewNames m.running), trace := m.trace.map (m.readEvent m.historyMembers) }
 
-/-- Where no member runs but calls, a machine is read as it is. -/
-theorem Machine.asSource_plain {m : Machine SourcePt} (plain : ∀ st ∈ m.strands, ∀ f ∈ st.frames, f.point.inside = none) :
-    m.asSource = m := by
+/-- Where no frame is a member's but calls, no member's statements run. -/
+theorem Machine.running_plain {m : Machine SourcePt} (plain : ∀ st ∈ m.strands, ∀ f ∈ st.frames, f.point.inside = none) :
+    m.running = [] := by
   have frames : ∀ fs : List (Frame SourcePt), (∀ f ∈ fs, f.point.inside = none) → runningMembers fs = [] := by
     intro fs
     induction fs with
@@ -141,8 +141,12 @@ theorem Machine.asSource_plain {m : Machine SourcePt} (plain : ∀ st ∈ m.stra
       intro h
       simp only [runningMembers, h f List.mem_cons_self]
       exact ih fun g hg => h g (List.mem_cons_of_mem _ hg)
-  have none : m.running = [] :=
-    List.flatMap_eq_nil_iff.mpr fun st hst => frames st.frames (plain st hst)
+  exact List.flatMap_eq_nil_iff.mpr fun st hst => frames st.frames (plain st hst)
+
+/-- Where no member runs but calls, a machine is read as it is. -/
+theorem Machine.asSource_plain {m : Machine SourcePt} (plain : ∀ st ∈ m.strands, ∀ f ∈ st.frames, f.point.inside = none) :
+    m.asSource = m := by
+  have none : m.running = [] := Machine.running_plain plain
   have empty : m.historyMembers = [] := by
     apply List.flatMap_eq_nil_iff.mpr
     intro st hst
@@ -235,6 +239,62 @@ def Machine.asStatements (c : SiteCode) (m : Machine SourcePt) : Machine SourceP
   if c.sites.isEmpty then m
   else { m.asSource with strands := m.strands.map (Strand.asStatements c (viewNames m.running)) }
 
+/-- A frame that is no member's but a call's is the source's own. -/
+theorem Frame.asStatement_plain {f : Frame SourcePt} (plain : f.point.inside = none) :
+    f.asStatement (viewNames []) = f := by
+  have point : f.point.asStatement (viewNames []) = f.point := by
+    cases role : f.point.caller with
+    | none => simp only [SourcePt.asStatement, role]
+    | some k =>
+      cases k with
+      | call act => simp only [SourcePt.asStatement, role]
+      | member w => simp only [SourcePt.inside, role, reduceCtorEq] at plain
+      | launch range refs inside =>
+        have none_ : inside = none := by simpa only [SourcePt.inside, role] using plain
+        subst none_
+        have same : refs.map (fun x => (x.1, x.2.renamed (viewNames []))) = refs := by
+          refine (List.map_congr_left ?_).trans (List.map_id _)
+          intro x _
+          change (x.1, x.2.renamed id) = x
+          rw [Held.renamed_id]
+        simp only [SourcePt.asStatement, role, same, Option.map_none]
+        rw [← role]
+  have act : (f.point.inside.map (·.base)).getD f.act = f.act := by
+    simp only [plain, Option.map_none, Option.getD_none]
+  have dests : f.dests.map (Place.renamed (viewNames [])) = f.dests := List.map_id f.dests
+  simp only [Frame.asStatement, point, act, dests]
+
+/-- Where no frame is a member's but calls, the store keeps its names. -/
+theorem Machine.asStatements_store {c : SiteCode} {m : Machine SourcePt}
+    (plain : ∀ st ∈ m.strands, ∀ f ∈ st.frames, f.point.inside = none) : (m.asStatements c).store = m.store := by
+  unfold Machine.asStatements
+  split
+  · rfl
+  · show m.asSource.store = m.store
+    rw [Machine.asSource_plain plain]
+
+/-- A frame as the source's statements have it reads its own activation, unless
+it is that of a member that is a call. -/
+theorem Frame.asStatement_reads (names : Root → Root) (f : Frame SourcePt) :
+    (f.asStatement names).readAct = (f.asStatement names).act ∨ ∃ a, f.point.caller = some (.call a) := by
+  cases role : f.point.caller with
+  | none =>
+    left
+    simp only [Frame.readAct, PointReading.act, Frame.asStatement, SourcePt.asStatement, SourcePt.callAct?,
+      SourcePt.inside, role, Option.map_none, Option.getD_none]
+  | some k =>
+    cases k with
+    | call a => exact .inr ⟨a, rfl⟩
+    | member w =>
+      left
+      simp only [Frame.readAct, PointReading.act, Frame.asStatement, SourcePt.asStatement, SourcePt.callAct?,
+        SourcePt.inside, MemberAt.whole, role, Option.map_some, Option.getD_some, Option.getD_none]
+    | launch range refs inside =>
+      left
+      cases inside <;>
+        simp only [Frame.readAct, PointReading.act, Frame.asStatement, SourcePt.asStatement, SourcePt.callAct?,
+          SourcePt.inside, MemberAt.whole, role, Option.map_some, Option.map_none, Option.getD_some, Option.getD_none]
+
 /-- The original state pieces are used where every frame is plain or a call
 member, outside intermediate points. Even a run of calls may pass through a
 `.launch` frame after reading its reference arguments. -/
@@ -262,33 +322,9 @@ theorem Machine.asStatements_callsOrLaunch {c : SiteCode} {m : Machine SourcePt}
     · simp only [SourcePt.inside, plain]
     · simp only [SourcePt.inside, call]
     · simp only [SourcePt.inside, launch]
-  have frames : ∀ fs : List (Frame SourcePt), (∀ f ∈ fs, f.point.inside = none) → runningMembers fs = [] := by
-    intro fs
-    induction fs with
-    | nil => exact fun _ => rfl
-    | cons f fs ih =>
-      intro h
-      simp only [runningMembers, h f List.mem_cons_self]
-      exact ih fun g hg => h g (List.mem_cons_of_mem _ hg)
-  have none_ : m.running = [] :=
-    List.flatMap_eq_nil_iff.mpr fun st hst => frames st.frames (inside st hst)
-  have frame : ∀ st ∈ m.strands, ∀ f ∈ st.frames, f.asStatement (viewNames []) = f := by
-    intro st hst f hf
-    have point : f.point.asStatement (viewNames []) = f.point := by
-      rcases (h st hst f hf).1 with plain | ⟨act, call⟩ | ⟨refs, launch⟩
-      · simp only [SourcePt.asStatement, plain]
-      · simp only [SourcePt.asStatement, call]
-      · have same : refs.map (fun x => (x.1, x.2.renamed (viewNames []))) = refs := by
-          refine (List.map_congr_left ?_).trans (List.map_id _)
-          intro x _
-          change (x.1, x.2.renamed id) = x
-          rw [Held.renamed_id]
-        simp only [SourcePt.asStatement, launch, same, Option.map_none]
-        rw [← launch]
-    have act : (f.point.inside.map (·.base)).getD f.act = f.act := by
-      simp only [inside st hst f hf, Option.map_none, Option.getD_none]
-    have dests : f.dests.map (Place.renamed (viewNames [])) = f.dests := List.map_id f.dests
-    simp only [Frame.asStatement, point, act, dests]
+  have none_ : m.running = [] := Machine.running_plain inside
+  have frame : ∀ st ∈ m.strands, ∀ f ∈ st.frames, f.asStatement (viewNames []) = f :=
+    fun st hst f hf => Frame.asStatement_plain (inside st hst f hf)
   have strand : ∀ st ∈ m.strands, st.asStatements c (viewNames []) = st := by
     intro st hst
     have same : st.frames.map (Frame.asStatement (viewNames [])) = st.frames :=

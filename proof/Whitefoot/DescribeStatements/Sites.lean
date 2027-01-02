@@ -64,7 +64,7 @@ structure SiteStepsTake (R : Reader) (src : SourceProgram) (env : Env) (start : 
 can leave the return of a site's last member, so the versions over it take
 `HeaderPartsFollow`. The step that reads outer reference variables before a
 launch is not asked here: `prepares` is proved of executions that launch no
-site, and #2253 owes it of the others, with the members given such variables. -/
+site, and #2482 owes it of the others, with the members given such variables. -/
 def SiteStepsTaken : Prop :=
   AcceptedCodeFormed → HeaderPartsFollow → EverySited SiteMembersTake
 
@@ -77,7 +77,7 @@ executions are described by is what the source's statements read of them
 (`Machine.asStatements`), at the strands that execute a row of the source next.
 The pieces above are not used of them. The arrivals there are of three kinds,
 each with a statement of its own: at a run's launch (`RunLaunchesTaken`,
-#2117), at a step of a counted loop that is a site (`LoopStepsTaken`, #2253), and every
+#2117), at a step of a counted loop that is a site (`LoopStepsTaken`, #2482), and every
 other (`MemberInnerSteps`, #2353). What the first takes of the steps before the
 launch is `LaunchNamesKept` (#2351). -/
 

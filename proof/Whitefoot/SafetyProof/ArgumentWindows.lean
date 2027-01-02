@@ -3,6 +3,8 @@ module
 public import Whitefoot.SafetyProof.EdgeFacts
 public import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
 public import Whitefoot.DescribeProof.CallWriteApart
+public import Whitefoot.DescribeProof.WaysKept.CallActs
+public import Whitefoot.DescribeProof.EdgeBegins
 
 /-! # Window targets before a call
 
@@ -99,6 +101,33 @@ theorem EdgeFacts.values {row : List RowEntry} {known : List (String × FormalRe
   · simpa only [ViewedEdges, List.map_id, id_eq] using now
   · simpa only [List.map_id, id_eq] using walk
   · simpa only [List.map_id, id_eq] using steps
+
+/-- The evaluated arguments already support every action before the call,
+including direct writes, even when no return has been observed. -/
+theorem argumentSupport {fn : SourceFn} {body : Body R.BodyTy}
+    {g : Frame SourcePt} {q : SPt} {before after : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} {st : State (R.setting src)} {inputs args : SValuation → Prop}
+    {a1 : ArrivalAt (R.setting src)} {known : List (String × FormalReads)}
+    (rules : MeasureRules R src) (call : ArgumentsAt R src m xs s g q before info after st inputs a1 args)
+    (hg : fn ∈ (R.source src).fns) (name : (SPt.of g.point).fn = fn.name)
+    (startRow : RowStart known body g.readAct st (R.reading src m xs s g))
+    (along : ∀ pre post, before = pre ++ post →
+      (st.applyAll pre).known = known ∧ RowsSelected (R.setting src) (st.applyAll pre) body.row) :
+    ActsSupport body.row g.readAct st before (R.reading src m xs s g) inputs := by
+  obtain ⟨listed, formed, _⟩ := call_transfer rules.accepts rules.reads call.into call.state
+  have operands := WaysKept.call_operands rules.reads call.into
+  refine startRow.support rules.laws formed along ?_
+  intro pre action post eq writes c d out taken x batch given fresh cover one
+  subst before
+  have mem : action ∈ pre ++ action :: post := List.mem_append_right _ List.mem_cons_self
+  have names := listed_names rules.accepts rules.reads rules.laws hg name listed action mem
+  cases action with
+  | write root path wk ver =>
+    exact ⟨names.2, write_beside rules.accepts rules.reads rules.laws hg name listed names.1⟩
+  | through ref path wk ver => cases operands _ mem
+  | _ => cases writes
+
+#print axioms argumentSupport
 
 /-- Only the write branch of tracking is needed. In particular, a target
 under a formal needs a cut even if the formal is no longer followed. -/

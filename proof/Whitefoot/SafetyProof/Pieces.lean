@@ -48,7 +48,7 @@ machine as the source's statements have it, with one choice of the activations'
 effect rows (`EdgeFacts`): beside what `EdgesSupported` asks, the reads of the
 invariants' clauses, the joins' record, the entered headers and what a further
 iteration keeps. `LoopStepsTaken`, `MemberInnerSteps` and `ArrivalPaths` rest on
-it there (#2253). -/
+it there (#2482). -/
 def MemberEdgesGiven : Prop :=
   AcceptedCodeFormed → HeaderPartsFollow → EveryViewed fun R src _ _ m prior => ∃ track : ActId → FormalTracking,
     ∀ u ys, (u :: ys) <:+ m :: prior → ViewedEdges R src track (Machine.asStatements (R.code src)) u ys

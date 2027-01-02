@@ -140,7 +140,7 @@ abbrev Coverage (m : Event) (xs : Path) :=
     (R.InSource i.src) ((m :: xs).map (Machine.asStatements (R.code i.src)))
 
 /-- This is a case distinction inside the induction. When some frame
-reads its starter's activation we need the member version from #2253. -/
+reads its starter's activation we need the member version from #2482. -/
 def OwnReads (m : Event) : Prop :=
   ∀ u, PassesThrough i.code i.env m u → ∀ s st f, RunningFrame i.code i.env u s st f → f.readAct = f.act
 
@@ -219,7 +219,7 @@ def MemberCalls (read : Event → Store) (ms : Nat → Event) (n : Nat) : Prop :
               l.select o.tc val recalled g.readAct targets = some later ∧ viewed.IsPrefix later
 
 /-- Ordered members read the launcher's bindings. These are the local
-inputs for #2253, including the suffix after a member has returned. -/
+inputs for #2482, including the suffix after a member has returned. -/
 structure MemberTurn (read : Event → Store) (ms : Nat → Event) (n : Nat) : Prop where
   state : ∀ s st f k j, RunningFrame i.code i.env (ms n) s st f → d.nodes f.point = some (k, j) →
     ∀ v, KeyVals (d.ownVal (ms n) f) v → ∀ q, q.isApart = false → R.answers i.src k j q = true →
@@ -651,11 +651,27 @@ theorem Follows.chain {i : Input R} {sizes taken m xs} (h : i.Follows sizes take
   | start => exact .refl _
   | next _ _ edge ih => exact ih.tail edge
 
+/-- Renaming a root or reference preserves every occurrence of an owned handle. -/
+theorem statementHandles (c : SiteCode) (m : Machine SourcePt) :
+    storeHandles (m.asStatements c).store = storeHandles m.store := by
+  unfold Machine.asStatements
+  split
+  · rfl
+  · change storeHandles (m.store.renamed (viewNames m.running)) = storeHandles m.store
+    unfold storeHandles Store.renamed
+    rw [List.flatMap_map]
+    refine congrArg (List.flatMap · m.store.roots) ?_
+    funext x
+    obtain ⟨r, v⟩ := x
+    cases v <;> rfl
+
+#print axioms statementHandles
+
 open InOrder in
 theorem projectionReads (sizes : Extra) (m : Event) :
     SequentialArrivals.Reads (strand Point.own (stack d.nodes) (ofExtra sizes).number) m
       (InOrder.project (ofExtra sizes) d.nodes m) := by
-  refine ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, ?_, ?_⟩
+  refine ⟨fun _ => rfl, rfl, rfl, rfl, rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, ?_, ?_⟩
   · intro x o
     change (mode Point.own x.mode).begun o = x.mode.begun o
     cases x.mode <;> rfl
@@ -705,7 +721,7 @@ structure LocalSteps (read : Event → Store) : Prop where
   is to derive it. Where no group is launched, `EdgesSupported` (#2259) states
   only its `EdgeSupport`; `reads`, `joins` and `iterates` are `InvariantReads`,
   `JoinsEnter` and `IterationKeeps`. Where one is launched, `MemberEdgesGiven`
-  (#2253) states all four. Neither statement fills this field as written: both
+  (#2482) states all four. Neither statement fills this field as written: both
   take `RaceFreeRuns` of the whole run, which the assembly concludes. So each
   part is needed from the facts of this history alone. #2480 is to
   prove `EdgeSupport` on one history, for #2327 to use here. `incoming` cannot give

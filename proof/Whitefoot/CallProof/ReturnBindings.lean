@@ -31,6 +31,40 @@ private theorem afterWrite {n : String} {v : Held} (get : t.get? (Place.binding 
     exact (Store.root?_setRoot_self _ _ _).trans get.symm
   exact Store.root?_setRoot_other _ _ eq
 
+/-- The next instruction is either the start of a suffix or the write
+of the value just read. In both cases all private roots still agree
+with the initial store, including after a write back to oneself. -/
+private theorem handBackCut {r : StrandReach} {row : Row SourcePt} {pre : List RowEvent}
+    (plain : r.redirect = [])
+    (cut : RowPrefix r (Row.handBackEach (P := SourcePt) own (w.owner own) ns) t row u pre) :
+    (∀ x, u.root? (.binding own x) = t.root? (.binding own x)) ∧
+    ((∃ names, names <:+ ns ∧ row = Row.handBackEach own (w.owner own) names) ∨
+      ∃ n names v, (n :: names) <:+ ns ∧ u.get? (Place.binding own n) = some v ∧
+        row = .write (Place.binding (w.owner own n) n) v (Row.handBackEach own (w.owner own) names)) := by
+  induction cut with
+  | entry => exact ⟨fun _ => rfl, .inl ⟨ns, List.suffix_refl _, rfl⟩⟩
+  | @step row s acc a added next out _ advance ih =>
+    obtain ⟨same, ⟨names, suffix, rfl⟩ | ⟨n, names, v, suffix, read, rfl⟩⟩ := ih
+    · cases names with
+      | nil => rw [Row.handBackEach] at advance; cases advance
+      | cons n names =>
+        rw [Row.handBackEach] at advance
+        cases advance with
+        | read ha _ get =>
+          rw [ha, plain] at get
+          refine ⟨same, ?_⟩
+          rename_i v _
+          by_cases gone : departing own v = true
+          · exact .inl ⟨names, (List.suffix_cons n names).trans suffix, ite_eq_left gone⟩
+          · exact .inr ⟨n, names, v, suffix, get, ite_eq_right gone⟩
+    · cases advance with
+      | write ha _ put =>
+        rw [ha, plain] at put
+        change some (s.setRoot (.binding (w.owner own n) n) (some v)) = some out at put
+        cases put
+        exact ⟨fun x => (afterWrite read _ x).trans (same x),
+          .inl ⟨names, (List.suffix_cons n names).trans suffix, rfl⟩⟩
+
 /-- Every listed name was read. The last write for that name, if any,
 went to its own outer owner. This also handles repeated names. -/
 theorem Handed.result (steps : Handed w own ns t u) (x : String) (mem : x ∈ ns) :
@@ -114,6 +148,34 @@ theorem handBackNamed {r : StrandReach} (plain : r.redirect = []) {m : Machine S
 activation. A copy keeps it, a new binding needs its own selection. -/
 def ReturnValue (b : Body T) (runs : String → Option Bool) (x : String) (v : Held) : Prop :=
   (∃ ty, b.decl? x = some (ty, .ref)) ∧ ∃ z, v.sel? = some z ∧ z.run? = runs x
+
+omit [DecidableEq T] in
+/-- A successful prefix suffices, even when the rest of the return
+never runs. The private value has its original selection before the
+departure test, so the result also covers a skipped write. -/
+theorem handBackSelection {r : StrandReach} {pre : List RowEvent}
+    {x : String} {rest : List String} {v : Held} (plain : r.redirect = [])
+    (cut : RowPrefix r (Row.handBackEach (P := SourcePt) own (w.owner own) ns) t
+      (Row.handBackEach own (w.owner own) (x :: rest)) u pre)
+    (get : u.get? (Place.binding own x) = some v)
+    (typed : x ∈ ns → t.root? (.binding own x) = some v → ReturnValue b runs x v) :
+    ∃ z, v.sel? = some z ∧ z.run? = runs x := by
+  obtain ⟨same, atCut⟩ := handBackCut plain cut
+  have initial := (same x).symm.trans get
+  refine (typed ?_ initial).2
+  rcases atCut with ⟨names, suffix, eq⟩ | ⟨_, _, _, _, _, eq⟩
+  · cases names with
+    | nil => rw [Row.handBackEach, Row.handBackEach] at eq; cases eq
+    | cons y ys =>
+      rw [Row.handBackEach, Row.handBackEach] at eq
+      have place := (Row.read.inj eq).1
+      have name := (Root.binding.inj (congrArg Place.root place)).2
+      subst y
+      exact suffix.subset List.mem_cons_self
+  · rw [Row.handBackEach] at eq
+    cases eq
+
+#print axioms handBackSelection
 
 omit [DecidableEq T] in
 theorem lengthWord (word : ∀ v, fitsTy tc tc.word v = true ↔ v.isInt 64 false = true) (n : Nat) :

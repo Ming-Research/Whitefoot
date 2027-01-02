@@ -271,14 +271,10 @@ variable {runs : Bool}
 
 /-- The premises of the path, row and range conclusions at turn `n`, from the
 arrivals of the sequence up to it, and the call judgments of its earlier turns. -/
-theorem given_of (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c env ms n) (ordered : NoneTaken (ms n))
-    (before : ∀ q, q < n → CallsAt prog c r J R env e tc pr nodeOf val ms q runs)
-    (A : IncomingCalls prog c r J R env e ms n runs) : Given prog c r J R env e ms n := by
-  have upto : ∀ q, q ≤ n → IncomingCalls prog c r J R env e ms q runs := by
-    intro q le
-    rcases Nat.lt_or_eq_of_le le with lt | rfl
-    · exact (before q lt).arrival.toSeparationInputs
-    · exact A
+theorem givenPaths (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c env ms n) (ordered : NoneTaken (ms n))
+    (upto : ∀ q, q ≤ n → IncomingCalls prog c r J R env e ms q runs)
+    (judged : ∀ j, j < n → CallsJudgedTrulyAt c env prog r (ms j)) : Given prog c r J R env e ms n := by
+  have A := upto n (Nat.le_refl _)
   exact {
     laid := B.laid
     consts := B.consts
@@ -299,8 +295,17 @@ theorem given_of (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c e
     nodes := fun q le =>
       let here := upto q le
       ⟨here.positions, missOpened here.states, here.opened⟩
-    answers := fun q lt => (before q lt).judged
+    answers := judged
     names := .own }
+
+theorem given_of (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c env ms n) (ordered : NoneTaken (ms n))
+    (before : ∀ q, q < n → CallsAt prog c r J R env e tc pr nodeOf val ms q runs)
+    (A : IncomingCalls prog c r J R env e ms n runs) : Given prog c r J R env e ms n := by
+  refine givenPaths (runs := runs) B run ordered ?_ (fun j lt => (before j lt).judged)
+  intro q le
+  rcases Nat.lt_or_eq_of_le le with lt | rfl
+  · exact (before q lt).arrival.toSeparationInputs
+  · exact A
 
 /-- Separation precedes the destination's state answers. Only earlier
 judgments are available when constructing this stage. -/

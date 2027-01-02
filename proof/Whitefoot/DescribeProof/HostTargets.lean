@@ -177,7 +177,7 @@ theorem host_captures_at_row {R : Reader} {w : Witness R} {permits : HostPermits
   have keyed := host_kind_at_row d h run call ctl order slot at_ ref
   obtain ⟨i, p, pos, actual, typed, selected, kind⟩ := host_reference_at d call ctl order slot at_ ref
   subst k
-  have fit := (HostSites.host_operands call).1 i x p t u actual slot typed selected
+  have fit := ((HostSites.host_operands call).1 i x p t u actual slot typed selected).1
   have cells : d.R.tc = R.cells src := by rw [run]; rfl
   change (u.base.isNone || (d.R.tc.rangeElem? t).isSome) = true at kind
   rw [cells] at kind fit

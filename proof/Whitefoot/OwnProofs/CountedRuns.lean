@@ -84,6 +84,63 @@ stack, even when its original frame is at the end of a member. -/
 def ReceiversAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
   m.ended = none → ∃ H, ∀ y ∈ m.strands, HandleTypes.Delivers R H y
 
+private theorem factsOn {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (real : R.RealizesOn on over)
+    (scope : ∀ m, on m → ∀ u src v, R.Crossed m u src v → on u ∧ over u src v)
+    (holds : ∀ m, on m → R.AnswersAt m)
+    (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
+    (keeps : ∀ m, on m → R.RowsKeepHandlesAt m) (quiet : ∀ m, on m → R.HostValuesHoldNoHandleAt m)
+    (exits : ∀ m, on m → R.ExitsWalkTheirTypeAt m) (starts : ∀ m, on m → R.StartsWalkTheirTypeAt m)
+    (waiting : ∃ waits, WaitsFormed waits R.prog)
+    (rows : ∀ m, on m → R.RowsKeepHandleTypesAt m) (plain : literalsWithoutHandles R.prog = true) :
+    ∀ (n : Nat) (m : Machine P), R.At m → on m → m.taken < n →
+      R.Arrival m ∧ R.facts m ∧ ReceiversAt R m := by
+  have includePath (m) (hm : on m) (u) (h : R.UpTo m u) : on u := by
+    rcases h with ⟨reach, v, src, step, rest⟩ | ⟨_, rfl⟩
+    · exact (scope m hm u src v ⟨reach, step, rest⟩).1
+    · exact hm
+  have restrict (m) (hm : on m) : R.RealizesOn (R.UpTo m) (R.Crossed m) :=
+    real.mono (includePath m hm) (fun u src v h => (scope m hm u src v h).2)
+  intro n
+  induction n with
+  | zero => exact fun _ _ _ below => absurd below (Nat.not_lt_zero _)
+  | succ n ih =>
+    intro m reach hm below
+    have bare : R.ReachedWith (fun _ => True) m := .of_all
+      (restrict m hm) reach constants fun _ _ _ => trivial
+    have passed : ∀ (u v : Machine P) (src : StepSource), R.At u → R.Goes u src v → R.Passes v m →
+        u.taken < n ∧ R.Reached u := fun u v src start step rest =>
+      have less : u.taken < n := Nat.lt_of_lt_of_le (before_taken ⟨start, v, src, step, rest⟩) (Nat.le_of_lt_succ below)
+      have hu := (scope m hm u src v ⟨start, step, rest⟩).1
+      ⟨less, SeqRun.ReachedWith.of_all
+        (restrict u hu) start constants fun w first path =>
+        have hw := includePath u hu w (.of_path first path)
+        ⟨(ih w first hw (Nat.lt_of_le_of_lt (grows path first) less)).2.1, holds w hw⟩⟩
+    have past : CountSteps.EvidenceBefore R m := fun u v src start step rest =>
+      have here := (passed u v src start step rest).2
+      have hu := (scope m hm u src v ⟨start, step, rest⟩).1
+      ⟨here, allAgree_of_agreeing returnAgrees R u here, keeps u hu, exits u hu, quiet u hu, starts u hu⟩
+    have types : R.Before R.RowsKeepHandleTypesAt m := fun u v src start step rest =>
+      rows u (scope m hm u src v ⟨start, step, rest⟩).1
+    have entry := SeqRun.EntryChecks.of_realizes (restrict m hm) reach.start (.of_path reach.start reach.2)
+    have arrival : R.Arrival m := by
+      rcases reach.last with rfl | ⟨u, src, before, last⟩
+      · exact .initial entry (CountRows.cells_lawful bare) reach
+      · have less := (passed u m src before last (.refl _)).1
+        have edge := scope m hm u src m ⟨before, last, .refl _⟩
+        exact (ih u before edge.1 less).1.step past (SeqRun.ReachedOver.arrived bare)
+          (capturesKept_of_realizes real edge.2) bare.entryNodes last
+    obtain ⟨H, trail⟩ := HandleTypes.Trail.of_reaches reach
+    have arrived := SeqRun.ReachedOver.arrived bare
+    have whole := WholeSharedStates.along entry plain trail arrived past types
+    have count := CountSteps.trailed plain trail arrived past types
+    have states : R.StatesFitAt m :=
+      ⟨fun live _ => whole.guardFit arrival arrived ((count live).typed H rfl),
+       OpenStateRow.openFit arrival plain past types (rows m hm) bare waiting (holds m hm),
+       fun live _ => whole.closeFit reach (count live)⟩
+    exact ⟨arrival, arrival.facts plain past types (rows m hm) bare waiting states,
+      fun live => ⟨H, ((count live).typed H rfl).delivers⟩⟩
+
 private theorem facts (real : R.realizes)
     (holds : R.provesHolds)
     (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
@@ -93,40 +150,39 @@ private theorem facts (real : R.realizes)
     (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R.prog = true) :
     ∀ (n : Nat) (m : Machine P), R.At m → m.taken < n →
       R.Arrival m ∧ R.facts m ∧ ReceiversAt R m := by
-  intro n
-  induction n with
-  | zero => exact fun _ _ below => absurd below (Nat.not_lt_zero _)
-  | succ n ih =>
-    intro m reach below
-    have bare : R.ReachedWith (fun _ => True) m := .of_all
-      (real.mono (fun _ _ => trivial) (fun _ _ _ _ => trivial)) reach constants fun _ _ _ => trivial
-    have passed : ∀ (u v : Machine P) (src : StepSource), R.At u → R.Goes u src v → R.Passes v m →
-        u.taken < n ∧ R.Reached u := fun u v src start step rest =>
-      have less : u.taken < n := Nat.lt_of_lt_of_le (before_taken ⟨start, v, src, step, rest⟩) (Nat.le_of_lt_succ below)
-      ⟨less, SeqRun.ReachedWith.of_all
-        (real.mono (fun _ _ => trivial) (fun _ _ _ _ => trivial)) start constants fun w first path =>
-        ⟨(ih w first (Nat.lt_of_le_of_lt (grows path first) less)).2.1, holds w⟩⟩
-    have past : CountSteps.EvidenceBefore R m := fun u v src start step rest =>
-      have here := (passed u v src start step rest).2
-      ⟨here, allAgree_of_agreeing returnAgrees R u here, keeps u, exits u, quiet u, starts u⟩
-    have types : R.Before R.RowsKeepHandleTypesAt m := fun u _ _ _ _ _ => rows u
-    have entry := SeqRun.EntryChecks.of_realizes real reach.start trivial
-    have arrival : R.Arrival m := by
-      rcases reach.last with rfl | ⟨u, src, before, last⟩
-      · exact .initial entry (CountRows.cells_lawful bare) reach
-      · have less := (passed u m src before last (.refl _)).1
-        exact (ih u before less).1.step past (SeqRun.ReachedOver.arrived bare)
-          (capturesKept_of_realizes real trivial) bare.entryNodes last
-    obtain ⟨H, trail⟩ := HandleTypes.Trail.of_reaches reach
-    have arrived := SeqRun.ReachedOver.arrived bare
-    have whole := WholeSharedStates.along entry plain trail arrived past types
-    have count := CountSteps.trailed plain trail arrived past types
-    have states : R.StatesFitAt m :=
-      ⟨fun live _ => whole.guardFit arrival arrived ((count live).typed H rfl),
-       OpenStateRow.openFit arrival plain past types (rows m) bare waiting (holds m),
-       fun live _ => whole.closeFit reach (count live)⟩
-    exact ⟨arrival, arrival.facts plain past types (rows m) bare waiting states,
-      fun live => ⟨H, ((count live).typed H rfl).delivers⟩⟩
+  intro n m reach below
+  exact factsOn (R := R) (on := fun _ => True) (over := fun _ _ _ => True)
+    real (fun _ _ _ _ _ _ => ⟨trivial, trivial⟩) (fun u _ => holds u) constants
+    (fun u _ => keeps u) (fun u _ => quiet u) (fun u _ => exits u) (fun u _ => starts u)
+    waiting (fun u _ => rows u) plain n m reach trivial below
+
+/-- Recover the object and handle facts on a prefix. There is no
+obligation on an outgoing edge of the final machine. -/
+theorem reachedOn {last : Machine P} (reach : R.At last)
+    (real : R.RealizesOn (R.UpTo last) (R.Crossed last))
+    (holds : ∀ m, R.UpTo last m → R.AnswersAt m)
+    (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
+    (keeps : ∀ m, R.UpTo last m → R.RowsKeepHandlesAt m) (quiet : ∀ m, R.UpTo last m → R.HostValuesHoldNoHandleAt m)
+    (exits : ∀ m, R.UpTo last m → R.ExitsWalkTheirTypeAt m) (starts : ∀ m, R.UpTo last m → R.StartsWalkTheirTypeAt m)
+    (waiting : ∃ waits, WaitsFormed waits R.prog)
+    (rows : ∀ m, R.UpTo last m → R.RowsKeepHandleTypesAt m) (plain : literalsWithoutHandles R.prog = true) : R.Reached last := by
+  have scope : ∀ m, R.UpTo last m → ∀ u src v, R.Crossed m u src v →
+      R.UpTo last u ∧ R.Crossed last u src v := by
+    intro m hm u src v edge
+    have path : R.Passes m last := by
+      rcases hm with ⟨_, w, t, step, rest⟩ | ⟨_, rfl⟩
+      · exact .step _ _ _ t step rest
+      · exact .refl _
+    have rest := edge.2.2.trans path
+    exact ⟨.inl ⟨edge.1, v, src, edge.2.1, rest⟩, edge.1, edge.2.1, rest⟩
+  apply SeqRun.ReachedWith.of_all real reach constants
+  intro u start path
+  have hu : R.UpTo last u := .of_path start path
+  have proven := factsOn real scope holds constants keeps quiet exits starts waiting rows plain
+    _ u start hu (Nat.lt_succ_self _)
+  exact ⟨proven.2.1, holds u hu⟩
+
+#print axioms reachedOn
 
 /-- State contents and receiver declarations before projection back to the
 original machine. Neither is required of the current machine. -/
