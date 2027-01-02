@@ -51,20 +51,20 @@ private def heldOffsetCalls : List (String × String × Nat) := [
     "let (x, h) = both(v: &v, s: s, q: move q);", 0)]
 
 /-- The rows of a program's run that differ from their nodes, `f` at `u64` where it is generic. -/
-private def differences (whole : String) (generic : Bool := false) : List String :=
+private def heldDifferences (whole : String) (generic : Bool := false) : List String :=
   match if generic then inputsWith whole "" [("f", [Modules.Fixtures.prim "u64"])] else inputsFrom whole with
   | none => ["no program"]
   | some inp => comparedAt (.int 64 false) inp
 
 #eval expectNone "rows that read held offsets and differ from their nodes" <|
-  heldOffsetCalls.flatMap fun (what, text, _) => (differences text).map fun d => s!"{what}: {d}\n"
+  heldOffsetCalls.flatMap fun (what, text, _) => (heldDifferences text).map fun d => s!"{what}: {d}\n"
 
 private def heldInstance : String := heldOffset
   (look ++ "fn f<T: drop>(v: &Array<u64, 4>, s: Spots, q: Pair, x: T) -> (n: u64, x: T) reads(v) contract {\n" ++
     "  requires s.k < 4_u64;\n} {\n  let n = look(at: &v^[s.k], h: move q.h);\n  return n, move x;\n}\n\n")
   "let (n, x) = f::<u64>(v: &v, s: s, q: move q, x: 5_u64);"
 
-#eval expectNone "a held offset in an instance" (differences heldInstance true)
+#eval expectNone "a held offset in an instance" (heldDifferences heldInstance true)
 
 /-- For each second row of a moved field: how many held bindings it reads, whether its accesses are
 the node's, and whether they are with each of those reads a consumption. -/
