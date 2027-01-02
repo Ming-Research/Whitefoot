@@ -488,3 +488,105 @@ fn a_kept_build_is_not_returned_once_a_wrong_entry_is_named() {
     assert_eq!(build(two), Err(Some("PROG-3")));
     assert_eq!(build(two), Err(Some("PROG-3")));
 }
+
+/// [MOD-9] every named entry names one public nongeneric function, whether or
+/// not the invocation selects it. Each `spare` also has a wrong signature, and
+/// the resolution stage comes before signature closure [DIAG-4]. The module's
+/// own verdict, which reads no entry, stays accepted.
+#[test]
+fn a_named_entry_that_names_no_function_it_may_run_is_rejected_unselected() {
+    let limits = CompilerLimits::default();
+    let graph_of = |entries: &str| {
+        let text = format!("pkg: [std::process];\n\n{entries}");
+        crate::form_module_graph(SourceInput::new("modules.wfg", text.as_bytes()), limits)
+            .expect("the graph forms")
+    };
+    let graph = graph_of("entry app = pkg::run;\n\nentry other = pkg::spare;\n");
+    let run = "run() -> status: std::process::ExitStatus";
+    for (kind, declared, defined) in [
+        (
+            "EntryFunctionGeneric",
+            published("spare<T: drop>() -> result: unit"),
+            "fn spare<T: drop>() -> result: unit pure {\n  return unit;\n}\n",
+        ),
+        (
+            "EntryFunctionPrivate",
+            String::new(),
+            "fn spare() -> result: unit pure {\n  return unit;\n}\n",
+        ),
+        ("EntryFunctionMissing", String::new(), ""),
+    ] {
+        let join = |parts: [&str; 2]| {
+            let written = parts.into_iter().filter(|part| !part.is_empty());
+            written.collect::<Vec<_>>().join("\n")
+        };
+        let interface = join([&published(run), &declared]);
+        let body = join([&exits(run), defined]);
+        let records = [
+            ("module.wfm", interface.as_bytes()),
+            ("body.wf", body.as_bytes()),
+        ];
+        let inputs = module_inputs(&graph, &records);
+        let directory = CacheDirectory::new(kind);
+        let cache = directory.open();
+        // The program without the entry fits, and its build leaves the
+        // module's verdict in the cache.
+        let fitting = graph_of("entry app = pkg::run;\n");
+        let build = |graph: &crate::ModuleGraph, cache| {
+            crate::driver::build_module_entry(
+                graph,
+                &module_inputs(graph, &records),
+                ENTRIES[0],
+                limits,
+                crate::OverlapLowering::Off,
+                cache,
+            )
+            .map(|_| ())
+        };
+        build(&fitting, Some(&cache)).expect("the program without the entry builds");
+        let held = module_verdict(&graph, &inputs, "pkg", false, limits, Some(&cache))
+            .expect("a module verdict");
+        assert!(held.reused() && matches!(held.outcome(), CheckOutcome::Accepted { .. }));
+        let other = ModuleEntry::Function {
+            module: "pkg",
+            function: "run",
+        };
+        for (path, result) in [
+            (
+                "check",
+                crate::check_module_program(&graph, &inputs, limits),
+            ),
+            (
+                "held check",
+                crate::check_module_program_with_cache(&graph, &inputs, limits, &cache),
+            ),
+            (
+                "named entry",
+                crate::check_module_entry(&graph, &inputs, ENTRIES[0], limits),
+            ),
+            (
+                "unnamed entry",
+                crate::check_module_entry(&graph, &inputs, other, limits),
+            ),
+            ("build", build(&graph, None)),
+            ("held build", build(&graph, Some(&cache))),
+        ] {
+            let failure = result.expect_err(path);
+            assert_eq!(failure.rule_id(), Some("MOD-9"), "{path}: {failure}");
+            assert_eq!(failure.kind_name(), Some(kind), "{path}");
+            let place = failure.location().expect("the entry is written");
+            assert_eq!((place.path(), place.line()), ("modules.wfg", 5), "{path}");
+        }
+        for known in [&[][..], std::slice::from_ref(&held)] {
+            let verdict = entry_verdict(&graph, &inputs, ENTRIES[0], limits, None, known)
+                .expect("a composition verdict");
+            assert!(
+                matches!(verdict.outcome(), CheckOutcome::Rejected { rule, .. } if rule.as_deref() == Some("MOD-9")),
+                "{kind}"
+            );
+        }
+        let after = module_verdict(&graph, &inputs, "pkg", false, limits, Some(&cache))
+            .expect("a module verdict");
+        assert!(matches!(after.outcome(), CheckOutcome::Accepted { .. }));
+    }
+}
