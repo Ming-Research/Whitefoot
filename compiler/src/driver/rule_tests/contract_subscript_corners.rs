@@ -315,7 +315,7 @@ fn a_caller_reads_a_nested_postcondition_after_the_call() {
 /// A requirement that names every element of `runs` and bounds none, so that a
 /// call may read one in its contract [EFF-5].
 fn held(runs: &str) -> String {
-    format!("  requires forall held_{runs}(k in 0_u64..0_u64): {runs}^[k].len <= 3_u64;\n")
+    format!("  requires forall held_{runs}(q in 0_u64..0_u64): {runs}^[q].len <= 3_u64;\n")
 }
 
 /// [REL-3, REL-6] a recursive call, a spawned call and each concrete

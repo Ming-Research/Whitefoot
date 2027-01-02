@@ -402,7 +402,7 @@ fn a_body_that_reaches_a_part_or_a_page_has_an_admitted_exact_row() {
     ] {
         // [EFF-5] `clear` reads the capacity in its contract.
         let contract = if body.contains("clear(") {
-            " contract {\n  ensures s^.a.cap == entry(s)^.a.cap;\n}"
+            " contract {\n  requires s^.a.cap <= 4_u64;\n}"
         } else {
             ""
         };

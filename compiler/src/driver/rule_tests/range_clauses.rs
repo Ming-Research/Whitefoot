@@ -809,7 +809,7 @@ fn a_relation_s_read_of_a_measure_states_its_bound() {
     let pure = ") -> result: unit pure";
     // [EFF-5] A function names what its callee's contract reads. These name it
     // in postconditions, which give the body no fact.
-    let lengths = "  ensures a^.len == entry(a)^.len;\n  ensures b^.len == entry(b)^.len;\n";
+    let lengths = "  ensures a^.len <= 18446744073709551615_u64;\n  ensures b^.len <= 18446744073709551615_u64;\n";
     let local = |window: &str, relation: &str| {
         chosen(
             "",
