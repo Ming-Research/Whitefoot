@@ -360,11 +360,11 @@ theorem BirthJudgment.rangeInput {given : ReadProgram.Given} {src : SourceProgra
     {ws : List Owned} (len : selector.positions.length = ws.length) :
     ∃ d : RangeInput (context r.code s f m), d.point = p ∧ d.start = st ∧ d.before.length = n ∧
       (d.before ++ d.act :: d.after).map (action (σ := siteStateSetting r.code.base.source) id) =
-        acts.map (action id) ∧
+        acts.map (action encodedMT) ∧
       d.root = root ∧ d.path = path ∧ d.selector = selector ∧ d.node = node ∧ d.ws = ws := by
   obtain ⟨xs, x, atX, eq, all, mem⟩ := h.actionAt read complete inside row edge pos
   have same : rangeAsk? x = some (root, path, selector) :=
-    (rangeAsk_action (σ := siteStateSetting r.code.base.source) id x).trans ((congrArg askedRange eq).trans ((rangeAsk_action (σ := r.input.chapterSetting) id a).symm.trans asks))
+    (rangeAsk_action (σ := siteStateSetting r.code.base.source) id x).trans ((congrArg askedRange eq).trans ((rangeAsk_action (σ := r.input.chapterSetting) encodedMT a).symm.trans asks))
   obtain ⟨pre, post, rfl, size⟩ := BirthJudgment.splitAtIndex atX
   have name : f.name = s.fn := by
     have found := h.indexed.fn

@@ -64,7 +64,7 @@ variable {P C : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine P} {p
   {y : StrandId} {k : MemberKey}
 
 /-- The launch of a listed member is the only one of its site. -/
-theorem launchFresh (run : RunTo c env ms p) (L : MemberLaunch c env ms p j st g es cs q y k) :
+theorem launchUnlisted (run : RunTo c env ms p) (L : MemberLaunch c env ms p j st g es cs q y k) :
     (y, k) ∉ (ms j).members := by
   intro old
   obtain ⟨i, _, _, _, _, _, M⟩ :=
@@ -90,7 +90,7 @@ theorem launchEdge {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries} {c
   have reach := run.started (Nat.le_of_lt L.begins.lt)
   have step : stepBy (R.started src start received) env (ms j) st.id = some (ms (j+1)) := L.begins.begins.step
   have rest := run.reaches (i := j+1) (j := p) L.begins.lt (Nat.le_refl _)
-  have fresh := launchFresh run L
+  have fresh := launchUnlisted run L
   exact sourceEdge (permittedLaunches_started (received := received) base.choice) names past reach step rest fresh
     (entry ⟨ms j, st.id, reach, step, rest, fresh, L.begins.listed, L.begins.taken⟩)
 
@@ -271,11 +271,11 @@ theorem firstStopExcluded (w : Witness R) (accepted : R.Accepts src)
     selectedLaunch w accepted base names run past listed taken inputs
   have answer := (layerJudgment run layers L.begins.lt L (Nat.le_refl _) (List.prefix_refl y) formed members).2
   obtain ⟨c, _⟩ := stoppedCut run L batch layers (launchEdge base names run past L) values answer zero stop owner
-    (fun child f => keep i child f (launchFresh run L))
+    (fun child f => keep i child f (launchUnlisted run L))
   obtain ⟨val, reading, models⟩ := evidence (ms (i+1))
   exact stopExcluded read complete same permission formed reading models c owner
 
-#print axioms launchFresh
+#print axioms launchUnlisted
 #print axioms launchEdge
 #print axioms stoppedCut
 #print axioms outsideStop
