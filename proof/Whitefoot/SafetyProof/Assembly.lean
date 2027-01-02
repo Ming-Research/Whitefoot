@@ -35,7 +35,7 @@ theorem concretePlain (g : ReadProgram.Given) (src : SourceProgram) (prm : RowPa
     (ReadProgram.chapterInput b (ReadProgram.outerOf b) prm).StructsPlain := by
   intro b id d found kind
   change (((Inventory.ofProgram g.modules g.types (ReadRecords.readProgram src)).decls ++
-    ReadProgram.listDecls b.parts b.named).find? (·.1 == id)).map (·.2) = some d at found
+    ReadProgram.listDecls b.parts b.listLengths).find? (·.1 == id)).map (·.2) = some d at found
   rw [List.find?_append] at found
   cases own : (Inventory.ofProgram g.modules g.types (ReadRecords.readProgram src)).decls.find?
       (·.1 == id) with

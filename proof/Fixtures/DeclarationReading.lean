@@ -35,7 +35,8 @@ def probe (p : SourceProgram) : List String :=
     let res := (sp.declared f.name).map (·.resultTy)
     ((writtenParams d).map fun (x,n,k) =>
       (n, writtenPart (σ := σ) k ((sp.entry f).bind fun s => (s.params.lookup x).map (·.1)))) ++
-    ((writtenResults d).map fun (x,n) => (n, if f.results.length == 1 then res else fieldTyOf (σ := σ) res x))
+    ((f.results.zip (writtenResults d)).map fun (slot,_,n) =>
+      (n, if f.results.length == 1 then res else fieldTyOf (σ := σ) res slot))
   let typeAt := fun n => ((nodes.find? fun z => z.1.same n).bind (·.2))
   fail "empty" (!fs.isEmpty) ++ fail "unread" (unreadData given p).isEmpty ++
   fail "body" (readCalls b o []).isSome ++

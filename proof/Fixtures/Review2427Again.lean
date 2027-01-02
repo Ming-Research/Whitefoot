@@ -71,7 +71,7 @@ def threeOK (p : SourceProgram) : Bool := Id.run do
   let σ := r.input.chapterSetting
   let ts : List MT := [.owned Ty.u8,.owned Ty.u64,.owned Ty.u8]
   let ws := [Owned.int 8 false 1,val64 2,Owned.int 8 false 3]
-  return f.results == ["a","b","c"] && f.results.zipIdx.all (fun (x,i) =>
+  return f.results == ["0","1","2"] && f.results.zipIdx.all (fun (x,i) =>
     (σ.field d.resultTy x).map Prod.fst == some i) &&
     (show List (Option MT) from f.results.map (@fieldTyOf σ (some d.resultTy))) == ts.map some &&
     (ws.zip ts).all (fun (w,t) => σ.typed w t) && σ.typed (packResults ws) d.resultTy
@@ -101,7 +101,7 @@ def assorted := [
   ["TYPE-6"],["calls"],["calls"],["calls"],["calls"],["calls"],["ownership","TYPE-5"],
   ["CONST-1"],["ownership"]]
 #guard [4,5,8,9,14,15].filterMap (fun i => (assorted[i]?).map probe) ==
-  [["TYPE-5"],["borrow"],["list","TYPE-6"],["passed"],["plain","TYPE-5"],["literal","CONST-1"]]
+  [["TYPE-5"],["borrow"],["TYPE-6"],["passed"],["plain","TYPE-5"],["literal","CONST-1"]]
 #guard ["+checked","+","+defined"].all fun op =>
   let p := missingChecked op
   Probes.numbered p == some [true,false] && (admission p Laws.resultLookup).isEmpty &&

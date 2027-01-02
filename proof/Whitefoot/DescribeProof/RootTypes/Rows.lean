@@ -56,8 +56,7 @@ structure RowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) 
 theorem results_written (atoms : HeldAtoms m.held) {caller : String} (ck : List Tree) :
     listResults prm sp src caller (.node "expr" [.node "call" (ck.map m.written)]) =
       listResults prm sp src caller (.node "expr" [.node "call" ck]) := by
-  rw [results_shape, results_shape, leaf_back atoms, leaf_back atoms, resolve_written atoms, instance_written atoms,
-    formal_written atoms]
+  rw [results_shape, results_shape, leaf_back atoms, leaf_back atoms, resolve_written atoms, instance_written atoms]
 
 theorem named_fn {src : Source} {name : String} {g : SourceFn} (h : src.fn? name = some g) : g.name = name := by
   unfold Source.fn? at h

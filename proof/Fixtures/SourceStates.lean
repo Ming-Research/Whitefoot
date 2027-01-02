@@ -188,7 +188,7 @@ the call returns. -/
 def contractOf (fi : FnInfo) (ws : List Written) : Contract :=
   let inList : List (String × Term) := match fi.fn.results with
     | [] | [_] => []
-    | rs => rs.map fun r => (r, .field (.name (resultName fi)) r)
+    | rs => ((fi.results.map (·.1)).zip rs).map fun (x, slot) => (x, .field (.name (resultName fi)) slot)
   { params := fi.fn.params, result := resultName fi,
     requires := (ws.filter fun w => w.place == PlaceKind.requirement).filterMap (·.resolved),
     ensures := (ws.filter fun w => w.place == PlaceKind.postcondition).filterMap fun w =>

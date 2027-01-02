@@ -191,25 +191,32 @@ def callableAt (b : Parts) (i : Inst) (m : ModId) (f : FileId) (d : DeclView) (b
 
 /-! ## Contracts -/
 
-/-- The name a caller's state holds several results under, and the type that
-holds them (`packResults`). A space stands in no written name and in no
-instance's. -/
-def listName (fn : String) : String := fn ++ " results"
+/-- The name of the value and of the type that hold `n` results, where there are
+several (`packResults`). No written name has a parenthesis. -/
+def listName (n : Nat) : String := String.ofList ('(' :: List.replicate n ',')
 
-def listId (b : Parts) (fn : String) : DeclId := .program ⟨b.raw.ownRoot, []⟩ (listName fn)
+def listId (b : Parts) (n : Nat) : DeclId := .program ⟨b.raw.ownRoot, []⟩ (listName n)
 
-/-- The struct of each function of several results, a field for each [FN-1]. -/
-def listDecls (b : Parts) (cs : List Callable) : List (DeclId × Decl) :=
-  cs.filterMap fun c =>
-    if c.results.length == 1 then none else
-      some (listId b c.name, { fields := c.results.filterMap fun (name, t) => (MT.ownedTy? t).map fun ty => { name, ty } })
+/-- The struct that holds `n` results: a field for each, of the type the struct
+takes at its ordinal. Two functions whose results have the same types give one
+type, whatever they name them, as FN-4 relates them. -/
+def listDecl (n : Nat) : Decl where
+  tparams := List.replicate n .none
+  fields := (List.range n).map fun i => { name := toString i, ty := .param i }
+
+/-- The structs of the lists of some lengths [FN-1]. -/
+def listDecls (b : Parts) (ns : List Nat) : List (DeclId × Decl) :=
+  ns.filterMap fun n => if n == 1 then none else some (listId b n, listDecl n)
+
+/-- The types of a function's results, each owned. -/
+def Callable.listed (c : Callable) : List Ty := c.results.filterMap fun x => MT.ownedTy? x.2
 
 /-- What a call of a function gives as one value: its name in the contract and
 its type. -/
 def Callable.result (b : Parts) (c : Callable) : String × MT :=
   match c.results with
   | [r] => r
-  | _ => (listName c.name, .owned (.named (listId b c.name) [] [] []))
+  | rs => (listName rs.length, .owned (.named (listId b rs.length) c.listed [] []))
 
 /-- The block a declaration writes, an empty one where it writes none. -/
 def writtenBlock (tree : Tree) : Option ContractBlock :=
@@ -226,7 +233,7 @@ def Callable.contract (b : Parts) (σ : RelSetting) (toTy : MT → Option σ.Ty)
   let bare := block.contract (c.params.map (·.1)) result
   let fields : List (String × Term) := match c.results with
     | [_] => []
-    | rs => rs.map fun (x : String × MT) => (x.1, Term.field (.name result) x.1)
+    | rs => ((rs.map (·.1)).zip (slotNames (rs.map (·.1)))).map fun (x, slot) => (x, Term.field (.name result) slot)
   let whole : Contract := { bare with
     ensures := bare.ensures.map fun (e : Ensures) => { e with body := e.body.substMany fields } }
   return whole.measures σ params (toTy ty)
@@ -297,8 +304,13 @@ def calledOf (g : Given) (src : SourceProgram) : Built :=
 /-- Every function a name may find, the program's own first. -/
 def Built.named (b : Built) : List Callable := b.callables ++ b.passed
 
+/-- The numbers of results a function or a member of an interface has. -/
+def Built.listLengths (b : Built) : List Nat :=
+  b.named.map (·.results.length) ++ b.parts.raw.records.flatMap fun (_, r) =>
+    r.decls.flatMap fun d => d.members.map (·.sig.results.length)
+
 /-- The declarations a type may name, with the lists of results. -/
-def Built.inv (b : Built) : Inventory := ⟨b.parts.inv.decls ++ listDecls b.parts b.named⟩
+def Built.inv (b : Built) : Inventory := ⟨b.parts.inv.decls ++ listDecls b.parts b.listLengths⟩
 
 def Built.callable? (b : Built) (fn : String) : Option Callable := b.named.find? (·.name == fn)
 

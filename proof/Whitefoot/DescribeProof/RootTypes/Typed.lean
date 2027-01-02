@@ -947,8 +947,7 @@ theorem called_written (atoms : HeldAtoms m.held) {caller : String} (ck : List T
   rw [resolve_written atoms, instance_written atoms, formal_written atoms]
 
 omit reads laws hf map w in
-/-- The names of the results of a call, by what its callee resolves to and the
-formal it goes through. -/
+/-- The names of the results of a call, by what its callee resolves to. -/
 theorem results_shape (caller : String) (ck : List Tree) :
     listResults prm sp src caller (.node "expr" [.node "call" ck]) =
       (if (hasLeaf ck "musttail" || hasLeaf ck "spawn") = true then none
@@ -956,9 +955,7 @@ theorem results_shape (caller : String) (ck : List Tree) :
         | .function name => (src.fn? name).map (·.results)
         | .external _ => (instanceAt prm caller (.node "call" ck)).bind fun t =>
             (sp.declared t.name).map fun d => d.ctx.results.map (·.1)
-        | _ => none).map fun names => match sp.formalAt caller (.node "call" ck) with
-          | some (_, d) => d.ctx.results.map (·.1)
-          | none => names := by
+        | _ => none) := by
   have own : callOf prm src (.node "expr" [.node "call" ck]) =
       if (hasLeaf ck "musttail" || hasLeaf ck "spawn") = true then none
       else match resolveCall prm src (.node "call" ck) with
@@ -985,11 +982,7 @@ theorem results_shape (caller : String) (ck : List Tree) :
       dsimp only
       cases src.fn? name <;> rfl
     | external name =>
-      cases instanceAt prm caller (.node "call" ck) with
-      | none => rfl
-      | some t =>
-        dsimp only [Option.map_some, Option.bind_some]
-        cases sp.declared t.name <;> rfl
+      cases instanceAt prm caller (.node "call" ck) <;> rfl
     | _ => rfl
 
 /-- The equations of an expression whose written tree the reading types. -/

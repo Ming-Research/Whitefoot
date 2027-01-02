@@ -723,13 +723,6 @@ def SourceStateParams.judgedArgs {σ : StateSetting} (sp : SourceStateParams σ)
   | some (_, d) => namedByOrdinal (d.ctx.params.map (·.1)) args
   | none => args
 
-/-- The result names a call is judged to give, `names` being the function's own. -/
-def SourceStateParams.judgedResults {σ : StateSetting} (sp : SourceStateParams σ) (caller : String) (e : Tree)
-    (names : List String) : List String :=
-  match sp.formalOf caller e with
-  | some (_, d) => d.ctx.results.map (·.1)
-  | none => names
-
 /-- The declared function an expression of the function `caller` calls without a
 marker, with its named arguments: a function of the source, the instance of a
 library or host function, whose arguments stand for its parameters in order, or a
@@ -778,14 +771,15 @@ def declaredTail? {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams 
   else none
 
 /-- The names of the results of a call that a result list is bound from [FN-1]: as
-the source declares them, or as the declaration of a library or host function
-gives them; through a function formal, as the formal declares them. -/
+the source gives them, or as the declaration of a library or host function does.
+Through a function formal they are the same, since FN-4 gives the function that
+runs as many results (`slotNames`). -/
 def listResults {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String)
     (e : Tree) : Option (List String) :=
   match callOf prm src e with
-  | some (g, _) => some (sp.judgedResults caller e g.results)
+  | some (g, _) => some g.results
   | none => (instanceOf? prm src caller none e).bind fun (t, _) =>
-      (sp.declared t.name).map fun d => sp.judgedResults caller e (d.ctx.results.map (·.1))
+      (sp.declared t.name).map fun d => d.ctx.results.map (·.1)
 
 /-- What the starting call an expression of the function `caller` is calls, with
 its named arguments: a function of the source, or the instance of a library

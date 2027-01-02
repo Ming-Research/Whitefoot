@@ -56,7 +56,7 @@ private theorem fromPiece {b : Parts} {i : Modules.Inst} {m : Modules.ModId} {fi
 
 theorem names {g : Given} {p : SourceProgram} (t : Tree) (mem : t ∈ (builtOf g p).source.decls)
     (fn : t.prod = "fn_decl") (c : Callable) (found : (builtOf g p).callable? (readFn t).name = some c) :
-    c.params.map Prod.fst = (readFn t).params ∧ c.results.map Prod.fst = (readFn t).results := by
+    c.params.map Prod.fst = (readFn t).params ∧ c.results.map Prod.fst = writtenResultNames t := by
   obtain ⟨c',hc,_,_,_,m,file,d,k,defn,tree,ps,rs⟩ := callable mem fn
   cases Option.some.inj (hc.symm.trans found)
   have info : d ∈ ((ReadRecords.readProgram p).view file).decls ∧ d.kind = .func := by

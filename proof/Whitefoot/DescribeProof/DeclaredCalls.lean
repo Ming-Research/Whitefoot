@@ -11,9 +11,8 @@ the call stands (`declared_cases`); one that starts a call starts a function of
 the source or an instance (`started_cases`).
 
 A call through a function formal is judged by the formal [FN-4, REL-6]:
-`judgedName`, `judgedDecl`, `judgedArgs` and `judgedResults` give its name, its
-declaration and its names of the parameters and results in place of those of the
-function that runs. Where a call has no formal they change nothing
+`judgedName`, `judgedDecl` and `judgedArgs` give its name, its declaration and
+its names of the parameters in place of those of the function that runs. Where a call has no formal they change nothing
 (`declared_direct`), and a setting that gives none has no such call
 (`formalOf_empty`).
 -/
@@ -136,11 +135,6 @@ theorem judgedDecl_direct (direct : sp.formalOf caller e = none) (d : DeclaredFn
 theorem judgedArgs_direct (direct : sp.formalOf caller e = none) (as : List (String × Tree)) :
     sp.judgedArgs caller e as = as := by
   unfold SourceStateParams.judgedArgs
-  rw [direct]
-
-theorem judgedResults_direct (direct : sp.formalOf caller e = none) (names : List String) :
-    sp.judgedResults caller e names = names := by
-  unfold SourceStateParams.judgedResults
   rw [direct]
 
 theorem namedByOrdinal_operands : ∀ (names : List String) (as : List (String × Tree)),

@@ -62,8 +62,23 @@ chapter 9's realization (`Realize.lean`).
 
 namespace Kernel
 
+/-- The names under which a call gives the results of a function that writes
+them as `names`: one result its own, and each of several its ordinal. A list is
+bound by position [FN-1], and the results of a function and of a formal it is
+bound to correspond by position [FN-4], so the written names of a list stay in
+its function's contract. No written name is a numeral. -/
+def slotNames : List String → List String
+  | [r] => [r]
+  | rs => (List.range rs.length).map toString
+
+theorem slotNames_length (rs : List String) : (slotNames rs).length = rs.length := by
+  unfold slotNames
+  split
+  · rfl
+  · rw [List.length_map, List.length_range]
+
 /-- A function of a source: its name, its parameters' names in order, its
-results' names and the statements of its body; whether it declares `waits`
+results' names as a call gives them (`slotNames`) and the statements of its body; whether it declares `waits`
 [WAIT-1]; its reference parameters, those written with `&`; and those among
 them of either range-reference kind [TYPE-8]. -/
 structure SourceFn where
@@ -130,6 +145,10 @@ def writesRange (p : Tree) : Bool :=
   hasLeaf p.kids "&" &&
     (hasLeaf p.kids "[" || ((p.kids.find? (·.prod == "type")).bind fun t => t.tokens.head?).any (fun t => t.text == "Run" || t.text == "Entries"))
 
+/-- The names a `fn_decl` node gives its results, in order. -/
+def writtenResultNames (n : Tree) : List String :=
+  (n.kids.filter (·.prod == "result_binding")).filterMap fun r => (firstLeaf? r.kids).map (·.text)
+
 /-- The function a `fn_decl` node declares. -/
 def readFn (n : Tree) : SourceFn :=
   let kids := n.kids
@@ -144,11 +163,9 @@ def readFn (n : Tree) : SourceFn :=
     if hasLeaf p.kids "&" then (firstLeaf? p.kids).map (·.text) else none
   let rangeParams : List String := paramNodes.filterMap fun p =>
     if writesRange p then (firstLeaf? p.kids).map (·.text) else none
-  let results := (kids.filter (·.prod == "result_binding")).filterMap fun r =>
-    (firstLeaf? r.kids).map (·.text)
   let resultTypes := (kids.filter (·.prod == "result_binding")).map fun r =>
     String.join (((r.kids.dropWhile fun k => !k.isLeafOf ":").drop 1).flatMap fun k => k.tokens.map (·.text))
-  { name, params, results, body := ((bracedBlocks kids).headD []).filter (·.prod == "stmt"),
+  { name, params, results := slotNames (writtenResultNames n), body := ((bracedBlocks kids).headD []).filter (·.prod == "stmt"),
     waits := hasLeaf kids "waits", refParams, rangeParams, resultTypes,
     repeatable := hasLeaf kids "repeatable" }
 

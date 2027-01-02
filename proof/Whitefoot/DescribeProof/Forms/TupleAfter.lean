@@ -704,7 +704,7 @@ theorem Here.resumed_list (h : Here R src m prior s f strand fn s0 st0 inputs)
       unfold listResults
       rw [called, inst]
       dsimp only
-      rw [Option.bind_some, declared, Option.map_some, judgedResults_direct direct]
+      rw [Option.bind_some, declared, Option.map_some]
     · rw [inst] at no
       cases no
   obtain ⟨d, declared, rfl, way, results⟩ := cases_

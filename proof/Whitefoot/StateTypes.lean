@@ -95,7 +95,7 @@ def signatureEquations (sp : SourceStateParams σ) (typeAt : Tree → Option σ.
     else
       match writtenResults decl with
       | [(_, n)] => [(typeAt n, declared)]
-      | rs => rs.map fun (r, n) => (typeAt n, fieldTyOf declared r))
+      | rs => ((slotNames (rs.map (·.1))).zip rs).map fun (r, _, n) => (typeAt n, fieldTyOf declared r))
 
 /-! ## A function's bindings and expressions -/
 

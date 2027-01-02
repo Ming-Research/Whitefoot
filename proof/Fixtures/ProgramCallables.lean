@@ -65,14 +65,14 @@ def oneAt : Modules.Inst := ⟨.decl (bundleModuleOf contracts) "one", [[.const 
 #guard (contractOf contracts "one").any fun c => c.requires.any fun
   | .rel (.cmp .lt (.name "x") (.name n)) => n == constantName (.parameter oneAt "n")
   | _ => false
--- a measure of a parameter is read as one, and each result as a field of the one value a call gives
-#guard (contractOf contracts "two").any fun c => c.result.endsWith " results"
+-- a measure of a parameter is read as one, and each result as the field at its ordinal of the one value a call gives
+#guard (contractOf contracts "two").any fun c => c.result == listName 2
 #guard (contractOf contracts "two").any fun c => c.requires.any fun
   | .rel (.cmp .lt (.measure _ "len") (.lit 64 false 3)) => true
   | _ => false
 #guard (contractOf contracts "two").any fun c => c.ensures.any fun e =>
   match e.body with
-  | .rel (.cmp .lt (.field (.name x) "a") (.field (.name y) "b")) => x == c.result && y == c.result
+  | .rel (.cmp .lt (.field (.name x) "0") (.field (.name y) "1")) => x == c.result && y == c.result
   | _ => false
 #guard ((builtOf given contracts).unreadCallables.map (·.form)) == []
 

@@ -45,13 +45,14 @@ theorem declaredCore {f : SourceFn} (hc : b.callable? f.name = some c)
 
 theorem contractCore {t : Tree} (hc : b.callable? (readFn t).name = some c)
     (tree : c.tree = some t) (ps : c.params.map Prod.fst = (readFn t).params)
-    (rs : c.results.map Prod.fst = (readFn t).results)
+    (rs : c.results.map Prod.fst = writtenResultNames t)
     {block : ContractBlock} (read : writtenBlock t = some block) (len : (readFn t).results.length = 1) :
     ((A).entry (readFn t)).map (·.contract) = readContract A t ∧ (writtenContract t).isSome = true ∧
       ((A).declared (readFn t).name).isSome = true := by
-  rw [← rs,List.length_map] at len
+  have given : (readFn t).results = slotNames (c.results.map Prod.fst) := by rw [rs]; rfl
+  rw [given,slotNames_length,List.length_map] at len
   obtain ⟨⟨x,u⟩,one⟩ := List.length_eq_one_iff.mp len
-  have result : (readFn t).results = [x] := by rw [← rs,one]; rfl
+  have result : (readFn t).results = [x] := by rw [given,one]; rfl
   have written := blockWritten result read
   have con := singleContract (b := b.parts) J tree one read
   obtain ⟨d, hd, dc, ty⟩ := declaredOfContract (o := o) (prm := prm) (J := J) hc con

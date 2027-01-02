@@ -25,7 +25,7 @@ private def text (before body : List String) (waits : String := "") : String :=
 
 private def ticketOwn : List (String × Decl) :=
   [("Ticket", { record [("value", u8)] with modifier := .nocopy }), ("Halves", record [("kept", ownTy "Ticket"), ("seen", u8)]),
-   ("parts results", record [("a", u8), ("b", u8), ("c", ownTy "Ticket")])]
+   ("parts results", record [("0", u8), ("1", u8), ("2", ownTy "Ticket")])]
 
 private def combined : List Prog := [
   { what := "library calls in an atomic block", text := inAtomic, env := ends 0 8
@@ -34,7 +34,7 @@ private def combined : List Prog := [
   { what := "calls whose results leave an atomic block", text := leavingWithCalls, env := ends 0 80
     picks := [("box_new", [u8], []), ("shared_new", [u8], []), ("shared_share", [u8], []), ("box_new", [u8], []), ("box_new", [u8], [])]
     handles := [("both", "cell"), ("main", binderName "cell" [0])]
-    own := [("both results", record [("boxed", boxed u8), ("before", u8), ("after", u8)])]
+    own := [("both results", record [("0", boxed u8), ("1", u8), ("2", u8)])]
     tys := owned ["cell", "other"] (shared u8) ++ refs ["value"] u8 ++ owned ["first", "boxed"] (boxed u8) ++
       owned ["c"] Ty.bool ++ owned ["x", "seen", "before", "after", "n"] u8 },
   { what := "a result list that moves two parts", text := twoParts, env := ends 0 224, own := ticketOwn
@@ -68,7 +68,7 @@ private def combined : List Prog := [
     text := text ["fn pair(b: u8) -> (first: u8, second: u8) pure {",
         "  return std::probe::step(value: b, by: 1_u8), std::probe::step(value: 4_u8, by: b);", "}", ""]
       ["  let (a, c) = pair(b: 2_u8);", "  let t = a *wrap 10_u8;", "  let s = t +wrap c;", exits "s"]
-    own := [("pair results", record [("first", u8), ("second", u8)])], tys := owned ["b", "a", "c", "t", "s"] u8 }]
+    own := [("pair results", record [("0", u8), ("1", u8)])], tys := owned ["b", "a", "c", "t", "s"] u8 }]
 
 #eval report "calls combined with other forms" combined
 
@@ -157,7 +157,7 @@ private def listed (what list : String) : Prog :=
     env := answering [(([], 0), codeV 4), (([], 1), statusV 9)] [.owned (codeV 50)]
     text := text ["fn pair(x: u8) -> (first: u8, second: u8) pure {", "  let y = 2_u8;", s!"  return {list};", "}", ""]
       ["  let (a, b) = pair(x: 1_u8);", exits "9_u8"]
-    own := [("pair results", record [("first", u8), ("second", u8)])] }
+    own := [("pair results", record [("0", u8), ("1", u8)])] }
 
 private def call : String := "std::probe::stir(left: &x, into: &y)"
 private def callFirst : Prog := listed "a call, then what it wrote" s!"{call}, y"

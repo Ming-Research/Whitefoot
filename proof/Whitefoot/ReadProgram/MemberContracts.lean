@@ -30,15 +30,17 @@ def Built.memberInputs (b : Built) : Option (List MemberInput) := do
           members := members ++ [⟨sc,a,n,tok,none⟩]
   return members
 
-def MemberInput.block (x : MemberInput) (b : Built) : Option ContractBlock := do
-  let some t := ReadRecords.child? x.tree "contract_block" | return ⟨[],[],[]⟩
+/-- The signature as a declaration of its own, its contract in the names of the
+source, where it writes one. -/
+def MemberInput.written (x : MemberInput) (b : Built) : Option (Option Tree) := do
+  let some t := ReadRecords.child? x.tree "contract_block" | return none
   let out := rewrite { scope := x.scope, name := b.parts.name, inst := x.inst } (ReadRecords.steps t) {} t
   guard out.unread.isEmpty
   -- A contract block ends before the semicolon in the containing declaration.
   -- Parse the resolved tokens with that follower, as for a function without a body.
   let ts := (x.tree.kids.takeWhile (·.prod != "contract_block")).flatMap Tree.tokens
   let .ok decl := derive "fn_decl" (ts ++ out.toks ++ [x.terminator]) | none
-  writtenBlock decl
+  return some decl
 
 /-- The declaration checks use the same diagnostics channel as type
 invariants. Keep the chapter and the declaration in the diagnostic. -/
@@ -175,22 +177,29 @@ def MemberInput.failures (x : MemberInput) (r : Parallel) : Option (List Failure
     if suffixes.isEmpty then return ({ cat, root, steps := [] } : Entry)
     return (← readEntry b.inv params (cat,root,suffixes)).entry
   let faults := if (eff1Check ps row).isSome then [declarationFailure .requirement "EFF-1" name] else []
-  let block ← x.block b
+  let written ← x.written b
   if !faults.isEmpty then return faults
+  let some tree := written | return []
+  let block ← writtenBlock tree
   if block.requires.isEmpty && block.ensures.isEmpty then return []
-  let [res] := s.results | none
-  let ty := x.param res
-  guard (!(ty matches .unread _))
+  -- A route of one result of several is unread, as at a function's own (`unreadContract`).
+  guard (s.results.length == 1 || block.ensures.all (·.route.isNone))
   let es ← entries.mapM (readEntry b.inv params)
   let I := memberInput r.input name es
   let σ := I.chapterSetting
   let params := x.constants ++ params
-  let contract := (block.contract (params.map Prod.fst) res.name).measures σ.toRelSetting params (some ty)
+  let call : Callable := {
+    inst := { fn := .decl x.scope.m x.scope.d.name, tys := [], fns := [] }, name, site := x.member.site
+    bodied := false, formal := true, params, results := s.results.map fun p => (p.name,x.param p)
+    waits := s.waits, row := es, tree := some tree, unread := [] }
+  guard (!call.results.any fun p => p.2 matches .unread _)
+  let contract ← call.contract b.parts σ.toRelSetting some
+  let (result,ty) := call.result b.parts
   let sig : EntrySig σ := {
     fn := name, contract, params := params.map fun (n,t) => (n,t,t.isRef)
     ranges := writtenRanges x.tree
     ctx := { params, written := (row.filter (·.cat == .writes)).map (·.root)
-             consts := b.constantNames, results := [(res.name,ty)] } }
+             consts := b.constantNames, results := [(result,ty)] } }
   let d := localDerives b r.outer r.code.base.params I
   let reads := (owedAtEntry contract).filterMap fun (earlier,o) =>
     let st := stateAtEntry σ { sig with ctx := {}, contract := { contract with requires := earlier, ensures := [] } }

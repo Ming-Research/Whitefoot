@@ -776,7 +776,7 @@ theorem stmtEdges_lands (direct : ∀ caller e, sp.formalOf caller e = none) (na
     obtain ⟨c', call', is⟩ := Option.bind_eq_some_iff.1 is
     obtain rfl := Option.some.inj (call.symm.trans call')
     obtain ⟨results, res, is⟩ := Option.bind_eq_some_iff.1 is
-    simp only [listResults, calls, judgedResults_direct (direct _ _), Option.some.injEq] at res
+    simp only [listResults, calls, Option.some.injEq] at res
     subst results
     obtain ⟨_, _, is⟩ := Option.bind_eq_some_iff.1 is
     cases is

@@ -89,7 +89,7 @@ private theorem inventoryWithResults (pr : Modules.Params) (l3 : L3Params) (p : 
 
 theorem programInventory (g : Given) (p : SourceProgram) : L3.ProgramInventory (builtOf g p).inv := by
   apply inventoryWithResults g.modules g.types (ReadRecords.readProgram p)
-    (listDecls (partsOf g p) (builtOf g p).named)
+    (listDecls (partsOf g p) (builtOf g p).listLengths)
   intro e he
   obtain ⟨c, _, ok⟩ := List.mem_filterMap.mp he
   split at ok <;> cases ok

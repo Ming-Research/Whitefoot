@@ -172,7 +172,7 @@ theorem blocked_excludes (program : SourceProgram) (read : readParallel given pr
 #guard (arrays[2]?).any fun u => clean u && prefixProbe u == some [false,true]
 #guard (arrays[0]?).any fun u => clean u && prefixProbe u == some [true,true,true]
 #guard clean segments2 && prefixProbe segments2 == some [false]
-#guard (tuples.map probe) == [[],["list","TYPE-6"],["list","packing","passed","TYPE-6"],[]]
+#guard (tuples.map probe) == [[],["TYPE-6"],["TYPE-6"],[]]
 #guard (tuples.map check) == [[],["TYPE-6"],["TYPE-6"],[]]
 #guard (substitutions.take 3).all fun u => complete u && check u == ["FN-2","state"] &&
   admission u resultLookup == ["row"]

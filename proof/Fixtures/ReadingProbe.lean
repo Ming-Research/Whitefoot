@@ -174,7 +174,7 @@ def observations (_ : Unit) := samples.map probe
   ["plain","expressions","partial","TYPE-5"], [], [], [], ["partial"], [],
   ["arm","expressions","partial","TYPE-5"], [], ["destructure","expressions","partial"],
   ["borrow"], ["expressions","partial"], ["arity","partial"], ["expressions","partial"],
-  ["byteConstruct","TYPE-5"], ["passed"], ["list","packing","passed","TYPE-6"], ["TYPE-6"],
+  ["byteConstruct","TYPE-5"], ["passed"], ["TYPE-6"], ["TYPE-6"],
   ["expressions","partial"], [], ["place","expressions","partial","TYPE-7"],
   ["key","expressions","partial","unread"], ["expressions"], [], [], [], [],
   [], [], ["passed","TYPE-5"]]
