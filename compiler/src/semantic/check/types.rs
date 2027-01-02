@@ -2537,7 +2537,7 @@ impl<'unit> TypeContext<'unit> {
                         path: path.clone(),
                         text: text.clone(),
                     });
-                    match self.effect_position_name(next, parameters)? {
+                    match self.effect_position_name(effect, next, parameters)? {
                         Ok(index) => path.steps.push(CheckedEffectStep::Page(index)),
                         Err(repair) => {
                             misnamed.get_or_insert(repair);
@@ -2847,11 +2847,11 @@ impl<'unit> TypeContext<'unit> {
                 .declarations
                 .invalid_effect_row(effect, EFF1_FIELD_OF_NON_STRUCT);
         };
-        let start = self.effect_position_name(suffix, parameters)?;
+        let start = self.effect_position_name(effect, suffix, parameters)?;
         let step = match erange {
             None => start.map(CheckedEffectStep::Index),
             Some(erange) => {
-                let end = self.effect_position_name(erange, parameters)?;
+                let end = self.effect_position_name(effect, erange, parameters)?;
                 start.and_then(|start| end.map(|end| CheckedEffectStep::Range { start, end }))
             }
         };
@@ -2862,6 +2862,7 @@ impl<'unit> TypeContext<'unit> {
     /// expression, so a position enters a row only through such a name.
     fn effect_position_name(
         &self,
+        effect: NodeId,
         node: NodeId,
         parameters: &[ParameterSignature],
     ) -> Result<Result<DeclarationId, String>, CheckStop> {
@@ -2875,6 +2876,14 @@ impl<'unit> TypeContext<'unit> {
             {
                 Ok(parameter.declaration)
             }
+            Some(parameter)
+                if parameter.mode.is_reference()
+                    && self.roots_an_entry(effect, parameter, parameters)? =>
+            {
+                Err(super::repairs::writer_references::position_at_a_root(
+                    &parameter.name,
+                ))
+            }
             Some(parameter) => Err(super::repairs::writer_references::position_parameter_type(
                 &parameter.name,
             )),
@@ -2884,6 +2893,34 @@ impl<'unit> TypeContext<'unit> {
                 ),
             ),
         })
+    }
+    /// Whether an entry of the row that holds `effect` is rooted at
+    /// `parameter`, which then has to stay a reference [EFF-1].
+    fn roots_an_entry(
+        &self,
+        effect: NodeId,
+        parameter: &ParameterSignature,
+        parameters: &[ParameterSignature],
+    ) -> Result<bool, CheckStop> {
+        let tree = &self.declarations.tree;
+        let row = tree
+            .parent(effect)?
+            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+        for entry in tree.children_with(row, Production::Effect)? {
+            for path in tree.children_with(entry, Production::EffectPath)? {
+                let base = tree
+                    .first_child_with(path, Production::Epbase)?
+                    .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+                if self
+                    .declarations
+                    .effect_parameter(base, LexicalUseRole::EffectRoot, parameters)
+                    .is_some_and(|root| root.declaration == parameter.declaration)
+                {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
 }
 

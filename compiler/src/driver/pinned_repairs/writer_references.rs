@@ -95,6 +95,44 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#],
     },
+    // [EFF-1] a position in a row names a reference parameter that another
+    // entry is rooted at.
+    RepairPair {
+        name: "row-index-at-a-root.wf",
+        rejected: br#"fn pick(values: &Array<u64, 4>, n: &u64) -> result: u64 reads(values[n]), reads(n) {
+  if n^ < 4_u64 {
+    return values^[n^];
+  }
+  return n^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let values = array_filled::<u64, 4>(value: 1_u64);
+  let place = 2_u64;
+  let found = pick(values: &values, n: &place);
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "\n  reason: an index, a range endpoint or a page number in a row is the name of a parameter of the same callable, passed by value with type `u64`, and this name is not one\n",
+            "\n  mechanical_fix: `n` is the root of an entry of this row and stays a reference parameter: add a value parameter of type `u64` for the position, name it in place of this `n` in the row and where the body selects by it, and pass the position at each call\n",
+        ],
+        repaired: &[br#"fn pick(values: &Array<u64, 4>, n: &u64, at: u64) -> result: u64 reads(values[at]), reads(n) {
+  if at < 4_u64 {
+    return values^[at];
+  }
+  return n^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let values = array_filled::<u64, 4>(value: 1_u64);
+  let place = 2_u64;
+  let found = pick(values: &values, n: &place, at: place);
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
     // [EFF-1] a position in a row names no parameter of the callable.
     RepairPair {
         name: "row-index-of-a-constant.wf",

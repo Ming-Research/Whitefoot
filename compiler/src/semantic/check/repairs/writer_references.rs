@@ -17,6 +17,14 @@ pub(in crate::semantic::check) fn position_parameter_type(name: &str) -> String 
     )
 }
 
+/// [EFF-1] a row's position names a reference parameter that an entry of the
+/// same row is rooted at, so that parameter stays a reference.
+pub(in crate::semantic::check) fn position_at_a_root(name: &str) -> String {
+    format!(
+        "`{name}` is the root of an entry of this row and stays a reference parameter: add a value parameter of type `u64` for the position, name it in place of this `{name}` in the row and where the body selects by it, and pass the position at each call"
+    )
+}
+
 /// [EFF-1] a row's position names no parameter of the callable.
 pub(in crate::semantic::check) fn position_without_a_parameter(name: &str) -> String {
     format!(
