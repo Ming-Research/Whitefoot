@@ -83,43 +83,55 @@ def observed (p : SourceProgram) (start : EntryStart) (out : Held) : List HostRe
 def expect {α : Type} [BEq α] [Repr α] (got want : α) : IO Unit :=
   unless got == want do throw (IO.userError s!"found {repr got}")
 
+/-- `R p`, with the reading of a program its fields ask for given by `read`. -/
+def readBy (read : SourceProgram → Parallel) (p : SourceProgram) : Reader :=
+  { R p with
+    invariantFailures := fun q => let r := read q; r.built.invariantFailures ++
+      (r.memberFailures.getD [] ++ (r.constantFailures.getD [] ++ r.waitFailures)) ++ r.contractFailures
+    source := fun q => (read q).code.base.source
+    params := fun q => (read q).code.base.params
+    sites := fun q => (read q).code.sites
+    typing := fun q => (read q).typing
+    OverlapPlace := SitePlace
+    judges := fun q => (read q).judges
+    views := fun q => (read q).views
+    certified := fun q => (read q).certified
+    setting := fun q => (read q).input.chapterSetting
+    stateParams := fun q => (read q).params
+    derives := fun q => (read q).derive
+    history := fun _ => ValidityDigest.ofTrace
+    BodyTy := Ty
+    bodyTyEq := Ty.decEq
+    cells := fun q => (read q).calls.cells
+    bodies := fun q => (read q).calls.points.bodies.prog
+    ownType := fun _ => MT.ownedTy?
+    answers := fun q => (read q).proves
+    bodyTypes := fun q => (read q).built.typeSys
+    Clause := RelClause
+    clauseReads := inferInstanceAs (ContractReads RelClause)
+    functions := fun q => (read q).calls.functions
+    nodeStates := fun q => (read q).calls.nodeStates
+    layout := fun q => let r := read q; r.calls.points.layout r.built r.outer
+    declaration := fun q => let r := read q; declarationOf? r.built r.outer r.input.chapterSetting some
+    hostArguments := fun q => (read q).hostRoots
+    inputTy := fun q => (read q).inputType }
+
 /-- The reader `R p` at the program `p`, which it reads once. Each field of
 `reader` reads the whole program again at every use. -/
 def readOnce (p : SourceProgram) : Reader :=
   let r := project (inputs p none 64) p
-  { R p with
-    invariantFailures := fun _ => r.built.invariantFailures ++
-      (r.memberFailures.getD [] ++ (r.constantFailures.getD [] ++ r.waitFailures)) ++ r.contractFailures
-    source := fun _ => r.code.base.source
-    params := fun _ => r.code.base.params
-    sites := fun _ => r.code.sites
-    typing := fun _ => r.typing
-    OverlapPlace := SitePlace
-    judges := fun _ => r.judges
-    views := fun _ => r.views
-    certified := fun _ => r.certified
-    setting := fun _ => r.input.chapterSetting
-    stateParams := fun _ => r.params
-    derives := fun _ => r.derive
-    history := fun _ => ValidityDigest.ofTrace
-    BodyTy := Ty
-    bodyTyEq := Ty.decEq
-    cells := fun _ => r.calls.cells
-    bodies := fun _ => r.calls.points.bodies.prog
-    ownType := fun _ => MT.ownedTy?
-    answers := fun _ => r.proves
-    bodyTypes := fun _ => r.built.typeSys
-    Clause := RelClause
-    clauseReads := inferInstanceAs (ContractReads RelClause)
-    functions := fun _ => r.calls.functions
-    nodeStates := fun _ => r.calls.nodeStates
-    layout := fun _ => r.calls.points.layout r.built r.outer
-    declaration := fun _ => declarationOf? r.built r.outer r.input.chapterSetting some
-    hostArguments := fun _ => r.hostRoots
-    inputTy := fun _ => r.inputType }
+  readBy (fun _ => r) p
+
+theorem readBy_project (p : SourceProgram) : readBy (project (inputs p none 64)) p = R p := rfl
+
+/-- The checks of `p` use the reading of no other program. -/
+theorem readBy_checks (read : SourceProgram → Parallel) (p : SourceProgram) :
+    functionChecks (readBy (fun _ => read p) p) p = functionChecks (readBy read p) p := rfl
 
 theorem readOnce_checks (p : SourceProgram) :
-    functionChecks (readOnce p) p = functionChecks (R p) p := rfl
+    functionChecks (readOnce p) p = functionChecks (R p) p :=
+  (readBy_checks (project (inputs p none 64)) p).trans
+    (congrArg (functionChecks · p) (readBy_project p))
 
 #eval expect ([listedHosts, heldState, outerPlace].map fun p => functionChecks (readOnce p) p)
   [true, true, true]
