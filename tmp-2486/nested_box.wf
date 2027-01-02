@@ -1,0 +1,23 @@
+fn f(x: &u8) -> result: unit pure contract {
+  requires x^ <= 255_u8;
+} {
+  return unit;
+}
+
+fn g(r: &Box<Array<u8, 2>>, y: &Box<Box<Array<u8, 2>>>, fresh: Box<Box<Array<u8, 2>>>) -> result: unit writes(y) {
+  set y^ = move fresh;
+  let s = &r^.inner[1_u64];
+  f(x: s);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let first = array_filled::<u8, 2>(value: 7_u8);
+  let one = box_new::<Array<u8, 2>>(value: first);
+  let h = box_new::<Box<Array<u8, 2>>>(value: move one);
+  let second = array_filled::<u8, 2>(value: 8_u8);
+  let two = box_new::<Array<u8, 2>>(value: second);
+  let other = box_new::<Box<Array<u8, 2>>>(value: move two);
+  g(r: &h.inner, y: &h, fresh: move other);
+  return std::process::exit_status(code: 0_u8);
+}

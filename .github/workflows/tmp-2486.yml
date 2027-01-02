@@ -1,0 +1,88 @@
+# Temporary (#2486): programs whose callee's contract reads a place the enclosing function does not name, and a count of such calls; removed before merge.
+name: tmp-2486
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  probes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          sh .github/host-toolchain.sh start sanitizers
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          perl .github/run-check.pl tmp-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc > "$RUNNER_TEMP/b" 2>&1 || { grep -A12 '^error' "$RUNNER_TEMP/b" | head -150; exit 1; }
+          sh .github/host-toolchain.sh wait sanitizers | tail -2
+      - name: Probes
+        shell: bash
+        env:
+          WF_UNNAMED: '1'
+        run: |
+          set +e
+          wf=compiler/target/gate/whitefootc
+          for f in tmp-2486/*.wf; do
+            n=$(basename "$f" .wf); o="$RUNNER_TEMP/$n"
+            echo "=== $n"
+            for flags in '--sanitize address' '--par' ''; do
+              if "$wf" $flags -o "$o" "$f" > "$o.log" 2>&1; then timeout 60 "$o" > "$o.run" 2>&1; echo "[$flags] ACCEPTED, run exit $?"; head -12 "$o.run"
+              else echo "[$flags] REFUSED"; grep -v '^WFU' "$o.log" | head -c 900; break; fi
+            done
+            grep '^WFU unnamed' "$o.log" | sort -u | cut -c1-400
+          done
+          true
+  counts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          sh .github/host-toolchain.sh start clang
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          perl .github/run-check.pl tmp-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc > "$RUNNER_TEMP/b" 2>&1 || { tail -5 "$RUNNER_TEMP/b"; exit 1; }
+          sh .github/host-toolchain.sh wait clang | tail -2
+      - name: Counts
+        shell: bash
+        env:
+          WF_UNNAMED: '1'
+          MEASURE_CANDIDATE: ${{ github.workspace }}
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/sources
+        run: |
+          set +e
+          export wf=$PWD/compiler/target/gate/whitefootc t="$RUNNER_TEMP"
+          count() {
+            grep -h '^WFU' "$2" | sort -u > "$2.u"
+            echo "=== $1: calls $(grep -c '^WFU call' "$2.u"), with a contract read below a parameter $(grep -c '^WFU below' "$2.u"), unnamed reads $(grep -c '^WFU unnamed' "$2.u"), of them beside a write of another parameter $(grep '^WFU unnamed' "$2.u" | grep -c 'otherwrite=true'), with a value parameter $(grep '^WFU unnamed' "$2.u" | grep -c 'byvalue=true')"
+            grep '^WFU unnamed' "$2.u" | cut -c1-420 | head -${3:-80}
+          }
+          mkdir -p "$t/one" "$t/g"
+          # Each accepted file's lines carry the file's name, so that a name two files share counts twice.
+          one() {
+            n=$(printf %s "$1" | tr / _)
+            if "$wf" --check "$1" > "$t/one/$n" 2>&1; then grep '^WFU' "$t/one/$n" | sed "s#\$# file=$1#" > "$t/one/$n.ok"; fi
+          }
+          graph() {
+            n=$(printf %s "$1" | tr / _)
+            if "$wf" --graph "$1" --check-modules --cache "$t/c-$n" > "$t/g/$n" 2>&1; then grep '^WFU' "$t/g/$n" | sed "s#\$# file=$1#" > "$t/g/$n.ok"; fi
+          }
+          export -f one graph
+          git ls-files 'tests/programs/*.wf' 'tests/programs/**/*.wf' 'tests/conformance/cases/*.wf' | sort -u | xargs -P 4 -I{} bash -c 'one {}'
+          echo "single files: accepted $(ls "$t/one" | grep -c '\.ok$') of $(ls "$t/one" | grep -vc '\.ok$')"
+          find "$t/one" -name '*.ok' -print0 | xargs -0 cat > "$t/corpus"; count corpus "$t/corpus" 200
+          git ls-files 'tests/*.wfg' 'tests/**/*.wfg' | sort -u | xargs -P 4 -I{} bash -c 'graph {}'
+          echo "module graphs: accepted $(ls "$t/g" | grep -c '\.ok$') of $(ls "$t/g" | grep -vc '\.ok$')"
+          find "$t/g" -name '*.ok' -print0 | xargs -0 cat > "$t/graphs"; count graphs "$t/graphs"
+          "$wf" --graph lib/std/modules.wfg --check-modules --cache "$t/c0" > "$t/std" 2>&1; echo "std exit $?"; grep -v '^WFU' "$t/std" | tail -3
+          count std "$t/std"
+          for p in 'firn-test firn/modules.wfg firn' 'halo-e2e tests/halo-e2e/modules.wfg test' 'snowghost renderer/modules.wfg layout_oracle'; do
+            set -- $p
+            src=$(python3 -B .github/measure-firn.py source "$1") || { echo "no source of $1"; continue; }
+            ( cd "$src" && "$wf" --graph "$2" --check-modules --cache "$t/c-$1" > "$t/$1-m" 2>&1; echo "$1 modules exit $?"; grep -v '^WFU' "$t/$1-m" | tail -3
+              "$wf" --graph "$2" --entry "$3" --emit-llvm -o /dev/null > "$t/$1-e" 2>&1; echo "$1 entry exit $?"; grep -v '^WFU' "$t/$1-e" | tail -3 )
+            cat "$t/$1-m" "$t/$1-e" > "$t/$1-a"; count "$1" "$t/$1-a"
+          done
+          true

@@ -918,6 +918,7 @@ impl<'unit> Checker<'_, 'unit> {
             }
         }
         comparison?;
+        self.count_unnamed(check_context, node, function, signature, &compared, bindings)?;
         self.check_contract_reads_passed_on(
             FunctionContext {
                 check_context,
@@ -1288,6 +1289,60 @@ impl<'unit> Checker<'_, 'unit> {
             Some(stop) => Err(CheckStop::Unsupported(stop.clone())),
             None => Ok(()),
         }
+    }
+
+    /// Temporary (#2486): lists each contract read of a call, below a reference
+    /// parameter of the enclosing function, that this function does not name.
+    fn count_unnamed(
+        &mut self,
+        check_context: &CheckContext<'_>,
+        node: NodeId,
+        function: &FunctionSignature,
+        signature: &FunctionSignature,
+        compared: &[SubstitutedEntry],
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Result<(), CheckStop> {
+        if std::env::var_os("WF_UNNAMED").is_none() {
+            return Ok(());
+        }
+        let call = self.types.declarations.tree.source_spelling(node).unwrap_or_default();
+        let call = call.split_whitespace().collect::<Vec<_>>().join(" ");
+        eprintln!("WFU call fn={} callee={} call={call}", function.name, signature.name);
+        let reads = self.contract_read_footprint(check_context, function)?;
+        let row = &function.declared_effects;
+        let names = self.boundary_names(node, function, &[&row.reads, &row.writes], &reads)?;
+        for read in compared.iter().filter(|entry| entry.contract_read) {
+            for place in read.place.list(Listing::Rejection) {
+                let Some(parameter) = self.reference_parameter(function, place.root, bindings)
+                else {
+                    continue;
+                };
+                eprintln!("WFU below fn={} callee={} call={call}", function.name, signature.name);
+                let naming = self.naming_of_places(
+                    function,
+                    &names,
+                    &self.types.places.one(&place),
+                    &read.contract_indices,
+                    bindings,
+                );
+                let open = naming.iter().any(|(_, naming)| matches!(naming, Naming::Unsettled(_)))
+                    || read.stop.is_some();
+                if naming.iter().all(|(_, naming)| *naming == Naming::Named) {
+                    continue;
+                }
+                let root = function.parameters[parameter].declaration;
+                let written = row.writes.iter().any(|path| path.root != root);
+                let owned = function.parameters.iter().any(|one| !one.mode.is_reference() && !one.mode.is_range());
+                eprintln!(
+                    "WFU unnamed{} otherwrite={written} byvalue={owned} fn={} callee={} place={} call={call}",
+                    if open { "-open" } else { "" },
+                    function.name,
+                    signature.name,
+                    self.types.render_resolved_place(&place, bindings)?,
+                );
+            }
+        }
+        Ok(())
     }
 
     /// [EFF-5] a compared pair with a write, below two reference parameters of
