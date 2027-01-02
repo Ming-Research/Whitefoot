@@ -8,6 +8,7 @@
 # Run it from the root of the checkout, after proof-check.sh LOGDIR ended red, or
 # after proof-join.sh put together the parts of a divided build of which one failed.
 # The errors already shown are those of the build's log in LOGDIR, or of each LOG.
+# Where nothing to compile imports a module that failed, there is nothing to find.
 # Where WHITEFOOT_PROOF_FILES names files, only they and what they import are compiled.
 # Lake compiles nothing that imports a module with errors, since Lean writes no
 # file for one. Here a stand-in for `lean` has .github/proof-past.lean write
@@ -69,6 +70,35 @@ else
     mapfile -t files < <(echo Whitefoot.lean; cd proof && find Fixtures -name '*.lean' | sort)
 fi
 mapfile -t targets < <(printf '%s\n' "${files[@]}" | sed 's#\.lean$##; s#/#.#g; s#^#+#; s#$#:olean#')
+# Exits 1 where the logs name the failed modules and no other wanted module imports one.
+if ! python3 -B - proof "${files[@]}" -- "$@" <<'IMPORTS'
+import pathlib
+import re
+import sys
+
+proof, *rest = sys.argv[1:]
+files, logs = rest[:rest.index("--")], rest[rest.index("--") + 1:]
+failed = {name for log in logs if pathlib.Path(log).is_file()
+          for name in re.findall(r"^✖ \[\d+/\d+\] \S+ ([^\s:]+)", pathlib.Path(log).read_text(errors="replace"), re.M)}
+imports = re.compile(r"^(?:public |private )?(?:meta )?import (?:all )?(\S+)", re.M)
+seen, left = set(), [file.removesuffix(".lean").replace("/", ".") for file in files]
+while left:
+    module = left.pop()
+    file = pathlib.Path(proof, module.replace(".", "/") + ".lean")
+    if module in seen or not file.is_file():
+        continue
+    seen.add(module)
+    found = imports.findall(file.read_text(errors="replace"))
+    if failed.intersection(found):
+        sys.exit(0)
+    left += found
+sys.exit(1 if failed else 0)
+IMPORTS
+then
+    echo
+    echo "proof-past: nothing that was asked for imports a module that failed" | tee "$logs/past-errors"
+    exit 0
+fi
 echo
 echo "proof-past: compiling on past the modules that failed"
 # sudo drops the environment.

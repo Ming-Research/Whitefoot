@@ -3523,6 +3523,14 @@ error: Whitefoot/High.lean:4:2: type mismatch' ] || fail "the errors past a fail
     echo 'error: Whitefoot/High.lean:4:2: type mismatch' > "$past/part.log"
     past_failed A=1 "$past/logs/proof-build-cached.log" "$past/part.log" "$past/none.log" | grep -qx 'proof-past: no more errors in the modules compiled' \
         || fail 'errors the parts showed are shown again past a failed module'
+    # A failed module is compiled past only where a wanted one imports it.
+    printf 'module\n\npublic import Whitefoot.Low\n' > "$past/checkout/proof/Fixtures/Case.lean"
+    mkdir "$past/checkout/proof/Whitefoot"
+    : > "$past/checkout/proof/Whitefoot/Low.lean"
+    echo '✖ [1/2] Building Whitefoot.Low (1s)' > "$past/part.log"
+    past_failed A=1 "$past/part.log" | grep -q '1 more errors\|2 more errors' || fail 'a failed module that another imports is not compiled past'
+    past_failed WHITEFOOT_PROOF_FILES=Whitefoot/Low.lean "$past/part.log" | grep -qx 'proof-past: nothing that was asked for imports a module that failed' \
+        || fail 'a failed module that nothing imports is compiled again'
     echo 'proof-theorems 1' > "$past/logs/stages"
     [ -z "$(past_failed A=1)" ] || fail 'a check whose build passed goes on past a failed module'
 else
