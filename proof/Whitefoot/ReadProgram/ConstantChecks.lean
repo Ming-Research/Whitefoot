@@ -47,12 +47,13 @@ def valuesBelow (I : ChapterInput) (ty : MT) (v : Owned) : Option (List (MT × O
     | _ => some []
 
 /-- The acts that make a constant's value under a name, each part under one of
-its own. -/
+its own. A value of no parts is made as a construction too, which states its
+variant as a literal does not. -/
 def constantActs (I : ChapterInput) : Nat → String → MT → Owned → List (Act I.chapterSetting)
   | 0, name, ty, v => [.lit name v ty]
   | n + 1, name, ty, v =>
     match constructedParts I ty v with
-    | none | some (_, []) => [.lit name v ty]
+    | none => [.lit name v ty]
     | some (tag, ps) =>
       (ps.zipIdx.flatMap fun (((_, t), w), i) => constantActs I n s!"{name} operand {i}" t w) ++
         [.construct name tag (ps.zipIdx.map fun (((s, _), _), i) => (s, s!"{name} operand {i}")) ty]
@@ -70,13 +71,13 @@ def constantRead (I : ChapterInput) : Nat → MT → Owned → Bool
 
 /-- The invariants a constant's value does not meet, at the value and at each
 part of it. One that reads a value the state does not name has no answer where
-it is not derived, nor has a value whose parts are not read, and the program
-then has no verdict. -/
-def constantFaults (I : ChapterInput) (own : MT → List (String × Stated)) (derives : State I.chapterSetting → Obligation → Bool) (name : String) :
+it is not derived, nor has a value whose parts are not read or whose type has
+no carried set (`own`), and the program then has no verdict. -/
+def constantFaults (I : ChapterInput) (own : MT → Option (List (String × Stated))) (derives : State I.chapterSetting → Obligation → Bool) (name : String) :
     Nat → MT → Owned → Option (List Failure)
   | 0, _, _ => none
   | n + 1, ty, v => do
-    let declared := own ty
+    let declared ← own ty
     let st : State I.chapterSetting := State.applyAll {} (constantActs I (n + 1) "the constant" ty v)
     let (view, t) := st.bindOperand "the value" "the value's version" "the constant"
     let judge := fun (x : (String × Stated) × Nat) =>
@@ -93,9 +94,12 @@ def constantFaults (I : ChapterInput) (own : MT → List (String × Stated)) (de
     let below ← (← valuesBelow I ty v).mapM fun (t, w) => constantFaults I own derives name n t w
     return here.flatten ++ below.flatten
 
-/-- The invariants a type declares itself, of those it carries. -/
-def Parallel.declaredInvariants (r : Parallel) (ty : MT) : List (String × Stated) :=
-  (show List (Lifted MT) from r.input.carries ty).filterMap fun k => if k.path.isEmpty then some k.clause else none
+/-- The invariants a type declares itself, of those it carries, or none for a
+type over the limit INV-2 sets on them, which the setting gives no invariant. -/
+def Parallel.declaredInvariants (r : Parallel) (ty : MT) : Option (List (String × Stated)) :=
+  match (show List (Lifted MT) from r.input.carries ty) with
+  | [] => if r.built.carrying.within ty then some [] else none
+  | ks => some (ks.filterMap fun k => if k.path.isEmpty then some k.clause else none)
 
 /-- What the program's constants fail, named as the source names them. Each
 part has fewer nodes than the value it is in, so the number of a constant's

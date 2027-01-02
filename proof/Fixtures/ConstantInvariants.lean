@@ -95,7 +95,7 @@ def slots := over ("struct Fits {
   invariant fits(f): f.items[0_u64] <= f.size;
 }
 
-const it: Fits = Fits(items: [9_u64, 1_u64], size: 6_u64);
+const it: Fits = Fits(items:[9_u64, 1_u64], size: 6_u64);
 ")
 
 /-- The invariant is false and reads only integers. The value holds an array
@@ -108,7 +108,7 @@ def beside := over ("struct Split {
   invariant adds(s): s.left + s.right == s.whole;
 }
 
-const it: Split = Split(whole: 5_u64, left: 2_u64, right: 2_u64, items: [0_u64, 0_u64]);
+const it: Split = Split(whole: 5_u64, left: 2_u64, right: 2_u64, items:[0_u64, 0_u64]);
 ")
 
 /-- A constant nested deeper than the declarations of the types and functions
@@ -126,6 +126,16 @@ def judged (p : SourceProgram) (v : Owned) : Option Nat :=
   r.built.constants.head?.bind fun c =>
     (constantFaults r.input r.declaredInvariants (localDerives r.built r.outer r.code.base.params r.input)
       "it" 64 (.owned c.type) v).map List.length
+
+/-- A range invariant over the elements is not derived either, so the constant
+that breaks it has no answer. -/
+def ranged := over ("struct Low {
+  items: Array<u64, 2>;
+  invariant (l): forall low(k in 0_u64..2_u64): l.items[k] <= 9_u64;
+}
+
+const it: Low = Low(items:[9_u64, 10_u64]);
+")
 
 def failures (p : SourceProgram) : Option (List String) :=
   (project (inputs p none 64) p).constantFailures.map (·.map fun f => ((f.form.splitOn " ").headD ""))
@@ -162,6 +172,8 @@ def meets (p : SourceProgram) : Bool := failures p == some [] && checksPass (R p
 #guard failures reads == some ["REL-5"] && !checksPass (R reads) reads
 #guard failures slots == none && !(R slots).readable slots
 #guard failures beside == none && !(R beside).readable beside
+#guard failures ranged == none && !(R ranged).readable ranged
+#guard (project (inputs ranged none 64) ranged).unread.isEmpty
 -- The constant itself is read.
 #guard (project (inputs beside none 64) beside).built.constants.length == 1
 

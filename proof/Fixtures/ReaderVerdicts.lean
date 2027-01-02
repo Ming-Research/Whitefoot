@@ -250,13 +250,11 @@ struct Top \{
 const top: Top = Top(a: {tripled 1 4}, b: {tripled 1 4}, c: {tripled 1 4}, size: 10_u64);
 "
 
-def acceptedOver (name items : String) :=
-  let p := over items
-  (name, "not accepted", if checksPass (R p) p then "accept" else "not accepted")
-
 #eval compare [row "within the limit" "accept" (wide 4)]
-#eval compare [acceptedOver "over the limit" (wide 5)]
-#eval compare [acceptedOver "over the limit, its own invariant broken" wideBroken]
+-- The setting gives a type over the limit no invariant, so the reader has no
+-- verdict where the specification refuses the type.
+#eval compare [row "over the limit" "none" (wide 5),
+  row "over the limit, its own invariant broken" "none" wideBroken]
 
 /-! ## Waits -/
 
