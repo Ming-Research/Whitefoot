@@ -3510,6 +3510,7 @@ public import Whitefoot.DescribeProof.Expressions.ExchangeSite
 public import Whitefoot.DescribeProof.Expressions.ExchangeSiteHeld
 public import Whitefoot.DescribeProof.Expressions.ExchangeUnaliased
 public import Whitefoot.DescribeProof.Expressions.ExchangeSecond
+public import Whitefoot.DescribeProof.Expressions.ExchangeStorage
 public import Whitefoot.DescribeProof.Expressions.ExchangeOrdinary
 public import Whitefoot.DescribeProof.Expressions.ExchangeBefore
 public import Whitefoot.DescribeProof.Expressions.ExchangeLocalKeys

@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.ExchangePoints
+public import Whitefoot.DescribeProof.Expressions.ExchangeStorage
 public import Whitefoot.DescribeProof.Expressions.Composition
 public import Whitefoot.DescribeProof.ReferentVersions.LoopEntries
 public import Whitefoot.DescribeProof.ReferentVersions.CallRuns
