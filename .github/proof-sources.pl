@@ -284,7 +284,7 @@ $mode eq 'share' && @ARGV >= 4 || $mode =~ /\A(?:classify|cold|report)\z/ && @AR
 # over at most so many machines. The workflows
 # name the same numbers (.github/test-proof-check.sh compares them).
 my %limits = (
-    fast => { seconds => 600, machines => [16] },
+    fast => { seconds => 600, machines => [16, 8] },
     formal => { seconds => 300, machines => [8] },
 );
 

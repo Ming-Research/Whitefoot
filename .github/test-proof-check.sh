@@ -247,16 +247,18 @@ def limits(script, fast, proof):
     said = {use: (int(seconds), [int(one) for one in machines.split(',')]) for use, seconds, machines in
             re.findall(r'(\w+) => \{ seconds => (\d+), machines => \[([\d, ]+)\] \}', table)}
     [small] = re.findall(r'\[ "\$COST" -lt (\d+) \]', fast)
-    [(machines, share)] = re.findall(r'share "\$KEY" (\d+) (\d+) ', fast)
+    [share] = re.findall(r'share "\$KEY" "\$1" (\d+) ', fast)
+    [first] = re.findall(r'^ +divide (\d+)$', fast, re.M)
+    [room] = re.findall(r'proof-room\.sh" \d+ \d+ ([\d ]+);', fast)
     [(most, seconds)] = re.findall(r'share "\$KEY" (\d+) (\d+) ', proof)
-    asked = {'fast': (int(small), [int(machines)]), 'formal': (int(seconds), [int(most)])}
-    return said == asked and small == share
+    asked = {'fast': (int(small), [int(one) for one in room.split()]), 'formal': (int(seconds), [int(most)])}
+    return said == asked and small == share and first == room.split()[0]
 script = Path('.github/proof-sources.pl').read_text()
 proof = Path('.github/workflows/proof.yml').read_text()
 if not limits(script, fast, proof):
     raise SystemExit('proof-sources.pl: %limits differs from what fast.yml or proof.yml gives')
 for changed in ((script.replace('seconds => 600', 'seconds => 601'), fast, proof), (script, fast.replace('-lt 600 ]', '-lt 601 ]'), proof),
-                (script, fast.replace('"$KEY" 16 600 ', '"$KEY" 15 600 '), proof), (script, fast, proof.replace('"$KEY" 8 300 ', '"$KEY" 9 300 '))):
+                (script, fast.replace(' 15 300 16 8;', ' 15 300 16 7;'), proof), (script, fast, proof.replace('"$KEY" 8 300 ', '"$KEY" 9 300 '))):
     if limits(*changed):
         raise SystemExit('a number changed alone was not told from the others')
 # .github/proof-join.sh reads that a part uploaded its products by this step's name.
@@ -2666,21 +2668,21 @@ mv .github/proof-check.sh .github/kept
 echo '# no parts' > .github/proof-check.sh
 expect_large 'a commit whose check builds no part' 9000 ''
 mv .github/kept .github/proof-check.sh
-# fast_room CASE STATUS KEY SAID PARTS LIMIT, with a stand-in for
-# .github/proof-room.sh that exits STATUS: the step's output, the parts it
-# leaves and the exact request (an empty limit means no request).
+# fast_room CASE STATUS MACHINES KEY SAID PARTS ASKED, with a stand-in for
+# .github/proof-room.sh that exits STATUS and gives MACHINES: the step's output,
+# the parts it leaves and the exact request (empty for no request).
 fast_room() {
     local runner=$work/fast-room want=''
     rm -rf "$runner"
     mkdir "$runner"
     cp "$sources" "$runner/proof-start.pl"
-    printf 'echo "asked $*"\nexit %s\n' "$2" > "$runner/proof-room.sh"
+    printf 'echo "asked $*"\n[ %s != 0 ] || echo machines=%s >> "$GITHUB_OUTPUT"\nexit %s\n' "$2" "$3" "$2" > "$runner/proof-room.sh"
     : > "$runner/output"
-    RUNNER_TEMP=$runner GITHUB_OUTPUT=$runner/output KEY=$3 \
+    RUNNER_TEMP=$runner GITHUB_OUTPUT=$runner/output KEY=$4 \
         bash -e "$work/fast-room.sh" > "$runner/log" 2>&1 || fail "$1: $(cat "$runner/log")"
-    [ "$(cat "$runner/output")" = "$4" ] || fail "$1: said '$(cat "$runner/output")': $(cat "$runner/log")"
-    [ "$(sed -n '/^parts<</{n;p;}' "$runner/split")" = "$5" ] || fail "$1: left the parts $(cat "$runner/split"): $(cat "$runner/log")"
-    if [ -n "$6" ]; then want="asked $6"; fi
+    [ "$(cat "$runner/output")" = "$5" ] || fail "$1: said '$(cat "$runner/output")': $(cat "$runner/log")"
+    [ "$(sed -n '/^parts<</{n;p;}' "$runner/split")" = "$6" ] || fail "$1: left the parts $(cat "$runner/split"): $(cat "$runner/log")"
+    if [ -n "$7" ]; then want="asked $7"; fi
     [ "$(grep '^asked ' "$runner/log" || true)" = "$want" ] || fail "$1: expected '$want': $(cat "$runner/log")"
 }
 # More modules than sixteen machines compile at once.
@@ -2689,17 +2691,18 @@ for extra in {10..90}; do
     echo "import Extra$extra" >> proof/Whitefoot.lean
     echo "4000000 Extra$extra.lean" >> proof/whitefoot-times
 done
-FILES='Sub/Left.lean' fast_room 'a small target of a large build' 0 '' '' '[]' ''
+FILES='Sub/Left.lean' fast_room 'a small target of a large build' 0 16 '' '' '[]' ''
 FILES='Extra10.lean Extra11.lean Extra12.lean Extra13.lean Extra14.lean' \
-    fast_room 'only the five named leaves' 0 '' room=true '[0,1]' 300
+    fast_room 'only the five named leaves' 0 16 '' room=true '[0,1]' '15 300 16 8'
 [ "$(awk '/^[0-9]/ {print $2}' "$work/fast-room/base" | paste -sd' ' -)" = "$(echo Extra{10..14}.lean)" ] || fail "wrong modules divided: $(cat "$work/fast-room/base")"
-FILES=Whitefoot.lean fast_room 'a named root has no later job to build it' 0 '' room=true '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]' 300
+FILES=Whitefoot.lean fast_room 'a named root has no later job to build it' 0 16 '' room=true '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]' '15 300 16 8'
 grep -q ' Whitefoot.lean$' "$work/fast-room/base" || fail 'left the named root to another job'
-fast_room 'a large build with room' 0 '' room=true '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]' 300
-fast_room 'a large build without room' 1 '' '' '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]' 300
+fast_room 'a large build with room' 0 16 '' room=true '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]' '15 300 16 8'
+fast_room 'a large build where machines are short' 0 8 '' room=true '[0,1,2,3,4,5,6,7]' '15 300 16 8'
+fast_room 'a large build without room' 1 16 '' '' '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]' '15 300 16 8'
 rm proof/Extra??.lean
 git checkout -q -- proof/Whitefoot.lean
-fast_room 'nothing to divide' 0 "proof-lake-v2-Linux-cfg-$(git rev-parse HEAD:proof)" '' '[]' ''
+fast_room 'nothing to divide' 0 16 "proof-lake-v2-Linux-cfg-$(git rev-parse HEAD:proof)" '' '[]' ''
 git reset -q --hard "$before_kinds"
 rm -r .github proof/whitefoot-times
 }
@@ -2719,7 +2722,7 @@ esac
 cat "$FAKE_ROOM/$listing"
 STANDIN
 chmod +x "$work/room-bin/gh"
-# expect_room CASE WAITED REMAINING STATUS SAID
+# expect_room CASE WAITED REMAINING STATUS SAID [MACHINES]
 expect_room() {
     local status=0
     export FAKE_ROOM=$work/room
@@ -2728,12 +2731,15 @@ expect_room() {
         | [{jobs: [{name: "tests", status: "completed", created_at: ($made | todate), started_at: ($made + 500 | todate)}]},
            {jobs: [{name: "proof-start", status: "in_progress", created_at: ($made | todate), started_at: ($made + $waited | todate)}]}]' > "$FAKE_ROOM/jobs"
     jq -n --argjson remaining "$3" '{resources: {core: {remaining: $remaining}}}' > "$FAKE_ROOM/rate"
-    PATH=$work/room-bin:$PATH GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=100 GITHUB_JOB=${asks:-proof-start} \
-        bash "$(dirname "$script")/proof-room.sh" 300 > "$work/room.txt" 2>&1 || status=$?
+    : > "$FAKE_ROOM/output"
+    PATH=$work/room-bin:$PATH GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=100 GITHUB_JOB=${asks:-proof-start} GITHUB_OUTPUT=$FAKE_ROOM/output \
+        bash "$(dirname "$script")/proof-room.sh" 15 300 16 8 > "$work/room.txt" 2>&1 || status=$?
     [ "$status" = "$4" ] && grep -q "$5" "$work/room.txt" || fail "room, $1: status $status: $(cat "$work/room.txt")"
+    [ "$(cat "$FAKE_ROOM/output")" = "${6:+machines=$6}" ] || fail "room, $1: gave '$(cat "$FAKE_ROOM/output")'"
 }
-expect_room 'a machine at once' 3 5000 0 'waited 3 s'
-expect_room 'a short wait' 299 1500 0 'waited 299 s'
+expect_room 'a machine at once' 14 5000 0 'waited 14 s' 16
+expect_room 'machines begin to be short' 15 5000 0 'over 8 machines' 8
+expect_room 'a short wait' 299 1500 0 'waited 299 s' 8
 expect_room 'machines are short' 300 5000 1 'machines are short'
 expect_room 'few requests left' 3 1499 1 '1499 requests are left'
 FAKE_ROOM_FAILS=jobs expect_room 'no jobs listed' 3 5000 1 'do not say how long'

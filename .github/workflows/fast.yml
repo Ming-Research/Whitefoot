@@ -739,7 +739,8 @@ jobs:
 
       # `room` is set where the build is divided and there are machines for it.
       # A wait of a minute or two for machines is less than one machine loses by
-      # building it all, so only a wait of 300 s leaves it to one.
+      # building it all, so only a wait of 300 s leaves it to one. From 15 s on
+      # machines are short, and eight build it in less machine time than sixteen.
       # See research/investigations/test-economy/lean-split-fast.md.
       - name: Divide the build and look for room
         id: room
@@ -750,10 +751,16 @@ jobs:
           FILES: ${{ !contains(fromJSON(inputs.checks || '[]'), 'proof') && steps.names.outputs.files || '' }}
         run: |
           read -r -a files <<< "$FILES"
-          rm -f "$RUNNER_TEMP/split"
-          GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" share "$KEY" 16 600 "$RUNNER_TEMP/base" "${files[@]}"
+          divide() {
+            rm -f "$RUNNER_TEMP/split"
+            GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" share "$KEY" "$1" 600 "$RUNNER_TEMP/base" "${files[@]}"
+          }
+          divide 16
           parts=$(sed -n '/^parts<</{n;p;}' "$RUNNER_TEMP/split")
-          if [ "$parts" != '[]' ] && bash "$RUNNER_TEMP/proof-room.sh" 300; then
+          : > "$RUNNER_TEMP/machines"
+          if [ "$parts" != '[]' ] && GITHUB_OUTPUT="$RUNNER_TEMP/machines" bash "$RUNNER_TEMP/proof-room.sh" 15 300 16 8; then
+            machines=$(sed -n 's/^machines=//p' "$RUNNER_TEMP/machines")
+            if [ "$machines" != 16 ]; then divide "$machines"; fi
             echo "room=true" >> "$GITHUB_OUTPUT"
           fi
 
