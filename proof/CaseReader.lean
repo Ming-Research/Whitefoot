@@ -141,6 +141,153 @@ def firstEntry (p : SourceProgram) (fuel : Nat) : Option Modules.DeclRef :=
 def unexpected (path : String) : Conformance.Case :=
   { id := path, source := path, rules := [], multiple := false, kind := "none", rejections := [] }
 
+/-! Trial only: where reading a program spends its time. -/
+
+@[noinline] def after {α : Type} (s : String) (r : α) : α := dbgTrace s fun _ => r
+@[noinline] def span {α : Type} (s : String) (f : Unit → α) : α :=
+  dbgTrace ("B " ++ s) fun _ => after ("E " ++ s) (f ())
+
+section Traced
+variable {I : ChapterInput} (prm : RowParams) (src : Source) (f : SourceFn) (sp : SourceStateParams I.chapterSetting)
+
+def trAsk (derives : State I.chapterSetting → Obligation → Bool) : State I.chapterSetting → Obligation → Bool :=
+  fun st o => span "derive" fun _ => derives st o
+
+def trStates (c : SrcCode I.chapterSetting) (derives : State I.chapterSetting → Obligation → Bool) :
+    List (SPt × State I.chapterSetting) :=
+  c.order.foldl (fun acc p =>
+    match span ("point " ++ p.tag) fun _ => siteTransfer (trAsk derives) (fun q => acc.lookup q) (SymCode.into c p) with
+    | some st => (p, st) :: acc
+    | none => acc) []
+
+def trStateAt (c : SrcCode I.chapterSetting)
+    (derives : State I.chapterSetting → Obligation → Bool) (point : SPt) : Option (State I.chapterSetting) :=
+  let needed := span "needed" fun _ => c.order.reverse.foldl (init := [point]) fun seen p =>
+    if seen.contains p then (SymCode.into c p).deps ++ seen else seen
+  (trStates { c with order := c.order.filter needed.contains } derives).lookup point
+
+def trLaunch (m : SoloMember) (around own : Thunk (SrcCode I.chapterSetting)) :
+    Option (State I.chapterSetting × Option (String × String)) :=
+  match m with
+  | .statement first _ =>
+    let c := around.get
+    (trStateAt c (siteDerivationIn c) { fn := f.name, pos := first }).map (·, none)
+  | .iteration q => span "header launch" fun _ => headerLaunch own.get { fn := f.name, pos := q, tag := "header" }
+
+def trMember (around : Thunk (SrcCode I.chapterSetting)) (m : SoloMember) : MemberAnswers I :=
+  let what := match m with | .statement .. => "statement" | .iteration _ => "iteration"
+  let code := Thunk.mk fun _ => let a := around.get; span ("code " ++ what) fun _ => enterAloneIn I f.name a m
+  let derives := Thunk.mk fun _ => siteDerivationIn code.get
+  let states := Thunk.mk fun _ => let c := code.get; span ("states " ++ what) fun _ => trStates c derives.get
+  { code, states, launch := Thunk.mk fun _ => span ("launch " ++ what) fun _ => trLaunch f m around code
+    owesNothing := Thunk.mk fun _ =>
+      let s := states.get
+      span ("owes " ++ what) fun _ => (m.unprovedIn prm src f sp code.get (trAsk derives.get) s).isEmpty }
+
+def trBuild (all : List SoloMember) :
+    Nat → Thunk (SrcCode I.chapterSetting) → (SoloMember → Bool) → List (SoloMember × MemberTree I)
+  | 0, _, _ => []
+  | fuel + 1, around, inside => (all.filter inside).map fun m =>
+      let facts := trMember prm src f sp around m
+      (m, .node facts (Thunk.mk fun _ => trBuild all fuel facts.code fun x => m.region.isPrefixOf x.region && x != m))
+
+end Traced
+
+def trTable {I : ChapterInput} (prm : RowParams) (src : Source) (sp : SourceStateParams I.chapterSetting) : SiteTable I :=
+  src.fns.filterMap fun g => (src.fn? g.name).map fun f => (g.name,
+    { fn := f
+      reads := Thunk.mk fun _ => span "reads" fun _ => let c := FnReads.of prm src f; (c, .of c)
+      members := Thunk.mk fun _ =>
+        trBuild prm src f sp f.members ((fnPositions f).length + 1)
+          (Thunk.mk fun _ => span "function code" fun _ => siteSymIn sp prm src f) fun _ => true })
+
+def trAnswers (prm : RowParams) (src : Source) : SiteAnswers src :=
+  let types := Thunk.mk fun _ => SiteTypes.read src
+  let t : SiteTable (siteInput src) := trTable prm src (siteStateParams src prm)
+  { function := fun n => match t.fn? n with
+      | some x => some x.reads.get
+      | none => (SiteAnswers.direct prm src).function n
+    ready := fun n => types.get.ready n
+    unsigned := fun _ => types.get.signatures.isEmpty
+    proved := fun n outer m => match t.member? n outer m with
+      | some (_, x) => x.owesNothing.get
+      | none => span "direct proved" fun _ => (SiteAnswers.direct prm src).proved n outer m
+    reads := fun k =>
+      if k.withheld = {} then
+        match k.path with
+        | [m] =>
+          match t.member? k.fn k.outer m with
+          | some (f, x) => some (k.readsWith prm src f x.states x.launch)
+          | none => memberReads prm src k
+        | _ => memberReads prm src k
+      else memberReads prm src k }
+
+def trPermitted (prm : RowParams) (src : Source) (A : SiteAnswers src) (s : SourceSite) : Bool :=
+  match A.function s.fn with
+  | none => false
+  | some (c, flow) =>
+    let cells := span "cells" fun _ => cellsFrom prm src c flow s.outer s.serves s.solo
+    match span "members" fun _ => s.solo.mapM fun m => memberFrom A s.fn c flow s.outer m (cells.map (·.root)) s.inner with
+    | some ls =>
+      let views := ls.map (·.1)
+      let loops := s.loops src
+      views.all (fun m => !m.mayWait && !m.leaves) &&
+        (s.view src views).any fun v =>
+          let R := A.reads.look (A.reads.table (loops.map (·.pair.key false) ++ viewKeys views))
+          let rest := fun J => span "rest" fun _ => (cells.zipIdx.all fun (x, i) => v.acc J i == some x.how.told) &&
+            s.certificatesHold prm src
+          let J := siteJudges prm src [] loops R
+          span "permits" (fun _ => v.permits J) &&
+            if ls.all (·.2.get) then rest J
+            else
+              let J := siteJudges prm src (((ls.map ViewLater.asked).filter fun x => !x.2).map (·.1)) loops R
+              span "permits asked" (fun _ => v.permits J) && rest J
+    | none => false
+
+def trSites (prm : RowParams) (src : Source) : List SourceSite :=
+  let A := trAnswers prm src
+  let permitted := fun s => span "site" fun _ => trPermitted prm src A s
+  (src.fns.filterMap fun f => src.fn? f.name).flatMap fun f =>
+    sitesIn permitted prm src f ((f.body.map (·.tokens.length)).sum + 1) [] [] []
+
+def phases (g : Kernel.ReadProgram.Given) (p : SourceProgram) : IO Unit := do
+  let out ← IO.getStdout
+  let say := fun (s : String) => do out.putStrLn s; out.flush
+  let (b, ms) ← timed fun _ => builtOf g p
+  say s!"  PHASE built {ms}"
+  let (o, ms) ← timed fun _ => outerOf b
+  say s!"  PHASE outer {ms}"
+  let (prm, ms) ← timed fun _ => rowInputs b o (selectedOf b)
+  let (_, ms') ← timed fun _ => prm.boundaries.isSome
+  say s!"  PHASE row inputs {ms} + {ms'}"
+  let (sites, ms) ← timed fun _ => programSites b o
+  say s!"  PHASE sites {ms}, {sites.length} sites"
+  let (calls, ms) ← timed fun _ => readCallsChecked b o sites
+  say s!"  PHASE calls {ms}"
+  match calls with
+  | .error _ => say "  PHASE calls not read"
+  | .ok calls =>
+    let prm := calls.points.code.base.params
+    let (loops, ms) ← timed fun _ => certificates g p prm
+    let (k, ms') ← timed fun _ => loops.unread.length
+    say s!"  PHASE certificates {ms} + {ms'}, {k} unread"
+    let (c, ms) ← timed fun _ => calls.points.code.sites != sitesOf prm calls.points.code.base.source
+    say s!"  PHASE sites again {ms}, changed {c}"
+    let (k, ms) ← timed fun _ => ((certifiedOf b.source).filter fun l => !entriesMatch b o prm l.f).length
+    say s!"  PHASE entries {ms}, {k}"
+    let (k, ms) ← timed fun _ => (b.unlinked o).length
+    say s!"  PHASE unlinked {ms}, {k}"
+    let (k, ms) ← timed fun _ => (unreadSource g p).length
+    say s!"  PHASE unread source {ms}, {k}"
+    let (k, ms) ← timed fun _ => (b.unread o (selectedOf b)).length
+    say s!"  PHASE unread {ms}, {k}"
+    let (k, ms) ← timed fun _ => (unreadMembers b o calls).length
+    say s!"  PHASE unread members {ms}, {k}"
+  IO.eprintln "TRACE"
+  let (sites', ms) ← timed fun _ => trSites prm b.source
+  IO.eprintln "END"
+  say s!"  PHASE traced sites {ms}, same {sites' == sites}"
+
 def judge (c : Conformance.Case) (path : System.FilePath) (entry : Option Modules.DeclRef) : IO Unit := do
   let out ← IO.getStdout
   let say := fun (s : String) => do out.putStrLn s; out.flush
@@ -150,6 +297,8 @@ def judge (c : Conformance.Case) (path : System.FilePath) (entry : Option Module
   say s!"== {c.id}"
   let entry := entry <|> firstEntry p fuel
   let g := inputs p entry fuel
+  phases g p
+  if (← IO.getEnv "PHASES").isSome then return
   let (read, ms) ← timed fun _ => readParallel g p
   let (r, ms') ← timed fun _ => readingReport g p read
   say s!"  read in {ms} + {ms'} ms; entry {if r.entry then "selected" else "none"}; fuel {fuel}"
