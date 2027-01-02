@@ -4,7 +4,9 @@ fn same<T: copy>(targets: &[T], value: T) -> result: unit pure contract {
   return unit;
 }
 
-fn forward(targets: &[Array<u32, 1000000000>], value: Array<u32, 1000000000>) -> result: unit pure {
+fn forward(targets: &[Array<u32, 1000000000>], value: Array<u32, 1000000000>) -> result: unit pure contract {
+  requires forall held(k in 0_u64..0_u64): targets^[k][0_u64] <= 4294967295_u32;
+} {
   same::<Array<u32, 1000000000>>(targets: targets, value: value);
   return unit;
 }

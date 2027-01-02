@@ -6,8 +6,14 @@
 
 use super::contract_reads::{ContractReadPath, ContractReadStep, position_goal};
 use super::*;
-use crate::semantic::goal::{GoalDatum, GoalExpression, GoalProjection, formal_offset_projections};
-use crate::semantic::model::{CheckedEffectStep, CheckedStatePath, IntegerType};
+use crate::semantic::constant_conversion::integer_value;
+use crate::semantic::goal::{
+    GoalDatum, GoalExpression, GoalOperation, GoalProjection, formal_offset_projections,
+};
+use crate::semantic::model::{
+    CheckedEffectStep, CheckedExpression, CheckedIntegerOperation, CheckedNumericType,
+    CheckedStatePath, IntegerType,
+};
 use crate::semantic::places::{
     CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, Places,
     ResolvedPlace, WindowPart,
@@ -22,9 +28,89 @@ enum Position {
     Parameter(u32),
     /// A literal or an in-scope const.
     Fixed(CapturedTerm),
-    /// An integer below a parameter, or a computed value of several, read in
-    /// the state at the call, with the goals of the positions inside it.
+    /// An integer below a parameter, or a value computed of it, read in the
+    /// state at the call, with the goals of the positions inside it.
     Read(GoalExpression, Vec<GoalExpression>),
+    /// A sum of several such values, with the goals of the positions inside
+    /// it.
+    Sum(Sum, Vec<GoalExpression>),
+}
+
+/// A sum of values, each with its coefficient: one value however it is
+/// written.
+#[derive(Clone, Debug, Default)]
+struct Sum {
+    terms: Vec<(i128, GoalExpression)>,
+    constant: i128,
+}
+
+impl PartialEq for Sum {
+    fn eq(&self, other: &Self) -> bool {
+        self.constant == other.constant
+            && self.terms.len() == other.terms.len()
+            && self.terms.iter().all(|term| other.terms.contains(term))
+    }
+}
+
+impl Sum {
+    /// The sum the exact integer arithmetic of `goal` gives: the operation's
+    /// domain is owed where it is computed [OP-17], so its value is the
+    /// integer. `None` where a number leaves the range held here.
+    fn of(goal: &GoalExpression) -> Option<Self> {
+        if let GoalExpression::Datum(GoalDatum::Literal(CheckedValue::Integer { ty, bits })) = goal
+        {
+            return Some(Self {
+                terms: Vec::new(),
+                constant: integer_value(*ty, *bits),
+            });
+        }
+        if let GoalExpression::Operation {
+            row: GoalOperation::Integer { operation, .. },
+            arguments,
+            ..
+        } = goal
+            && let [left, right] = arguments.as_slice()
+        {
+            match operation {
+                CheckedIntegerOperation::AddExact => {
+                    return Self::of(left)?.plus(&Self::of(right)?, 1);
+                }
+                CheckedIntegerOperation::SubtractExact => {
+                    return Self::of(left)?.plus(&Self::of(right)?, -1);
+                }
+                CheckedIntegerOperation::MultiplyExact => {
+                    let (left, right) = (Self::of(left)?, Self::of(right)?);
+                    if left.terms.is_empty() {
+                        return Self::default().plus(&right, left.constant);
+                    }
+                    if right.terms.is_empty() {
+                        return Self::default().plus(&left, right.constant);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Some(Self {
+            terms: vec![(1, goal.clone())],
+            constant: 0,
+        })
+    }
+
+    /// This sum with `factor` times `other` added.
+    fn plus(mut self, other: &Self, factor: i128) -> Option<Self> {
+        self.constant = self
+            .constant
+            .checked_add(other.constant.checked_mul(factor)?)?;
+        for (coefficient, term) in &other.terms {
+            let coefficient = coefficient.checked_mul(factor)?;
+            match self.terms.iter_mut().find(|(_, held)| held == term) {
+                Some((held, _)) => *held = held.checked_add(coefficient)?,
+                None => self.terms.push((coefficient, term.clone())),
+            }
+        }
+        self.terms.retain(|(coefficient, _)| *coefficient != 0);
+        Some(self)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -213,15 +299,20 @@ fn fixed(value: CapturedValue) -> Option<CapturedTerm> {
 /// The position the goal `goal` over a boundary's parameters gives, with the
 /// goals of the positions `inside` it.
 fn goal_position(goal: GoalExpression, inside: Vec<GoalExpression>) -> Position {
+    let goal = match Sum::of(&goal) {
+        Some(sum) => match (sum.terms.as_slice(), u64::try_from(sum.constant)) {
+            ([], Ok(value)) => return Position::Fixed(CapturedTerm::Literal(value)),
+            ([(1, term)], Ok(0)) => term.clone(),
+            _ => return Position::Sum(sum, inside),
+        },
+        None => goal,
+    };
     match goal {
         GoalExpression::Datum(GoalDatum::Parameter {
             ordinal,
             projections,
             ..
         }) if projections.is_empty() => Position::Parameter(ordinal),
-        GoalExpression::Datum(GoalDatum::Literal(CheckedValue::Integer { bits, .. })) => {
-            Position::Fixed(CapturedTerm::Literal(bits))
-        }
         GoalExpression::Datum(GoalDatum::Literal(CheckedValue::ConstGeneric {
             declaration,
             ..
@@ -271,6 +362,12 @@ impl Position {
             Self::Read(goal, inside) => {
                 goal_consts(goal, &mut consts);
                 for goal in inside {
+                    goal_consts(goal, &mut consts);
+                }
+            }
+            Self::Sum(sum, inside) => {
+                let terms = sum.terms.iter().map(|(_, term)| term);
+                for goal in terms.chain(inside) {
                     goal_consts(goal, &mut consts);
                 }
             }
@@ -557,12 +654,21 @@ impl Checker<'_, '_> {
                     let foreign =
                         |declaration| function.substitution.const_argument(declaration).is_none();
                     if held.consts().into_iter().any(foreign) {
-                        None
-                    } else {
-                        Some(*named == held)
+                        return None;
+                    }
+                    match (named, &held) {
+                        // The positions inside a sum are numbered in the order
+                        // its terms are written, so two that differ may still
+                        // be one.
+                        (Position::Sum(_, one), Position::Sum(_, other))
+                            if *named != held && !(one.is_empty() && other.is_empty()) =>
+                        {
+                            None
+                        }
+                        _ => Some(*named == held),
                     }
                 }
-                (Position::Read(..), Held::Unsettled) => None,
+                (Position::Read(..) | Position::Sum(..), Held::Unsettled) => None,
                 (_, Held::Unsettled) => Some(false),
             }
         };
@@ -657,9 +763,30 @@ impl Checker<'_, '_> {
         {
             return Held::Known(Position::Parameter(ordinal as u32));
         }
+        if let CapturedTerm::Binding(binding) | CapturedTerm::Superseded(binding) = at.term {
+            let current = matches!(at.term, CapturedTerm::Binding(_))
+                && bindings
+                    .values()
+                    .any(|local| local.binding == binding && local.call_value);
+            if (current || self.body.call_value_captures.contains(&at.capture))
+                && let Some(goal) = self.body.call_state_values.get(&binding)
+            {
+                return Held::Known(goal_position(goal.clone(), Vec::new()));
+            }
+            return Held::Unsettled;
+        }
         if let CapturedTerm::Place(place) = at.term {
             let place = self.types.captured_places.get(place);
-            return self.held_place(function, &place, bindings);
+            return self
+                .call_state_place(
+                    function,
+                    &place,
+                    CheckedType::Integer(IntegerType::U64),
+                    bindings,
+                )
+                .map_or(Held::Unsettled, |datum| {
+                    Held::Known(goal_position(datum, Vec::new()))
+                });
         }
         let mut inside = Inside {
             positions,
@@ -674,14 +801,17 @@ impl Checker<'_, '_> {
             })
     }
 
-    fn held_place(
+    /// The value of type `ty` at `place`, over `function`'s parameters, where
+    /// it still is what it was at `function`'s call.
+    fn call_state_place(
         &self,
         function: &FunctionSignature,
         place: &ResolvedPlace,
+        ty: CheckedType,
         bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Held {
+    ) -> Option<GoalExpression> {
         let PlaceRoot::Binding(root) = place.root else {
-            return Held::Unsettled;
+            return None;
         };
         let projections = place
             .path
@@ -692,23 +822,125 @@ impl Checker<'_, '_> {
                 PlaceStep::Payload { variant, field } => {
                     Some(GoalProjection::Payload { variant, field })
                 }
+                PlaceStep::Measure(measure) => Some(GoalProjection::Measure(measure)),
+                PlaceStep::Index(at) => Some(GoalProjection::Subscript(at)),
                 _ => None,
             })
-            .collect::<Option<Vec<_>>>();
-        projections
-            .and_then(|projections| {
-                self.call_state_datum(
-                    function,
-                    root,
-                    projections,
-                    CheckedType::Integer(IntegerType::U64),
-                    &mut Inside::default(),
-                    bindings,
-                )
-            })
-            .map_or(Held::Unsettled, |datum| {
-                Held::Known(goal_position(datum, Vec::new()))
-            })
+            .collect::<Option<Vec<_>>>()?;
+        self.call_state_datum(
+            function,
+            root,
+            projections,
+            ty,
+            &mut Inside::default(),
+            bindings,
+        )
+    }
+
+    /// Records, for the `let` of `binding`, the value `expression` gives it
+    /// where that is one over `function`'s parameters at its call. Whether the
+    /// binding still holds it is its [`LocalBinding::call_value`], which the
+    /// result sets.
+    pub(super) fn note_call_state_value(
+        &mut self,
+        function: &FunctionSignature,
+        binding: BindingId,
+        expression: &CheckedExpression,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> bool {
+        let value = self.call_state_value(function, expression, bindings);
+        let known = value.is_some();
+        match value {
+            Some(goal) => self.body.call_state_values.insert(binding, goal),
+            None => self.body.call_state_values.remove(&binding),
+        };
+        known
+    }
+
+    /// The integer `expression` gives, over `function`'s parameters at its
+    /// call: a constant, a value read below a parameter, one a `let` gave
+    /// before, and the exact arithmetic and the conversions without a domain
+    /// of these.
+    fn call_state_value(
+        &self,
+        function: &FunctionSignature,
+        expression: &CheckedExpression,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Option<GoalExpression> {
+        let CheckedType::Integer(_) = expression.ty() else {
+            return None;
+        };
+        let value = |expression| self.call_state_value(function, expression, bindings);
+        match expression {
+            CheckedExpression::Constant(value) | CheckedExpression::NamedConstant { value, .. } => {
+                Some(GoalExpression::Datum(GoalDatum::Literal(value.clone())))
+            }
+            CheckedExpression::Binding { binding, ty, .. } => self.call_state_datum(
+                function,
+                *binding,
+                Vec::new(),
+                *ty,
+                &mut Inside::default(),
+                bindings,
+            ),
+            CheckedExpression::ContainerMeasure { measure, root } => {
+                let mut place = root.proof_place();
+                if place.path.last() != Some(&PlaceStep::Measure(*measure)) {
+                    place.path.push(PlaceStep::Measure(*measure));
+                }
+                self.call_state_place(function, &place, expression.ty(), bindings)
+            }
+            CheckedExpression::DerefAddressed {
+                binding, ty, proof, ..
+            } => {
+                let place = match proof {
+                    Some(proof) => proof.clone(),
+                    None => ResolvedPlace::binding(*binding),
+                };
+                self.call_state_place(function, &place, *ty, bindings)
+            }
+            CheckedExpression::Project {
+                binding,
+                fields,
+                ty,
+                ..
+            } => {
+                let mut place = ResolvedPlace::binding(*binding);
+                place.path = fields.iter().copied().map(PlaceStep::Field).collect();
+                self.call_state_place(function, &place, *ty, bindings)
+            }
+            CheckedExpression::ReadStorage { root, .. } => {
+                self.call_state_place(function, &root.proof_place(), expression.ty(), bindings)
+            }
+            CheckedExpression::NumericConversion {
+                source: CheckedNumericType::Integer(source),
+                destination: CheckedNumericType::Integer(destination),
+                value: converted,
+                ..
+            } if source == destination || source.converts_totally_to(*destination) => {
+                value(converted)
+            }
+            CheckedExpression::IntegerOperation {
+                operation:
+                    operation @ (CheckedIntegerOperation::AddExact
+                    | CheckedIntegerOperation::SubtractExact
+                    | CheckedIntegerOperation::MultiplyExact),
+                operand_type,
+                arguments,
+                result,
+                ..
+            } => Some(GoalExpression::Operation {
+                row: GoalOperation::Integer {
+                    operation: *operation,
+                    operand_type: *operand_type,
+                },
+                type_arguments: Vec::new(),
+                const_arguments: Vec::new(),
+                result: *result,
+                arguments: arguments.iter().map(value).collect::<Option<_>>()?,
+            }),
+            _ => None,
+        }
     }
 
     /// `goal`, formed in the body, over `function`'s parameters, where every
@@ -720,6 +952,28 @@ impl Checker<'_, '_> {
         inside: &mut Inside<'_>,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Option<GoalExpression> {
+        // [MSR-1] a measure an actual reads is the read a contract states.
+        if let GoalExpression::Operation {
+            row:
+                GoalOperation::ContainerMeasure {
+                    measure,
+                    constant: None,
+                    ..
+                },
+            result,
+            arguments,
+            ..
+        } = goal
+            && let [
+                GoalExpression::Datum(GoalDatum::Place {
+                    root, projections, ..
+                }),
+            ] = arguments.as_slice()
+        {
+            let mut projections = projections.clone();
+            projections.push(GoalProjection::Measure(*measure));
+            return self.call_state_datum(function, *root, projections, *result, inside, bindings);
+        }
         match goal {
             GoalExpression::Datum(GoalDatum::Place {
                 root,
@@ -790,6 +1044,14 @@ impl Checker<'_, '_> {
         inside: &mut Inside<'_>,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Option<GoalExpression> {
+        if projections.is_empty()
+            && let Some(value) = self.body.call_state_values.get(&root)
+            && bindings
+                .values()
+                .any(|local| local.binding == root && local.call_value)
+        {
+            return Some(value.clone());
+        }
         let (ordinal, parameter) =
             function
                 .parameters

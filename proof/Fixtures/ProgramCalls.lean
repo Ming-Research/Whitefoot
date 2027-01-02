@@ -103,7 +103,7 @@ def fieldComparison (field : String) : Option (Option Eff5Fail) := do
 
 #guard fieldComparison "b" == some none
 #guard fieldComparison "a" == some (some
-  ⟨⟨true, .mk (.refParam "p") [.field "a"]⟩, ⟨false, .mk (.refParam "p") [.field "a"]⟩⟩)
+  ⟨⟨true, .mk (.refParam "p") [.field "a"]⟩, some ⟨false, .mk (.refParam "p") [.field "a"]⟩⟩)
 
 open Kernel.Modules.Fixtures.Forms (inputOf mainFile libFile)
 
@@ -192,7 +192,7 @@ def comparedAt (src : SourceProgram) (params : List String) (pos : SPos) :
 #guard (comparedAt afterRebind ["a", "b"] [1]).any fun (failure, _, offsets) =>
   match failure with
   | some clash =>
-    let paths := [clash.first, clash.second]
+    let paths := clash.first :: clash.second.toList
     (paths.any fun
       | ⟨false, ⟨.refParam "b", [.range lo hi]⟩⟩ =>
         offsets.lookup lo == some (.lit 64 false 0) && offsets.lookup hi == some (.lit 64 false 1)
@@ -1004,7 +1004,7 @@ def joinedEntries := bundle
   letI : DecidableEq Ty := Ty.decEq
   letI := b.typeSys
   let atCall := node.withRow self
-  let pair := (eff5Check atCall callee site).toList.flatMap fun clash => [clash.first, clash.second]
+  let pair := (eff5Check atCall callee site).toList.flatMap fun clash => clash.first :: clash.second.toList
   return site.selectors.contains (0, ⟨.refParam "first", []⟩) && site.selectors.contains (0, second) &&
     node.sameSelectors st args site && !node.sameSelectors st args dropped &&
     pair.contains ⟨true, second⟩ && pair.contains ⟨false, second⟩ && (eff5Check atCall callee dropped).isNone) == some true
@@ -1069,7 +1069,7 @@ def directSelection (src : SourceProgram) (tail : Bool) : Option Bool := do
     site.selectors == [(index, keys)] && node.sameArg use.state arg (.ref [path]) &&
     node.sameSelectors use.state args site && !node.sameSelectors use.state args empty &&
     (eff5Check atCall callee empty).isNone &&
-    eff5Check atCall callee site == (if tail then none else some ⟨⟨false, keys⟩, ⟨true, keys⟩⟩)
+    eff5Check atCall callee site == (if tail then none else some ⟨⟨false, keys⟩, some ⟨true, keys⟩⟩)
 
 #guard directSelection directEntries false == some true
 #eval Kernel.Modules.Fixtures.Forms.demand <|

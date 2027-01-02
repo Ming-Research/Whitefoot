@@ -182,7 +182,10 @@ fn a_range_requirement_does_not_take_the_binder_as_the_first_value() {
     let cases = [(
         "a callee's range requirement",
         probe(
-            &["count <= data^.len"],
+            &[
+                "count <= data^.len",
+                "forall held(x in 0_u64..0_u64): data^[x] <= 5_u64",
+            ],
             "for (k in 0_u64..count) {\n let v = small_below(at: k, data: data);\n SPIN }\n",
         ),
         SemanticRule::Rel6,

@@ -783,7 +783,9 @@ fn a_postcondition_s_operand_is_the_caller_s_value_and_no_domain() {
         )
     };
     let open = |bound: &str| {
-        let contract = format!("{defines}{bound}  requires low < rows^.len;\n");
+        let contract = format!(
+            "{defines}{bound}  requires low < rows^.len;\n  requires forall held(k in 0_u64..0_u64): rows^[k].len == 0_u64;\n"
+        );
         format!(
             "fn low_of({head}) -> r: u64 pure contract {{\n{defines}  requires low < rows^.len;\n  ensures r <= rows^[low].len;\n}} {{\n  return 0_u64;\n}}\n\nfn probe({head}) -> r: u64 pure contract {{\n{contract}}} {{\n  let got = low_of(rows: rows, i: i);\n  let twice = i * 2_u64;\n  return got;\n}}\n"
         )

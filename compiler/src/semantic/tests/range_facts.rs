@@ -951,7 +951,9 @@ fn need_equal(rows: &[Pair]) -> result: unit pure contract {
   return unit;
 }
 
-fn forward(rows: &[Pair]) -> result: unit pure {
+fn forward(rows: &[Pair]) -> result: unit pure contract {
+  requires forall held(k in 0_u64..0_u64): rows^[k].f <= 18446744073709551615_u64;
+} {
   need_equal(rows: rows);
   return unit;
 }
@@ -1095,7 +1097,9 @@ fn require_same<T: copy>(values: &[T], value: T) -> result: unit pure contract {
   return unit;
 }}
 
-fn forward<T: copy>(values: &[T], value: T) -> result: unit pure {{
+fn forward<T: copy>(values: &[T], value: T) -> result: unit pure contract {{
+  requires forall held(k in 0_u64..0_u64): values^[k] {comparison} value;
+}} {{
   require_same::<T>(values: values, value: value);
   return unit;
 }}
@@ -1109,7 +1113,7 @@ fn main() -> status: std::process::ExitStatus pure {{
 "
         )
     };
-    // The forwarding body has no requirement of its own. The integer,
+    // The forwarding body requires nothing of any element. The integer,
     // prelude Bool enum and copy Block instances each owe the equality.
     for (ty, value) in [
         ("u64", "7_u64"),
@@ -1148,7 +1152,10 @@ fn accept<T>(rows: &[Record<T>]) -> result: unit pure contract {
   return unit;
 }
 
-fn forward(numbers: &[Record<u64>], flags: &[Record<Bool>]) -> result: unit pure {
+fn forward(numbers: &[Record<u64>], flags: &[Record<Bool>]) -> result: unit pure contract {
+  requires forall number(k in 0_u64..0_u64): numbers^[k].value == numbers^[k].value;
+  requires forall flag(k in 0_u64..0_u64): flags^[k].value == flags^[k].value;
+} {
   accept::<u64>(rows: numbers);
   accept::<Bool>(rows: flags);
   return unit;
@@ -1598,7 +1605,9 @@ fn need(xs: &Array<u64, 4>, n: u64) -> result: unit pure contract {{
   return unit;
 }}
 
-fn caller(xs: &Array<u64, 4>{parameters}) -> result: unit {effects} {{
+fn caller(xs: &Array<u64, 4>{parameters}) -> result: unit {effects} contract {{
+  requires forall held(k in 0_u64..0_u64): xs^[k] < 4_u64;
+}} {{
 {body}  return unit;
 }}
 
@@ -1636,7 +1645,9 @@ fn bump(x: &u64) -> result: unit writes(x) {
   return unit;
 }
 
-fn caller(xs: &Array<u64, 4>) -> result: unit pure {
+fn caller(xs: &Array<u64, 4>) -> result: unit pure contract {
+  requires forall held(k in 0_u64..0_u64): xs^[k] < 4_u64;
+} {
   let n = 0_u64;
   bump(x: &n);
   need(xs: xs, n: n);
@@ -2629,7 +2640,7 @@ fn aggregate_range_float_parts_make_the_whole_generic_clause_unformed() {
 #[test]
 fn aggregate_range_unit_parts_form_an_empty_conjunction_without_enumerating_elements() {
     let source = field_range_program(
-        "struct Flag {\n  value: unit;\n}\n\nfn same<T: copy>(targets: &[T], value: T) -> result: unit pure contract {\n  requires forall same(k in 0_u64..targets^.len): targets^[k] == value;\n} {\n  return unit;\n}\n\nfn forward(targets: &[Array<Flag, 1000000000>], value: Array<Flag, 1000000000>) -> result: unit pure {\n  same::<Array<Flag, 1000000000>>(targets: targets, value: value);\n  return unit;\n}\n",
+        "struct Flag {\n  value: unit;\n}\n\nfn same<T: copy>(targets: &[T], value: T) -> result: unit pure contract {\n  requires forall same(k in 0_u64..targets^.len): targets^[k] == value;\n} {\n  return unit;\n}\n\nfn forward(targets: &[Array<Flag, 1000000000>], value: Array<Flag, 1000000000>) -> result: unit pure contract {\n  requires forall held(k in 0_u64..0_u64): targets^[k][0_u64] == targets^[k][0_u64];\n} {\n  same::<Array<Flag, 1000000000>>(targets: targets, value: value);\n  return unit;\n}\n",
     );
     super::assert_accepts(&source);
 }

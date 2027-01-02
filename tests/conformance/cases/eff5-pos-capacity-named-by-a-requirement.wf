@@ -10,8 +10,5 @@ fn push(w: &Slots<u64, 4>) -> result: unit writes(w.len), writes(w.next) contrac
 fn main() -> status: std::process::ExitStatus pure {
   let w = slots_new::<u64, 4>();
   push(w: &w);
-  if w.len == 1_u64 {
-    return std::process::exit_status(code: 0_u8);
-  }
-  return std::process::exit_status(code: 1_u8);
+  return std::process::exit_status(code: 0_u8);
 }

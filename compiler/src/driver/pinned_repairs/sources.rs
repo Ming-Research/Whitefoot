@@ -1121,7 +1121,9 @@ fn main() -> status: std::process::ExitStatus pure {
   return unit;
 }
 
-fn relay(v: &[u64], n: u64) -> result: unit pure {
+fn relay(v: &[u64], n: u64) -> result: unit pure contract {
+  requires forall held(k in 0_u64..0_u64): v^[k] < n;
+} {
   need(v: v, n: n);
   return unit;
 }
@@ -1150,6 +1152,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 fn relay(v: &[u64], n: u64) -> result: unit pure contract {
+  requires forall held(k in 0_u64..0_u64): v^[k] < n;
   define d0 = n + n;
   define d1 = d0 + d0;
   define d2 = d1 + d1;
@@ -1187,7 +1190,9 @@ fn main() -> status: std::process::ExitStatus pure {
   return unit;
 }
 
-fn relay(v: &[u64], n: u64) -> result: unit pure {
+fn relay(v: &[u64], n: u64) -> result: unit pure contract {
+  requires forall held(k in 0_u64..0_u64): v^[k] < n;
+} {
   set n = n +wrap 1_u64;
   need(v: v, n: n);
   return unit;
@@ -1216,6 +1221,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 fn relay(v: &[u64], n: u64) -> result: unit pure contract {
+  requires forall held(k in 0_u64..0_u64): v^[k] < n;
   define d0 = n + n;
   define d1 = d0 + d0;
   define d2 = d1 + d1;
@@ -1246,7 +1252,9 @@ fn main() -> status: std::process::ExitStatus pure {
   return unit;
 }
 
-fn relay(v: &[u64], n: u64) -> result: unit pure {
+fn relay(v: &[u64], n: u64) -> result: unit pure contract {
+  requires forall held(k in 0_u64..0_u64): v^[k] < n;
+} {
   set n = 4_u64;
   need(v: v, n: n);
   return unit;
@@ -1267,6 +1275,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 fn relay(v: &[u64], n: u64) -> result: unit pure contract {
+  requires forall held(k in 0_u64..0_u64): v^[k] < n;
   requires forall small(k in 0_u64..v^.len): v^[k] < 4_u64;
 } {
   set n = 4_u64;
@@ -1289,7 +1298,9 @@ fn main() -> status: std::process::ExitStatus pure {
   return unit;
 }
 
-fn relay(v: &Array<u64, 4>, w: &Array<u64, 4>, n: u64) -> result: unit pure {
+fn relay(v: &Array<u64, 4>, w: &Array<u64, 4>, n: u64) -> result: unit pure contract {
+  requires forall held(k in 0_u64..0_u64): w^[k] < n;
+} {
   set v = &w^;
   need(v: v, n: n);
   return unit;
@@ -1309,7 +1320,9 @@ fn main() -> status: std::process::ExitStatus pure {
   return unit;
 }
 
-fn relay(v: &Array<u64, 4>, w: &Array<u64, 4>, n: u64) -> result: unit reads(w) {
+fn relay(v: &Array<u64, 4>, w: &Array<u64, 4>, n: u64) -> result: unit reads(w) contract {
+  requires forall held(k in 0_u64..0_u64): w^[k] < n;
+} {
   set v = &w^;
   for (
     i in 0_u64..4_u64,

@@ -406,66 +406,60 @@ fn main() -> status: std::process::ExitStatus pure {
         // The row writes below the place, so the place need not keep its entry
         // value.
         name: "call-reads-a-place-the-row-writes-a-part-of.wf",
-        rejected: br#"struct Inner {
-  a: u8;
-  b: u8;
-}
-
-struct Outer {
-  inner: Inner;
+        rejected: br#"struct Outer {
+  cells: Array<u8, 4>;
   n: u8;
 }
 
 fn count(x: &Outer) -> result: unit writes(x.n) contract {
-  ensures x^.inner == entry(x)^.inner;
+  requires forall held(k in 0_u64..0_u64): x^.cells[k] <= 255_u8;
 } {
   set x^.n = 1_u8;
   return unit;
 }
 
-fn step(x: &Outer) -> result: unit writes(x.inner.a), writes(x.n) {
-  set x^.inner.a = 1_u8;
+fn step(x: &Outer, i: u64) -> result: unit writes(x.cells[i]), writes(x.n) contract {
+  requires i < 4_u64;
+} {
+  set x^.cells[i] = 1_u8;
   count(x: x);
   return unit;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  let inner = Inner(a: 1_u8, b: 2_u8);
-  let x = Outer(inner: inner, n: 0_u8);
-  step(x: &x);
+  let cells = array_filled::<u8, 4>(value: 1_u8);
+  let x = Outer(cells: cells, n: 0_u8);
+  step(x: &x, i: 2_u64);
   return std::process::exit_status(code: 0_u8);
 }
 "#,
         rule: "EFF-5",
-        sentences: &["]: UnpassedContractRead\n", "\n  unnamed: x^.inner\n  callee: count\n", WIDENED_WRITES],
+        sentences: &["]: UnpassedContractRead\n", "\n  unnamed: x^.cells\n  callee: count\n", WIDENED_WRITES],
         repaired: &[
-            br#"struct Inner {
-  a: u8;
-  b: u8;
-}
-
-struct Outer {
-  inner: Inner;
+            br#"struct Outer {
+  cells: Array<u8, 4>;
   n: u8;
 }
 
 fn count(x: &Outer) -> result: unit writes(x.n) contract {
-  ensures x^.inner == entry(x)^.inner;
+  requires forall held(k in 0_u64..0_u64): x^.cells[k] <= 255_u8;
 } {
   set x^.n = 1_u8;
   return unit;
 }
 
-fn step(x: &Outer) -> result: unit writes(x.inner), writes(x.n) {
-  set x^.inner.a = 1_u8;
+fn step(x: &Outer, i: u64) -> result: unit writes(x.cells), writes(x.n) contract {
+  requires i < 4_u64;
+} {
+  set x^.cells[i] = 1_u8;
   count(x: x);
   return unit;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  let inner = Inner(a: 1_u8, b: 2_u8);
-  let x = Outer(inner: inner, n: 0_u8);
-  step(x: &x);
+  let cells = array_filled::<u8, 4>(value: 1_u8);
+  let x = Outer(cells: cells, n: 0_u8);
+  step(x: &x, i: 2_u64);
   return std::process::exit_status(code: 0_u8);
 }
 "#,
@@ -474,64 +468,58 @@ fn main() -> status: std::process::ExitStatus pure {
     RepairPair {
         // The row reads below the place, and one entry may name both.
         name: "call-reads-a-place-the-row-reads-a-part-of.wf",
-        rejected: br#"struct Inner {
-  a: u8;
-  b: u8;
-}
-
-struct Outer {
-  inner: Inner;
+        rejected: br#"struct Outer {
+  cells: Array<u8, 4>;
   n: u8;
 }
 
 fn count(x: &Outer) -> result: unit writes(x.n) contract {
-  ensures x^.inner == entry(x)^.inner;
+  requires forall held(k in 0_u64..0_u64): x^.cells[k] <= 255_u8;
 } {
   set x^.n = 1_u8;
   return unit;
 }
 
-fn step(x: &Outer) -> result: u8 reads(x.inner.a), writes(x.n) {
+fn step(x: &Outer, i: u64) -> result: u8 reads(x.cells[i]), writes(x.n) contract {
+  requires i < 4_u64;
+} {
   count(x: x);
-  return x^.inner.a;
+  return x^.cells[i];
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  let inner = Inner(a: 1_u8, b: 2_u8);
-  let x = Outer(inner: inner, n: 0_u8);
-  let a = step(x: &x);
+  let cells = array_filled::<u8, 4>(value: 1_u8);
+  let x = Outer(cells: cells, n: 0_u8);
+  let a = step(x: &x, i: 2_u64);
   return std::process::exit_status(code: 0_u8);
 }
 "#,
         rule: "EFF-5",
-        sentences: &["]: UnpassedContractRead\n", "\n  unnamed: x^.inner\n  callee: count\n", WIDENED_READS],
+        sentences: &["]: UnpassedContractRead\n", "\n  unnamed: x^.cells\n  callee: count\n", WIDENED_READS],
         repaired: &[
-            br#"struct Inner {
-  a: u8;
-  b: u8;
-}
-
-struct Outer {
-  inner: Inner;
+            br#"struct Outer {
+  cells: Array<u8, 4>;
   n: u8;
 }
 
 fn count(x: &Outer) -> result: unit writes(x.n) contract {
-  ensures x^.inner == entry(x)^.inner;
+  requires forall held(k in 0_u64..0_u64): x^.cells[k] <= 255_u8;
 } {
   set x^.n = 1_u8;
   return unit;
 }
 
-fn step(x: &Outer) -> result: u8 reads(x.inner), writes(x.n) {
+fn step(x: &Outer, i: u64) -> result: u8 reads(x.cells), writes(x.n) contract {
+  requires i < 4_u64;
+} {
   count(x: x);
-  return x^.inner.a;
+  return x^.cells[i];
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  let inner = Inner(a: 1_u8, b: 2_u8);
-  let x = Outer(inner: inner, n: 0_u8);
-  let a = step(x: &x);
+  let cells = array_filled::<u8, 4>(value: 1_u8);
+  let x = Outer(cells: cells, n: 0_u8);
+  let a = step(x: &x, i: 2_u64);
   return std::process::exit_status(code: 0_u8);
 }
 "#,

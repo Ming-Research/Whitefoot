@@ -645,6 +645,8 @@ fn a_bound_beyond_a_narrow_value_s_type_is_a_literal() {
 fn a_range_fact_at_a_computed_subscript_reaches_a_call() {
     let need = "fn need(source: &[Slots<u64, 8>], at: u64) -> r: u64 pure contract {\n  requires at < source^.len;\n  requires forall small(k in 0_u64..source^[at].len): source^[at][k] <= 3_u64;\n} {\n  return 0_u64;\n}\n\n";
     let clause = "  requires forall small(k in 0_u64..source^[at].len): source^[at][k] <= 3_u64;\n";
+    // It names the element and bounds none of its values.
+    let named = "  requires forall held(k in 0_u64..0_u64): source^[at][k] <= 3_u64;\n";
     let call = |sum: &str, clause: &str| {
         format!(
             "{need}fn probe(source: &[Slots<u64, 8>], i: u64) -> r: u64 pure contract {{\n  define at = {sum};\n  requires i < 3_u64;\n  requires at < source^.len;\n{clause}}} {{\n  let spot = {sum};\n  return need(source: source, at: spot);\n}}\n"
@@ -653,8 +655,46 @@ fn a_range_fact_at_a_computed_subscript_reaches_a_call() {
     let mut programs = Vec::new();
     for sum in ["i + 0_u64", "i + 1_u64", "i * 2_u64", "10_u64 - i"] {
         programs.push((sum, call(sum, clause), Accepted));
-        programs.push((sum, call(sum, ""), Rejected("REL-6", "")));
+        programs.push((sum, call(sum, named), Rejected("REL-6", "")));
     }
+    assert_verdicts(&programs);
+}
+
+/// [EFF-5] a function names a place at a computed index where the index it
+/// passes on is that value, however the body computes it: an index the body
+/// gives another value later, or computes otherwise, selects a place the
+/// function does not name.
+#[test]
+fn a_function_names_the_place_it_passes_on_at_a_computed_index() {
+    let source = |row: &str, named: &str, body: &str| {
+        format!(
+            "fn need(v: &Array<u64, 8>, at: u64) -> r: u64 pure contract {{\n  requires at < 8_u64;\n  requires v^[at] <= 18446744073709551615_u64;\n}} {{\n  return 0_u64;\n}}\n\nfn probe(v: &Array<u64, 8>, w: &Slots<u64, 7>, i: u64) -> r: u64 {row} contract {{\n  define at = {named};\n  requires i < 3_u64;\n  requires at < 8_u64;\n  requires v^[at] <= 18446744073709551615_u64;\n}} {{\n{body}  return need(v: v, at: spot);\n}}\n"
+        )
+    };
+    let refused = Rejected("EFF-5", "");
+    let programs = [
+        ("i + 0_u64", "  let spot = i;\n", Accepted),
+        ("i + 1_u64", "  let one = 1_u64;\n  let spot = one + i;\n", Accepted),
+        ("i + 1_u64", "  let spot = i + 2_u64;\n", refused),
+        ("i * 2_u64", "  let more = i * 3_u64;\n  let spot = more - i;\n", Accepted),
+        ("i * 2_u64", "  let spot = i;\n", refused),
+        ("i + 1_u64", "  let spot = i + 1_u64;\n  set i = 0_u64;\n", Accepted),
+        ("i + 1_u64", "  set i = 0_u64;\n  let spot = i + 1_u64;\n", refused),
+        ("i + 0_u64", "  let spot = i;\n  set spot = 2_u64;\n", refused),
+        (
+            "i + 1_u64",
+            "  let spot = i + 1_u64;\n  for (k in 0_u64..2_u64) {\n    let seen = need(v: v, at: spot);\n    set spot = 0_u64;\n  }\n",
+            refused,
+        ),
+    ]
+    .into_iter()
+    .map(|(named, body, expected)| (body, source("pure", named, body), expected))
+    .chain([(
+        "a length",
+        source("reads(w.len)", "w^.len", "  let spot = w^.len;\n"),
+        Accepted,
+    )])
+    .collect::<Vec<_>>();
     assert_verdicts(&programs);
 }
 
@@ -667,7 +707,7 @@ fn an_unproved_computed_subscript_is_spelled_as_written() {
         ("10_u64 - i", "rows^[10_u64 - i].len == 1_u64"),
     ] {
         let source = format!(
-            "fn need({ROWS}) -> r: u64 pure contract {{\n  define at = {define};\n  requires i <= 10_u64;\n  requires at < rows^.len;\n  requires rows^[at].len == 1_u64;\n}} {{\n  return 0_u64;\n}}\n\nfn probe({ROWS}) -> r: u64 pure contract {{\n  requires i <= 10_u64;\n  requires 21_u64 <= rows^.len;\n}} {{\n  return need(rows: rows, i: i);\n}}\n{MAIN}"
+            "fn need({ROWS}) -> r: u64 pure contract {{\n  define at = {define};\n  requires i <= 10_u64;\n  requires at < rows^.len;\n  requires rows^[at].len == 1_u64;\n}} {{\n  return 0_u64;\n}}\n\nfn probe({ROWS}) -> r: u64 pure contract {{\n  requires i <= 10_u64;\n  requires 21_u64 <= rows^.len;\n  requires forall held(k in 0_u64..0_u64): rows^[k].len == 1_u64;\n}} {{\n  return need(rows: rows, i: i);\n}}\n{MAIN}"
         );
         let failure = decided(&source).expect_err(&source);
         let text = failure.to_string();
@@ -694,7 +734,7 @@ fn an_unproved_operation_is_spelled_as_written() {
                 "  define sum = {sum};\n  define low = iand(sum, 7_u64);\n  requires i <= 10_u64;\n  requires low < rows^.len;\n"
             );
             let source = format!(
-                "fn need({ROWS}) -> r: u64 pure contract {{\n{contract}  requires {clause};\n}} {{\n  return 0_u64;\n}}\n\nfn probe({ROWS}) -> r: u64 pure contract {{\n{contract}}} {{\n  return need(rows: rows, i: i);\n}}\n{MAIN}"
+                "fn need({ROWS}) -> r: u64 pure contract {{\n{contract}  requires {clause};\n}} {{\n  return 0_u64;\n}}\n\nfn probe({ROWS}) -> r: u64 pure contract {{\n{contract}  requires forall held(k in 0_u64..0_u64): rows^[k].len == 1_u64;\n}} {{\n  return need(rows: rows, i: i);\n}}\n{MAIN}"
             );
             let text = decided(&source).expect_err(&source).to_string();
             if field(&text, "instance") != instance

@@ -470,13 +470,13 @@ fn a_statement_that_writes_part_of_a_run_of_shared_handles_does_not_overlap() {
         (
             "clear",
             "slots: &Slots<Shared<u8>, 4>",
-            "writes(slots.filled), writes(slots.len)",
+            "writes(slots.filled), writes(slots.len) contract {\n  ensures slots^.cap == entry(slots)^.cap;\n}",
             "  clear(window: slots);\n",
         ),
         (
             "take_back",
             "slots: &Slots<Shared<u8>, 4>",
-            "writes(slots.last), writes(slots.len) contract {\n  requires slots^.len > 0_u64;\n}",
+            "writes(slots.last), writes(slots.len) contract {\n  requires slots^.len > 0_u64;\n  ensures slots^.cap == entry(slots)^.cap;\n}",
             "  let taken = take_back(window: slots);\n",
         ),
         (

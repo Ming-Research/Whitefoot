@@ -302,9 +302,10 @@ def asksAt (self : Boundary FTy Clause) (arg : CallArg := refArg "r") : Option (
 #guard (asksAt (bnd [] []) (.ref [loc "n"])).isNone
 
 -- eff5-neg-capacity-unnamed-beside-its-length-at-a-clear and
--- eff5-pos-capacity-named-beside-a-clear: the length names no capacity.
+-- eff5-pos-capacity-named-beside-a-clear: the length names no capacity. Only the
+-- write of the length is kept of the row, which the capacity stands beside.
 def clears (capacity : Bool) : Boundary FTy Clause :=
-  { bnd [refP "w"] [ent .writes "w" [.part .filled], ent .writes "w" [.measure "len"]] with
+  { bnd [refP "w"] [ent .writes "w" [.measure "len"]] with
     ensures := if capacity then [⟨[⟨"w", [.plain (.measure "cap")]⟩]⟩] else [] }
 def clearsAt (capacity : Bool) : Option (L6Fail FTy) :=
   callCheck (calleesOf [("clear", clears true)]) (clears capacity) (overlapAt []) 0

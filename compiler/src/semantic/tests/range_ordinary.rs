@@ -405,7 +405,7 @@ fn a_requirement_over_a_referent_uses_a_range_fact_of_its_target() {
     let need = "fn need(value: &u64) -> result: unit pure contract {\n  requires value^ < 4_u64;\n} {\n  return unit;\n}\n";
     check(
         &format!(
-            "{need}\nenum Route {{\n  Live();\n  Dead();\n}}\n\nfn probe(value: &u64, xs: &Array<u64, 1>) -> result: unit pure contract {{\n  requires forall zero(k in 0_u64..xs^.len): xs^[k] == 0_u64;\n}} {{\n  let route = Route::Live();\n  match route {{\n    Live() => {{\n    }}\n    Dead() => {{\n      need(value: value);\n    }}\n  }}\n  return unit;\n}}"
+            "{need}\nenum Route {{\n  Live();\n  Dead();\n}}\n\nfn probe(value: &u64, xs: &Array<u64, 1>) -> result: unit pure contract {{\n  requires value^ <= 18446744073709551615_u64;\n  requires forall zero(k in 0_u64..xs^.len): xs^[k] == 0_u64;\n}} {{\n  let route = Route::Live();\n  match route {{\n    Live() => {{\n    }}\n    Dead() => {{\n      need(value: value);\n    }}\n  }}\n  return unit;\n}}"
         ),
         None,
     );

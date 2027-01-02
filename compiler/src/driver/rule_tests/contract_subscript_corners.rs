@@ -312,6 +312,12 @@ fn a_caller_reads_a_nested_postcondition_after_the_call() {
     ]);
 }
 
+/// A requirement that names every element of `runs` and bounds none, so that a
+/// call may read one in its contract [EFF-5].
+fn held(runs: &str) -> String {
+    format!("  requires forall held_{runs}(k in 0_u64..0_u64): {runs}^[k].len <= 3_u64;\n")
+}
+
 /// [REL-3, REL-6] a recursive call, a spawned call and each concrete
 /// instance of a generic function owe the nested requirement.
 #[test]
@@ -322,7 +328,7 @@ fn every_kind_of_call_owes_a_nested_requirement() {
             &format!("{RUNS}, n: u64"),
             "u64",
             "pure",
-            &format!("{BOUNDS}{AT_MOST}"),
+            &format!("{BOUNDS}{AT_MOST}{}{}", held("a"), held("b")),
             &format!(
                 "  if 0_u64 < n {{\n    let m = n - 1_u64;\n    return probe(a: a, b: b, i: {next}, n: m);\n  }}\n  return 0_u64;\n"
             ),
@@ -489,12 +495,12 @@ fn a_nested_requirement_follows_a_range_requirement() {
         ),
         (
             "a caller without the nested one",
-            caller(&format!("{every}{within}")),
+            caller(&format!("{every}{within}{}", held("a"))),
             Rejected("REL-6", "narrow(a: a, b: b, i: i)"),
         ),
         (
             "a caller without the range",
-            caller(&format!("{BOUNDS}{AT_MOST}")),
+            caller(&format!("{BOUNDS}{AT_MOST}{}", held("b"))),
             Rejected("REL-6", "narrow(a: a, b: b, i: i)"),
         ),
     ]);
@@ -1033,7 +1039,7 @@ fn the_first_failing_call_is_named_whichever_of_its_requirements_fails() {
                 fixed,
                 "u64",
                 "pure",
-                "  ensures r <= 8_u64;\n",
+                &format!("{}{}  ensures r <= 8_u64;\n", held("a"), held("b")),
                 &format!("  let v = {first};\n  let w = {second};\n  return 0_u64;\n")
             )
         )

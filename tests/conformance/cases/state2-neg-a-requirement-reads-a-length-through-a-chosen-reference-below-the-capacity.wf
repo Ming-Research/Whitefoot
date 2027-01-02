@@ -4,7 +4,10 @@ fn need(w: &Slots<u64, 8>) -> result: unit pure contract {
   return unit;
 }
 
-fn probe(a: &Slots<u64, 8>, b: &Slots<u64, 8>, f1: Bool, f2: Bool, f3: Bool) -> result: unit pure {
+fn probe(a: &Slots<u64, 8>, b: &Slots<u64, 8>, f1: Bool, f2: Bool, f3: Bool) -> result: unit pure contract {
+  requires a^.len <= 18446744073709551615_u64;
+  requires b^.len <= 18446744073709551615_u64;
+} {
   let r = a;
   if f1 {
     set r = b;

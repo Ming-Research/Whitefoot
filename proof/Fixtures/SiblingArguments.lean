@@ -25,13 +25,18 @@ open Probe.Calls (Clause ent)
 open OwnFixture (T cells u natOf expectEq expectNone)
 open ViewsFixture (refP bnd fnName own par rd wr callTo)
 
+/-- `requires x^ …`: a contract clause that reads the parameter. -/
+def reads (x : String) : Clause := ⟨[{ param := x, steps := [] }]⟩
+
 /-- `h(w)`, whose callee `f` reads its argument in the places of `row` and
-`needs`; the second member contributes `written`. -/
+`needs`; the second member contributes `written`. Where `f` has `needs`, `h`
+requires a fact of `w` too, so that it names what `f`'s contract reads [EFF-5]. -/
 private def besidePath (step : RStep) (ty : T) (argument : Place → Held) (row : EffRow)
     (needs : List Clause) (written : EffRow) (inner : Place → Row Pt) : Case where
   prog := [main [node [1], (callTo 1 [.ref [own "a"]], [2], [])],
     { name := fnName 1,
-      boundary := bnd [refP "w" "Slots<u64>"] ((if row.isEmpty then [] else [ent .reads "w" []]) ++ written),
+      boundary := bnd [refP "w" "Slots<u64>"] ((if row.isEmpty then [] else [ent .reads "w" []]) ++ written) []
+        (if needs.isEmpty then [] else [reads "w"]),
       body := bodyOf [node [1, 2, 3], (callTo 2 [.ref [par "w" [step]]], [3], []),
         node [3] (written.map fun e => wr (par "w" e.steps)), finished] },
     { name := fnName 2, boundary := bnd [refP "x" ty] row [] needs,
@@ -48,9 +53,6 @@ private def besidePath (step : RStep) (ty : T) (argument : Place → Held) (row 
 
 def beside (row : EffRow) (needs : List Clause) (written : EffRow) (inner : Place → Row Pt) : Case :=
   besidePath (.index "i") "u64" (fun w => .ref (slot w 3)) row needs written inner
-
-/-- `requires x^ …`: a contract clause that reads the parameter. -/
-def reads (x : String) : Clause := ⟨[{ param := x, steps := [] }]⟩
 
 def removal (row : EffRow) (needs : List Clause) : Case :=
   beside row needs takeRow fun w => takeFrom w (goTo (1, 4))
