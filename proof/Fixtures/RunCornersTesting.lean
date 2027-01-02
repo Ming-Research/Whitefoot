@@ -6,9 +6,9 @@ import Fixtures.TakenTags
 - The absolute start of each run, worked out by hand from the source: the start of what it is
   taken of plus its lower endpoint, also with no element and at the end of the storage.
 - `DividedRootsHeld` and `ReferencesLive.runs` (`RunStands`), premises of the step for places
-  that no proof supplies yet, decided wherever an act of these runs asks them: a root with a
-  part replaced and one built again, a payload, an empty run at the end, one bound again in a
-  loop.
+  that no proof supplies yet, decided at each act of these programs that divides a root, divides
+  a run or reads its length: a root with a part replaced and one built again, a payload, an
+  empty run at the end and a part of it, one bound again in a loop.
 - `PartsTagged` where something else than the function's own assignment gave the enum its
   variant: a callee, an earlier round of a loop, and for an enum inside an array.
 -/
@@ -75,16 +75,20 @@ def divided (c : Cut d) : Option Bool :=
       some ((c.v.place root).any fun p => (ownedAt c.a.store p).isSome)
   | _ => none
 
-/-- `RunStands`, at an act that divides a run or reads its length, with the run's size. -/
+/-- `RunStands`, at an act that divides a run or reads its length, with the run's size.
+A run whose place the source fixes is divided by a `formRange` that names it as the parent,
+any other by a `slice`. -/
 def stands (c : Cut d) : Option (Nat × Bool) := do
   let ref ← match c.act with
-    | .slice _ _ ref .. | .lengthOf _ ref => some ref
+    | .slice _ _ ref .. | .lengthOf _ ref | .formRange _ _ _ _ _ (.interval _ _ _ (some ref)) _ => some ref
     | _ => none
-  let .range b es ks ← c.held? | none
+  let .range b es ks ← contentIn c.memo (c.st.canon ref) | none
   let named := !(c.st.holdersOf ref).isEmpty || c.st.temporaryReference (c.st.canon ref)
-  let captured := c.refers?.any fun ty => [RangeKind.contiguous, .run].any fun mode =>
+  let refers := (c.st.tyOf (c.st.canon ref)).bind (tracedOf d).referent
+  let captured := refers.any fun ty => [RangeKind.contiguous, .run].any fun mode =>
     captureTyped (tracedOf d) ty (some mode) c.a.store b.toPlace (.range b es ks)
-  let there := c.target?.any fun t => t.path.isEmpty || (c.a.store.root? b.toPlace.root).isSome
+  let [t] := (c.st.targetsOf c.st.nodes.length ref).filter (RefTarget.selected c.v c.memo) | some (es.length, false)
+  let there := t.path.isEmpty || (c.a.store.root? b.toPlace.root).isSome
   return (es.length, named && captured && there)
 
 def emptied (c : Cut d) : Cut d := { c with a := { c.a with store := { c.a.store with roots := [] } } }
@@ -110,8 +114,10 @@ def premises (text : String) : Except String (Nat × List Nat) := do
 #eval expectRun "an owner built again" (· == [(some 0, 2), (some 2, 0), (some 1, 3)]) (starts rebuilt)
 #eval expectRun "the end of a payload" (· == [(some 3, 0)]) (starts payload)
 
-#eval expectRun "premises at the end of an array" (· == (1, [0])) (premises atEnd)
-#eval expectRun "premises at the end of a run" (· == (1, [0])) (premises inner)
+-- `a` is divided, and the length of `b` read.
+#eval expectRun "premises at the end of an array" (· == (1, [0, 0])) (premises atEnd)
+-- `a` with its two elements is divided, then `b`, and the length of that part read.
+#eval expectRun "premises at the end of a run" (· == (1, [2, 0, 0])) (premises inner)
 -- Each round divides the run `r` has and takes the length of the part.
 #eval expectRun "premises in a loop" (· == (3, [0, 0, 0, 0])) (premises moving)
 #eval expectRun "premises of an owner built again" (· == (3, [2, 0, 3])) (premises rebuilt)
