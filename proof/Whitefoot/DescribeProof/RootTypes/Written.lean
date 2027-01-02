@@ -68,9 +68,9 @@ theorem moved_slot (n : Nat) :
       some (slotKey (slotText n)) := by
   have saved : savedOffset? { shape := .lower, text := slotWord, start := 0, stop := 0 }
       (.node "place" [.node "pbase" [wordLeaf (slotText n)]]) = some (slotKey (slotText n)) :=
-    (if_pos rfl : (if slotWord = slotWord then
+    (ite_eq_left rfl : (if slotWord = slotWord then
       (if (slotText n).toList.head? = some '#' then some (slotKey (slotText n)) else none) else none) = _).trans
-        (if_pos (slotText_head n))
+        (ite_eq_left (slotText_head n))
   show some ((savedOffset? { shape := .lower, text := slotWord, start := 0, stop := 0 }
     (.node "place" [.node "pbase" [wordLeaf (slotText n)]])).getD (slotText n)) = _
   rw [saved] <;> rfl

@@ -1433,7 +1433,7 @@ word starts as it does. -/
 def slotText (n : Nat) : String := "#" ++ toString n
 
 /-- A read of the held offset `x` as an atom. -/
-def slotOf (x : String) : Tree :=
+def heldReadOf (x : String) : Tree :=
   .node "atom" [wordLeaf slotWord, .node "place" [.node "pbase" [wordLeaf x]]]
 
 /-- The name of the held offset an atom of two parts reads, if it reads one. -/
@@ -1447,7 +1447,7 @@ def savedOffset? (w : Tok) (p : Tree) : Option String :=
 /-- An atom whose word is another reads no held offset. -/
 theorem savedOffset_none {w : Tok} {p : Tree} (h : w.text ≠ slotWord) : savedOffset? w p = none := by
   unfold savedOffset?
-  rw [if_neg h]
+  rw [ite_eq_right h]
 
 /-- Nor does one whose place is not a whole binding. -/
 theorem savedOffset_part {w : Tok} {p : Tree} (h : ∀ x, p.kids ≠ [.node "pbase" [.leaf x]]) :
@@ -1467,7 +1467,7 @@ theorem savedOffset_named {w : Tok} {p : Tree}
   split
   · split
     · rename_i x kids
-      rw [if_neg (h x kids)]
+      rw [ite_eq_right (h x kids)]
     · rfl
   · rfl
 
@@ -1517,7 +1517,7 @@ def holdOffset (scope : List (String × String)) (ended : List String) (held : L
   if outlives scope ended a then (a, held)
   else
     let x := slotText held.length
-    (slotOf x, held ++ [(slotKey x, a)])
+    (heldReadOf x, held ++ [(slotKey x, a)])
 
 /-- An operand as the second row reads it, onto the held atoms: a borrow names
 its place still, with each offset and each endpoint of a run an atom of the

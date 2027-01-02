@@ -1101,7 +1101,7 @@ private theorem digits_open (n : Nat) : OpenName (slotText n) := by
   · exact Bool.and_eq_false_iff.mpr (.inl (Bool.eq_false_iff.mpr fun has =>
       absurd (digits '@' (List.contains_iff_mem.mp has)) (by decide)))
 
-private theorem slotOf (n : Nat) : (Kernel.slotOf (slotText n)).Clean := by
+private theorem slotOf (n : Nat) : (Kernel.heldReadOf (slotText n)).Clean := by
   refine node fun y hy => ?_
   rcases List.mem_cons.mp hy with rfl | hy
   · exact word (openName_of (by decide +kernel))
