@@ -1091,11 +1091,18 @@ impl Checker<'_, '_> {
         if parameter.mode.is_reference() {
             // A write a path to here made at an overlapping place [OWN-7] may
             // have changed what this one held at the call, and the row names
-            // every such write [EFF-2].
+            // every such write [EFF-2]. A `set` that rebinds the parameter
+            // writes no storage, so no row names it [REF-1]: where the body
+            // has one, only `call_value` says that none has run.
             if !call_value
-                && function.declared_effects.writes.iter().any(|path| {
-                    path.root == parameter.declaration && write_overlaps(&path.steps, &projections)
-                })
+                && (self
+                    .body
+                    .rebound_declarations
+                    .contains(&parameter.declaration)
+                    || function.declared_effects.writes.iter().any(|path| {
+                        path.root == parameter.declaration
+                            && write_overlaps(&path.steps, &projections)
+                    }))
             {
                 return None;
             }
