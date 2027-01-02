@@ -42,22 +42,23 @@ def outerPlace := files "fn main(clocks: Array<std::time::Clock, 2>) -> result: 
 abbrev HostRead := StrandId × SPos × Nat × List String × Option Bool
 
 /-- Whether the reader recovers the call of each strand that stands before
-a host row, with the names it reads and the order of the written places. -/
-def hostReads (a : Reader) (p : SourceProgram) (m : Machine SourcePt) : List HostRead :=
+a host row, with the names it reads and the order of the written places. The
+reader's own fields would read the whole program again at each use. -/
+def hostReads (r : Parallel) (m : Machine SourcePt) : List HostRead :=
   m.strands.filterMap fun st => do
     let f ← st.frames.head?
     let .ok store _ (.host fn _ _ _ writes _) :=
-      execRow st.reach (Code.rowAt (a.code p) f.point f.act) m.store [] | none
-    let roots := a.hostArguments p f.point f.act store
-    let (sig, _, _) ← a.declaration p fn
-    let targets := hostTargets? (a.setting p) roots (((a.setting p).rowWrites sig.fn).map Prod.fst)
+      execRow st.reach (Code.rowAt r.code f.point f.act) m.store [] | none
+    let roots := r.hostRoots f.point f.act store
+    let (sig, _, _) ← declarationOf? r.built r.outer r.input.chapterSetting some fn
+    let targets := hostTargets? r.input.chapterSetting roots ((r.input.chapterSetting.rowWrites sig.fn).map Prod.fst)
     return (st.id, f.point.pos, f.point.phase, roots.map (·.name),
       targets.map fun ts => decide (ts.map Prod.fst = writes))
 
-def hostRows (a : Reader) (p : SourceProgram) (env : Env) : Nat → Machine SourcePt → List HostRead
+def hostRows (r : Parallel) (env : Env) : Nat → Machine SourcePt → List HostRead
   | 0, _ => []
-  | n+1, m => hostReads a p m ++ match pick (a.code p) env m with
-    | some m => hostRows a p env n m
+  | n+1, m => hostReads r m ++ match pick r.code env m with
+    | some m => hostRows r env n m
     | none => []
 
 def starting (args : List (String × Held)) (refs : List String) (caller : List (String × Owned)) : EntryStart :=
@@ -75,14 +76,15 @@ def clockArray : EntryStart :=
   starting [("clocks", .owned (.agg false 0 (Parts.ofList [some .unit, some .unit])))] [] []
 
 def observed (p : SourceProgram) (start : EntryStart) (out : Held) : List HostRead :=
-  (hostRows (R p) p { inputs := { hostOutcome := fun _ _ => out } } 60 ((R p).startOf p start)).eraseDups
+  let r := project (inputs p none 64) p
+  (hostRows r { inputs := { hostOutcome := fun _ _ => out } } 60 (startWith r.code start)).eraseDups
 
 /-- Fail with what was found. -/
 def expect {α : Type} [BEq α] [Repr α] (got want : α) : IO Unit :=
   unless got == want do throw (IO.userError s!"found {repr got}")
 
-#eval expect ([listedHosts, heldState, outerPlace].map fun p => ((R p).readable p, functionChecks (R p) p))
-  [(true, true), (true, true), (true, true)]
+#eval expect ([listedHosts, heldState, outerPlace].map fun p => functionChecks (R p) p)
+  [true, true, true]
 
 -- The second row of the list reads the second call.
 #eval expect ((observed listedHosts clocksAt (.owned (.agg false 0 (Parts.ofList [some (.int 64 false 1)])))).map (·.2.2.2))
