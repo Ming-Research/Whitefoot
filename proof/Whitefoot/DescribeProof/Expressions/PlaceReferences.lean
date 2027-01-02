@@ -148,6 +148,30 @@ theorem selected_among {S : Store} {idx : String → Option Int} {ty : σ.Ty} {h
 
 end Carrying
 
+/-- Acts of operands that end nothing keep the arrival, also those that follow the
+place's own. -/
+private theorem unended_operands {σ : StateSetting} {names : List (String × String)} {S : State σ} {steps : List (Act σ)}
+    {a b : ArrivalAt σ} {inputs out : SValuation → Prop} (taken : ActsTaken σ S steps a b inputs out)
+    (empties : EmptiesAll names steps) (safe : ∀ step ∈ steps, step.mayEnd = false) (some_ : ∃ w, out w) :
+    b = a ∧ ∀ step ∈ steps, steady step = true := by
+  induction steps generalizing S a inputs with
+  | nil => cases taken; exact ⟨rfl, fun _ mem => by cases mem⟩
+  | cons step steps ih =>
+    obtain ⟨c, mid, first, rest⟩ := taken_split [step] (ys := steps) taken
+    obtain ⟨same, still⟩ := ih rest (fun x mem => empties x (List.mem_cons_of_mem _ mem))
+      (fun x mem => safe x (List.mem_cons_of_mem _ mem))
+    obtain ⟨_, _, _, _, _, one⟩ := PassedLive.one_covered first (PassedLive.taken_from rest some_)
+    obtain ⟨plain, leaves | ⟨_, _, _, _, rfl⟩⟩ := empties step List.mem_cons_self
+    case inr => cases safe _ List.mem_cons_self
+    have inside : Formed.crosses step = false := by
+      cases step <;> first | rfl | cases plain
+    have named : steady step = true := by
+      cases step <;> first | rfl | cases plain | cases leaves
+    refine ⟨same.trans (act_store one leaves inside), fun x mem => ?_⟩
+    rcases List.mem_cons.1 mem with rfl | mem
+    · exact named
+    · exact still x mem
+
 section Known
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
@@ -191,11 +215,8 @@ theorem GivenCut.link_or_move (given : OperandPremises env start received m prio
     · have quiet := quiet_of still leaves
       cases step <;> first | rfl | cases quiet
     · exact False.elim (absent ⟨x, moved, name, lookup, mem⟩)
-  obtain ⟨name, fuel, init, act, found, _⟩ := cut.last
-  have args : Formed.ArgumentActs between := fun step mem =>
-    (Formed.argument_walks rd fuel).place name p _ found step
-      (List.mem_append_right _ (List.mem_append_left _ mem))
-  obtain ⟨same, still⟩ := unended_arrival taken args safe ⟨w, holds⟩
+  obtain ⟨same, still⟩ := unended_operands taken
+    (fun step mem => cut.cut.stands.empties step (List.mem_append_left _ mem)) safe ⟨w, holds⟩
   obtain ⟨_, _, prem⟩ := given.premises
   have edge := cut.cut.stands.edge
   rw [List.append_assoc between] at edge

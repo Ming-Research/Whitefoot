@@ -72,10 +72,22 @@ theorem sym_walks (fn : pt.fn = f.name) (live : pt ∈ reachable (entryOf f) (fn
         Option.eq_none_iff_forall_ne_some.2 fun ⟨es, i, second⟩ h => staged es i second h
       split
       · next moves =>
-        rw [RootTypes.rowStmt_none moves] at result
-        exact rows pt fn hs (row_plain reads hf hs) result _
+        have plain : pt.phase = 1 → ResultMatched prm sp src f s0.stmt := by
+          unfold statementMove? at moves
+          split at moves
+          · next listed =>
+            -- A list returned in stages is no match.
+            have is : s0.stmt.prod = "return_stmt" :=
+              Decidable.byContradiction fun no => by simp [stagedList?, no] at listed
+            have test : testKind? s0.stmt = none := by simp [testKind?, valueForm?, is]
+            intro _ kind
+            rw [test, Option.getD_none, is] at kind
+            exact absurd kind (by decide)
+          · rw [RootTypes.rowStmt_none moves] at result
+            exact result
+        exact rows pt fn hs (row_plain reads hf hs) plain _
       · next m moves =>
-        rw [RootTypes.rowStmt_some moves] at result
+        rw [RootTypes.rowStmt_some (statementMove_some moves)] at result
         have mem : m ∈ heldMoves prm src f pt.pos pt.phase := by
           rw [RootTypes.unstaged_held hs stage, moves]
           exact List.mem_cons_self
