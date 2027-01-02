@@ -4,8 +4,7 @@ public import Whitefoot.CalleeRoles
 public import Whitefoot.DescribeProof.MemberReadActs
 public import Whitefoot.DescribeProof.MemberSavedPrefix
 public import Whitefoot.OwnProofs.NamedModes
-public import Whitefoot.SafetyProof.MemberControls
-public import Whitefoot.SafetyProof.NamedStacks
+public import Whitefoot.SafetyProof.TurnRows
 public import Whitefoot.SafetyProof.WaitingPoints
 
 /-!
@@ -13,7 +12,7 @@ public import Whitefoot.SafetyProof.WaitingPoints
 
 The projected run gives every statement to the activation that reached the
 outermost site it stands in. Where the machine, read so, is the projected one
-(`Before`), a turn at which a strand runs one of the source's own rows is one step
+(`Before`), a turn at which a strand runs a row of the source (`SiteCode.plainRow`) is one step
 of the projected run too, and the machine after it is read so again, in the same
 names. The strand runs a function's own statement (`Before.ownTurn`) or a
 member's (`Before.memberTurn`). The names are those of the members running before
@@ -110,21 +109,6 @@ theorem step_row {C P : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} 
       simp only [is] at row
       cases row
   exact go { st with steps := st.steps + 1 } frames ran
-
-/-- The points a control goes on at and enters, beside those of the control it
-follows. -/
-theorem along_points {f : Root → Root} {G : SourcePt → Prop} {d d' : Control SourcePt}
-    (along : RowsAlong.ControlAlong f d d') (onto : d.Onto G) :
-    (∀ q ∈ d'.continuations, G q) ∧ ∀ e ∈ d'.entries, G e := by
-  have one : ∀ {x : SourcePt}, G x → ∀ q ∈ [x], G q := fun h q mem => by
-    rw [List.mem_singleton.mp mem]
-    exact h
-  have none_ : ∀ q ∈ ([] : List SourcePt), G q := fun _ mem => absurd mem List.not_mem_nil
-  cases along <;> first
-    | exact ⟨none_, none_⟩
-    | exact ⟨one onto, none_⟩
-    | exact ⟨none_, one onto⟩
-    | exact ⟨one onto.2, one onto.1⟩
 
 /-! ## The machine before the turn -/
 
@@ -325,47 +309,39 @@ private theorem begun {pt q : SourcePt} {d : Control SourcePt} {o : ObjId} {h : 
   | overlap ms _ _ => cases ms <;> simp [InOrder.control] at ends
   | _ => simp [InOrder.control] at ends
 
-/-- A turn at a statement of a function's own activation. -/
+/-- A turn at a statement of a function's own activation, a step of a site's own
+among them. -/
 theorem ownTurn (B : Before b env env' ms i nodes tests steps n s) (I : CalleeRows.Inputs b ty)
     (rd : RowsAlong.ReaderFollows b.code.base.params) (found : (ms i).strand? s = some st)
     (owes : st.pending = []) (runs : st.mode = .run) (frames : st.frames = a :: as)
-    (caller : a.point.caller = none) (site : b.code.siteAt a.point = none)
-    (ord : MemberSelections.Ordinary b.code a.point) : Turned b env' ms i nodes steps n s st := by
+    (caller : a.point.caller = none) (site : b.code.siteAt a.point = none) :
+    Turned b env' ms i nodes steps n s st := by
   have here := B.placed I
   have mem := List.mem_of_find?_eq_some found
   have fixed : Fixed (viewNames (ms i).running) a.act := here.fixed mem frames (by simp [SourcePt.inside, caller])
   obtain ⟨live, t, evs, ctl, row⟩ := step_row B.taken found owes runs frames
-  have is : b.code.rowAt a.point a.act =
-      sourceRowOf b.code.base.params b.code.base.source posInfo a.point a.act := by
-    simp [SiteCode.rowAt, site, caller, MemberSelections.ordinary ord]
-  have ran : execRow st.reach (sourceRowOf b.code.base.params b.code.base.source posInfo a.point a.act)
-      (ms i).store [] = .ok t evs ctl := by
+  have is : b.code.rowAt a.point a.act = b.code.plainRow a.point a.act := by
+    simp only [SiteCode.rowAt, site, caller]
+  have ran : execRow st.reach (b.code.plainRow a.point a.act) (ms i).store [] = .ok t evs ctl := by
     rw [← is]
     exact row
   have names : Names (viewNames (ms i).running) := ⟨viewNames_rootMap _, viewNames_injective _⟩
-  have along : RowsAlong.Follows (viewNames (ms i).running)
-      (sourceRowOf b.code.base.params b.code.base.source posInfo a.point a.act)
-      (sourceRowOf b.code.base.params b.code.base.source posInfo a.point a.act) :=
-    RowsAlong.sourceRow_along fixed rd names.map a.point
+  have along := own_rows I.accepts I.texts rd (good_steady (B.good I found frames) caller) names.map fixed
   have straight : st.redirect = [] := by
     have flat := here.straight st mem
     unfold Strand.reach at flat
     split at flat <;> exact flat
-  obtain ⟨ctl', follows, ran'⟩ := B.read.mappedRow names (namedStrand_map _ _ _ (namedStack_empty nodes _))
-    (fun _ => trivial) straight (fun _ _ _ => trivial) along (pt := a.point) ran
-  have onward : RowFinishes (Kernel.Onward b.code.base.source a.point a.act)
-      (sourceRowOf b.code.base.params b.code.base.source posInfo a.point a.act) :=
-    OwedRows.sourceRow_onward I.accepts I.texts (good_steady (B.good I found frames) caller)
-  obtain ⟨goes, enters⟩ := along_points follows (own_execRow_finishes st.reach onward ran).2
+  obtain ⟨ctl', ⟨_, enters, beside⟩, ran'⟩ := B.read.mappedRow names
+    (namedStrand_map _ _ _ (namedStack_empty nodes _)) (fun _ => trivial) straight (fun _ _ _ => trivial) along
+    (pt := a.point) ran
   have begins : ∀ o h q, ctl = .atomicBegin o h q → beginTest (tests s) ctl' = h.test := by
     rintro o h q rfl
-    cases follows with
+    cases beside with
     | atomicBegin _ _ _ =>
       have given := own_execRow_finishes st.reach (b.code.givesHeaders a.point a.act) row
       have read := ran'
       rw [InOrder.exec] at read
-      cases out : execRow st.reach (sourceRowOf b.code.base.params b.code.base.source posInfo a.point a.act)
-          n.store [] with
+      cases out : execRow st.reach (b.code.plainRow a.point a.act) n.store [] with
       | stuck why =>
         rw [out] at read
         cases read
@@ -381,24 +357,20 @@ theorem ownTurn (B : Before b env env' ms i nodes tests steps n s) (I : CalleeRo
         have there := congrArg Atomic.test given'
         exact there.trans here.symm
   refine B.turns here found owes runs frames (namedStack_plain caller as) rfl row (pt := a.point) (ctl' := ctl')
-    ?_ (beside_plain follows fun q at_ => ⟨rfl, (goes q at_).1⟩) plainStacks (fun _ => plainAlone caller fixed)
-    (fun e at_ => (enters e at_).1) begins
+    ?_ beside plainStacks (fun _ => plainAlone caller fixed)
+    (fun e at_ => enters e (beside_entries beside ▸ at_)) begins
   show execRow st.reach (InOrder.row (InOrder.control a.point none) (b.code.rowAt a.point a.act)) n.store [] = _
   rw [is]
   exact ran'
 
 /-! ## A member's statement -/
 
-/-- The row of a member's ordinary statement is the source's row under the names
-the member gives its places. -/
+/-- The row of a member's statement is the source's row under the names the
+member gives its places. -/
 theorem member_row {c : SiteCode} {pt : SourcePt} {w : MemberAt} {own : ActId} (site : c.siteAt pt = none)
-    (caller : pt.caller = some (.member w)) (has : c.hasMember w = true) (phase : pt.phase ≠ memberReturnPhase)
-    (ord : MemberSelections.Ordinary c.marking { pt with caller := none }) :
-    c.rowAt pt own =
-      w.row own (sourceRowOf c.marking.base.params c.base.source posInfo { pt with caller := none } own) := by
-  simp only [SiteCode.rowAt, site, caller, has, phase, MemberSelections.ordinary ord, ite_true, ite_false,
-    beq_iff_eq]
-  rfl
+    (caller : pt.caller = some (.member w)) (has : c.hasMember w = true) (phase : pt.phase ≠ memberReturnPhase) :
+    c.rowAt pt own = w.row own (c.marking.plainRow { pt with caller := none } own) := by
+  simp only [SiteCode.rowAt, site, caller, has, phase, ite_true, ite_false, beq_iff_eq]
 
 private theorem site_apart {c : SiteCode} {pt : SourcePt} {w : MemberAt} (caller : pt.caller = some (.member w)) :
     c.siteAt { pt with caller := some (.member w.atSite) } = c.siteAt pt := by
@@ -422,7 +394,6 @@ theorem memberTurn (B : Before b env env' ms i nodes tests steps n s) (I : Calle
     (runs : st.mode = .run) (frames : st.frames = a :: as) {w : MemberAt}
     (caller : a.point.caller = some (.member w)) (site : b.code.siteAt a.point = none)
     (phase : a.point.phase ≠ memberReturnPhase)
-    (ord : MemberSelections.Ordinary b.code.marking { a.point with caller := none })
     (here_ : nodes.memberEnd (a.point.atSite (viewNames (ms i).running)) = none)
     (goesOn : GoesOn b nodes (ms i) st a)
     (apart : a.act ≠ w.base) (dests : a.dests = []) (children : a.children = [])
@@ -439,9 +410,13 @@ theorem memberTurn (B : Before b env env' ms i nodes tests steps n s) (I : Calle
   have follow := sitesFollow_of_formed I.formed
   have local_ : RowsStayLocalIn b env (ms i) :=
     MemberRestriction.localRows (.step _ _ _ (.strand s) B.taken (.refl _)) B.stay
-  obtain ⟨xs, zs, running, others, named, _⟩ := memberRowAt I.accepts I.formed I.texts I.once entry local_ B.run
-    B.none_ rd mem runs frames site caller phase ord live
-  have held := named.seen.held
+  have within : a.point.inside = some w := by simp [SourcePt.inside, caller]
+  have top : a ∈ st.frames := by
+    rw [frames]
+    exact List.mem_cons_self
+  obtain ⟨xs, zs, running, others⟩ := here.running mem frames within
+  have homes := (copiesAndTargets I.accepts I.formed I.texts I.once entry local_ B.run B.none_ live).2.fixed.held mem
+    runs top within
   obtain ⟨split, fixed⟩ := viewNames_member others
   let f : Root → Root := viewNames (xs ++ zs) ∘ w.inBase a.act
   have all : viewNames (ms i).running = viewNames (xs ++ zs) ∘ w.exchange a.act := by rw [running, split]
@@ -451,17 +426,15 @@ theorem memberTurn (B : Before b env env' ms i nodes tests steps n s) (I : Calle
   have to : ∀ x, f (.binding a.act x) = .binding w.base x := fun x =>
     (congrArg (viewNames (xs ++ zs)) (w.inBase_own a.act x)).trans (fixed x)
   have map : RootMap f := (viewNames_rootMap _).comp (w.inBase_rootMap a.act)
-  have source : RowsAlong.Follows f
-      (sourceRowOf b.code.marking.base.params b.code.base.source posInfo { a.point with caller := none } a.act)
-      (sourceRowOf b.code.marking.base.params b.code.base.source posInfo { a.point with caller := none } w.base) :=
-    RowsAlong.sourceRow_along to (rd.marking (c := b.code)) map _
-  have ended := along_ends source (member_ends I.accepts follow I.texts rd stay inside steady a.act)
-  have along := rows_atSite w a.act reads (fun d d' both => by
-    obtain ⟨along, stays, _⟩ := both
-    cases along <;> first | exact ⟨rfl, rfl⟩ | cases stays) ended
-  have is := member_row (own := a.act) site caller has phase ord
-  have ran : execRow st.reach (w.row a.act (sourceRowOf b.code.marking.base.params b.code.base.source posInfo
-      { a.point with caller := none } a.act)) (ms i).store [] = .ok t evs ctl := by
+  have held : ∀ r v, (ms i).store.root? r = some v → MemberAt.Sound (viewNames (ms i).running) f v := by
+    intro r v at_
+    rw [all]
+    exact w.sound_of a.act _ (homes r v at_)
+  obtain ⟨_, accept, rows⟩ := member_rows I.accepts follow I.texts rd stay inside steady reads map to
+  have along := rows_atSite w a.act reads (fun _ _ both => both.tail) accept rows
+  have is := member_row (own := a.act) site caller has phase
+  have ran : execRow st.reach (w.row a.act (b.code.marking.plainRow { a.point with caller := none } a.act))
+      (ms i).store [] = .ok t evs ctl := by
     rw [← is]
     exact row
   have names : Names (viewNames (ms i).running) := ⟨viewNames_rootMap _, viewNames_injective _⟩
@@ -471,20 +444,14 @@ theorem memberTurn (B : Before b env env' ms i nodes tests steps n s) (I : Calle
     split at flat <;> exact flat
   obtain ⟨ctl', follows, ran'⟩ := B.read.mappedRow names (namedStrand_map _ _ _ (namedStack_empty nodes _))
     (fun _ => rfl) straight held along (pt := a.point.atSite (viewNames (ms i).running)) ran
-  obtain ⟨d, d', rfl, rfl, follows, stays, onto, mine⟩ := follows
-  obtain ⟨goes, enters⟩ := along_points follows onto
-  have next : ∀ q ∈ d'.continuations, SameMember nodes w (w.next q) (w.atSite.next q) := by
-    intro q at_
-    have plain := (goes q at_).1
-    refine ⟨q, plain, rfl, rfl, ?_⟩
-    rw [← (next_atSite (g := viewNames (ms i).running) w plain).1]
-    refine goesOn t evs _ row _ ?_
-    have same : d'.continuations = d.continuations := by cases follows <;> rfl
-    rw [same] at at_
+  obtain ⟨d, d', rfl, rfl, crosses⟩ := follows
+  have beside := crosses.beside (SameMember nodes (viewNames (ms i).running) w) fun q at_ => by
+    refine ⟨q, crosses.points q at_, rfl, rfl, goesOn t evs _ row _ ?_⟩
     have moved : (w.control a.act d).continuations = d.continuations.map w.next := by cases d <;> rfl
     rw [moved]
     exact List.mem_map_of_mem at_
-  have within : a.point.inside = some w := by simp [SourcePt.inside, caller]
+  have into : (w.control a.act d).entries = d.entries := by cases d <;> rfl
+  have still : staysInside (w.control a.act d) = staysInside d := by cases d <;> rfl
   have called : a.point.callAct? = none := by simp [SourcePt.callAct?, caller]
   have placed : a.point.atSite (viewNames (ms i).running) =
       { a.point with caller := some (.member w.atSite) } := by
@@ -493,27 +460,22 @@ theorem memberTurn (B : Before b env env' ms i nodes tests steps n s) (I : Calle
   refine B.turns here found owes runs frames
     (namedStack_member within called apart dests children here_ below base) rfl row
     (pt := a.point.atSite (viewNames (ms i).running)) (ctl' := w.atSite.control w.base d') ?_
-    (beside_member w a.act reads map to follows stays next fun ends rel q eq e at_ x name root _ _ =>
-      mine ends rel q eq e at_ x name root)
-    (memberStacks apart dests children below base) ?_ ?_ ?_
+    beside (memberStacks apart dests children below base) ?_ ?_ ?_
   · show execRow st.reach (InOrder.row (InOrder.control (a.point.atSite (viewNames (ms i).running)) none)
       (b.code.rowAt (a.point.atSite (viewNames (ms i).running)) w.base)) n.store [] = _
     have there : b.code.rowAt (a.point.atSite (viewNames (ms i).running)) w.base =
-        w.atSite.row w.base (sourceRowOf b.code.marking.base.params b.code.base.source posInfo
-          { a.point with caller := none } w.base) := by
+        w.atSite.row w.base (b.code.marking.plainRow { a.point with caller := none } w.base) := by
       rw [placed]
       exact member_row (pt := { a.point with caller := some (.member w.atSite) }) ((site_apart caller).trans site)
-        rfl has phase ord
+        rfl has phase
     rw [there]
     exact ran'
   · intro leaves
-    have same : staysInside (w.atSite.control w.base d') = staysInside d := by cases follows <;> rfl
-    rw [same, stays] at leaves
+    rw [beside_stays beside, still, crosses.stays] at leaves
     cases leaves
   · intro e at_
-    have same : (w.atSite.control w.base d').entries = d'.entries := by cases d' <;> rfl
-    rw [same] at at_
-    exact (enters e at_).1
+    rw [beside_entries beside, into] at at_
+    exact crosses.enters e at_
   · intro o h q is
     have role : a.point.caller ≠ none := by
       rw [caller]

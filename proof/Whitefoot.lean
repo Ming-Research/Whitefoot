@@ -2280,6 +2280,7 @@ public import Whitefoot.SafetyProof.HeaderFrames
 public import Whitefoot.SafetyProof.HeaderRows
 public import Whitefoot.SafetyProof.NamedStacks
 public import Whitefoot.SafetyProof.MemberControls
+public import Whitefoot.SafetyProof.TurnRows
 public import Whitefoot.SafetyProof.SourceTurns
 public import Whitefoot.SafetyProof.WaitingTurns
 public import Whitefoot.SafetyProof.WaitingPoints

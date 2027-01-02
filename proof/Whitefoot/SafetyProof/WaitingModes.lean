@@ -192,7 +192,7 @@ theorem guardTurn (B : Before b env env' ms i nodes tests steps n s) (I : Callee
   have names : Names (viewNames (ms i).running) := ⟨viewNames_rootMap _, viewNames_injective _⟩
   obtain ⟨n', step, more⟩ := B.read.stepGuard (d := InOrder.Program.mk b) (namedStack_empty nodes _)
     readStrand_origin B.orders here.inv.nd B.taken B.ready found owes mode words frames (namedStack_plain plain as)
-    (stack_moves (counts := (ms i).counts) plainStacks ⟨rfl, next_⟩) (by
+    (stack_moves (counts := (ms i).counts) plainStacks (samePlain next_)) (by
       intro reads ok
       have values : (seen.map fun x => (x.1.renamed (viewNames (ms i).running), x.2)).map (·.1) =
           (seen.map (·.1)).map (Held.renamed (viewNames (ms i).running)) := by

@@ -273,10 +273,12 @@ private theorem row_plain {c : Control SourcePt} (plain : c.isTail = false) :
   cases c <;> first | rfl | cases plain
 
 /-- The rows of a member and of its statement in the activation that reached the
-site make the same accesses, where the source's rows do and transfer nowhere. -/
+site make the same accesses, where the source's rows do and transfer nowhere.
+The source's rows may ask of each value read what holds of the member's. -/
 theorem rows_atSite {g f : Root → Root} (names : w.Reads own g f) {C : Control SourcePt → Control SourcePt → Prop}
-    (plain : ∀ d d', C d d' → d.isTail = false ∧ d'.isTail = false) {r r' : Row SourcePt}
-    (along : RowsAlong.Along f C r r') :
+    (plain : ∀ d d', C d d' → d.isTail = false ∧ d'.isTail = false) {ok : Held → Prop}
+    (accept : ∀ v, MemberAt.Sound g f v → ok v) {r r' : Row SourcePt}
+    (along : RowAlong f ok (fun _ _ => False) C r r') :
     RowAlong g (MemberAt.Sound g f) (fun _ _ => False)
       (fun c c' => ∃ d d', c = w.control own d ∧ c' = w.atSite.control w.base d' ∧ C d d')
       (w.row own r) (w.atSite.row w.base r') := by
@@ -289,12 +291,12 @@ theorem rows_atSite {g f : Root → Root} (names : w.Reads own g f) {C : Control
     show RowAlong g _ _ _ (.read (w.place own p) fun v => w.row own (k v))
       (.read (w.atSite.place w.base (p.renamed f)) fun v => w.atSite.row w.base (l v))
     rw [site_place, ← to p]
-    exact .read _ fun v hv => by rw [hv]; exact ih v trivial
+    exact .read _ fun v hv => by rw [hv]; exact ih v (accept v hv)
   | @consume p mark k l h ih =>
     show RowAlong g _ _ _ (.consume (w.place own p) (fun v => w.row own (k v)) mark)
       (.consume (w.atSite.place w.base (p.renamed f)) (fun v => w.atSite.row w.base (l v)) mark)
     rw [site_place, ← to p]
-    exact .consume _ mark fun v hv => by rw [hv]; exact ih v trivial
+    exact .consume _ mark fun v hv => by rw [hv]; exact ih v (accept v hv)
   | @write p v n n' hv h ih =>
     show RowAlong g _ _ _ (.write (w.place own p) (w.held own v) (w.row own n))
       (.write (w.atSite.place w.base (p.renamed f)) (w.atSite.held w.base (v.renamed f)) (w.atSite.row w.base n'))
@@ -305,9 +307,9 @@ theorem rows_atSite {g f : Root → Root} (names : w.Reads own g f) {C : Control
       (.claim (w.atSite.place w.base (p.renamed f)) (fun v => (u' v).map (w.atSite.held w.base))
         fun v => w.atSite.row w.base (l v))
     rw [site_place, ← to p]
-    refine .claim _ (fun v hv => ?_) (fun v x _ e => ?_) fun v hv => by rw [hv]; exact ih v trivial
+    refine .claim _ (fun v hv => ?_) (fun v x _ e => ?_) fun v hv => by rw [hv]; exact ih v (accept v hv)
     · show (u' (v.renamed g)).map (w.atSite.held w.base) = ((u v).map (w.held own)).map (Held.renamed g)
-      rw [hv, hu v trivial]
+      rw [hv, hu v (accept v hv)]
       cases u v with
       | none => rfl
       | some x => exact congrArg some ((site_held w _).trans (into x).symm)

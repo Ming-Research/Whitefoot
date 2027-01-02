@@ -70,29 +70,63 @@ theorem namedStack_plain {f : Frame SourcePt} (plain : f.point.caller = none) (f
   rw [own_push _ _ _ rfl]
   rfl
 
-/-- Two points of a function's own code, the same in both. -/
-def SamePlain (q q' : SourcePt) : Prop := q = q' ∧ q'.caller = none
+/-- A point of no member where a row of the source goes on: one of its own, or
+the one that launches a counted loop's iterations. -/
+def OwnPoint (q : SourcePt) : Prop := q.caller = none ∨ ∃ range refs, q.caller = some (.launch range refs none)
+
+theorem OwnPoint.inside {q : SourcePt} (own : OwnPoint q) : q.inside = none := by
+  rcases own with role | ⟨_, _, role⟩ <;> simp only [SourcePt.inside, role]
+
+theorem atSite_none {q : SourcePt} (plain : q.caller = none) : q.atSite g = q := by
+  obtain ⟨fn, pos, phase, caller⟩ := q
+  change caller = none at plain
+  subst plain
+  rfl
+
+/-- A frame outside every member stands for itself, with the references it holds
+for a launch in the names `g`. -/
+theorem namedStack_own {f : Frame SourcePt} (own : OwnPoint f.point) (fs : List (Frame SourcePt)) :
+    namedStack nodes g (f :: fs) =
+      { point := .own (f.point.atSite g), act := f.act, dests := f.dests.map (Place.renamed g),
+        children := f.children, origin := f.origin } :: namedStack nodes g fs := by
+  obtain ⟨⟨fn, pos, phase, caller⟩, act, dests, children, origin⟩ := f
+  rcases own with role | ⟨range, refs, role⟩
+  · change caller = none at role
+    subst role
+    show (push nodes (namedFrame g _) (stack nodes (fs.map (namedFrame g)))).map statementSpeaker = _
+    rw [own_push _ _ _ rfl]
+    rfl
+  · change caller = some (.launch range refs none) at role
+    subst role
+    show (push nodes (namedFrame g _) (stack nodes (fs.map (namedFrame g)))).map statementSpeaker = _
+    rw [own_push _ _ _ rfl]
+    rfl
+
+/-- Two points a function's own code goes on at, the second the first in the
+names `g`. -/
+def SamePlain (g : Root → Root) (q q' : SourcePt) : Prop := q' = q.atSite g ∧ OwnPoint q
+
+theorem samePlain {q : SourcePt} (plain : q.caller = none) : SamePlain g q q :=
+  ⟨(atSite_none plain).symm, .inl plain⟩
 
 theorem plainStacks {counts : StrandId → Counts} {a : Frame SourcePt} {as : List (Frame SourcePt)} :
-    Stacks g SamePlain (fun e => e.caller = none) (fun q => .own (q.atSite g)) (namedStack nodes g) counts a as
+    Stacks g (SamePlain g) (fun e => e.caller = none) (fun q => .own (q.atSite g)) (namedStack nodes g) counts a as
       { point := .own a.point, act := a.act, dests := a.dests.map (Place.renamed g), children := a.children,
         origin := a.origin } (namedStack nodes g as) where
   point := by
-    rintro ⟨fn, pos, phase, caller⟩ _ ⟨rfl, plain⟩
-    change caller = none at plain
-    subst plain
+    rintro q _ ⟨rfl, _⟩
     rfl
   here := by
-    rintro q _ ⟨rfl, plain⟩
-    exact namedStack_plain (f := { a with point := q }) plain as
+    rintro q _ ⟨rfl, own⟩
+    exact namedStack_own (f := { a with point := q }) own as
   calls := by
-    rintro q _ ⟨rfl, plain⟩ e enters dests
+    rintro q _ ⟨rfl, own⟩ e enters dests
     rw [namedStack_plain (f := { point := e, act := _, dests, origin := a.origin }) enters,
-      namedStack_plain (f := { a with point := q }) plain as]
+      namedStack_own (f := { a with point := q }) own as]
 
 theorem plainAlone {counts : StrandId → Counts} {a : Frame SourcePt} {as : List (Frame SourcePt)}
     (plain : a.point.caller = none) (fixed : Fixed g a.act) :
-    Alone g SamePlain (fun e => e.caller = none) (namedStack nodes g) counts a as
+    Alone g (SamePlain g) (fun e => e.caller = none) (namedStack nodes g) counts a as
       { point := .own a.point, act := a.act, dests := a.dests.map (Place.renamed g), children := a.children,
         origin := a.origin } (namedStack nodes g as) where
   act := rfl
@@ -103,7 +137,7 @@ theorem plainAlone {counts : StrandId → Counts} {a : Frame SourcePt} {as : Lis
   waits ch := namedStack_plain (f := { a with children := ch }) plain as
   onward := by
     rintro q _ ⟨rfl, goes⟩ ch
-    exact namedStack_plain (f := { a with point := q, children := ch }) goes as
+    exact namedStack_own (f := { a with point := q, children := ch }) goes as
   first e enters child := namedStack_plain (f := contextFrame e child) enters []
   again e enters := namedStack_plain
     (f := { point := e, act := (a.origin, (counts a.origin).acts), dests := a.dests, origin := a.origin }) enters as
@@ -111,17 +145,27 @@ theorem plainAlone {counts : StrandId → Counts} {a : Frame SourcePt} {as : Lis
 /-! ## A frame of a member -/
 
 /-- Where a member's control goes on, in the activation that reached the site. -/
-theorem next_atSite (w : MemberAt) {q : SourcePt} (plain : q.caller = none) :
-    (w.next q).atSite g = w.atSite.next q ∧ (w.next q).inside = some w ∧ (w.next q).callAct? = none := by
+theorem next_atSite (w : MemberAt) {q : SourcePt} (own : OwnPoint q) :
+    (w.next q).atSite g = w.atSite.next (q.atSite g) ∧ (w.next q).inside = some w ∧
+      (w.next q).callAct? = none := by
   obtain ⟨fn, pos, phase, caller⟩ := q
-  change caller = none at plain
-  subst plain
-  refine ⟨?_, ?_, w.next_called _⟩
-  · unfold MemberAt.next
-    show SourcePt.atSite g (if w.region.isPrefixOf pos then _ else _) = if w.region.isPrefixOf pos then _ else _
-    split <;> rfl
-  · unfold MemberAt.next
-    split <;> rfl
+  rcases own with role | ⟨range, refs, role⟩
+  · change caller = none at role
+    subst role
+    refine ⟨?_, ?_, w.next_called _⟩
+    · unfold MemberAt.next
+      show SourcePt.atSite g (if w.region.isPrefixOf pos then _ else _) = if w.region.isPrefixOf pos then _ else _
+      split <;> rfl
+    · unfold MemberAt.next
+      split <;> rfl
+  · change caller = some (.launch range refs none) at role
+    subst role
+    refine ⟨?_, ?_, w.next_called _⟩
+    · unfold MemberAt.next
+      show SourcePt.atSite g (if w.region.isPrefixOf pos then _ else _) = if w.region.isPrefixOf pos then _ else _
+      split <;> rfl
+    · unfold MemberAt.next
+      split <;> rfl
 
 /-- A member that runs its own statements stands for the frame of the activation
 that reached its site, which keeps that frame's results and contexts. -/
@@ -184,26 +228,25 @@ theorem namedStack_member {f : Frame SourcePt} {w : MemberAt} (inside : f.point.
 
 /-- Two points a member's control goes on at, each in its own activation, before
 the member's end. -/
-def SameMember (nodes : NodeMap SourcePt Ty) (w : MemberAt) (q q' : SourcePt) : Prop :=
-  ∃ x : SourcePt, x.caller = none ∧ q = w.next x ∧ q' = w.atSite.next x ∧ nodes.memberEnd q' = none
+def SameMember (nodes : NodeMap SourcePt Ty) (g : Root → Root) (w : MemberAt) (q q' : SourcePt) : Prop :=
+  ∃ x : SourcePt, OwnPoint x ∧ q = w.next x ∧ q' = (w.next x).atSite g ∧ nodes.memberEnd q' = none
 
 theorem memberStacks {w : MemberAt} {counts : StrandId → Counts} {a : Frame SourcePt} {as : List (Frame SourcePt)}
     (apart : a.act ≠ w.base) (dests : a.dests = []) (children : a.children = [])
     {y : Frame (InOrder.Point SourcePt)} {ys : List (Frame (InOrder.Point SourcePt))}
     (below : stack nodes (as.map (namedFrame g)) = y :: ys) (base : y.act = w.base) :
-    Stacks g (SameMember nodes w) (fun e => e.caller = none) (fun q => .own (q.atSite g)) (namedStack nodes g) counts
+    Stacks g (SameMember nodes g w) (fun e => e.caller = none) (fun q => .own (q.atSite g)) (namedStack nodes g) counts
       a as { y with point := .own (a.point.atSite g), act := w.base, origin := a.origin }
       (ys.map statementSpeaker) := by
-  have goes : ∀ q q', SameMember nodes w q q' → namedStack nodes g ({ a with point := q } :: as) =
+  have goes : ∀ q q', SameMember nodes g w q q' → namedStack nodes g ({ a with point := q } :: as) =
       { y with point := .own q', act := w.base, origin := a.origin } :: ys.map statementSpeaker := by
-    rintro _ _ ⟨x, plain, rfl, rfl, active⟩
-    obtain ⟨site, inside, called⟩ := next_atSite (g := g) w plain
-    have read := namedStack_member (g := g) (nodes := nodes) (f := { a with point := w.next x }) inside called apart
-      dests children (by rw [site]; exact active) below base
-    rw [read, site]
+    rintro _ _ ⟨x, own, rfl, rfl, active⟩
+    obtain ⟨_, inside, called⟩ := next_atSite (g := g) w own
+    exact namedStack_member (g := g) (nodes := nodes) (f := { a with point := w.next x }) inside called apart
+      dests children active below base
   refine ⟨?_, goes, ?_⟩
-  · rintro _ _ ⟨x, plain, rfl, rfl, _⟩
-    exact congrArg InOrder.Point.own (next_atSite (g := g) w plain).1
+  · rintro _ _ ⟨x, _, rfl, rfl, _⟩
+    rfl
   · intro q q' on e enters ds
     rw [namedStack_plain (f := { point := e, act := _, dests := ds, origin := a.origin }) enters, goes q q' on]
 
