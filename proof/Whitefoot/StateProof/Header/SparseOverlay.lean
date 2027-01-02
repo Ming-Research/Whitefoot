@@ -65,30 +65,6 @@ theorem overlay_get {a b s : Sparse} {combine : Option Owned → Option Owned �
       outside (List.mem_append_right _ (mem_keys.mpr h))
     rw [get_unstored left, get_unstored right, defaults]
 
-private theorem gather_complete (d : EntryDefault) (read : Nat → Option Owned)
-    (fits : ∀ i, ∃ ps, pack d i (read i) = some ps) :
-    ∀ keys, ∃ s, gather d read keys = some s
-  | [] => ⟨_, rfl⟩
-  | i :: rest => by
-    obtain ⟨ps, packed⟩ := fits i
-    obtain ⟨tail, done⟩ := gather_complete d read fits rest
-    exact ⟨tail.put i ps, by simp [gather, packed, done]⟩
-
-/-- If the pointwise update describes a representable map, the finite
-construction succeeds and gives exactly that map. -/
-theorem overlay_eq {a b s : Sparse} {combine : Option Owned → Option Owned → Option Owned}
-    (defaults : ∀ i, combine (some (absent a.numbers i)) (some (absent b.numbers i)) =
-      some (absent a.numbers i))
-    (layout : s.numbers = a.numbers)
-    (reads : ∀ i, s.get i = combine (a.get i) (b.get i)) :
-    overlay a b combine = some s := by
-  obtain ⟨t, made⟩ := gather_complete a.numbers (fun i => combine (a.get i) (b.get i))
-    (fun i => ⟨s.find? i, by rw [← reads, ← layout]; exact pack_unpack _ _ _⟩) (a.keys ++ b.keys)
-  have eq : t = s := get_ext fun i => (overlay_get (a := a) (b := b) (combine := combine) defaults made i).trans
-    (reads i).symm
-  rw [← eq]
-  exact made
-
 /-- A payload suffix starts with the field of Some. Neither a hole nor
 the value None has that field. -/
 def payloadFrom (rest : Path) : Option Owned → Option Owned → Option Owned
@@ -107,26 +83,6 @@ theorem overlay_payload {a b s : Sparse} (rest : Path)
   overlay_get (fun j => by rw [old, new]; exact payload_default rest j) made i
 
 open StateProof
-
-theorem payload_tag (rest : Path) (a b : Option Owned) :
-    (payloadFrom rest a b).bind Owned.tag? = a.bind Owned.tag? := by
-  cases a with
-  | none => cases b <;> rfl
-  | some x =>
-    cases b with
-    | none => rfl
-    | some y =>
-      rw [payloadFrom]
-      split
-      · show (takeFrom y x (0 :: rest)).tag? = x.tag?
-        unfold takeFrom
-        split
-        · show ((x.setAt (0 :: rest) (y.at? (0 :: rest))).getD x).tag? = x.tag?
-          cases set : x.setAt (0 :: rest) (y.at? (0 :: rest)) with
-          | none => rfl
-          | some z => exact (setAt_shape set).1.symm
-        · rfl
-      · rfl
 
 /-- At each logical slot the comparison descends through Some to the
 listed payload suffix. An absent entry and a hole each stay as they are. -/

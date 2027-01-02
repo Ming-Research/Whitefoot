@@ -6,7 +6,6 @@ public import Whitefoot.StateProof.Beside
 /-! # Physical reach and stored cells [STATE-5]
 
 A map has a slot even at an index omitted from its sparse representation.
-A write below a map payload, in contrast, needs a present payload.
 -/
 
 @[expose] public section
@@ -39,21 +38,6 @@ theorem ReachesWithKeys.listed (h : ReachesWithKeys o p) :
     rcases h q i pre with ⟨hp, t, ps, at_, lt⟩ | ⟨s, at_⟩
     · exact ⟨_, at_, List.mem_range.mpr lt⟩
     · exact ⟨_, at_, stored q i pre s at_⟩
-
-/-- A successful write strictly below a map slot proves that the old
-map already stored this key. No such conclusion holds at the slot. -/
-theorem setAt_below_map {q r : Path} {i j : Nat} {s : Sparse}
-    (put : o.setAt (q ++ i :: j :: r) y = some w)
-    (at_ : o.at? q = some (.keyed s)) (layout : s.numbers = .map false) : i ∈ s.keys := by
-  apply Sparse.mem_keys.mpr
-  intro absent
-  have read := Sparse.get_unstored absent
-  rw [layout] at read
-  obtain ⟨a, b, ha, _, set⟩ := setAt_above q i (j :: r) o w y put
-  obtain rfl := Option.some.inj (at_.symm.trans ha)
-  cases r with
-  | nil => simp [Owned.setAt, read, Sparse.absent, Parts.set?] at set
-  | cons => simp [Owned.setAt, read, Sparse.absent, Parts.get?] at set
 
 /-- No path below a default leads to a nested table. -/
 private theorem absent_not_table (d : EntryDefault) (i : Nat) (q : Path) (s : Sparse) :

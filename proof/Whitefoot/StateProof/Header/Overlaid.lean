@@ -147,38 +147,6 @@ theorem place_vacant {h w : Owned} (projected : Bool) (ty : σ.Ty) (c : ChangedP
     | cons q l ih => exact fun y e => ih _ (take y q e)
   exact takes _ _ (rooms _ _ (.inr hx))
 
-/-- Trace a reachable path back across one overlay, including paths
-through sparse tables. A newly reached part outside a replacement is
-either already the store's or the final vacant slot of a growth. -/
-theorem place_key_reaches {projected : Bool} {ty : σ.Ty} {c : ChangedPlace}
-    {h w : Owned} {p : Path} (after : ReachesWithKeys (overlayPlace σ projected w h ty c) p)
-    (outside : ¬ namedAt σ [c] projected ty (tagsTo (some w) p)) :
-    ReachesWithKeys w p ∨ (overlayPlace σ projected w h ty c).at? p = h.at? p ∨
-      ∃ q i, p = q ++ [i] ∧ roomsAt σ [c] projected ty (tagsTo (some w) q) ∧
-        w.at? p = none ∧ (overlayPlace σ projected w h ty c).at? p = none := by
-  rcases key_reaches_or (w := w) p with r | ⟨q, i, pre, _, stop⟩
-  · exact .inl r
-  have out : ¬ namedAt σ [c] projected ty (tagsTo (some w) q) := by
-    intro here
-    obtain ⟨s, eq⟩ := (List.prefix_append q [i]).trans pre
-    apply outside
-    rw [← eq, tagsTo_append]
-    exact named_closed _ _ _ _ _ here
-  have d := place_differs (cs := [c]) (List.mem_singleton.2 rfl) (h := h)
-    (DiffersAt.same (N := namedAt σ [c] projected ty) (R := roomsAt σ [c] projected ty) w)
-  obtain ⟨room, vacant⟩ := new_step d (named_closed _ _ _) out stop (after q i pre)
-  rcases place_vacant projected ty c (h := h) vacant with same | empty
-  · exact .inr (.inl (at_below same pre))
-  obtain ⟨r, hr⟩ := pre
-  cases r with
-  | nil =>
-    rw [List.append_nil] at hr
-    subst hr
-    exact .inr (.inr ⟨q, i, rfl, room, vacant, empty⟩)
-  | cons j r =>
-    have next := after (q ++ [i]) j ⟨r, by rw [← hr, List.append_assoc (q ++ [i])]; rfl⟩
-    rcases next with ⟨_, _, _, hit, _⟩ | ⟨_, hit⟩ <;> rw [empty] at hit <;> cases hit
-
 /-- A step is in bounds and, when keyed, the incoming table has the same
 default. Aggregate parents impose no condition on the incoming content. -/
 def MatchedStep (w h : Owned) (q : Path) (i : Nat) : Prop :=
