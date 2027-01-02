@@ -1,3 +1,3 @@
-fn main<T: drop>() -> result: unit pure {
-  return unit;
+fn main<T: drop>() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
 }

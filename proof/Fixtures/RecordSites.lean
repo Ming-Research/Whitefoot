@@ -82,6 +82,7 @@ but sites. -/
 def decl (d : DeclView) : DeclView :=
   { d with
     site := s d.site
+    functionNameSite := d.functionNameSite.map s
     header := { d.header with generics := d.header.generics.map fun g =>
       { g with groupSite := g.groupSite.map s, site := g.site.map s } }
     fields := d.fields.map fun f => { f with site := s f.site }
@@ -110,7 +111,7 @@ def required (r : RecordView) : RecordView :=
       | .aliasItem a => .aliasItem { a with pathSite := none }
       | .decl d =>
         .decl { d with
-          argumentSites := [], rawArgSites := [], rawQualifierSites := [], clientNames := [], selections := []
+          functionNameSite := none, argumentSites := [], rawArgSites := [], rawQualifierSites := [], clientNames := [], selections := []
           entries := d.entries.map fun e => { e with qualifierSite := none }
           header := { d.header with generics := d.header.generics.map fun g => { g with groupSite := none, site := none } }
           stmts := d.stmts.map fun x => { x with kind := match x.kind with

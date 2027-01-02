@@ -53,7 +53,7 @@ pub(crate) use check::{
 pub(crate) use check::{
     contract_questions, decisions, judged_bindings, take_expansion_work, take_reads_met,
 };
-pub(crate) use entry::{EntryRejection, EntryRequest};
+pub(crate) use entry::{EntryRejection, EntryRequest, EntrySource};
 #[cfg(test)]
 pub(crate) use kernel::sources::own::withheld;
 

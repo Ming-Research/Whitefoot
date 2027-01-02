@@ -38,7 +38,7 @@ fn marks(failure: &CompilationFailure, source: &str, before: &str, place: &str) 
 /// With one handle, the target-count check cannot mask the operand check.
 #[test]
 fn exchange_marks_the_first_read_only_operand() {
-    let source = "fn main(h: SharedRead<Box<u8>>, local: Box<u8>) -> result: unit pure waits {
+    let source = "fn work(h: SharedRead<Box<u8>>, local: Box<u8>) -> result: unit pure waits {
   atomic state = &h {
     swap(first: state, second: state);
   }
@@ -66,7 +66,7 @@ fn exchange_marks_the_first_read_only_operand() {
 fn consumption_reports_the_authority_of_the_resolved_state() {
     for (alias, target) in [("", "state"), ("    let view = &state^;\n", "view")] {
         let source = format!(
-            "fn main(h: SharedRead<Box<u8>>) -> result: unit pure waits {{\n  atomic state = &h {{\n{alias}    let taken = move {target}^;\n  }}\n  return unit;\n}}\n"
+            "fn work(h: SharedRead<Box<u8>>) -> result: unit pure waits {{\n  atomic state = &h {{\n{alias}    let taken = move {target}^;\n  }}\n  return unit;\n}}\n"
         );
         let failure = rejected(&source, "SHARE-2", "ReadonlyWriteTarget");
         marks(&failure, &source, "move ", &format!("{target}^"));
@@ -86,7 +86,7 @@ fn consumption_reports_the_authority_of_the_resolved_state() {
 fn close_edit_and_share_a_cancellation_state() {
     let source = "alias CancelState = std::time::CancelState;
 
-fn main(h: Shared<CancelState>) -> result: u8 pure waits {
+fn work(h: Shared<CancelState>) -> result: u8 pure waits {
   match shared_close::<CancelState>(shared: move h) {
     None() => {
       return 0_u8;

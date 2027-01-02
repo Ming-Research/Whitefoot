@@ -91,7 +91,7 @@ fn main() -> result: unit pure {
 
 def hostChecks (p : SourceProgram) :=
   let a := programReader p (some (.decl ⟨[], []⟩ "run")) 64
-  (a.readable p,checksPass a p, (a.functions p).filterMap fun f =>
+  (a.readable p,functionChecks a p, (a.functions p).filterMap fun f =>
     (a.declaration p f.name).map fun (s,_,_) =>
       (s.formed, s.params.map Prod.fst == s.contract.params))
 

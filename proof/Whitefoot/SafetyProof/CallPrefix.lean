@@ -51,12 +51,15 @@ variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T
 
 /-- Invocation creates its values without reading a source place. There
 are no caller paths to resolve or assumptions to use for disjointness. -/
-def processCall (name : String) (b : Boundary T K) (cells : TypeCells T) : EntryCall T where
-  site := { callee := name, args := selfArgs b }
+def invocationCall (name : String) (args : List CallArg) (cells : TypeCells T) : EntryCall T where
+  site := { callee := name, args }
   state := ⟨cells, fun _ => false, fun _ => none, []⟩
   val := fun _ => 0
   act := ([], 0)
   passed := fun x => ⟨.binding x, []⟩
+
+def processCall (name : String) (b : Boundary T K) (cells : TypeCells T) : EntryCall T :=
+  invocationCall name (selfArgs b) cells
 
 private theorem processStore (args : ∀ x h, (x, h) ∈ (Code.entryStart (P := P) c).args →
     h.targets = none) (a : ActId) :
@@ -144,7 +147,7 @@ theorem process_at {name : String} {j : Nat} {f : Fn T K} {b : BodyView T}
     cells := rfl
     rooted := fun _ _ h => by cases h
     steps := fun _ _ _ _ _ _ _ mem => by simp [covers] at mem }
-  · simp only [eff5Check, processCall, callAccesses, Boundary.substRow, row,
+  · simp only [eff5Check, processCall, invocationCall, callAccesses, Boundary.substRow, row,
       List.flatMap_nil, List.nil_append, values, footprint, processFootprint owned]
     rfl
   · intro x paths eq
@@ -165,7 +168,7 @@ theorem process_made {name : String} {j : Nat} {f : Fn T K} {b : BodyView T}
     (row : f.boundary.row = [])
     (args : ∀ x h, (x, h) ∈ (Code.entryStart (P := P) c).args → h.targets = none) :
     EntryCallMade c prog r (processCall name f.boundary (r.states name j).tc) := by
-  intro other g view index atNode
+  intro other g view j₂ atNode
   obtain ⟨same, point⟩ := Prod.mk.inj (Option.some.inj (atNode.site.symm.trans node.site))
   subst other j
   have fnEq := Option.some.inj (atNode.fn.symm.trans node.fn)

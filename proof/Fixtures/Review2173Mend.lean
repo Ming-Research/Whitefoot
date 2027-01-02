@@ -85,6 +85,6 @@ def ask := Id.run do
     let a : RPlace Ty := ⟨.binding x,[]⟩
     (r.proves i j (.ltLen (.at 0) a),r.proves i j (.leLen (.at 0) a),
       wordAt m.store (.binding f.act x) Layout.len)
-  return some (checksPass (R p) p,i,j,report "a",report "b")
+  return some (functionChecks (R p) p,i,j,report "a",report "b")
 
 end Review2173.Mend

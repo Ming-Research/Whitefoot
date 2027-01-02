@@ -399,15 +399,18 @@ fn a_broken_doc_is_rejected_even_when_a_record_exists() {
 #[test]
 fn a_doc_edit_does_not_reuse_an_output_with_the_unadmitted_caller_comment() {
     let graph = crate::form_module_graph(
-        SourceInput::new("modules.wfg", b"pkg: [];\n\nentry app = pkg::main;\n"),
+        SourceInput::new(
+            "modules.wfg",
+            b"pkg: [std::process];\n\nentry app = pkg::main;\n",
+        ),
         CompilerLimits::default(),
     )
     .expect("the graph forms");
     let build = |doc: &str, cache: Option<&driver::BuildCache>| {
         let interface = format!(
-            "public fn main() -> result: unit pure contract {{\n  requires 1_u64 <= 0_u64;\n}} doc \"{doc}\";\n"
+            "public fn main() -> status: std::process::ExitStatus pure contract {{\n  requires 1_u64 <= 0_u64;\n}} doc \"{doc}\";\n"
         );
-        let body = "fn main() -> result: unit pure contract {\n  requires 1_u64 <= 0_u64;\n} {\n  return unit;\n}\n";
+        let body = "fn main() -> status: std::process::ExitStatus pure contract {\n  requires 1_u64 <= 0_u64;\n} {\n  return std::process::exit_status(code: 0_u8);\n}\n";
         let records: [(&str, &[u8]); 2] = [
             ("module.wfm", interface.as_bytes()),
             ("main.wf", body.as_bytes()),

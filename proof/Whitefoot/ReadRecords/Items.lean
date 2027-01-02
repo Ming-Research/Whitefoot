@@ -131,7 +131,7 @@ def readFn (w : Where) (n : Tree) (x : Tok) : Got DeclView :=
   let sig := readSignature .header w own n
   let body := writes n "{"
   let stmts := readBody { w with role := .body } n
-  ({ kind := .func, name := x.text, body, doc := !body && (child? n "doc").isSome,
+  ({ kind := .func, name := x.text, functionNameSite := some (tokSpan w.file x), body, doc := !body && (child? n "doc").isSome,
      header := { params := sig.1.params, results := sig.1.results, generics := gs.1, row := sig.1.row,
                  waits := sig.1.waits, repeatable := sig.1.repeatable, clauses := sig.1.clauses },
      clientNames := clientNames own none (gs.2.names ++ sig.2.names),

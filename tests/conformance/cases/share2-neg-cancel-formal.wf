@@ -18,7 +18,7 @@ fn visit<interface Change<T>>(object: &Shared<T>) -> result: unit reads(object) 
   return unit;
 }
 
-fn main(h: Shared<std::time::CancelState>) -> result: unit pure waits {
+fn test(h: Shared<std::time::CancelState>) -> result: unit pure waits {
   visit::<Raise>(object: &h);
   return unit;
 }

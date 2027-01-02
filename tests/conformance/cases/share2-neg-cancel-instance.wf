@@ -5,7 +5,7 @@ fn replace<T: drop>(object: &Shared<T>, fresh: T) -> result: unit reads(object) 
   return unit;
 }
 
-fn main(h: Shared<std::time::CancelState>, value: std::time::CancelState) -> result: unit pure waits {
+fn test(h: Shared<std::time::CancelState>, value: std::time::CancelState) -> result: unit pure waits {
   replace::<std::time::CancelState>(object: &h, fresh: move value);
   return unit;
 }

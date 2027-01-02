@@ -13,6 +13,39 @@ const MAIN: &[u8] = br#"fn main() -> status: std::process::ExitStatus pure {
 "#;
 
 pub(super) const KIND_COVERAGE: &[RepairPair] = &[
+    RepairPair {
+        name: "unit-entry.wf",
+        rejected: b"fn main() -> status: unit pure {\n  return unit;\n}\n",
+        rule: "PROG-3",
+        sentences: &[
+            "]: InvalidEntrySignature\n",
+            "\n  signature: fn main() -> status: unit pure\n",
+            "\n  required_signature: nongeneric, () or (input: std::process::Inputs) -> status: std::process::ExitStatus\n",
+            "\n  mechanical_fix: return exactly one `std::process::ExitStatus`, built with `std::process::exit_status`\n",
+        ],
+        repaired: &[MAIN],
+    },
+    RepairPair {
+        name: "borrowed-inputs-entry.wf",
+        rejected: b"fn main(inputs: &std::process::Inputs) -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
+        rule: "PROG-3",
+        sentences: &[
+            "]: InvalidEntrySignature\n",
+            "\n  mechanical_fix: take no parameters, or one `std::process::Inputs` by value\n",
+        ],
+        repaired: &[MAIN],
+    },
+    // Each part that does not fit has its own change.
+    RepairPair {
+        name: "generic-scalar-entry.wf",
+        rejected: b"fn main<T: drop>(code: T) -> result: u8 pure {\n  return 0_u8;\n}\n",
+        rule: "PROG-3",
+        sentences: &[
+            "]: InvalidEntrySignature\n",
+            "\n  mechanical_fix: remove the generic parameters; take no parameters, or one `std::process::Inputs` by value; return exactly one `std::process::ExitStatus`, built with `std::process::exit_status`\n",
+        ],
+        repaired: &[MAIN],
+    },
     // [SHARE-2] a target whose handle is read through an earlier binding.
     RepairPair {
         name: "atomic-handle-read-through-a-binding.wf",
