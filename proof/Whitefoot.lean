@@ -12,6 +12,9 @@ public import Whitefoot.ReadProgram.ListShapes
 public import Whitefoot.ReadProgram.RowFit
 public import Whitefoot.ReadProgram.BinaryResult
 public import Whitefoot.ReadProgram.Released
+public import Whitefoot.ReadProgram.AtomicReading
+public import Whitefoot.ReadProgram.HostIdentity
+public import Whitefoot.ReadProgram.InventoryNames
 public import Whitefoot.ReadProgram.JudgedKeys
 public import Whitefoot.ReadProgram.ReadingEvidence
 public import Whitefoot.ReadProgram.PrefixReading
@@ -2281,6 +2284,14 @@ public import Whitefoot.SafetyProof.MemberControlOrder
 public import Whitefoot.SafetyProof.MemberOccurrence
 public import Whitefoot.SafetyProof.FirstControl
 public import Whitefoot.SafetyProof.FirstHost
+public import Whitefoot.SafetyProof.HostWriteReading
+public import Whitefoot.SafetyProof.HostOperands
+public import Whitefoot.SafetyProof.HostPosts
+public import Whitefoot.SafetyProof.HostSourceRow
+public import Whitefoot.SafetyProof.HostReplay
+public import Whitefoot.SafetyProof.HostCode
+public import Whitefoot.SafetyProof.HostAtoms
+public import Whitefoot.SafetyProof.HostAgree
 public import Whitefoot.SafetyProof.FirstLaunch
 public import Whitefoot.SafetyProof.LaunchBindings
 public import Whitefoot.SafetyProof.LaunchPositions
@@ -3832,7 +3843,11 @@ public import Whitefoot.ReadProgram.TranslatedPrefix
 public import Whitefoot.ReadProgram.HostLookup
 public import Whitefoot.ReadProgram.Selected
 public import Whitefoot.ReadProgram.HostParameters
+public import Whitefoot.ReadProgram.HostEntries
+public import Whitefoot.ReadProgram.HostDeclared
+public import Whitefoot.ReadProgram.HostOccurrence
 public import Whitefoot.ReadProgram.DeclarationChecks
+public import Whitefoot.ReadProgram.HostChecks
 public import Whitefoot.ReadProgram.ReferenceChecks
 public import Whitefoot.ReadProgram.ReferenceReading
 public import Whitefoot.ReadProgram.EncodedTypes
@@ -3854,6 +3869,7 @@ public import Whitefoot.ReadProgram.Parallel.Entry
 public import Whitefoot.ReadProgram.IndexNames
 public import Whitefoot.ReadProgram.MemberCalls
 public import Whitefoot.ReadProgram.MemberContracts
+public import Whitefoot.ReadProgram.ConstantChecks
 public import Whitefoot.SafetyProof.MemberTable
 public import Whitefoot.SafetyProof.MemberActions
 public import Whitefoot.SafetyProof.MemberIntervals
@@ -3897,6 +3913,7 @@ public import Whitefoot.ReadProgram.InvariantWalk
 public import Whitefoot.ReadProgram.OperationNames
 public import Whitefoot.ReadProgram.ParameterNames
 public import Whitefoot.ReadProgram.ReaderLinks
+public import Whitefoot.ReadProgram.AcceptedNames
 public import Whitefoot.ReadProgram.RecordOrigins
 public import Whitefoot.ReadProgram.SignatureLaws
 public import Whitefoot.ReadProgram.SignatureNames

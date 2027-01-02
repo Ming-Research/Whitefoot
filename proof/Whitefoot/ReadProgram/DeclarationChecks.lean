@@ -25,16 +25,32 @@ def closeFit (σ : StateSetting) (sig : EntrySig σ) (ty : σ.Ty) : Bool :=
       ((σ.carries state).isEmpty ||
         ((σ.constant "closed state").isNone && (σ.constant sig.contract.result).isNone))
 
+/-- A bound a host states: a number, its result or a field of it, or the value of
+a parameter. -/
+def boundTerm (result : String) (value : String → Bool) : Term → Bool
+  | .lit .. => true
+  | .name x => x == result || value x
+  | .payload (.name x) _ _ | .field (.name x) _ => x == result
+  | _ => false
+
+/-- The postcondition compares two bounds. -/
+def boundClause {σ : StateSetting} (sig : EntrySig σ) (e : Ensures) : Bool :=
+  let value := fun x => sig.params.any fun q => q.1 == x && !q.2.2
+  match (e.atResult sig.contract.result).1 with
+  | .rel (.cmp _ a b) => boundTerm sig.contract.result value a && boundTerm sig.contract.result value b
+  | _ => false
+
 /-- A host writes the whole referent of a parameter. Only its last write may go
 through a reference to a run, so the places it is given split among the
 parameters in one way. No postcondition reads through a reference, so each
-compares retained values alone [PRE-2]. -/
+compares retained values alone, in one comparison [PRE-2]. -/
 def hostFit (σ : StateSetting) (sig : EntrySig σ) (name : String) : Bool :=
   (σ.rowWrites name).all (fun w => decide (w.2 = { path := [] })) &&
     sig.contract.ensures.all (fun e =>
       (e.atResult sig.contract.result).1.readUses.all fun u => u.selection.isNone) &&
     sig.contract.ensures.all (fun e => (e.atResult sig.contract.result).1.stable) &&
-    decide (((σ.rowWrites name).map Prod.fst).Pairwise fun x _ => (sig.ranges.lookup x).isSome = false)
+    decide (((σ.rowWrites name).map Prod.fst).Pairwise fun x _ => (sig.ranges.lookup x).isSome = false) &&
+    sig.contract.ensures.all (boundClause sig)
 
 def declarationFit {σ : StateSetting} (t : CallTarget) (sig : EntrySig σ) (ty : σ.Ty) : Bool :=
   sig.formed && t.params.all (fun q => (sig.ranges.lookup q.1).isSome == (q.2 == .rangeRef)) &&

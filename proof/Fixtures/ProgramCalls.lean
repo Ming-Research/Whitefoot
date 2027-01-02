@@ -1,9 +1,12 @@
 import Whitefoot.ViewsAgree
+import Whitefoot.FirstCase
+import Whitefoot.ReadBodies.AtomicAuthority
 import Fixtures.ChapterSetting
 import Whitefoot.TypeProof.Storage
 import Fixtures.ProgramCallables
 import Fixtures.ProgramRows
 import Whitefoot.ReadProgram.Calls
+import Whitefoot.ReadProgram.Control
 import Whitefoot.ReadProgram.Functions
 import Fixtures.ProgramStates
 import Fixtures.FirstCaseCalls
@@ -528,17 +531,88 @@ def loopEdges (transfer : String) : Option (List (List RecordTarget)) := do
 #guard loopEdges "continue" == some [
   [.block [0]], [.block [0, 1], .stmt 3], [.block [0]], [.sink], [.sink]]
 
-/-- An atomic statement gives no control, so its body is left unread. The
-record holds the statement, its guard and its block [SHARE-2]. -/
-def atomicEdges : Option (Nat × List Bool) := do
+/-- The guard is the first record inside the atomic block. On completion
+the block rejoins the outer statement list [SHARE-2]. -/
+def atomicEdges (body : String) : Option (List (List RecordTarget)) := do
   let src := bundle ("fn main(c: Shared<u64>) -> result: unit pure waits {\n" ++
-    "  atomic v = &c when v^ == 0_u64 {\n    set v^ = 1_u64;\n  }\n  return unit;\n}\n")
+    "  atomic v = &c " ++ body ++ "\n  return unit;\n}\n")
   let b := builtOf given src
   let r ← recordBody b (← b.source.fn? "main")
   let ss := r.scope.d.stmts
-  return (ss.length, (List.range ss.length).map fun i => (recordTargets ss i).isSome)
+  let targets := controlTargets ss
+  guard (targets.contains (.block [0]) && targets.contains (.exit [0]))
+  let rows ← (List.range ss.length).mapM (recordTargets ss)
+  return rows ++ [← recordEdges ss (.block [0]), ← recordEdges ss (.exit [0])]
 
-#guard atomicEdges == some (4, [false, false, true, true])
+#guard atomicEdges "when v^ == 0_u64 { set v^ = 1_u64; }" == some [
+  [.block [0]], [.stmt 2], [.exit [0]], [.sink], [.stmt 1], [.stmt 3]]
+#guard atomicEdges "{}" == some [[.block [0]], [.sink], [.exit [0]], [.stmt 1]]
+
+/-- The begin reads the handle and the guard's outer operand. The body
+and both exit phases have their own points. -/
+def atomicControl : Option Bool := do
+  let src := bundle ("fn main(c: Shared<u64>, n: u64) -> result: unit pure waits {\n" ++
+    "  atomic v = &c when v^ == n { set v^ = 1_u64; }\n  return unit;\n}\n")
+  let b := builtOf given src
+  let data ← readCalls b (outerOf b) []
+  let ps := data.points
+  let prm := ps.code.base.params
+  let pt : SourcePt := { fn := "main", pos := [0] }
+  guard (prm.settles b.source pt 0 == some false && prm.readOnlyTarget b.source pt 0 == some false)
+  guard (prm.settles b.source pt 1 == none && prm.readOnlyTarget b.source pt 1 == none)
+  let view := (← data.readings.lookup "main").view
+  let (_, start) ← ps.bodies.nodeAt "main" ([0], 0)
+  let (_, body) ← ps.bodies.nodeAt "main" ([0, 0, 0], 0)
+  let (_, finish) ← ps.bodies.nodeAt "main" ([0], 7)
+  let (_, resume) ← ps.bodies.nodeAt "main" ([0], 8)
+  guard (start < body && body < finish && finish < resume && (view.succ finish).contains resume)
+  let reads := (view.contributes start).filterMap fun a =>
+    if a.write then none else some a.path.root
+  return (fn11Check view).isNone && reads.contains (.binding "c") && reads.contains (.binding "n")
+
+#guard atomicControl == some true
+
+section
+local instance : DecidableEq Ty := Ty.decEq
+
+/-- Query the actual ownership body at the written ordinal, including
+the case where the binding exists and no write is recorded. -/
+def atomicSites (ro write : Bool) (unused := false) : Option Bool := do
+  let handle := if ro then "SharedRead" else "Shared"
+  let body := if write then "set v^ = 1_u64;" else if unused then "" else "let n = v^;"
+  let src := bundle ("fn main(c: " ++ handle ++ "<u64>) -> result: unit pure waits {\n" ++
+    "  atomic v = &c { " ++ body ++ " }\n  return unit;\n}\n")
+  let b := builtOf given src
+  let o := outerOf b
+  let prm := rowInputs b o (selectedOf b)
+  let inp ← bodyInputs b o prm (chapterInput b o prm)
+  let data ← readCalls b o []
+  let ps := data.points
+  let pt : SourcePt := { fn := "main", pos := [0] }
+  let node ← ps.bodies.nodeAt "main" ([0], 0)
+  guard (ps.code.nodeOf ps.bodies pt == some node)
+  let pr := fun (_ _ : Nat) (_ : Query Ty) => false
+  let base := { firstCaseTyping with handle := fun _ _ _ => if ro then .sharedRead else .shared }
+  let ty ← ps.bodies.atomicTyping inp pr base
+  let (outside, sites) ← ps.bodies.bindingSites inp pr "main" [0] 0
+  guard (!outside && sites == ty.atomicWrites "main" [0] 0)
+  guard (sites.length == (if write then 1 else 0))
+  guard (ps.bodies.bindingSites inp pr "main" [0] 1).isNone
+  let wrong := { base with handle := fun _ _ _ => if ro then .shared else .sharedRead }
+  guard (ps.bodies.atomicTyping inp pr wrong).isNone
+  match sourceRejections prm b.source ty with
+  | [] => return !unused && !(ro && write)
+  | [failure] =>
+    if unused then return failure.rule == "SHARE-2" && failure.payload.startsWith "neither the guard"
+    return ro && write && failure.rule == "SHARE-2" && failure.location == sites.headD ""
+  | _ => return false
+
+#guard atomicSites false true == some true
+#guard atomicSites true false == some true
+#guard atomicSites true false true == some true
+#guard atomicSites true true == some true
+
+end
 
 end Kernel.ReadProgram.Fixtures
 

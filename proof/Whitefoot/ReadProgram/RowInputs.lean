@@ -205,6 +205,18 @@ def Built.onceAt (b : Built) (fn : String) (pos : SPos) (k : Nat) : Option Bool 
   let state ← b.relationInput.cells.state handle
   settlesOnce b.inv state
 
+/-- Module identity for the authority check of a settling state. Host
+identities use the program's own standard library root. -/
+def Built.atomicModules (b : Built) (fn : String) (pos : SPos) (i : Nat) :
+    Option (Modules.ModId × Modules.ModId) := do
+  let caller ← b.callable? fn
+  let .decl writer _ := caller.inst.fn | none
+  let handle ← b.handleAt fn pos i
+  let .named id .. ← b.relationInput.cells.state handle | none
+  let .decl owner _ := id.toRef b.parts.raw.stdRoot | none
+  return (writer, owner)
+
+
 /-- The rows' parameters that no body decides. -/
 def rowInputs (b : Built) (o : Outer) (sel : Selected) : RowParams :=
   let tc := b.relationInput.cells

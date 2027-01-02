@@ -20,6 +20,15 @@ def modVerdict (p : SourceProgram) : String :=
 
 def tests := [dup, badMove, goodCopy, doubles, tooBig, collision, Kernel.ReadProgram.Fixtures.Declarations.indexed, sliced, pathName, constants, carrying "4_u64", twice]
 
+-- Each owner has its own name domain, including unused declarations.
+def nameDomains := [
+  extra "struct Pair {\n  x: u8;\n  x: u8;\n}",
+  extra "enum Pick {\n  A();\n  A();\n}",
+  extra "enum Pick {\n  A(x: u8, x: u8);\n}",
+  extra "enum Pick {\n  A(x: u8);\n  B(x: u8);\n}"]
+
+#guard nameDomains.map modVerdict == ["TYPE-6", "TYPE-6", "TYPE-6", "ok"]
+
 def choose (p : SourceProgram) := match p.main with
   | .graph root => { given with entry := some (.decl ⟨root, []⟩ "run") }
   | _ => given
@@ -97,7 +106,7 @@ def observation (p : SourceProgram) (lo : Int := 0) (hi : Int := 2) := (readPara
   let some [] := row.places σ idx t held (some a) | none
   let leaves := fun (q : RowRegion) => ((q.parts σ idx t (some a) false).filter (!·.support)).map (·.path)
   return (row.rowTokens, row.typedAt σ t, σ.typed a t, leaves row, leaves {path := [.index "k"]})
-#guard ((casesToRead.drop 12).flatMap probe).eraseDups.length == 12
+#guard ((casesToRead.drop 12).flatMap probe).eraseDups == ["signatures","keys","entry","used","fieldNames","variantNames","constants","atParameters","writes","reads","placed"]
 
 #guard tests.all fun p => Kernel.ReadProgram.Fixtures.Declarations.complete p && recordsOK p
 #guard tests.map modVerdict == ["TYPE-6","ok","ok","TYPE-6","CONST-1","TYPE-6","ok","ok","ok","ok","ok","ok"]
@@ -166,7 +175,7 @@ example {σ : StateSetting} (sp : SourceStateParams σ) (d : Tree)
 #guard execute scalar == "3" && execute (carrying "4_u64") == "4"
 #guard testRead pathName fun r => r.built.constants.any fun c =>
   let x := constantName c.id
-  (r.input.consts x).isSome && x.toList.contains ' '
+  (r.input.consts x).isSome && !(x.toList.any [' ', '#', '?', '^', '&'].contains)
 #guard testRead tooBig fun r => r.built.constants.any fun c =>
   let x := constantName c.id
   (r.input.chapterSetting.constant x).any fun (t,z) =>
@@ -214,5 +223,97 @@ example (I : ChapterInput) (w : Owned) (ok : I.typed w (.owned (.int 8 false)) =
   exact absurd bad (by decide)
 
 #guard Kernel.ReadProgram.Fixtures.Declarations.complete (carrying "10_u64") && faults (carrying "10_u64") == ["requires","states"]
+
+end Kernel.ReadProgram.Fixtures.Review2428
+
+namespace Kernel.ReadProgram.Fixtures.Review2428
+
+def underRoot (dir body : String) : SourceProgram :=
+  let root := [dir]
+  Kernel.Modules.Fixtures.Forms.inputOf (.graph root) [root]
+    [((root, "modules.wfg"), "pkg: [];\n\nentry main = pkg::run;\n"),
+     ((root, "module.wfm"), "public fn run() -> result: u64 pure doc \"Runs.\";\n"),
+     ((root, "main.wf"), body)]
+
+def namedSize (dir : String) := underRoot dir
+  "const size: u64 = 3_u64;\n\nfn run() -> result: u64 pure {\n  return size;\n}\n"
+
+def sizeKeys (dir : String) : Option (List String) := do
+  let p := namedSize dir
+  let r ← (readParallel (choose p) p).toOption
+  guard r.unread.isEmpty
+  r.built.constants.mapM fun c => do
+    let x := constantName c.id
+    guard ((r.input.consts x).isSome && !(x.toList.any [' ', '#', '?', '^', '&'].contains))
+    return x
+
+#guard ["dir", "x#","x~1","x~~","x#~ ?^&$"].all fun dir =>
+  (sizeKeys dir).any (·.length == 1) && execute (namedSize dir) == "3"
+#guard sizeKeys "x#" != sizeKeys "x~1"
+
+def twoSizes (dir : String) := underRoot dir
+  ("fn f<const n: u64>() -> result: u64 pure contract {\n  ensures result == n;\n} {\n  return n;\n}\n\n" ++
+   "fn run() -> result: u64 pure {\n  let x = f::<4>();\n  let y = f::<3>();\n  return y;\n}\n")
+
+def distinctSizes (dir : String) : Bool :=
+  let p := twoSizes dir
+  execute p == "3" && testRead p fun r =>
+    let keys := r.built.constants.map fun c => constantName c.id
+    keys.eraseDups.length == 2 && keys.all fun x => (r.input.consts x).isSome
+
+#guard distinctSizes "dir"
+#guard distinctSizes "x#~ ?^&$"
+
+def nominalSize (dir : String) := underRoot dir
+  ("struct Cell {\n  v: u64;\n}\n\nfn get(c: Cell) -> result: u64 pure {\n  return c.v;\n}\n\n" ++
+   "fn run() -> result: u64 pure {\n  let c = Cell(v: 3_u64);\n  let n = get(c: c);\n  return n;\n}\n")
+
+#guard execute (nominalSize "dir") == "3"
+#guard execute (nominalSize "x#~ ?^&$") == "3"
+
+end Kernel.ReadProgram.Fixtures.Review2428
+
+namespace Kernel.ReadProgram.Fixtures.Review2428
+
+/-- The caller has an instance key containing the directory. Both calls
+select the same external declaration with opposite argument orders. -/
+def hostProgram (dir : String) (adjacent : Bool) : SourceProgram :=
+  let between := if adjacent then "" else "  if a == 0_u64 {\n    return a;\n  }\n"
+  let root := [dir]
+  let std := Modules.Reader.stdDir
+  Modules.Fixtures.Forms.inputOf (.graph root) [root, std, std ++ ["a"]]
+    [((root, "modules.wfg"), "pkg: [std::a];\n\nentry main = pkg::run;\n"),
+     ((root, "module.wfm"), "public fn run() -> result: u64 pure doc \"Runs.\";\n"),
+     ((root, "main.wf"),
+       "fn ask(x: u64, y: u64) -> result: u64 pure {\n  let a = std::a::probe(p: x, q: y);\n" ++ between ++ "  let b = std::a::probe(p: y, q: x);\n  return b;\n}\n\nfn run() -> result: u64 pure {\n  let n = ask(x: 3_u64, y: 7_u64);\n  return n;\n}\n"),
+     ((std, "modules.wfg"), "pkg::a: [];\n"),
+     ((std ++ ["a"], "module.wfm"),
+       "public fn probe(p: u64, q: u64) -> result: u64 pure doc \"Asks.\";\n")]
+
+/-- Adjacent calls form a site. Even in source order each member has
+its own origin and makes its first call. With an intervening return branch the
+two calls instead use successive inputs of the initial origin. -/
+def hostTrace (dir : String) (adjacent : Bool) : Bool := Id.run do
+  let p := hostProgram dir adjacent
+  let .ok r := readParallel (choose p) p | return false
+  let word := Owned.int 64 false
+  let outcome := fun (o : StrandId) (k : Nat) =>
+    Held.owned (word (if o == [1] || k == 1 then 19 else 11))
+  let env : Env := { inputs := { hostOutcome := outcome } }
+  let .ended [.owned (.int 64 false 19)] m := Kernel.runFrom r.code env 500 (startWith r.code {}) | return false
+  let calls := m.trace.toList.filterMap fun e => match e.kind with
+    | .hostNow fn args k v ws _ => some (e.origin, fn, args, k, v, ws)
+    | _ => none
+  let host : Modules.Inst := ⟨.decl ⟨Modules.Reader.stdDir, ["a"]⟩ "probe", [], []⟩
+  let key := String.ofList ('@' :: ReadRecords.instanceChars host [])
+  let first := if adjacent then [0] else []
+  let second := if adjacent then [1] else []
+  return calls == [(first, key, [word 3, word 7], 0, .owned (word 11), []),
+                   (second, key, [word 7, word 3], if adjacent then 0 else 1, .owned (word 19), [])]
+
+#guard hostTrace "dir" false
+#guard hostTrace "x#~ ?^&$" false
+#guard hostTrace "dir" true
+#guard hostTrace "x#~ ?^&$" true
 
 end Kernel.ReadProgram.Fixtures.Review2428

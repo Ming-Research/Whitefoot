@@ -70,14 +70,15 @@ theorem header (sound : x.Sound tc code.base.params code.base.source)
   exact guardExpr sound law _ _ _ h r result
 
 omit [Journal T] in
-/-- Marking affects displaced assignments only. -/
-private theorem marked (c : SiteCode) (a : ActId) (sc : List (String × String)) (fuel : Nat) :
-    @withAtom Bool c.marking.base.params c.base.source a sc fuel = @withAtom Bool c.base.params c.base.source a sc fuel ∧
-    @withRunOf Bool c.marking.base.params c.base.source a sc fuel = @withRunOf Bool c.base.params c.base.source a sc fuel ∧
-    @withPlace Bool c.marking.base.params c.base.source a sc fuel = @withPlace Bool c.base.params c.base.source a sc fuel ∧
-    @withSteps Bool c.marking.base.params c.base.source a sc fuel = @withSteps Bool c.base.params c.base.source a sc fuel ∧
-    @withRangeStep Bool c.marking.base.params c.base.source a sc fuel = @withRangeStep Bool c.base.params c.base.source a sc fuel ∧
-    @withElement Bool c.marking.base.params c.base.source a sc fuel = @withElement Bool c.base.params c.base.source a sc fuel := by
+/-- Marking affects displaced assignments only, so it leaves the evaluation
+of each operand as it is. -/
+theorem marked {Q : Type} (c : SiteCode) (a : ActId) (sc : List (String × String)) (fuel : Nat) :
+    @withAtom Q c.marking.base.params c.base.source a sc fuel = @withAtom Q c.base.params c.base.source a sc fuel ∧
+    @withRunOf Q c.marking.base.params c.base.source a sc fuel = @withRunOf Q c.base.params c.base.source a sc fuel ∧
+    @withPlace Q c.marking.base.params c.base.source a sc fuel = @withPlace Q c.base.params c.base.source a sc fuel ∧
+    @withSteps Q c.marking.base.params c.base.source a sc fuel = @withSteps Q c.base.params c.base.source a sc fuel ∧
+    @withRangeStep Q c.marking.base.params c.base.source a sc fuel = @withRangeStep Q c.base.params c.base.source a sc fuel ∧
+    @withElement Q c.marking.base.params c.base.source a sc fuel = @withElement Q c.base.params c.base.source a sc fuel := by
   induction fuel with
   | zero =>
     refine ⟨?_,?_,?_,?_,?_,?_⟩ <;> funext <;> rfl
@@ -98,7 +99,7 @@ private theorem marked (c : SiteCode) (a : ActId) (sc : List (String × String))
 private theorem markedExpr (c : SiteCode) (a : ActId) (sc : List (String × String)) (fuel : Nat) :
     @withExpr Bool c.marking.base.params c.base.source a sc fuel =
     @withExpr Bool c.base.params c.base.source a sc fuel := by
-  have ha := (marked c a sc fuel).1
+  have ha := (marked (Q := Bool) c a sc fuel).1
   have many : @withAtoms Bool c.marking.base.params c.base.source a sc fuel =
       @withAtoms Bool c.base.params c.base.source a sc fuel := by
     funext args k

@@ -42,9 +42,26 @@ def instancesChars : List Inst → List Char → List Char
   | i :: is, tail => '+' :: instanceChars i (instancesChars is tail)
 end
 
+def keyChar (c : Char) : List Char :=
+  if c = ' ' then ['~','0'] else
+  if c = '#' then ['~','1'] else
+  if c = '?' then ['~','2'] else
+  if c = '^' then ['~','3'] else
+  if c = '&' then ['~','4'] else
+  if c = '~' then ['~','5'] else
+  if c = '$' then ['~','6'] else
+  [c]
+
+/-- Ordinary component frames begin with `+` or `.`. Mark an escaped frame
+only when a delimiter would prevent the generated token from being read. -/
+def safeFrame (xs : List Char) : List Char :=
+  if xs.any (['#','^','$'].contains ·) then '~' :: xs.flatMap keyChar else xs
+
+def safeInstance (i : Inst) : List Char := safeFrame (instanceChars i [])
+
 /-- The one name of a concrete instance, whatever program and entry reach
 it. -/
-def instanceName (i : Inst) : String := String.ofList ('@' :: instanceChars i [])
+def instanceName (i : Inst) : String := String.ofList ('@' :: safeInstance i)
 
 /-- The name of an instance in the source whose entry is the instance
 `entry`: the entry is the function the machine starts, `main` [PROG-3]. -/

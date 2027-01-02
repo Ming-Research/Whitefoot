@@ -870,6 +870,12 @@ import Fixtures.ProgramInventoryDefs
 import Fixtures.ProgramInventory
 import Fixtures.ProgramFilesDefs
 import Fixtures.ProgramFiles
+import Fixtures.HostSelection
+import Fixtures.SiteConstructions
+import Fixtures.ConstantInvariants
+import Fixtures.ReaderWaits
+import Fixtures.ReaderVerdicts
+import Fixtures.HostOperandForms
 import Fixtures.ProgramAliasesDefs
 import Fixtures.ProgramAliases
 import Fixtures.ProgramFileTypes

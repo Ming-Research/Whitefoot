@@ -1,10 +1,13 @@
 module
 
 public import Whitefoot.ReadProgram.Hosts
+public import Whitefoot.ReadProgram.HostEntries
 public import Whitefoot.TypeProof.Expansion
 public import Whitefoot.TypeProof.Sources
 public import Whitefoot.TypeProof.Execution
-public import Whitefoot.ReadProgram.DeclarationChecks
+public import Whitefoot.ReadProgram.HostChecks
+public import Whitefoot.ReadProgram.ConstantChecks
+public import Whitefoot.ConcurrencyProof.WaitCalls
 public import Whitefoot.ReadProgram.ReferenceChecks
 public import Whitefoot.TypeProof.EntryRequests
 public import Whitefoot.TypeProof.EntryRows
@@ -61,6 +64,22 @@ the releases and the moves out of a box that REP-1 judges in such a body are
 not read, so a program with one gets no verdict. -/
 def Parallel.repeatableAbsent (r : Parallel) : Bool := r.code.base.source.fns.all (!·.repeatable)
 
+/-- The functions that do not declare `waits` and make a call that waits, and
+those that call a host function that ends the execution without declaring it
+[WAIT-1]. The calls are those the rows take. -/
+def Parallel.waitFailures (r : Parallel) : List Failure :=
+  r.code.base.source.fns.filterMap fun f =>
+    if WaitCalls.declaredIn r.code.base.params r.code.base.source f then none
+    else some (declarationFailure .requirement "WAIT-1" f.name)
+
+theorem Parallel.waitFailures_nil {r : Parallel} (none : r.waitFailures = []) :
+    CallsDeclareWaits r.code.base.params r.code.base.source = true := by
+  refine List.all_eq_true.mpr fun f own => ?_
+  have one := List.filterMap_eq_nil_iff.mp none f own
+  split at one
+  · assumption
+  · contradiction
+
 /-- Whether execution starts at the first node of the first ownership body.
 The placement of launches and the numbering of nodes are checked on the
 actual reading. A program whose first point was not read gets no verdict. -/
@@ -72,8 +91,9 @@ at its concrete instances [FN-2]. Its body under symbolic bounds and the
 calls through its function parameters [FN-5] are left to #2267, so a generic
 function with no instance does not keep a program from a verdict. -/
 def complete (g : Given) (p : SourceProgram) : Bool :=
-  (readParallel g p).toOption.any fun r => r.unread.isEmpty && r.memberFailures.isSome &&
-    certificatesRead r.built r.outer r.code.base.params && (r.declarationsFit && (r.referencesFit && (r.repeatableAbsent && r.entryRead)))
+  (readParallel g p).toOption.any fun r => r.unread.isEmpty && (r.memberFailures.isSome && r.constantFailures.isSome) &&
+    certificatesRead r.built r.outer r.code.base.params && (r.declarationsFit && (r.referencesFit &&
+      (r.repeatableAbsent && (r.hostCallsFit && r.entryRead))))
 
 /-- Total projections for the Reader interface. The domain check reads the
 original Except, so the error branch cannot supply an acceptance. -/
@@ -143,27 +163,20 @@ def typing : SourceTyping where
   boxMoves _ := ["unread moves"]
   resultDrops fn := (r.calls.functions.fn? fn).any fun f => f.boundary.results.all r.calls.cells.drop
 
-/-- Read each surviving operand separately in the store left by the row.
-A move can have consumed an owned argument, for example the file being
-closed. The factory reference still supplies the target of the write. -/
+/-- Read each surviving operand of the host call the point's row makes, in
+the store left by the row. A move can have consumed an owned argument, for
+example the file being closed. The factory reference still supplies the
+target of the write. -/
 def hostRoots (pt : SourcePt) (act : ActId) (store : Store) :
-    List (RootEntry r.input.chapterSetting.toRelSetting) := Id.run do
+    List (RootEntry r.input.chapterSetting.toRelSetting) := Option.getD (dflt := []) do
   let prm := r.code.base.params
   let src := r.code.base.source
-  let some f := src.fn? pt.fn | return []
-  let some s := stmtAt f.body pt.pos | return []
-  for call in s.stmt.own do
-    if call.prod != "call" then continue
-    let some target := instanceAt prm pt.fn call | continue
-    let .host fn _ _ := target.kind | continue
-    let some (sig, _, _) := declarationOf? r.built r.outer r.input.chapterSetting some fn | continue
-    return ((sig.params.zip target.params).zip (callArgs call.kids)).filterMap fun
-      (((x, t, _), param), _, atom) => do
-        let row : Row SourcePt := withAtom prm src act (scopeAt f pt.pos) (s.tokens.length * 4 + 8)
-          atom fun v => withPassed [param] [v] fun args => .finish (.call pt args [] pt)
-        let .ok _ _ (.call _ ((_, v) :: _) _ _) := execRow {} row store [] | none
-        return ⟨x, .binding act x, v, t⟩
-  return []
+  let f ← src.fn? pt.fn
+  let (e, scope, fuel) ← MemberEntry.expressionAt prm src f pt
+  let (target, args) ← instanceOf? prm src pt.fn none e
+  let .host fn _ _ := target.kind | none
+  let (sig, _, _) ← declarationOf? r.built r.outer r.input.chapterSetting some fn
+  return MemberEntry.readHostEntries sig target prm src pt act scope fuel store args
 
 def inputType (pt : SourcePt) : Option MT := do
   let .enter k := Prelude.LinkedPoints.linkedAt pt | none
@@ -234,7 +247,7 @@ def reader (g : Given) (std : Modules.DirId) : Reader where
   readable p := decide (p.stdRoot = std) && complete g p && hostRecords p && selectedComposition g p
   invariantFailures p :=
     let r := project g p
-    r.built.invariantFailures ++ (r.memberFailures.getD []) ++ r.contractFailures
+    r.built.invariantFailures ++ (r.memberFailures.getD [] ++ (r.constantFailures.getD [] ++ r.waitFailures)) ++ r.contractFailures
   source p := (project g p).code.base.source
   params p := (project g p).code.base.params
   sites p := (project g p).code.sites

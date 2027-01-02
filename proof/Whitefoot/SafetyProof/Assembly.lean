@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ReadProgram.AcceptedNames
 public import Whitefoot.ReadProgram.ParallelLaws
 public import Whitefoot.ReadProgram.ReaderLinks
 public import Whitefoot.ReadProgram.ViewBounds
@@ -12,6 +13,8 @@ public import Whitefoot.CallProof.ReturnBindings
 public import Whitefoot.CallProof.HandBackPrivate
 public import Whitefoot.CallProof.HandBackListing
 public import Whitefoot.OwnProofs.ReadsTyped
+public import Whitefoot.ConcurrencyProof.StrandSteps
+public import Whitefoot.ConcurrencyProof.EntryRoutes
 public import Whitefoot.SafetyProof.PrefixFrames
 public import Whitefoot.CodeProgress
 public import Whitefoot.CallProof.Progress
@@ -63,12 +66,66 @@ theorem concreteLawful (g : ReadProgram.Given) (src : SourceProgram) (prm : RowP
     (∀ id d, I.inv.find? id = some d → (d.variants.map (·.name)).Nodup) →
     (∀ id d, I.inv.find? id = some d →
       (d.fields.map (·.name)).Nodup ∧ ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup) →
-    (∀ x, (I.consts x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']) →
     I.Lawful := by
   exact ReadProgram.programLawful g src prm (concretePlain g src prm)
 
+theorem readerLawful {g : ReadProgram.Given} {src : SourceProgram} {std : Modules.DirId}
+    (ok : (ReadProgram.reader g std).Accepts src) : (ReadProgram.project g src).input.Lawful := by
+  have names := ReadProgram.acceptedNames ok
+  obtain ⟨built,outer,_⟩ := ReadProgram.parallelSource (ReadProgram.projected ok).1
+  unfold ReadProgram.Parallel.input at names ⊢
+  rw [outer,built] at names ⊢
+  exact concreteLawful g src _ names.variantNames names.fieldNames
+
+theorem readerStateLaws {g : ReadProgram.Given} {src : SourceProgram} {std : Modules.DirId}
+    (ok : (ReadProgram.reader g std).Accepts src) : StateLaws ((ReadProgram.reader g std).setting src) :=
+  ChapterInput.stateLaws (readerLawful ok)
+
+#print axioms readerLawful
+#print axioms readerStateLaws
+
+section
+variable {C P : Type} [Code C P] {c : C} {env : Env} {u v : Machine P} {src : StepSource}
+
+private theorem initialStrand {st : Strand P} (mem : st ∈ (Machine.start c).strands) :
+    st.steps = 0 ∧ st.mode = .run := by
+  simp only [Machine.start, Machine.startAt, List.mem_singleton] at mem
+  subst st
+  exact ⟨rfl, rfl⟩
+
+private theorem noReturn (reach : Reaches c env (Machine.start c) u)
+    (step : stepAt c env u src = some v) (rest : Reaches c env v (Machine.start c)) : False := by
+  have first := StrandSteps.taken_le (.refl _) reach
+  have next := StrandSteps.taken_lt reach step
+  have last := StrandSteps.taken_le (reach.tail step) rest
+  omega
+
+theorem rowsAtStart (c : C) (env : Env) : RowsStayLocalIn c env (Machine.start c : Machine P) := by
+  have never {m : Machine P} {s : StrandId} (taken : StepTaken c env (Machine.start c) m s) : False := by
+    obtain ⟨reach, _, step, rest⟩ := taken
+    exact noReturn (src := .strand s) reach step rest
+  refine ⟨fun _ _ _ _ _ _ _ taken => (never taken).elim,
+    fun _ _ st _ _ _ _ reach step rest => (noReturn (src := .host st.id) reach step rest).elim,
+    fun _ _ _ _ _ _ _ _ _ taken => (never taken).elim, ?_⟩
+  intro m st _ _ _ _ _ _ _ _ pass mem mode
+  obtain ⟨reach, back⟩ := pass
+  cases back with
+  | refl => rw [(initialStrand mem).2] at mode; contradiction
+  | step _ _ _ _ first rest => exact (noReturn reach first rest).elim
+
+#print axioms rowsAtStart
+end
+
 namespace Input
 variable {R : Reader} (i : Input R) (d : Reading R)
+
+/-- The entry body used by the ordered locality proof has the caller's
+frozen routes from the original entry conditions. -/
+theorem entryRoutes {b : Body R.BodyTy} (body : (i.real d).prog[0]? = some b) :
+    FrozenBorrow.EntryRoutes b (Code.entryStart (P := SourcePt) (i.real d).code) :=
+  FrozenBorrow.entryRoutes_of_kept (i.base.entry.2.kept b body)
+
+#print axioms entryRoutes
 
 /-- Where the reading marks a running frame's point as a member's end, the
 code ends a member of the same function there. The reading chooses its marks
@@ -330,8 +387,6 @@ structure Members : Prop where
   reads : letI := R.bodyTypes i.src;
     i.AtCut d (CallProof.WrapperReads (R.functions i.src) i.code i.env (i.calls d))
   states : i.AtCut d fun ms p => ∀ q, q ≤ p → PassedStatesHeldAt i.code i.env (i.calls d) ms q
-  /-- No step leads to the start, so `Static.places` says nothing there. -/
-  startRows : RowsStayLocalIn i.code i.env (Machine.start i.code : Event)
   mixed : letI := R.bodyTypes i.src;
           i.AtCut d (CallProof.MixedReads (R.functions i.src) i.code i.env (i.calls d) (R.judges i.src) (i.view d) (i.invocationCall d))
   other : letI := R.bodyTypes i.src;
@@ -560,7 +615,7 @@ theorem chapters (s : i.Static d) (h : i.Local d i.sourceStore)
         have causes : CallProof.CausePremises (R.functions i.src) i.code (i.calls d) i.env ms p :=
           ⟨run, laid, s.paths, inputs.controls, fun t lt => CallProof.HandBackSources.of_members (owners t lt)⟩
         have stays : RowsStayLocalIn i.code i.env (ms p) :=
-          (Nat.eq_zero_or_pos p).elim (fun zero => by rw [zero, run.1]; exact b.startRows)
+          (Nat.eq_zero_or_pos p).elim (fun zero => by rw [zero, run.1]; exact rowsAtStart _ _)
             (s.stays (fun m reach => (all m reach).order.1) run)
         have basis := s.basis
         ⟨(b.mixed ms p run endpoint before last cut).inputs run laid s.paths s.written basis.values stays .own

@@ -391,7 +391,7 @@ end
 section
 variable {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
 
-/-- Owed by #2448 [EFF-2]: let function `A` be passed the place of an access that a
+/-- Owed by #2477 [EFF-2]: let function `A` be passed the place of an access that a
 member of its own body makes, or an activation begun from the member. The node
 of the member's frame that the execution gives for the access (`RunsForAccess`)
 contributes a path that starts at a parameter and covers the access, a write by

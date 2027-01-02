@@ -82,6 +82,35 @@ def RecordBody.callNode (r : RecordBody) (ps : Points) (o : Outer)
     return .tail site (← tailAt I.cells I.partDepth flow.body use.state sole direct)
   return .call site (destinations ps pt stmt site)
 
+/-- The handle places are formed in the outer scope. Only the guard
+sees the new state roots. It has its own record but runs at the begin
+node, before the first statement of the block. -/
+def RecordBody.beginAccesses (r : RecordBody) (use : CallUse) (pos : SPos)
+    (tree : Tree) (i : Nat) (stmt : Modules.StmtW) (destination : Bool) :
+    Option (List PathAccess) := do
+  let own ← r.contributions use.places i stmt destination true
+  let .atomicS hs inner := stmt.kind | return own
+  -- The borrow already contributes formation and offset reads.
+  let handles ← hs.mapM fun h => do
+    let places ← use.places.read h.source
+    return readsOf places.paths
+  let accesses := own ++ handles.flatten
+  let some g := atomicGuard? tree | return accesses
+  let test ← r.scope.d.stmts[i+1]?
+  guard (test.scope == stmt.scope ++ [inner] && test.site == (← r.built.siteOf g))
+  let .guardS _ := test.kind | none
+  guard (← r.boundaryCalls (i+1) test).isEmpty
+  let outer := r.places pos (i+1) (use.env.targets use.state) use.places.value
+  let blk := pos ++ [0]
+  let opened := fun x => hs.any (·.name == x)
+  let scope : PlaceScope := { outer with
+    mode := fun x => if opened x then some .ref else outer.mode x
+    binding := fun x => do
+      if !opened x then outer.binding x else
+        let (t, .ref) ← r.types.binding blk x | none
+        return (t, .ref, { paths := [⟨.state (binderName x blk), []⟩] }) }
+  return accesses ++ (← r.contributions scope (i+1) test)
+
 def NodeInput (tc : TypeCells Ty) (o : OverlapAt Ty) : Prop :=
   o.tc = tc ∧ ∀ x y, o.pr (.apart x y) = false
 
@@ -251,7 +280,7 @@ def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput)
         answers := ⟨(j, use.node), checked.property⟩ :: answers
         if phase == 0 && first.isNone then
           first := some j
-          let accesses ← r.contributions use.places i stmt (!delayed) true
+          let accesses ← r.beginAccesses use pos tree.stmt i stmt (!delayed)
           effects := (j, accesses) :: effects
         if phase == 1 && pending then
           pending := false

@@ -12,22 +12,29 @@ public import Whitefoot.ReadProgram.ForwardReading
 namespace Kernel.ReadProgram.Laws
 local instance releasedDecEq : DecidableEq Ty := Ty.decEq
 
+/-- Keep the inputs used before the ownership walk installs the releases.
+The authority check must use those same signatures and module lookups. -/
+def ownershipInputs (b : Built) (o : Outer) :=
+  let rows := rowInputs b o (selectedOf b)
+  bodyInputs b o rows (chapterInput b o rows)
+
 private theorem releasesAt {b : Built} {o : Outer} {sites : List SourceSite} {ps : Points}
     (read : readPointsChecked b o sites = .ok ps) :
-    ∃ tc, ps.code.base.params = ps.bodies.params tc (rowInputs b o (selectedOf b)) := by
+    ∃ inp, ownershipInputs b o = some inp ∧
+      ps.code.base.params = ps.bodies.params inp.tc (rowInputs b o (selectedOf b)) := by
   unfold readPointsChecked at read
   dsimp only at read
   split at read
-  · rename_i inp _
+  · rename_i inp found
     generalize h : Except.mapError _ _ = result at read
     cases result <;> cases read
-    exact ⟨inp.tc,rfl⟩
+    exact ⟨inp,found,rfl⟩
   · cases read
 
 private theorem callReleases {b : Built} {o : Outer} {sites : List SourceSite} {calls : CallReading}
     (read : readCallsChecked b o sites = .ok calls) :
-    ∃ tc, calls.points.code.base.params =
-      calls.points.bodies.params tc (rowInputs b o (selectedOf b)) := by
+    ∃ inp, ownershipInputs b o = some inp ∧ calls.points.code.base.params =
+      calls.points.bodies.params inp.tc (rowInputs b o (selectedOf b)) := by
   unfold readCallsChecked at read
   cases ps : readPointsChecked b o sites with
   | error e => rw [ps] at read; cases read
@@ -41,8 +48,9 @@ variable {g : Given} {program : SourceProgram} {r : Parallel}
 local notation "prm" => r.code.base.params
 local notation "src" => r.built.source
 
-theorem releases (read : readParallel g program = .ok r) :
-    ∃ tc, prm = r.calls.points.bodies.params tc (rowInputs r.built r.outer (selectedOf r.built)) := by
+theorem installedInputs (read : readParallel g program = .ok r) :
+    ∃ inp, ownershipInputs r.built r.outer = some inp ∧
+      prm = r.calls.points.bodies.params inp.tc (rowInputs r.built r.outer (selectedOf r.built)) := by
   unfold readParallel at read
   dsimp only at read
   cases result : readCallsChecked (builtOf g program) (outerOf (builtOf g program))
@@ -52,6 +60,11 @@ theorem releases (read : readParallel g program = .ok r) :
     rw [result] at read
     cases read
     exact callReleases result
+
+theorem releases (read : readParallel g program = .ok r) :
+    ∃ tc, prm = r.calls.points.bodies.params tc (rowInputs r.built r.outer (selectedOf r.built)) := by
+  obtain ⟨inp, _, installed⟩ := installedInputs read
+  exact ⟨inp.tc, installed⟩
 
 theorem inventory (read : readParallel g program = .ok r) : L3.ProgramInventory r.input.inv := by
   change L3.ProgramInventory r.built.inv

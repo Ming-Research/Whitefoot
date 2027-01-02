@@ -289,8 +289,9 @@ def HostInterpreted (w : Witness R) (src : SourceProgram) (env : Env) (start : E
 
 /-- What the reading of a program gives of the host functions its calls name.
 The premises on source functions (`parameterClauses`) and on supplied
-definitions (`SuppliedReading`) say nothing of them. #2169 and #2170 prove
-`declared`, and #2170 proves `interpreted`, of the reading #2173 gives. -/
+definitions (`SuppliedReading`) say nothing of them.
+`ReadProgram.acceptedHostDeclared` proves `declared` for an accepted program, and
+#2170 proves `interpreted`, of the reading #2173 gives. -/
 structure HostReading (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
     (received : start.Formed) : Prop where
   declared : HostDeclared w src
@@ -336,7 +337,7 @@ parameter of a body with the declaration callers read (#2170), and
 of the program's paths and of the machines passed (`CallPathsRead`,
 `CallsRunCovered`), which the store after a call rests on.
 `runs` says that a point is one node in the views of chapters 7 and 9, which read one
-value for a symbol there (`RunsAgree`; #762 for the nodes and #2088 for the values).
+value for a symbol there (`RunsAgree`; #2474 for the nodes and #2088 for the values).
 `placed` says which points the source's functions have and which the library
 definitions (`PointsPlaced`; #762, and #2452 for the definitions it links).
 
@@ -356,11 +357,12 @@ It has the limit the calls have (#2018).
 The last eight are of the functions with no source body
 (`SuppliedConditions.lean` and `SuppliedTables.lean`): `declarations` and `hostArguments`, that a caller's
 state and the trusted base agree on the declaration, and on the postconditions and the places written with
-the arguments passed (#2173). The fields `tableRows`, `keeps` and `guards` describe
+the arguments passed (#2173, and #2474 for a host call of a strand that
+redirects places). The fields `tableRows`, `keeps` and `guards` describe
 what a library function does beyond its declaration, and `closes` and `closeTypes`
 the state a close hands back and its type (#2452). `suppliedTables` says what the
 store after a library call takes of the declarations, the linked rows and the
-operation table (#2173 and #2452).
+operation table (#2474 and #2452).
 
 `types` and `bindings` say that chapter 7's view of the program gives its
 types and bindings the types this part's view does (`Reader.ownType`). The

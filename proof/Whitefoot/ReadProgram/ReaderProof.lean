@@ -307,6 +307,15 @@ theorem references_fit (h : (reader g std).Accepts p) : (project g p).references
   rw [(projected h).1] at pass
   exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp pass).2).2).1
 
+theorem host_calls_fit (h : (reader g std).Accepts p) : (project g p).hostCallsFit = true := by
+  have base : (decide (p.stdRoot = std) && complete g p) = true :=
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h.read).1).1
+  have pass := (Bool.and_eq_true_iff.mp base).2
+  unfold complete at pass
+  rw [(projected h).1] at pass
+  exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp pass).2).2).2).2).1
+
 /-- The start of an execution is the first node of body zero, whichever
 entry the build selected. -/
 theorem entry_node (h : (reader g std).Accepts p) :
@@ -318,8 +327,8 @@ theorem entry_node (h : (reader g std).Accepts p) :
   unfold complete at pass
   rw [(projected h).1] at pass
   have fit : (project g p).entryRead = true :=
-    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp
-      (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp pass).2).2).2).2
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp
+      (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp pass).2).2).2).2).2
   rw [actual_code]
   exact of_decide_eq_true fit
 
@@ -331,10 +340,35 @@ theorem members_checked (h : (reader g std).Accepts p) :
   unfold complete at pass
   rw [(projected h).1] at pass
   have available : (project g p).memberFailures.isSome = true :=
-    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp pass).1).1).2
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp pass).1).1).2).1
   have clear : ((project g p).memberFailures.getD []) = [] :=
-    (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp h.invariants).1).2
+    (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp h.invariants).1).2).1
   cases eq : (project g p).memberFailures with
+  | none => rw [eq] at available; contradiction
+  | some xs => rw [eq] at clear; exact congrArg some (show xs = [] from clear)
+
+/-- The calls of an accepted program agree with the declared waits, on the
+code the reader gives. -/
+theorem calls_wait (h : (reader g std).Accepts p) :
+    CallsDeclareWaits ((reader g std).code p).base.params ((reader g std).code p).base.source = true := by
+  rw [actual_code]
+  exact Parallel.waitFailures_nil (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp
+    (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp h.invariants).1).2).2).2
+
+/-- Each part of each constant's value meets what its type declares. -/
+theorem constants_checked (h : (reader g std).Accepts p) :
+    (project g p).constantFailures = some [] := by
+  have base : (decide (p.stdRoot = std) && complete g p) = true :=
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h.read).1).1
+  have pass := (Bool.and_eq_true_iff.mp base).2
+  unfold complete at pass
+  rw [(projected h).1] at pass
+  have available : (project g p).constantFailures.isSome = true :=
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp pass).1).1).2).2
+  have clear : ((project g p).constantFailures.getD []) = [] :=
+    (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp
+      (List.append_eq_nil_iff.mp h.invariants).1).2).2).1
+  cases eq : (project g p).constantFailures with
   | none => rw [eq] at available; contradiction
   | some xs => rw [eq] at clear; exact congrArg some (show xs = [] from clear)
 

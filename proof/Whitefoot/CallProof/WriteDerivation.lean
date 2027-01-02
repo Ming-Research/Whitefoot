@@ -184,9 +184,9 @@ variable {Q T : Type} [DecidableEq T] {J : Judges Q} {view : LaunchReading Sourc
 execution.
 
 * `roles`, `joins`: the statement a frame runs for, with the installed
-  bindings and the saved call of a wrapper (#2448).
+  bindings and the saved call of a wrapper (#2477).
 * `releases`: a release a strand owes is of a binding of its own or of an
-  object that has ended (#2448). -/
+  object that has ended (#2477). -/
 structure MemberFrames (c : Started SiteCode) (ms : Nat → Machine SourcePt) (g : Frame SourcePt) (fn : String)
     (p j : Nat) (y : StrandId) : Prop where
   roles : ∀ u z X f rest store evs ctl, j < u → u < p → y <+: z → (ms u).strand? z = some X →

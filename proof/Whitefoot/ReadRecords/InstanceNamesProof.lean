@@ -104,14 +104,102 @@ theorem instances_injective : ∀ (is js : List Inst) (a b : List Char),
     exact ⟨rfl, rfl⟩
 end
 
-theorem instanceName_chars (i : Inst) : (instanceName i).toList = '@' :: instanceChars i [] := by
+private def peel : List Char → Option (Char × List Char)
+  | [] => none
+  | c :: cs => if c = '~' then
+      match cs with
+      | [] => none
+      | k :: ks => some ([' ', '#', '?', '^', '&', '~', '$'][k.toNat - '0'.toNat]?.getD '~', ks)
+    else some (c,cs)
+
+private theorem peel_key (c : Char) (xs : List Char) :
+    peel (keyChar c ++ xs) = some (c,xs) := by
+  unfold keyChar
+  repeat' split
+  all_goals first | subst c; rfl | simp [peel, *]
+
+theorem key_inj {xs ys : List Char} (e : xs.flatMap keyChar = ys.flatMap keyChar) : xs = ys := by
+  induction xs generalizing ys with
+  | nil =>
+    cases ys with
+    | nil => rfl
+    | cons c cs =>
+      have h := congrArg peel e
+      rw [List.flatMap_cons, peel_key] at h
+      cases h
+  | cons c cs ih =>
+    have h := congrArg peel e
+    rw [List.flatMap_cons, peel_key] at h
+    cases ys with
+    | nil => cases h
+    | cons a as' =>
+      rw [List.flatMap_cons, peel_key, Option.some.injEq, Prod.mk.injEq] at h
+      rw [h.1, ih h.2]
+
+theorem key_safe (xs : List Char) (k : Char) (hk : k ∈ xs.flatMap keyChar) :
+    k ∉ [' ', '#', '?', '^', '&'] := by
+  obtain ⟨c,_,h⟩ := List.mem_flatMap.mp hk
+  unfold keyChar at h
+  repeat' split at h
+  all_goals simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+  all_goals first | (rcases h with rfl | rfl <;> decide) | (subst k; simp_all)
+
+theorem instance_second (i : Inst) : ∃ c rest, instanceChars i [] = c :: rest ∧ (c = '+' ∨ c = '.') := by
+  obtain ⟨fn, tys, fns⟩ := i
+  rw [instanceChars, Modules.component]
+  cases fn.text.toList with
+  | nil => exact ⟨_, _, rfl, .inr rfl⟩
+  | cons => exact ⟨_, _, rfl, .inl rfl⟩
+
+theorem instance_unmarked (i : Inst) (cs : List Char) : instanceChars i [] ≠ '~' :: cs := by
+  obtain ⟨c, rest, h, rfl | rfl⟩ := instance_second i <;> simp [h]
+
+theorem safeFrame_inj {xs ys : List Char}
+    (left : ∀ cs, xs ≠ '~' :: cs) (right : ∀ cs, ys ≠ '~' :: cs)
+    (h : safeFrame xs = safeFrame ys) : xs = ys := by
+  unfold safeFrame at h
+  split at h <;> split at h
+  · exact key_inj (List.cons.inj h).2
+  · exact (right _ h.symm).elim
+  · exact (left _ h).elim
+  · exact h
+
+theorem component_unmarked (s : String) (cs : List Char) : component s [] ≠ '~' :: cs := by
+  unfold component
+  cases s.toList <;> simp [frame]
+
+theorem safeInstance_inj {i j : Inst} (h : safeInstance i = safeInstance j) :
+    instanceChars i [] = instanceChars j [] :=
+  safeFrame_inj (instance_unmarked i) (instance_unmarked j) h
+
+/-- Preserve the old spelling whenever its payload meets the generated
+token restriction of Tok.given. -/
+theorem safeFrame_unchanged (xs : List Char)
+    (ok : xs.all (fun c => c != '#' && c != '^' && c != '$') = true) :
+    safeFrame xs = xs := by
+  unfold safeFrame
+  split
+  · rename_i bad
+    obtain ⟨c, mem, hit⟩ := List.any_eq_true.mp bad
+    have free := List.all_eq_true.mp ok c mem
+    have member := List.contains_iff_mem.mp hit
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl | rfl <;> contradiction
+  · rfl
+
+theorem instanceName_unchanged (i : Inst)
+    (ok : (instanceChars i []).all (fun c => c != '#' && c != '^' && c != '$') = true) :
+    instanceName i = String.ofList ('@' :: instanceChars i []) := by
+  rw [instanceName, safeInstance, safeFrame_unchanged _ ok]
+
+theorem instanceName_chars (i : Inst) : (instanceName i).toList = '@' :: safeInstance i := by
   unfold instanceName
   rw [String.toList_ofList]
 
 theorem instanceName_injective {i j : Inst} (e : instanceName i = instanceName j) : i = j := by
   have chars := congrArg String.toList e
   rw [instanceName_chars, instanceName_chars] at chars
-  exact (instance_injective i j [] [] (List.cons.inj chars).2).1
+  exact (instance_injective i j [] [] (safeInstance_inj (List.cons.inj chars).2)).1
 
 /-- A name that starts with another character is no instance's. -/
 theorem instanceName_apart (i : Inst) {s : String} (h : s.toList.head? ≠ some '@') : instanceName i ≠ s := by

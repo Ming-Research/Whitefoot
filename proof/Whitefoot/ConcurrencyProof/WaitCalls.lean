@@ -31,14 +31,18 @@ def endsDeclared (prm : RowParams) (src : Source) (caller : String) (n : Tree) :
     | _ => true
   | _ => true
 
+/-- Whether every call a function makes agrees with the declarations. -/
+def declaredIn (prm : RowParams) (src : Source) (f : SourceFn) : Bool :=
+  f.positions.all fun pos => (stmtAt f.body pos).all fun s =>
+    s.stmt.own.all fun n => n.prod != "call" ||
+      ((f.waits || !callWaits prm src f.name n) && endsDeclared prm src f.name n)
+
 end WaitCalls
 
 /-- The WAIT-1 call check on the source resolution used by rows, including
 starts, and the declaration of a host call that ends execution. -/
 def CallsDeclareWaits (prm : RowParams) (src : Source) : Bool :=
-  src.fns.all fun f => f.positions.all fun pos => (stmtAt f.body pos).all fun s =>
-    s.stmt.own.all fun n => n.prod != "call" ||
-      ((f.waits || !WaitCalls.callWaits prm src f.name n) && WaitCalls.endsDeclared prm src f.name n)
+  src.fns.all (WaitCalls.declaredIn prm src)
 
 namespace WaitCalls
 
@@ -52,7 +56,7 @@ def Reason (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) : Prop :
 theorem checked (calls : CallsDeclareWaits prm src = true) (hf : f ∈ src.fns)
     (at' : stmtAt f.body pos = some t) (own : n ∈ t.stmt.own) (kind : n.prod = "call") :
     (callWaits prm src f.name n = true → f.waits = true) ∧ endsDeclared prm src f.name n = true := by
-  have all := List.all_eq_true.mp (List.all_eq_true.mp calls f hf) pos (mem_bodyPositions at')
+  have all := List.all_eq_true.mp (show f.positions.all _ = true from List.all_eq_true.mp calls f hf) pos (mem_bodyPositions at')
   rw [at'] at all
   have one := List.all_eq_true.mp (show t.stmt.own.all _ = true from all) n own
   simp only [kind, bne_self_eq_false, Bool.false_or, Bool.and_eq_true] at one

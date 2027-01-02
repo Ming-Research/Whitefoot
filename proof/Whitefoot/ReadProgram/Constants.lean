@@ -87,4 +87,13 @@ theorem constantTable_written (cs : List ConstEntry) {x : String}
   | none => simp [constantTable, found]
   | some c => exact absurd (constantNamed_id found).2 (constantName_written c.id h)
 
+theorem constantTable_safe (cs : List ConstEntry) (x : String)
+    (found : (constantTable cs x).isSome = true) (k : Char) (hk : k ∈ x.toList) :
+    k ∉ [' ', '#', '?', '^', '&'] := by
+  cases h : constantNamed cs x with
+  | none => simp [constantTable,h] at found
+  | some c =>
+    rw [← (constantNamed_id h).2] at hk
+    exact constantName_safe c.id k hk
+
 end Kernel.ReadProgram

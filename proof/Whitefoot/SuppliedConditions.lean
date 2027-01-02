@@ -16,9 +16,11 @@ base says that the definition, or the host, does what the declaration
 `Reader.declaration` gives says (`SuppliedMeets`, `HostMeets`). These facts stand
 between the two, and none is part of the trusted base:
 
-- `DeclarationsAgree` and `HostArgumentsAgree` (#2173): the two declarations are
+- `DeclarationsAgree` (#2173) and `HostArgumentsAgree`: the two declarations are
   one, but for what a close of a shared object hands back, and a host call's
   written postconditions hold with the arguments its row passed.
+  `ReadProgram.hostArguments_agree` proves the second for a strand that redirects
+  no place, and #2474 owes it for the others.
 - `TableRowsFollowed` (#2452): a library function that is a row of the operation
   table does what the row's cells say.
 - `ClosesHandBackState` (#2452): a close of the last handle gives the value the
@@ -166,8 +168,10 @@ theorem hostPostsAgree_empty {σ : StateSetting} {sig : EntrySig σ} (empty : si
   intro after history v h
   exact ⟨h.1, h.2.1, fun e he => by rw [empty] at he; cases he⟩
 
-/-- What `Reader.hostArguments` reads agrees with what the caller passed. #2173
-owes both halves. The postconditions read the same (including the start and end
+/-- What `Reader.hostArguments` reads agrees with what the caller passed.
+`ReadProgram.hostArguments_agree` proves both halves at each row of an accepted
+program whose strand has `reach.redirect = []`. #2474 owes them where a member
+accumulates in copies, so that its strand redirects places. The postconditions read the same (including the start and end
 of an I/O call), and the parameters the row writes through select the same
 places, of the same types (`hostTargets?`), so what the trusted base says of each
 written value is said of the place it goes to. The reader of the store left by

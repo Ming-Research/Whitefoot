@@ -59,7 +59,7 @@ def RowsFromSupplyFor {C : Type} [Code C SourcePt] (code : C) (layout : PointLay
 abbrev RowsFromSupply (R : Reader) (src : SourceProgram) : Prop :=
   RowsFromSupplyFor (R.code src) (R.layout src)
 
-/-- The declarations (#2173), the linked rows (#2452) and the chapter setting,
+/-- The declarations (#2474), the linked rows (#2452) and the chapter setting,
 as the store after a library call reads them. None depends on an execution,
 the places a call changed or a choice of valuation. -/
 structure SuppliedWriteReading (R : Reader) (src : SourceProgram) : Prop where

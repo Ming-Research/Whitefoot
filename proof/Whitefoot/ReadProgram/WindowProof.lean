@@ -262,6 +262,13 @@ private theorem distinct (b : Parts) (i : Modules.Inst) (op : WinOp) : b.name i 
     · exact other
   · exact other
 
+/-- No application the reader lists has the name of an operation row. -/
+theorem listed_apart {b : Built} {a : Prelude.Application} {s : Prelude.Specialization}
+    (mem : (a, s) ∈ (outerOf b).apps) (op : WinOp) : a.id ≠ op.spelling := by
+  obtain ⟨⟨i, _, name⟩, _⟩ := listedOrigin mem
+  rw [name]
+  exact distinct b.parts i op
+
 private theorem empty (I : ChapterInput) (name : String)
     (outside : ∀ op : WinOp, name ≠ op.spelling) (os : List (MT × Owned)) (ws : List Owned) (r : Owned)
     (stored : I.rowStored name os = some (ws, r)) : ws = [] := by

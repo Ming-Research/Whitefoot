@@ -39,7 +39,8 @@ theorem siteInput_lawful {src : Source} (simple : src.structs = []) (enums : src
     subst eq
     exact of_decide_eq_true (List.all_eq_true.mp every e (List.mem_of_find?_eq_some he))
   have no (fn op : String) (h : (siteStateSetting src).rowOp fn = some op) : False := by
-    change (src.linked.lookup fn).bind (·.operation) = some op at h
+    change ((src.linked.lookup fn).bind fun d =>
+      if (siteConstruction (SiteTypes.read src).cellsOf.cells d).isSome then some fn else d.operation) = some op at h
     rw [linked] at h
     cases h
   have kinds : (Inventory.of []).decls.all
@@ -115,6 +116,11 @@ theorem siteLawful (src : Source) (plain : (siteInput src).StructsPlain)
   exact ⟨inv, plain, variants, fields, (fun _ h => nomatch (show false = true from h)),
     ChapterInput.row_keeps inv records, ChapterInput.row_changes inv records⟩
 
+theorem programConstNames (b : Built) (o : Outer) (prm : RowParams) :
+    ∀ x, ((chapterInput b o prm).consts x).isSome = true →
+      ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&'] :=
+  constantTable_safe b.constants
+
 theorem programLawful (g : Given) (p : SourceProgram) (prm : RowParams) :
     let b := builtOf g p
     let I := chapterInput b (outerOf b) prm
@@ -122,14 +128,14 @@ theorem programLawful (g : Given) (p : SourceProgram) (prm : RowParams) :
     (∀ id d, b.inv.find? id = some d → (d.variants.map (·.name)).Nodup) →
     (∀ id d, b.inv.find? id = some d → (d.fields.map (·.name)).Nodup ∧
       ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup) →
-    (∀ x, (constantTable b.constants x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']) →
     I.Lawful := by
-  intro b I plain variants fields names
+  intro b I plain variants fields
   have inv := programInventory g p
   obtain ⟨keeps, changes⟩ := chapterInput_windows g p prm inv
-  exact ⟨inv, plain, variants, fields, names, keeps, changes⟩
+  exact ⟨inv, plain, variants, fields, programConstNames b (outerOf b) prm, keeps, changes⟩
 
 end ReadProgram
+#print axioms ReadProgram.programConstNames
 #print axioms siteInput_lawful
 #print axioms siteStateLaws
 end Kernel
@@ -223,15 +229,42 @@ def windowRecord (d : LinkedDecl) : Bool :=
         if mode == .owned then none else some (x, i)) = windowRefs row.op) &&
       decide ((d.effects.filter Prod.fst).map Prod.snd = windowWrites row.op)
 
-def windowsRead (src : Source) := src.linked.all fun e => windowRecord e.2
+/-- An application's instance has a name that no row of the window table has. -/
+def applicationNamed (e : String × LinkedDecl) : Bool :=
+  e.2.actuals.isNone || (windowRows.find? (·.op.spelling == e.1)).isNone
+
+def windowsRead (src : Source) := src.linked.all fun e => windowRecord e.2 && applicationNamed e
 
 theorem siteRecords {src : Source} (ok : windowsRead src = true) :
     RecordRows (siteStateSetting src) := by
   intro fn name h
-  change (src.linked.lookup fn).bind (·.operation) = some name at h
+  change ((src.linked.lookup fn).bind fun d =>
+    if (siteConstruction (SiteTypes.read src).cellsOf.cells d).isSome then some fn else d.operation) = some name at h
   obtain ⟨d, found, op⟩ := Option.bind_eq_some_iff.mp h
-  have check : windowRecord d = true :=
+  have both : (windowRecord d && applicationNamed (fn, d)) = true :=
     List.all_eq_true.mp ok (fn,d) (ReadRecords.mem_of_lookup found)
+  obtain ⟨check, named⟩ := Bool.and_eq_true_iff.mp both
+  have plain : windowRows.find? (·.op.spelling == name) = none →
+      ∀ os ws r, (siteInput src).rowStored name os = some (ws, r) → ws = [] := by
+    intro row os ws r stored
+    unfold ChapterInput.rowStored at stored
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp stored
+    rw [row] at h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+    cases h
+    rfl
+  by_cases built : (siteConstruction (SiteTypes.read src).cellsOf.cells d).isSome = true
+  · rw [ite_eq_left built] at op
+    cases op
+    refine .inr (plain ?_)
+    obtain ⟨c, made⟩ := Option.isSome_iff_exists.mp built
+    unfold siteConstruction at made
+    obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
+    obtain ⟨_, actuals, _⟩ := Option.bind_eq_some_iff.mp made
+    unfold applicationNamed at named
+    rw [show (fn, d).2.actuals = _ from actuals] at named
+    simpa using named
+  rw [ite_eq_right built] at op
   unfold windowRecord at check
   rw [op] at check
   cases row : windowRows.find? (·.op.spelling == name) with
@@ -247,16 +280,7 @@ theorem siteRecords {src : Source} (ok : windowsRead src = true) :
     · change (siteInput src).rowWrites fn = _
       simp only [siteInput, found]
       exact check.2
-  | none =>
-    right
-    intro os ws r stored
-    change (siteInput src).rowStored name os = some (ws,r) at stored
-    unfold ChapterInput.rowStored at stored
-    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp stored
-    rw [row] at h
-    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
-    cases h
-    rfl
+  | none => exact .inr (plain row)
 
 theorem siteLawfulOfRecords (src : Source) (plain : (siteInput src).StructsPlain)
     (variants : ∀ id d, (siteInput src).inv.find? id = some d → (d.variants.map (·.name)).Nodup)
@@ -316,6 +340,27 @@ theorem hostLink_record {b : Built} {o : Outer} {n : String} {d : LinkedDecl}
   cases linked
   rfl
 
+private theorem listed_named {b : Built} {app : Prelude.Application × Prelude.Specialization} {d : LinkedDecl}
+    (mem : app ∈ (outerOf b).apps) : applicationNamed (app.1.id, d) = true := by
+  unfold applicationNamed
+  refine Bool.or_eq_true_iff.mpr (.inr (Option.isNone_iff_eq_none.mpr (List.find?_eq_none.mpr ?_)))
+  intro row _ same
+  exact listed_apart mem row.op (beq_iff_eq.mp same).symm
+
+theorem hostLink_actuals {b : Built} {o : Outer} {n : String} {d : LinkedDecl}
+    (link : hostLink b o n = some d) : d.actuals = none := by
+  unfold hostLink at link
+  obtain ⟨_, _, link⟩ := Option.bind_eq_some_iff.mp link
+  obtain ⟨_, _, link⟩ := Option.bind_eq_some_iff.mp link
+  obtain ⟨⟨_, _, _⟩, _, link⟩ := Option.bind_eq_some_iff.mp link
+  obtain ⟨_, linked, link⟩ := Option.bind_eq_some_iff.mp link
+  cases link
+  unfold Prelude.linkedDecl at linked
+  obtain ⟨_, _, linked⟩ := Option.bind_eq_some_iff.mp linked
+  obtain ⟨_, _, linked⟩ := Option.bind_eq_some_iff.mp linked
+  cases linked
+  rfl
+
 /-- Every declaration that the reader links carries its own record. -/
 theorem linked_windows (g : Given) (p : SourceProgram) : windowsRead (builtOf g p).source = true := by
   apply List.all_eq_true.mpr
@@ -324,11 +369,12 @@ theorem linked_windows (g : Given) (p : SourceProgram) : windowsRead (builtOf g 
   · obtain ⟨a, listed, row⟩ := List.mem_filterMap.mp supplied
     obtain ⟨d', link, eq⟩ := Option.map_eq_some_iff.mp row
     cases eq
-    exact suppliedLink_record listed link
+    exact Bool.and_eq_true_iff.mpr ⟨suppliedLink_record listed link, listed_named listed⟩
   · obtain ⟨m, _, row⟩ := List.mem_filterMap.mp host
     obtain ⟨d', link, eq⟩ := Option.map_eq_some_iff.mp row
     cases eq
-    exact hostLink_record link
+    refine Bool.and_eq_true_iff.mpr ⟨hostLink_record link, ?_⟩
+    simp [applicationNamed, hostLink_actuals link]
 
 theorem sourceRecords (g : Given) (p : SourceProgram) :
     RecordRows (siteStateSetting (builtOf g p).source) :=

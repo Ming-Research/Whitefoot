@@ -99,12 +99,28 @@ theorem host_fit (ok : (reader g std).Accepts p)
   rw [kind] at fit
   have fit : hostFit ((reader g std).setting p) sig t.name = true := (Bool.and_eq_true_iff.mp fit).2
   unfold hostFit at fit
+  obtain ⟨fit,_⟩ := Bool.and_eq_true_iff.mp fit
   obtain ⟨whole,last⟩ := Bool.and_eq_true_iff.mp fit
   obtain ⟨whole,stable⟩ := Bool.and_eq_true_iff.mp whole
   obtain ⟨whole,posts⟩ := Bool.and_eq_true_iff.mp whole
   refine ⟨fun w mem => of_decide_eq_true (List.all_eq_true.mp whole w mem),fun e he u hu => ?_,
     fun e he => List.all_eq_true.mp stable e he,of_decide_eq_true last⟩
   exact Option.isNone_iff_eq_none.mp (List.all_eq_true.mp (List.all_eq_true.mp posts e he) u hu)
+
+/-- Each postcondition of a host compares two bounds. -/
+theorem host_bounds (ok : (reader g std).Accepts p)
+    {caller : String} {off : Nat} {t : CallTarget}
+    {sig : EntrySig ((reader g std).setting p)} {ty : ((reader g std).setting p).Ty}
+    {written : List ((reader g std).setting p).Ty}
+    (found : ((reader g std).params p).target caller off = some t)
+    (read : (reader g std).declaration p t.name = some (sig,ty,written))
+    {fn : String} {writes : List String} {ends : Bool} (kind : t.kind = .host fn writes ends) :
+    ∀ e ∈ sig.contract.ensures, boundClause sig e = true := by
+  have fit := declaration_fit ok found read
+  unfold declarationFit at fit
+  rw [kind] at fit
+  have fit : hostFit ((reader g std).setting p) sig t.name = true := (Bool.and_eq_true_iff.mp fit).2
+  exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp fit).2
 
 /-- Every write of a host before its last names a parameter that is no
 reference to a run, under the name of the signature. -/
