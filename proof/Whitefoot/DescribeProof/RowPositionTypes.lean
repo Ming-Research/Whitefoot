@@ -65,9 +65,10 @@ theorem row_types {σ : StateSetting} {T K : Type} [TypeSys T] [ContractReads K]
   have value : isRef = false := by simp [mode, owned]
   subst value
   have type : some ty = some (tyOf p.type) := agree.types _ hq p hp name.symm
-  refine ⟨ty, _, _, hq, ?_, Int.le_refl 0⟩
-  rw [Option.some.inj type]
-  exact ranges _ _ range
+  have reads : σ.range ty = some (0, 18446744073709551615) := by
+    rw [Option.some.inj type]
+    exact ranges _ _ range
+  exact ⟨ty, 0, _, hq, reads, Int.le_refl 0⟩
 
 /-- The chapters' setting reads the range of an integer type as part L3 gives
 it to chapter 9. -/

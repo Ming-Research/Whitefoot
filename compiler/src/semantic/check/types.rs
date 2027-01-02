@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use crate::syntax::NodeId;
 use crate::syntax::terminal::{FixedTerminal, TerminalPredicate};
 use crate::{
-    BuiltinPreludeId, DeclarationClass, DeclarationRole, LexicalUseRole, Production,
+    BuiltinPreludeId, DeclarationClass, DeclarationId, DeclarationRole, LexicalUseRole, Production,
     ResolvedTarget, SemanticCompilerFailure, SemanticIssueKind, SemanticRule,
     UnsupportedSemanticFeature,
 };
