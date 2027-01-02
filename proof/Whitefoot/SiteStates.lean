@@ -735,6 +735,27 @@ def gaps {σ : StateSetting} (m : SoloMember) (prm : RowParams) (src : Source) (
     ((unformedCalls c states).filter fun x => mine x.1).map (fun x => at_ s!"the arguments of {x.2}" x.1) ++
     ((unformedSteps c derives states).filter mine).map (at_ "a step that is not formed")
 
+/-- `gaps` for compiled code: only the member's own points are asked whether their step is
+formed, since a formed step can need a derivation. -/
+def gapsOwn {σ : StateSetting} (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn)
+    (sp : SourceStateParams σ) (derives : State σ → Obligation → Bool) (c : SrcCode σ)
+    (states : List (SPt × State σ)) : List String :=
+  let mine := m.holds f.name
+  let at_ := fun (what : String) (p : SPt) => s!"{what} at {p.pos}, phase {p.phase}"
+  (if c.unsettled.isEmpty then [] else ["a header with no description"]) ++
+    (if states.any fun x => mine x.1 then [] else [s!"no state at {m.region}"]) ++
+    ((incompleteFlow prm src c states).map SPt.of |>.filter mine).map (at_ "no way on") ++
+    ((missingCalls prm sp src c).filter fun x => mine x.1).map
+      (fun x => at_ s!"the call of {x.2}" x.1) ++
+    ((unformedCalls c states).filter fun x => mine x.1).map (fun x => at_ s!"the arguments of {x.2}" x.1) ++
+    (c.order.filter fun p => mine p && !SymCode.formedAt c derives (fun q => states.lookup q) p).map
+      (at_ "a step that is not formed")
+
+@[csimp] theorem gaps_eq_own : @gaps = @gapsOwn := by
+  funext σ m prm src f sp derives c states
+  unfold gaps gapsOwn unformedSteps
+  simp only [List.filter_filter]
+
 /-- This reading cannot derive a construction's type invariants [GRAM-13].
 Only the prelude's Bool constructors are known here to owe none. -/
 def unreadConstruction (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn) : Bool :=
@@ -770,6 +791,130 @@ def unprovedIn {I : ChapterInput} (m : SoloMember) (prm : RowParams) (src : Sour
     ((c.owedCalls.filter fun x => mine x.1).filter fun (p, before, info) =>
       (callRejection derives ((states.lookup p).map fun st => siteActs st before) [] info).isSome).map fun x =>
         at_ s!"a requirement of {x.2.2.callee}" x.1
+
+/-- Whether an act's place has a payload step. -/
+def selectsPayload {σ : StateSetting} (a : Act σ) : Bool := a.place?.any fun q => q.path.any SStep.ofPayload
+
+/-- Whether an act that leaves one of the points `mine` has a place with a payload step, which is
+all that `payloadRejections` judges there. No state is needed to say so. -/
+def payloadAsked {σ : StateSetting} (c : SrcCode σ) (mine : SPt → Bool) : Bool :=
+  (c.table.any fun x => (x.2.edges.any fun e => mine e.1 && e.2.any selectsPayload) || match x.2 with
+    | .continuation p _ _ after => mine p && after.any selectsPayload
+    | _ => false) ||
+  (c.nexts.any fun x => x.2.any fun e => mine e.1 && e.2.any selectsPayload) ||
+  c.starts.any fun x => mine x.1 && x.2.1.any selectsPayload
+
+private theorem judgePayloads_none {σ : StateSetting} {derives : State σ → Obligation → Bool} {st : State σ}
+    {done : List (Act σ)} {p : ActPath} (no : p.path.any SStep.ofPayload = false) :
+    judgePayloads derives st done p = [] := by
+  unfold judgePayloads
+  refine List.flatMap_eq_nil_iff.mpr fun x mem => ?_
+  obtain ⟨s, k⟩ := x
+  have inside : s ∈ p.path := List.fst_mem_of_mem_zipIdx mem
+  have plain := List.any_eq_false.mp no s inside
+  cases s with
+  | payload v f => exact absurd rfl plain
+  | _ => rfl
+
+private theorem payloadRejection_from {σ : StateSetting} {c : SrcCode σ} {derives : State σ → Obligation → Bool}
+    {x : SiteRejection} (h : x ∈ payloadRejections c derives) :
+    ∃ st acts, (x.point, st, acts) ∈ c.transfers derives ∧ acts.any selectsPayload = true := by
+  unfold payloadRejections at h
+  obtain ⟨⟨p, st, acts⟩, mem, inside⟩ := List.mem_flatMap.mp h
+  cases st with
+  | none =>
+    obtain ⟨fault, hf, rfl⟩ := List.mem_map.mp inside
+    obtain ⟨a, ha, _⟩ := List.mem_map.mp hf
+    exact ⟨none, acts, mem, List.any_eq_true.mpr ⟨a, (List.mem_filter.mp ha).1, (List.mem_filter.mp ha).2⟩⟩
+  | some st =>
+    obtain ⟨⟨a, n⟩, ha, inside⟩ := List.mem_flatMap.mp inside
+    obtain ⟨fault, hf, rfl⟩ := List.mem_map.mp inside
+    obtain ⟨q, hq, hf⟩ := List.mem_flatMap.mp hf
+    have place : a.place? = some q := Option.mem_toList.mp hq
+    have selects : selectsPayload a = true := by
+      unfold selectsPayload
+      rw [place]
+      cases e : q.path.any SStep.ofPayload with
+      | true => exact e
+      | false =>
+        rw [judgePayloads_none e] at hf
+        cases hf
+    exact ⟨some st, acts, mem, List.any_eq_true.mpr ⟨a, List.fst_mem_of_mem_zipIdx ha, selects⟩⟩
+
+private theorem payloadAsked_of {σ : StateSetting} {c : SrcCode σ} {derives : State σ → Obligation → Bool}
+    {mine : SPt → Bool} {p : SPt} {st : Option (State σ)} {acts : List (Act σ)}
+    (h : (p, st, acts) ∈ c.transfers derives) (here : mine p = true) (selects : acts.any selectsPayload = true) :
+    payloadAsked c mine = true := by
+  have asks : (mine p && acts.any selectsPayload) = true := by rw [here, selects]; rfl
+  unfold SrcCode.transfers at h
+  unfold payloadAsked
+  rw [Bool.or_eq_true, Bool.or_eq_true]
+  rcases List.mem_append.mp h with h | h
+  · rcases List.mem_append.mp h with h | h
+    · obtain ⟨⟨q, into⟩, mem, inside⟩ := List.mem_flatMap.mp h
+      refine .inl (.inl (List.any_eq_true.mpr ⟨(q, into), mem, ?_⟩))
+      dsimp only at inside ⊢
+      rw [Bool.or_eq_true]
+      cases into with
+      | entry sig => cases inside
+      | step e es | header e es d | invariant e es inv site =>
+        cases List.mem_singleton.mp inside
+        exact .inl (List.any_eq_true.mpr ⟨(p, acts), List.mem_singleton.mpr rfl, asks⟩)
+      | join j fork ins =>
+        obtain ⟨⟨e, es⟩, edge, same⟩ := List.mem_map.mp inside
+        cases same
+        exact .inl (List.any_eq_true.mpr ⟨(p, acts), edge, asks⟩)
+      | continuation e before info after =>
+        rcases List.mem_cons.mp inside with same | inside
+        · cases same
+          exact .inl (List.any_eq_true.mpr ⟨(p, acts), List.mem_singleton.mpr rfl, asks⟩)
+        · cases List.mem_singleton.mp inside
+          exact .inr asks
+    · obtain ⟨x, mem, inside⟩ := List.mem_flatMap.mp h
+      obtain ⟨⟨e, es⟩, edge, same⟩ := List.mem_map.mp inside
+      cases same
+      exact .inl (.inr (List.any_eq_true.mpr ⟨x, mem, List.any_eq_true.mpr ⟨(p, acts), edge, asks⟩⟩))
+  · obtain ⟨⟨e, before, info⟩, mem, same⟩ := List.mem_map.mp h
+    cases same
+    exact .inr (List.any_eq_true.mpr ⟨(p, acts, info), mem, asks⟩)
+
+private theorem payloadRejections_apart {σ : StateSetting} {c : SrcCode σ} {derives : State σ → Obligation → Bool}
+    {mine : SPt → Bool} (no : payloadAsked c mine = false) :
+    ((payloadRejections c derives).map (·.point)).filter mine = [] := by
+  refine List.filter_eq_nil_iff.mpr fun p hp here => ?_
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hp
+  obtain ⟨st, acts, mem, selects⟩ := payloadRejection_from hx
+  rw [payloadAsked_of mem here selects] at no
+  cases no
+
+/-- `unprovedIn` for compiled code: the payload steps, for which `payloadRejections` derives the
+states of the whole code, are judged only where the member has one. -/
+def unprovedInAsked {I : ChapterInput} (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn)
+    (sp : SourceStateParams I.chapterSetting) (c : SrcCode I.chapterSetting)
+    (derives : State I.chapterSetting → Obligation → Bool) (states : List (SPt × State I.chapterSetting)) :
+    List String :=
+  let mine := m.holds f.name
+  let at_ := fun (what : String) (p : SPt) => s!"{what} at {p.pos}, phase {p.phase}"
+  let judged := ((siteEdges c states).flatMap fun (p, st, acts) =>
+    if mine p then refusedAt p (siteFaults sp derives st acts) else []) ++
+      if payloadAsked c mine then payloadRejections c derives else []
+  (if m.unreadConstruction prm src f then ["an invariant or a certificate"] else []) ++
+    (m.refusedHeaders prm src f c).map (at_ "an invariant of a header") ++
+    m.gaps prm src f sp (derivesIn I []) c states ++
+    ((judged.map (·.point)).filter mine).map (at_ "an obligation") ++
+    ((c.owedCalls.filter fun x => mine x.1).filter fun (p, before, info) =>
+      (callRejection derives ((states.lookup p).map fun st => siteActs st before) [] info).isSome).map fun x =>
+        at_ s!"a requirement of {x.2.2.callee}" x.1
+
+@[csimp] theorem unprovedIn_eq_asked : @unprovedIn = @unprovedInAsked := by
+  funext I m prm src f sp c derives states
+  unfold unprovedIn unprovedInAsked
+  dsimp only
+  cases asked : payloadAsked c (m.holds f.name) with
+  | true => simp only [↓reduceIte]
+  | false =>
+    simp only [List.map_append, List.filter_append, payloadRejections_apart asked, Bool.false_eq_true, ↓reduceIte,
+      List.map_nil, List.filter_nil, List.append_nil]
 
 /-- What keeps a member's obligations from being proved on the code `c` of a
 source (`unprovedIn`). -/
