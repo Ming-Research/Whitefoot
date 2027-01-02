@@ -1585,15 +1585,6 @@ theorem keysTyped_saved {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty} {i : S
     exact ⟨t, decl, (Bool.and_eq_true_iff.mp key).1⟩
   · cases key
 
-theorem keysTyped_direct {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty} {i : Sym}
-    (keys : keysTyped tc b p = true) (step : .key i ∈ p.steps) (var : b.keyVar? i = none) :
-    ∃ q sp, b.offset? i = some (q, sp) ∧ directByteRange tc b q = true := by
-  unfold keysTyped at keys
-  have key := List.all_eq_true.mp keys _ step
-  simp only [var, Option.any_eq_true] at key
-  obtain ⟨⟨q, sp⟩, slot, ok⟩ := key
-  exact ⟨q, sp, slot, ok⟩
-
 /-- Each event agrees with the callee's signature and the declarations of
 its bindings (`evTyped`) [FN-1, FN-6, FN-10, OP-12, OWN-13, TYPE-8, EXEC-2].
 Every slot path, including those in value operands, has a typed root and

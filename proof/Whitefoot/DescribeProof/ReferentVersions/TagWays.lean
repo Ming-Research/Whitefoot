@@ -128,11 +128,6 @@ theorem location_way {l : HeaderLoc} {projected : Bool} {ty at_ : σ.Ty} {s : Ta
     exact ⟨_, one.append two⟩
   · exact ⟨_, steps⟩
 
-/-- A path a location names is reached by one way of tagged steps. -/
-theorem named_way (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool} {w : Owned} {ty at_ : σ.Ty} {q : Path}
-    (h : l.names σ projected w ty at_ q = true) : ∃ P, TagSteps σ projected ty P (tagsTo (some w) q) at_ := by
-  exact location_way (names_steps laws h)
-
 theorem placed_path {src : RangeSource} {l : HeaderLoc} {base : Option Place} {parent : Option Held} {ty : σ.Ty}
     {w : Owned} {at_ : Option σ.Ty} {p : Place} (h : src.placed σ l base parent (some ty) (some w) at_ p = true) :
     ∃ q tp, src.versionPath base parent p = some q ∧ at_ = some tp ∧

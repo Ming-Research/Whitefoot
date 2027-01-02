@@ -66,39 +66,6 @@ finite encoding. -/
 def HasStep (w : Owned) (q : Path) (i : Nat) : Prop :=
   (∃ hp t ps, w.at? q = some (.agg hp t ps) ∧ i < ps.length) ∨ ∃ s, w.at? q = some (.keyed s)
 
-/-- A path that a content does not reach leaves it at some sequence. -/
-theorem key_reaches_or {w : Owned} : ∀ p : Path, ReachesWithKeys w p ∨ ∃ q i, q ++ [i] <+: p ∧ ReachesWithKeys w q ∧
-    ¬ HasStep w q i := by
-  have ind : ∀ n (p : Path), p.length = n → ReachesWithKeys w p ∨ ∃ q i, q ++ [i] <+: p ∧ ReachesWithKeys w q ∧
-      ¬ HasStep w q i := by
-    intro n
-    induction n with
-    | zero =>
-      intro p hp
-      rw [List.length_eq_zero_iff.1 hp]
-      exact .inl (.nil w)
-    | succ n ih =>
-      intro p hp
-      obtain ⟨q, i, rfl⟩ := snoc_of_ne (q := p) (fun h0 => by rw [h0] at hp; cases hp)
-      rcases ih q (by simpa using hp) with h | ⟨q', j, pre, h⟩
-      · by_cases e : HasStep w q i
-        · refine .inl fun x j pre => ?_
-          obtain ⟨r, hr⟩ := pre
-          cases hr' : r with
-          | nil =>
-            rw [hr', List.append_nil] at hr
-            obtain ⟨rfl, e'⟩ := List.append_inj' hr rfl
-            cases e'
-            exact e
-          | cons k r' =>
-            refine h x j ?_
-            have := congrArg List.dropLast hr
-            rw [List.dropLast_concat, List.dropLast_append_of_ne_nil (by rw [hr']; simp)] at this
-            exact ⟨_, this⟩
-        · exact .inr ⟨q, i, List.prefix_refl _, h, e⟩
-      · exact .inr ⟨q', j, pre.trans (List.prefix_append _ _), h⟩
-  exact fun p => ind _ p rfl
-
 /-- The first missing step cannot be a key. Away from a replacement
 it must cross the old end of a growing sequence. -/
 theorem new_step {N R : PlaceSet} {w z : Owned} {q : Path} {i : Nat}
