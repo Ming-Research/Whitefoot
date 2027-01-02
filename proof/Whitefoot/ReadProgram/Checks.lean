@@ -38,6 +38,22 @@ def headerRefusals {σ : StateSetting} (c : SrcCode σ) (derives : State σ → 
       | none => none
     | _ => none
 
+/-- `headerRefusals` with the states of the code computed once. -/
+def headerRefusalsShared {σ : StateSetting} (c : SrcCode σ) (derives : State σ → Obligation → Bool) :
+    List (SPt × Rejection6) :=
+  let states := statesOf c derives
+  c.table.filterMap fun x =>
+    match x.2 with
+    | .header e eacts h =>
+      match states.lookup e with
+      | some est => (headerRejection derives h (est.applyAll eacts)
+          ((SymCode.nextInputs c x.1).filterMap fun (p, acts) =>
+            (states.lookup p).map (·.applyAll acts))).map fun r => (x.1, r)
+      | none => none
+    | _ => none
+
+@[csimp] theorem headerRefusals_eq_shared : @headerRefusals = @headerRefusalsShared := rfl
+
 /-- The rejections of a symbolic code's loop headers, decided over its
 table. -/
 def headersPass {σ : StateSetting} (c : SrcCode σ) (derives : State σ → Obligation → Bool) : Bool :=
@@ -321,8 +337,10 @@ def readerChecks (a : Reader) (p : SourceProgram) : List Check :=
       (fnCheck (a.functions p) (a.nodeStates p f.name) f).map (functionFinding f.name)⟩,
    ⟨completenessCheck, fun _ => incompleteFindings (a.params p) (a.stateParams p) (a.source p) c (a.derives p)⟩,
    ⟨"headers", fun _ => (headerRefusals c (a.derives p)).map fun (q, r) => obligationFinding q r⟩,
-   ⟨"calls", fun _ => c.owedCalls.filterMap fun (q, before, info) =>
-      (callRejection (a.derives p) (stateAt c (a.derives p) q) before info).map (obligationFinding q)⟩,
+   ⟨"calls", fun _ =>
+      let states := statesOf c (a.derives p)
+      c.owedCalls.filterMap fun (q, before, info) =>
+        (callRejection (a.derives p) (states.lookup q) before info).map (obligationFinding q)⟩,
    ⟨"states", fun _ => stateFindings (a.stateParams p) (a.source p) c (a.derives p)⟩,
    ⟨"branches", fun _ => branchFindings (a.params p) c (a.derives p)⟩,
    ⟨"contexts", fun _ => (sourceRejections (a.params p) (a.source p) (a.typing p)).map permissionFinding⟩,
