@@ -93,5 +93,70 @@ def main():
     print(code)
     print(text)
 
+    callers(compiler, scratch)
+
+
+def recursive(name, element, mode, path):
+    entries = ["reads(s.len)", f"{mode}({path})"]
+    if mode == "reads":
+        entries = [f"reads({e})" for e in sorted([path, "s.len"])]
+    return (
+        f"fn {name}(s: &Slots<{element}, 4>, at: u64) -> result: unit {', '.join(entries)} {{\n"
+        f"  {name}(s: s, at: at);\n"
+        "  return unit;\n"
+        "}\n\n"
+    )
+
+
+def callers(compiler, scratch):
+    print("== one caller of one callee")
+    window = "Slots<u64, 2>"
+    for number, (path, element) in enumerate(
+        [
+            ("s.filled", "P"), ("s.filled.x", "P"), ("s.free.x", "P"),
+            ("s.filled[at]", window), ("s.filled.len", window), ("s.filled[at]", "u64"),
+            ("s.last.x", "P"), ("s.next.x", "P"),
+        ]
+    ):
+        for mode in ("reads", "writes"):
+            if path == "s.filled.len" and mode == "writes":
+                continue
+            row = ["reads(s.len)", f"{mode}({path})"]
+            if mode == "reads":
+                row = [f"reads({e})" for e in sorted([path, "s.len"])]
+            body = recursive("callee", element, mode, path) + (
+                f"fn caller(s: &Slots<{element}, 4>, at: u64) -> result: unit {', '.join(row)} {{\n"
+                "  callee(s: s, at: at);\n"
+                "  return unit;\n"
+                "}\n"
+            )
+            code, text = run(compiler, scratch, f"call{number}{mode}", body, "--check")
+            lines = [l for l in text.splitlines() if l.strip()]
+            print(f"{mode}({path}) {element}: {code} {' | '.join(lines[:7])}")
+
+    print("== two callees in turn, no --par")
+    for label, left, right in (("fields", "s.filled.x", "s.filled.y"), ("whole", "s.filled", "s.filled")):
+        body = (
+            recursive("wx", "P", "writes", left)
+            + recursive("ry", "P", "reads", right)
+            + f"fn both(s: &Slots<P, 4>, at: u64) -> result: unit reads(s.len), writes({left}) {{\n"
+            "  wx(s: s, at: at);\n"
+            "  ry(s: s, at: at);\n"
+            "  return unit;\n"
+            "}\n"
+        )
+        code, text = run(compiler, scratch, f"both-{label}", body, "--check")
+        print(label, code, text)
+
+    print("== an index on a scalar referent")
+    body = (
+        "fn scalar(v: &u64, at: u64) -> result: unit reads(v[at]) {\n"
+        "  scalar(v: v, at: at);\n"
+        "  return unit;\n"
+        "}\n"
+    )
+    code, text = run(compiler, scratch, "scalar", body, "--check")
+    print(code, text)
+
 
 main()
