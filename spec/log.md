@@ -21,6 +21,12 @@ archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
 
+## 2027-01-01 Name every contract read passed on through a reference parameter
+
+Rules: changed EFF-5
+
+Summary: A call now asks the enclosing function to name, in its row or contract, every place below its reference parameters that the callee's contract reads. Previously the naming was asked only of a compared pair with a write below two reference parameters, so a function that wrote in one statement and passed the read place on in another, or passed it through a function that writes nothing, hid the read from its callers, and the callee's contract could speak of a place that was gone. The one condition replaces the one on pairs: every other compared path below a reference parameter is an access of the body, which EFF-2 makes the row cover. Newly refused: a call whose callee's contract reads such an unnamed place with no write beside it, a window's capacity included where only its length is named. The owner chose option 2 of unnamed-contract-reads in #2486, so that a signature states what it reads, with no rule that the length names the capacity.
+
 ## 2027-01-01 Fix the program entry signature
 
 Rules: PROG-3, MOD-9, FN-7, BUILD-1
