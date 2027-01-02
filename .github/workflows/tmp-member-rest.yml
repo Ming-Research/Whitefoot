@@ -58,7 +58,7 @@ jobs:
   build:
     needs: inputs
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
+    timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
@@ -98,42 +98,57 @@ jobs:
           import Whitefoot.ReadProgram.Parallel.Defs
           import Fixtures.ProgramSource
           open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
-          open Kernel.Modules.Fixtures.Forms (inputOf)
+          open Kernel.Modules.Fixtures.Forms (inputOf mainFile)
 
           def say (line : String) : IO Unit := do
             IO.println line
             (← IO.getStdout).flush
 
-          /-- A module program with every file of its directory, or a bundle of the one file. -/
-          def readInput (path : String) : IO (Given × SourceProgram) := do
-            let file : System.FilePath := path
-            let dir := file.parent.getD "."
-            if !(← (dir / "modules.wfg").pathExists) then
-              return (given, bundle (← IO.FS.readFile file))
-            let mut files : List (List String × String × String) := []
-            let mut dirs : List (List String) := [[]]
+          /-- The source files below a directory, and its directories, under `at_`. -/
+          def filesBelow (dir : System.FilePath) (at_ : List String) : IO (List (List String) × List ((List String × String) × String)) := do
+            let mut files : List ((List String × String) × String) := []
+            let mut dirs : List (List String) := [at_]
             for p in ← dir.walkDir do
               let below := p.components.drop dir.components.length
-              if ← p.isDir then dirs := dirs ++ [below]
+              if ← p.isDir then dirs := dirs ++ [at_ ++ below]
               else if p.extension == some "wf" || p.extension == some "wfm" || p.extension == some "wfg" then
-                files := files ++ [(below.dropLast, below.getLastD "", ← IO.FS.readFile p)]
+                files := files ++ [((at_ ++ below.dropLast, below.getLastD ""), ← IO.FS.readFile p)]
+            return (dirs, files)
+
+          /-- A module program with every file of its directory, or a bundle of the one file, with the
+          standard library beside it where `library` says so. -/
+          def readInput (path : String) (library : Bool) : IO (Given × SourceProgram) := do
+            let file : System.FilePath := path
+            let (stdDirs, std) ← if library then filesBelow "../lib/std" Kernel.Modules.Reader.stdDir else pure ([], [])
+            let dir := file.parent.getD "."
+            if !(← (dir / "modules.wfg").pathExists) then
+              let text ← IO.FS.readFile file
+              if !library then return (given, bundle text)
+              return (given, inputOf (.bundle [mainFile]) ([] :: stdDirs) ((mainFile, text) :: std))
+            let (dirs, files) ← filesBelow dir []
             let graph ← IO.FS.readFile (dir / "modules.wfg")
             let some entry := (graph.splitOn "\n").find? (·.startsWith "entry ")
               | throw <| IO.userError s!"{path}: no entry"
             let target := ((((entry.splitOn " ").getLastD "").splitOn ";").headD "").splitOn "::"
             let g := { given with entry := some (.decl ⟨[], target.dropLast.drop 1⟩ (target.getLastD "")) }
-            return (g, inputOf (.graph []) dirs (files.map fun (d, n, t) => ((d, n), t)))
+            return (g, inputOf (.graph []) (dirs ++ stdDirs) (files ++ std))
 
           /-- The payload steps of a function's code, its granted sites and its members' obligations,
           sorted. The last line says that every one was judged. -/
           def main (args : List String) : IO Unit := do
             for path in args do
-              let (g, program) ← readInput path
+              -- What read no function in the earlier run is read again with the library it calls.
+              let (g, program) ← do
+                let alone ← readInput path false
+                if (builtOf alone.1 alone.2).source.fns.isEmpty then
+                  say s!"{path} WITH the standard library"
+                  readInput path true
+                else pure alone
               let b := builtOf g program
               let prm := rowInputs b (outerOf b) (selectedOf b)
               let src := b.source
               if src.fns.isEmpty then
-                say s!"{path} UNREAD {program.records.length} files, {(unreadSource g program).length} forms not read"
+                say s!"{path} UNREAD {program.records.length} files, {(unreadSource g program).length} forms not read: {((unreadSource g program).map fun u => (reprStr u.form).replace "\n" " ").eraseDups.take 4}; functions without an instance: {(uninstantiated g program).length}"
                 continue
               let mut steps := 0
               for f in src.fns do
@@ -161,11 +176,22 @@ jobs:
                     say s!"{path} MEMBER {f.name} {(reprStr m).replace "\n" " "} {owed.toList}"
               say s!"{path} DONE"
           LEAN
+      - name: Build what the program imports
+        working-directory: proof
+        run: perl "$RUNNER_TEMP/run-check.pl" imports lake build Whitefoot.ReadProgram.Parallel.Defs Fixtures.ProgramSource
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 16000
+      - uses: actions/upload-artifact@v7
+        with:
+          name: imports-${{ matrix.side }}
+          path: proof/.lake/build
+          compression-level: 1
+          retention-days: 2
       - name: Build it
         working-directory: proof
         run: perl "$RUNNER_TEMP/run-check.pl" build lake build sitecompare
         env:
-          WHITEFOOT_CHECK_TIMEOUT: 17000
+          WHITEFOOT_CHECK_TIMEOUT: 3600
       - uses: actions/upload-artifact@v7
         with:
           name: program-${{ matrix.side }}
@@ -261,7 +287,7 @@ jobs:
                       bad = b[:k] + [b[k] + ' planted'] + b[k + 1:]
                       assert len(differ(a, bad)) >= 1 and len(differ(a, b[:k] + b[k + 1:])) >= 1, path
                       planted += 1
-                  print(f'FINISHED {path}: {a[0].split(" ", 1)[1]}, {sites} sites, {members} members, {ta} s and {tb} s, {len(d)} differ')
+                  print(f'FINISHED {path}: {[x.split(' ', 1)[1] for x in a[:2] if ' STEPS ' in x or ' WITH ' in x]}, {sites} sites, {members} members, {ta} s and {tb} s, {len(d)} differ')
               else:
                   open_ += 1
                   n = min(len(a), len(b)); d = differ(a[:n], b[:n])
