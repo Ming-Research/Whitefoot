@@ -997,14 +997,15 @@ def joinedOffset (twice : Bool) (write : Option String) : SourceProgram :=
   let effect := if write.isSome then ", writes(out)" else ""
   let body := if write.isSome then "  set out^ = 2_u64;\n" else ""
   let actual := write.elim "token: move token" ("out: &" ++ ·)
-  bundle ("nocopy struct Token { number: u64; }\n" ++
+  processBundle ("nocopy struct Token {\n  number: u64;\n}\n\n" ++
     "fn see(" ++ arg ++ ", " ++ extra ++ ") -> result: u64 " ++ row ++ effect ++ " {\n" ++
-    body ++ "  return " ++ result ++ ";\n}\n" ++
+    body ++ "  return " ++ result ++ ";\n}\n\n" ++
     "fn choose(pick: Bool, token: Token) -> result: u64 pure {\n" ++
     "  let v = array_filled::<u64, 3>(value: 1_u64);\n  let i = 0_u64;\n  let j = 1_u64;\n" ++
-    "  let k = 2_u64;\n  let r = &i;\n  if pick { set r = &j; }\n" ++
-    "  return see(" ++ borrow ++ ", " ++ actual ++ ");\n}\n" ++
-    "fn main() -> result: unit pure { return unit; }\n")
+    "  let k = 2_u64;\n  let r = &i;\n  if pick {\n    set r = &j;\n  }\n" ++
+    "  return see(" ++ borrow ++ ", " ++ actual ++ ");\n}\n\n" ++
+    "fn main() -> status: std::process::ExitStatus pure {\n" ++
+    "  return std::process::exit_status(code: 0_u8);\n}\n")
 
 -- Derive the order from the holder at the call, independently of the recorded
 -- offset list. The only alternatives in these programs are plain local roots.

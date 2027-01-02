@@ -39,15 +39,17 @@ end Review2293.Runs
 
 namespace Kernel.ReadProgram.Fixtures.Review2293
 
-private def program (functions body : String) : SourceProgram := bundle
+private def program (functions body : String) : SourceProgram := processBundle
   ("nocopy struct Token {\n  number: u64;\n}\n\n" ++
    "nocopy struct Slot {\n  lo: u64;\n  hi: u64;\n  k: u64;\n  token: Token;\n}\n\n" ++
    "fn look(at: &u64, token: Token) -> made: u64 reads(at) {\n  return at^ +wrap token.number;\n}\n\n" ++
    "fn both(a: &u64, b: &u64, token: Token) -> made: u64 reads(a), reads(b) {\n" ++
    "  let n = a^ +wrap b^;\n  return n +wrap token.number;\n}\n\n" ++ functions ++
-   "fn main() -> result: u64 pure {\n  let v = array_filled::<u64, 3>(value: 1_u64);\n" ++
+   "fn run() -> result: u64 pure {\n  let v = array_filled::<u64, 3>(value: 1_u64);\n" ++
    "  let t = Token(number: 1_u64);\n  let s = Slot(lo: 0_u64, hi: 3_u64, k: 1_u64, token: move t);\n" ++
-   "  let t2 = Token(number: 1_u64);\n  let s2 = Slot(lo: 0_u64, hi: 3_u64, k: 1_u64, token: move t2);\n" ++ body ++ "}\n")
+   "  let t2 = Token(number: 1_u64);\n  let s2 = Slot(lo: 0_u64, hi: 3_u64, k: 1_u64, token: move t2);\n" ++ body ++ "}\n\n" ++
+   "fn main() -> status: std::process::ExitStatus pure {\n  let x = run();\n" ++
+   "  return std::process::exit_status(code: 0_u8);\n}\n")
 
 private def one (call : String) : SourceProgram := program "" s!"  let x = {call};\n  return x;\n"
 

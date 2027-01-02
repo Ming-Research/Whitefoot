@@ -198,8 +198,9 @@ private def oneArm : Claimed where
   prog := {
     what := "an element written in one arm", env := ends 0 9
     picks := ("slots_new", [u8], [.lit 1]) :: ["place_back", "take_back"].map ((·, [slots u8 1, u8], []))
-    text := FirstCaseCorners.textOf (mainOf ["  let w = slots_new::<u8, 1>();", "  place_back(window: &w, value: 7_u8);",
-      "  let c = 1_u8;", "  if c == 1_u8 {", "    set w[0_u64] = 9_u8;", "  }", "  let x = take_back(window: &w);", exits "x"])
+    text := FirstCaseCorners.textOf (["fn one() -> given: u8 pure {", "  return 1_u8;", "}", ""] ++
+      mainOf ["  let w = slots_new::<u8, 1>();", "  place_back(window: &w, value: 7_u8);",
+      "  let c = one();", "  if c == 1_u8 {", "    set w[0_u64] = 9_u8;", "  }", "  let x = take_back(window: &w);", exits "x"])
     tys := owned ["w"] (slots u8 1) ++ owned ["c", "x"] u8 }
   values := [("x", [])]
 
