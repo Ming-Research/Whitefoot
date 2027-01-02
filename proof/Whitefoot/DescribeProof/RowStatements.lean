@@ -919,9 +919,9 @@ structure Listed (prm : RowParams) (src : Source) (N : String → Prop) (pt : So
   whole : Args (AtomOk prm src pi.scope N) e
   held : ∀ m, partMove? pi.scope (.node "return_stmt" [e]) = some m →
     ∀ a ∈ m.held, AtomOk prm src pi.scope N a.2
-  second : ∀ m, partMove? pi.scope (.node "return_stmt" [e]) = some m →
-    ScopeFree (m.names pt.pos ++ pi.scope) ∧
-      Args (AtomOk prm src (m.names pt.pos ++ pi.scope) N) ((rowExprs m.stmt).headD e)
+  second : ∀ i m, partMove? pi.scope (.node "return_stmt" [e]) = some m →
+    ScopeFree ((listedItem pi.scope i e).names pt.pos m ++ pi.scope) ∧
+      Args (AtomOk prm src ((listedItem pi.scope i e).names pt.pos m ++ pi.scope) N) ((rowExprs m.stmt).headD e)
 
 /-- The expression a part move leaves of one of a result list. -/
 private theorem moved_clean (h : s.Clean) (he : e.Clean) : ((rowExprs s).headD e).Clean := by
@@ -945,8 +945,12 @@ theorem list_forms {pt : SourcePt} {pi : PosInfo} {es : List Tree} {i : Nat} {se
     · rename_i m moves
       split
       · have rest := (SourceNames.partMove_plain plain (SourceNames.single tidy) moves).1
-        exact value_forms lib puts fns (moved_clean rest tidy) (one.second m moves).1 (one.second m moves).2
-      · exact hold_forms puts free (one.held m moves) _
+        exact value_forms lib puts fns (moved_clean rest tidy) (one.second i m moves).1 (one.second i m moves).2
+      · refine hold_forms puts free ?_ _
+        intro a ha
+        obtain ⟨x, hx, eq⟩ := PartMove.original_mem (m := m) (index := some i) ha
+        rw [← eq]
+        exact one.held m moves x hx
 
 /-- What the source owes of the statement at a point: its atoms fit in the scope
 their row reads them in, that of the second row where the statement moves a
@@ -954,25 +958,26 @@ part. -/
 structure PointFits (prm : RowParams) (src : Source) (N : String → Prop) (pt : SourcePt) (pi : PosInfo) :
     Prop where
   free : ScopeFree pi.scope
-  whole : partMove? pi.scope pi.stmt = none → Fits (AtomOk prm src pi.scope N) pi.stmt
-  held : ∀ m, partMove? pi.scope pi.stmt = some m → ∀ a ∈ m.held, AtomOk prm src pi.scope N a.2
-  second : ∀ m, partMove? pi.scope pi.stmt = some m → ScopeFree (m.names pt.pos ++ pi.scope) ∧
+  whole : statementMove? prm src pt.fn pi.scope pi.stmt = none → Fits (AtomOk prm src pi.scope N) pi.stmt
+  held : ∀ m, statementMove? prm src pt.fn pi.scope pi.stmt = some m → ∀ a ∈ m.held, AtomOk prm src pi.scope N a.2
+  second : ∀ m, statementMove? prm src pt.fn pi.scope pi.stmt = some m → ScopeFree (m.names pt.pos ++ pi.scope) ∧
     Fits (AtomOk prm src (m.names pt.pos ++ pi.scope) N) m.stmt
   listed : ∀ ph es i second, listStage? prm src pt.fn pi.stmt ph = some (es, i, second) →
     ∀ e ∈ es, Listed prm src N pt pi e
 
 /-- The target of the statement at a point may be written by its one row, or by
 its second where the statement moves a part. -/
-def PointPuts (W : Place → Prop) (act : ActId) (R : ActId → String → Prop) (pt : SourcePt) (pi : PosInfo) : Prop :=
-  (partMove? pi.scope pi.stmt = none → TargetPuts W act R pi.scope pi.stmt) ∧
-    ∀ m, partMove? pi.scope pi.stmt = some m → TargetPuts W act R (m.names pt.pos ++ pi.scope) m.stmt
+def PointPuts (prm : RowParams) (src : Source) (W : Place → Prop) (act : ActId) (R : ActId → String → Prop)
+    (pt : SourcePt) (pi : PosInfo) : Prop :=
+  (statementMove? prm src pt.fn pi.scope pi.stmt = none → TargetPuts W act R pi.scope pi.stmt) ∧
+    ∀ m, statementMove? prm src pt.fn pi.scope pi.stmt = some m → TargetPuts W act R (m.names pt.pos ++ pi.scope) m.stmt
 
-theorem PointPuts.any {pt : SourcePt} {pi : PosInfo} : PointPuts (fun _ => True) act R pt pi :=
+theorem PointPuts.any {pt : SourcePt} {pi : PosInfo} : PointPuts prm src (fun _ => True) act R pt pi :=
   ⟨fun _ _ _ _ _ _ _ => True.intro, fun _ _ _ _ _ _ _ _ => True.intro⟩
 
 theorem source_forms {pt : SourcePt} {f : SourceFn} (lib : Supplies mk prm Y) (fns : SourceNames.Fns src)
     (puts : Puts W act R)
-    (sets : src.fn? pt.fn = some f → ∀ pi, posInfo f pt.pos = some pi → PointPuts W act R pt pi)
+    (sets : src.fn? pt.fn = some f → ∀ pi, posInfo f pt.pos = some pi → PointPuts prm src W act R pt pi)
     (ok : pt.caller = none → src.fn? pt.fn = some f → ∀ pi, posInfo f pt.pos = some pi →
       PointFits prm src (R act) pt pi) (fn : src.fn? pt.fn = some f) :
     Forms Y R W (sourceRowWith mk prm src posInfo pt act) := by
@@ -997,7 +1002,7 @@ theorem source_forms {pt : SourcePt} {f : SourceFn} (lib : Supplies mk prm Y) (f
         exact list_forms lib puts fns (SourceCopies.listStage_clean tidy.stmt stage) tidy.scope fits.free
           (fits.listed _ _ _ _ stage)
       | none =>
-        cases moves : partMove? pi.scope pi.stmt with
+        cases moves : statementMove? prm src pt.fn pi.scope pi.stmt with
         | none =>
           simp only [sourceRowWith, caller, fn, info, stage, moves]
           exact stmt_forms lib puts (sets.1 moves) fns own tidy.stmt fits.free (fits.whole moves)
@@ -1009,7 +1014,7 @@ theorem source_forms {pt : SourcePt} {f : SourceFn} (lib : Supplies mk prm Y) (f
               (pt := { pt with phase := if pt.phase = afterPartMove then 0 else pt.phase })
               (pi := { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }) lib puts
               (sets.2 m moves) fns own
-              (SourceNames.partMove_plain tidy.scope tidy.stmt moves).1
+              (SourceNames.partMove_plain tidy.scope tidy.stmt (statementMove_some moves)).1
               (fits.second m moves).1 (fits.second m moves).2
             simp only [sourceRowWith, caller, fn, info, stage, moves, ite_eq_right start]
             simpa only [caller] using row

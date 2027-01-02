@@ -83,7 +83,7 @@ theorem let_exit (has : c.code.hasMember w = true) (fn : c.code.marking.base.sou
   have listed : ∀ prm src name, listStage? prm src name pi.stmt 1 = none := by simp [listStage?]
   rw [phase_one_row has, ← row]
   congr 1
-  simp only [sourceRowOf, sourceRowWith, fn, info, listed, whole, stmtRow, before_leave, lets, form, simple, right,
+  simp only [sourceRowOf, sourceRowWith, fn, info, listed, statementMove_none whole, stmtRow, before_leave, lets, form, simple, right,
     next, BEq.rfl, ↓reduceIte]
 
 /-- Phase 1 of a delivery only takes the edge of the initializer's
@@ -101,7 +101,7 @@ theorem give_exit (has : c.code.hasMember w = true) (fn : c.code.marking.base.so
   have listed : ∀ prm src name, listStage? prm src name pi.stmt 1 = none := by simp [listStage?]
   rw [phase_one_row has, ← row]
   congr 1
-  simp only [sourceRowOf, sourceRowWith, fn, info, listed, whole, stmtRow, before_leave, gives, init, expr, next,
+  simp only [sourceRowOf, sourceRowWith, fn, info, listed, statementMove_none whole, stmtRow, before_leave, gives, init, expr, next,
     BEq.rfl, Bool.true_or, ↓reduceIte]
 
 #print axioms following_outside

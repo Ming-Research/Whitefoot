@@ -88,17 +88,12 @@ theorem return_begins (reads : R.Reads src) (plain : pt.caller = none)
     (by rcases to_ with eq | eq | eq | eq <;> rw [eq] <;> decide)
     (by rcases to_ with eq | eq | eq | eq <;> rw [eq] <;> decide) ?_
   have listed : listStage? (R.params src) (R.source src) pt.fn s0.stmt pt.phase = none := by
-    rcases to_ with eq | eq | eq | eq <;> simp [listStage?, eq]
+    rcases to_ with eq | eq | eq | eq <;> simp [listStage_eq, eq]
   obtain ⟨pi, rd, fuel, written, read⟩ : ∃ pi rd fuel written,
       ReadAt (R.params src) (R.stateParams src) (R.source src) fn pt s0 pi rd fuel written := by
-    cases move : partMove? (scopeAt fn pt.pos) s0.stmt with
-    | none =>
-      obtain ⟨pi, read⟩ := statement_row (sp := R.stateParams src) plain found stands listed move
-      exact ⟨pi, _, _, _, read⟩
-    | some pm =>
-      exact moved_row plain found stands listed move
-        (by rcases to_ with eq | eq | eq | eq <;> rw [eq] <;> decide)
-        (by rcases to_ with eq | eq | eq | eq <;> rw [eq] <;> decide)
+    exact later_row plain found stands listed
+      (by rcases to_ with eq | eq | eq | eq <;> rw [eq] <;> decide)
+      (by rcases to_ with eq | eq | eq | eq <;> rw [eq] <;> decide)
   rw [read.row]
   have saved := take_saved (R.params src) fn act pt.pos (results_present reads mem)
   rcases to_ with four | nine | twelve | fourteen

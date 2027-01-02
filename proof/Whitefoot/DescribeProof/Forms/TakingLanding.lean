@@ -377,11 +377,13 @@ theorem row_exits (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (stands
   obtain ⟨e, he, atPos, ends⟩ := ending_at reads hf hx (beq_iff_eq.1 sameFn)
   have here := atPos.trans (beq_iff_eq.1 samePos)
   have listed : listStage? (R.params src) (R.source src) fn.name s0.stmt e.src.phase = none := by
-    simp [listStage?, ret]
+    simp [listStage_eq, ret]
+  have raw : statementMove? (R.params src) (R.source src) fn.name (scopeAt fn pos) s0.stmt =
+      partMove? (scopeAt fn pos) s0.stmt := by simp [statementMove?, stagedList?, ret]
   cases moved : partMove? (scopeAt fn pos) s0.stmt with
   | none =>
     rw [RootTypes.rowStmt_none moved] at passed
-    simp only [symEdgesOf, here, stands, listed, moved] at he
+    simp only [symEdgesOf, here, stands, listed, raw, moved] at he
     rw [stmtEdges_continue _ _ _ _ _ ret passed e he] at ends
     cases ends
   | some pm =>
@@ -389,7 +391,7 @@ theorem row_exits (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (stands
     have ret' : pm.stmt.prod ≠ "return_stmt" := by
       rw [partMove_prod moved]
       exact ret
-    simp only [symEdgesOf, here, stands, listed, moved] at he
+    simp only [symEdgesOf, here, stands, listed, raw, moved] at he
     split at he
     · split at he
       · have noExit : e.exit = none := congrArg SymEdge.exit (List.mem_singleton.1 he)
@@ -451,7 +453,7 @@ theorem taking_slots (names : SourceNames.Fns (R.source src)) (reads : R.Reads s
       rw [here, stands] at at_
       cases at_
       have is : pi.stmt = s0.stmt := by rw [← eq]
-      simp [listStage?, is, ret]) act)
+      simp [listStage_eq, is, ret]) act)
     have named : e.dst.fn = fn.name := (by simpa using List.find?_some fn' : fn.name = e.dst.fn).symm
     revert begins
     generalize Code.rowAt (R.code src) e.dst act = row
@@ -505,6 +507,7 @@ theorem taking_slots (names : SourceNames.Fns (R.source src)) (reads : R.Reads s
 /-- Nor is one listed at the second row of a statement that moves a part. -/
 theorem second_slots (names : SourceNames.Fns (R.source src)) (reads : R.Reads src)
     (fn_ : (R.source src).fn? pt.fn = some fn) (stands : stmtAt fn.body pt.pos = some s0) (plain : pt.caller = none)
+    (ordinary : listStage? (R.params src) (R.source src) pt.fn s0.stmt 0 = none)
     {pm : PartMove} (moves : partMove? (scopeAt fn pt.pos) s0.stmt = some pm) (second : pt.phase = afterPartMove)
     (act : ActId) :
     hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) pt act) pt act = [] := by
@@ -515,7 +518,10 @@ theorem second_slots (names : SourceNames.Fns (R.source src)) (reads : R.Reads s
   obtain ⟨pi', info', stmt, scope, _⟩ := position_info stands
   obtain rfl : pi' = pi := Option.some.inj (info'.symm.trans info)
   rw [stmt, scope]
-  exact moves
+  unfold listStage? at ordinary
+  cases staged : stagedList? (R.params src) (R.source src) pt.fn s0.stmt with
+  | none => simp [statementMove?, staged, moves]
+  | some es => simp [staged] at ordinary
 
 end Slots
 

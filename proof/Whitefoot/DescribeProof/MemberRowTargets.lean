@@ -188,7 +188,8 @@ theorem unknown_forms (none_ : c.base.source.fn? pt.fn = none) {prm : RowParams}
 /-- The row at a point outside any member. -/
 theorem plain_forms (lib : Supplies (fun q _ => q) c.base.params Y) (fns : SourceNames.Fns c.base.source)
     (puts : Puts W act R)
-    (sets : ∀ f, c.base.source.fn? pt.fn = some f → ∀ pi, posInfo f pt.pos = some pi → PointPuts W act R pt pi)
+    (sets : ∀ f, c.base.source.fn? pt.fn = some f → ∀ pi, posInfo f pt.pos = some pi →
+      PointPuts c.base.params c.base.source W act R pt pi)
     (fits : pt.caller = none → ∀ f, c.base.source.fn? pt.fn = some f → ∀ pi, posInfo f pt.pos = some pi →
       PointFits c.base.params c.base.source (R act) pt pi) :
     Forms Y R W (c.plainRow pt act) := by
@@ -237,7 +238,7 @@ theorem callee_forms {caller : ActId}
             cases head
             have tidy := (SourceNames.posInfo_plain (SourceNames.fnOf fns fn) info).stmt
             exact call_forms here.free
-              (KnownReferents.call_args ((here.whole moves).alone (eq_of_beq kind) t rest kids) at_)
+              (KnownReferents.call_args ((here.whole (statementMove_none moves _ _ _)).alone (eq_of_beq kind) t rest kids) at_)
               (SourceNames.call_open fns at_ (SourceNames.single (SourceNames.first tidy kids))) fun _ no => nomatch no
         · exact .outside _
     · exact .outside _
@@ -281,7 +282,7 @@ theorem PointFits.mono {pi : PosInfo} {q : SourcePt} (h : PointFits prm src N q 
     let one := h.listed ph es i second stage e mem
     { whole := args_mono one.whole fun _ ok => ok.mono sub
       held := fun m moves a mem => (one.held m moves a mem).mono sub
-      second := fun m moves => ⟨(one.second m moves).1, args_mono (one.second m moves).2 fun _ ok => ok.mono sub⟩ }
+      second := fun j m moves => ⟨(one.second j m moves).1, args_mono (one.second j m moves).2 fun _ ok => ok.mono sub⟩ }
 
 end Wider
 

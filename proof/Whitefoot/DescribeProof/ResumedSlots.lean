@@ -135,7 +135,7 @@ private theorem release_begins (kind : pi.stmt.prod = "expr_stmt") (phase : pt.p
 of the statement that call's row ran. -/
 private theorem later_row {t s : Tree} {q : SourcePt} (plain : pt.caller = none) (found : src.fn? pt.fn = some f)
     (stands : stmtAt f.body pt.pos = some t) (here : q.pos = pt.pos) (rowed : Rowed f q t s)
-    (phase : pt.phase = 1 ∨ pt.phase = 3 ∨ pt.phase = 15) :
+    (kind : t.stmt.prod ≠ "return_stmt") (phase : pt.phase = 1 ∨ pt.phase = 3 ∨ pt.phase = 15) :
     ∃ pi : PosInfo, pi.stmt = s ∧
       sourceRowOf prm src posInfo pt act = stmtRow (fun q _ => q) prm src posInfo pt act f pi := by
   obtain ⟨pi, info, st, sc⟩ : ∃ pi, posInfo f pt.pos = some pi ∧ pi.stmt = t.stmt ∧ pi.scope = scopeAt f pt.pos := by
@@ -150,6 +150,8 @@ private theorem later_row {t s : Tree} {q : SourcePt} (plain : pt.caller = none)
       omega
   unfold sourceRowOf sourceRowWith
   simp only [plain, found, info, stage]
+  have ordinary : stagedList? prm src pt.fn pi.stmt = none := by simp [stagedList?, st, kind]
+  simp only [statementMove?, ordinary, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
   unfold Rowed at rowed
   rw [here, ← sc, ← st] at rowed
   rcases rowed with ⟨_, none_, rfl⟩ | ⟨_, m, moved, rfl⟩
@@ -212,7 +214,7 @@ theorem resumed_slots (reads : R.Reads src) (found : (R.source src).fn? f.name =
       (show ph ≠ 2 by omega) (show ph ≠ runLeavePhase by unfold runLeavePhase; omega)
       (show ph ≠ loopLaunchPhase by unfold loopLaunchPhase; omega) ?_
     obtain ⟨pi, st, eq⟩ := later_row (prm := R.params src) (act := act) (pt := pointOf f.name ((pt.pos, ph), []))
-      (q := pt) rfl found stands rfl rowed late
+      (q := pt) rfl found stands rfl rowed (by rw [← same]; exact kind) late
     rw [eq]
     exact begins pi st
   -- At the statement after it, or at its own way out where bindings leave.

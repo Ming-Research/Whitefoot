@@ -477,8 +477,8 @@ theorem savedFailureSourceAtomicEnd (code : SourceCodeK) (pt : SourcePt) (act : 
     (noMove : partMove? pi.scope pi.stmt = none) (phase : pt.phase = 12) :
     Code.rowAt code pt act = .finish (.atomicEnd { pt with phase := 13 }) := by
   change sourceRowOf code.params code.source posInfo pt act = _
-  have stage : listStage? code.params code.source pt.fn pi.stmt pt.phase = none := by simp [listStage?, kind]
-  simp only [sourceRowOf, sourceRowWith, plain, found, pos, stage, noMove]
+  have stage : listStage? code.params code.source pt.fn pi.stmt pt.phase = none := by simp [listStage_eq, kind]
+  simp only [sourceRowOf, sourceRowWith, plain, found, pos, stage, statementMove_none noMove]
   simp only [stmtRow, phase, kind, show ¬ leavePhase 0 ≤ 12 from by decide, ↓reduceIte, plain]
 
 /-- A saved forwarding result at phase 12 survives that phase's atomic
@@ -618,8 +618,8 @@ theorem savedFailureSourceAtomicEdge {Ty : Type} [DecidableEq Ty] (r : ReadBodie
   have row : Code.rowAt (⟨src, params⟩ : SourceCodeK) pt act =
       edge (fun q _ => q) params posInfo fn act pt.pos 13 [] (some ((next.pos, next.phase), [])) := by
     change sourceRowOf params src posInfo pt act = _
-    have stage : listStage? params src pt.fn pi.stmt pt.phase = none := by simp [listStage?, kind]
-    simp only [sourceRowOf, sourceRowWith, plain, found, pos, stage, noMove]
+    have stage : listStage? params src pt.fn pi.stmt pt.phase = none := by simp [listStage_eq, kind]
+    simp only [sourceRowOf, sourceRowWith, plain, found, pos, stage, statementMove_none noMove]
     simp only [stmtRow, phase, kind, show ¬ leavePhase 0 ≤ 13 from by decide, ↓reduceIte, target]
   rw [row]
   let ends := leavingRootsBy posInfo fn pt.pos 13 next.pos next.phase []
@@ -701,8 +701,8 @@ theorem savedFailureSourceReturnExit {Ty : Type} [DecidableEq Ty] (r : ReadBodie
         (st.reached p).overlaps (st.reached (.binding act (hiddenName "ret0" pt.pos))) = false := by
   constructor
   · change sourceRowOf (r.params cells prm) src posInfo pt act = _
-    have stage : listStage? (r.params cells prm) src pt.fn pi.stmt pt.phase = none := by simp [listStage?, kind]
-    simp only [sourceRowOf, sourceRowWith, plain, found, pos, stage, noMove]
+    have stage : listStage? (r.params cells prm) src pt.fn pi.stmt pt.phase = none := by simp [listStage_eq, kind]
+    simp only [sourceRowOf, sourceRowWith, plain, found, pos, stage, statementMove_none noMove]
     simp only [stmtRow, phase, kind, show ¬ leavePhase 0 ≤ 9 from by decide, ← scope, hasReleases, Bool.false_eq_true,
       ↓reduceIte, plain]
   · intro p walk mem
@@ -728,8 +728,8 @@ theorem savedFailureSourceTake {T : Type} {copy : T → Bool} {ty : T}
   have name : (toString "ret" ++ toString (0 : Nat)) = "ret0" := by decide
   have row : Code.rowAt code pt act = takeOne saved (some (copy ty)) done := by
     change sourceRowOf code.params code.source posInfo pt act = _
-    have stage : listStage? code.params code.source pt.fn pi.stmt pt.phase = none := by simp [listStage?, kind]
-    simp only [sourceRowOf, sourceRowWith, plain, found, pos, stage, noMove]
+    have stage : listStage? code.params code.source pt.fn pi.stmt pt.phase = none := by simp [listStage_eq, kind]
+    simp only [sourceRowOf, sourceRowWith, plain, found, pos, stage, statementMove_none noMove]
     rcases phase with four | ⟨nine, empty⟩
     · simp only [stmtRow, four, kind, one, show ¬ leavePhase 0 ≤ 4 from by decide, ↓reduceIte]
       change takeOne (Place.binding act (hiddenName _ pt.pos)) (code.params.copyResult fn 0) done = _

@@ -728,6 +728,7 @@ import Fixtures.ReadBodyLaunches
 import Fixtures.StandingLaunch
 import Fixtures.PreparedReferenceShapesTesting
 import Fixtures.ReadBodyRows
+import Fixtures.ReturnedPartsTesting
 import Fixtures.ReadBodyTypes
 import Fixtures.ProgramAccess
 import Fixtures.ProgramCallables

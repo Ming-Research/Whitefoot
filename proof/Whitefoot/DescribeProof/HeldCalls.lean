@@ -822,7 +822,8 @@ that held a moved operand. -/
 theorem held_unselected (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) {pt : SourcePt}
     (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (caller : pt.caller = none) {t : Tree}
     (stands : stmtAt f.body pt.pos = some t) (stage : listStage? prm src f.name t.stmt pt.phase = none)
-    (second : pt.phase = afterPartMove) {m : PartMove} (moves : partMove? (scopeAt f pt.pos) t.stmt = some m)
+    (second : pt.phase = afterPartMove) {m : PartMove}
+    (moves : statementMove? prm src f.name (scopeAt f pt.pos) t.stmt = some m)
     {M : Machine SourcePt} (recording : M.record = true) {s : StrandId} {r : StrandReach} (straight : r.redirect = [])
     {act : ActId} {u v : Store} {es : List RowEvent} {ctl : Control SourcePt}
     (ran : execRow r (sourceRowOf prm src posInfo pt act) u [] = .ok v es ctl)
@@ -839,113 +840,15 @@ theorem held_unselected (reads : StateReading src prm sp bound) {f : SourceFn} (
     rw [named, st]
     exact stage
   rw [second] at stage'
-  have on_ : partMove? pi.scope pi.stmt = some m := by
-    rw [sc, st]
+  have on_ : statementMove? prm src pt.fn pi.scope pi.stmt = some m := by
+    rw [sc, st, named]
     exact moves
   simp only [caller, found, info, stage', on_, second, show afterPartMove ≠ 0 by decide, ↓reduceIte] at ran
   obtain ⟨pre, w, more, rfl, quiet⟩ := stmtRow_spent (r := r) (x := z.1) (y := binderName z.1 pt.pos)
     (pt := { fn := pt.fn, pos := pt.pos }) (pi := { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }) straight
-    (held_lookup (scope := pi.scope) pt.pos held) (held_use reads hf stands moves pt.fn held)
+    (held_lookup (scope := pi.scope) pt.pos held) (held_use reads hf stands (statementMove_some moves) pt.fn held)
     _ _ _ _ _ ran calls
   exact unselected_emit recording rfl rfl rfl rfl quiet
-
-/-- The stage of a result list whose expression moves a part does too. -/
-theorem listed_unselected (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) {pt : SourcePt}
-    (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (caller : pt.caller = none) {t : Tree}
-    (stands : stmtAt f.body pt.pos = some t) {xs : List Tree} {i : Nat} {second : Bool}
-    (stage : listStage? prm src f.name t.stmt pt.phase = some (xs, i, second)) {x : Tree} (at_ : xs[i]? = some x)
-    {m : PartMove} (moves : partMove? (scopeAt f pt.pos) (.node "return_stmt" [x]) = some m)
-    {M : Machine SourcePt} (recording : M.record = true) {s : StrandId} {r : StrandReach} (straight : r.redirect = [])
-    {act : ActId} {u v : Store} {es : List RowEvent} {ctl : Control SourcePt}
-    (ran : execRow r (sourceRowOf prm src posInfo pt act) u [] = .ok v es ctl)
-    (calls : ctl.Calls) :
-    ∀ y ∈ m.names pt.pos, Unselected (M.emit s (es.map RowEvent.toEvKind)).trace (.binding act y.2) := by
-  have no : ¬ BeginsNone 0 ctl := by cases ctl <;> first | exact fun h => h | cases calls
-  intro y mem
-  obtain ⟨z, held, rfl⟩ := List.mem_map.1 mem
-  obtain ⟨returns, exprs, _⟩ := stage_facts stage
-  have R := root_of (stmt_derived reads hf stands)
-  have inside : x ∈ rowExprs t.stmt := by
-    rw [SourceStarts.return_rows returns, ← exprs]
-    exact List.mem_of_getElem? at_
-  have W := RootTypes.row_written R inside
-  have fits : (x.prod == "expr") = true := by
-    rw [W.prod]
-    rfl
-  have one : rowExprs (.node "return_stmt" [x]) = [x] := by
-    rw [SourceStarts.return_rows rfl]
-    show [x].filter (·.prod == "expr") = [x]
-    rw [List.filter_cons_of_pos (p := fun k : Tree => k.prod == "expr") fits, List.filter_nil]
-  obtain ⟨pi, info, st, sc⟩ : ∃ pi, posInfo f pt.pos = some pi ∧ pi.stmt = t.stmt ∧ pi.scope = scopeAt f pt.pos := by
-    unfold posInfo
-    rw [stands]
-    exact ⟨_, rfl, rfl, rfl⟩
-  have on_ : partMove? pi.scope (.node "return_stmt" [x]) = some m := by
-    rw [sc]
-    exact moves
-  unfold sourceRowOf sourceRowWith at ran
-  have stage' : listStage? prm src pt.fn pi.stmt pt.phase = some (xs, i, second) := by
-    rw [named, st]
-    exact stage
-  simp only [caller, found, info, stage', listRow, at_, on_] at ran
-  cases second with
-  | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte] at ran
-    exact False.elim (no (own_execRow_finishes r (holdRow_quiet (ph := 0)) ran))
-  | true =>
-    simp only [↓reduceIte] at ran
-    -- The second row's statement is a return of the replaced expression.
-    obtain ⟨ops, shape, _⟩ := second_uses_rest on_ one W
-    have only : m.stmt = .node "return_stmt" [withOperands x ops] := by
-      rw [shape]
-      show Tree.node "return_stmt" (refill (·.prod == "expr") [x] [withOperands x ops]) = _
-      simp only [refill, fits, ↓reduceIte]
-    have prod : ((withOperands x ops).prod == "expr") = true := by
-      show (x.prod == "expr") = true
-      exact fits
-    have exprs' : m.stmt.kids.filter (·.prod == "expr") = [withOperands x ops] := by
-      rw [only]
-      show [withOperands x ops].filter (·.prod == "expr") = _
-      rw [List.filter_cons_of_pos (p := fun k : Tree => k.prod == "expr") prod, List.filter_nil]
-    have kind : m.stmt.prod = "return_stmt" := by
-      rw [only]
-      rfl
-    have head : (rowExprs m.stmt).headD x = withOperands x ops := by
-      rw [SourceStarts.return_rows kind, exprs']
-      rfl
-    have call : RowCall m.stmt (withOperands x ops) := .returned kind exprs'
-    rw [head] at ran
-    have written : ∀ e ∈ rowExprs (.node "return_stmt" [x]), RootTypes.Written e := fun e mem => by
-      rw [one] at mem
-      rw [List.mem_singleton.1 mem]
-      exact W
-    have side : (Tree.node "return_stmt" [x]).prod = "let_stmt" →
-        (among letParts (Tree.node "return_stmt" [x]).kids).length ≤ 1 := fun kind =>
-          absurd (show "return_stmt" = "let_stmt" from kind) (by decide)
-    have typed : ∀ e ∈ rowExprs (.node "return_stmt" [x]), ∃ y ∈ statementsOf f, e ∈ rowExprs y.2.stmt :=
-      fun e mem => by
-        rw [one] at mem
-        rw [List.mem_singleton.1 mem]
-        exact row_listed stands inside
-    have there := held_lookup (move := m) (scope := pi.scope) pt.pos held
-    have result : ∃ pre v more, es = pre ++ .access { kind := .consume, place := .binding act (binderName z.1 pt.pos) } v ::
-        more ∧ ∀ ev ∈ more, ¬ Binds ev := by
-      split at ran
-      · next g as called =>
-        obtain ⟨a, mem, use⟩ := second_calls reads hf written side typed on_ held call called
-        exact spends_callRow straight there ⟨a, List.mem_of_mem_drop mem, use⟩ _ _ _ _ _ ran
-      · split at ran
-        · next t' ts called =>
-          obtain ⟨a, mem, use⟩ := second_targets reads hf written side typed on_ held call called
-          exact spends_targetRow straight there ⟨a, List.mem_of_mem_drop mem, use⟩ _ _ _ _ _ ran
-        · split at ran
-          · exact False.elim (no (own_execRow_finishes r (Q := BeginsNone 0)
-              (RowFinishes.of_withAtom fun h => finishes_apply (fun _ _ _ => True.intro) fun _ => True.intro) ran))
-          · exact absurd ran (stops_outside _ _ _ _ _ _)
-          · exact False.elim (no (own_execRow_finishes r (Q := BeginsNone 0)
-              (RowFinishes.of_withExpr fun h => .write _ _ _ (.finish _ (show BeginsNone 0 (.goto _) from True.intro))) ran))
-    obtain ⟨pre, w, more, rfl, quiet⟩ := result
-    exact unselected_emit recording rfl rfl rfl rfl quiet
 
 end Held
 

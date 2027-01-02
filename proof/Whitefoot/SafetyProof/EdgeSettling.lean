@@ -84,10 +84,10 @@ private theorem body_ends_row {h k : SourceFn} {pos : SPos} {t c : Tree} {rest a
   rw [name, lookup] at found
   cases found
   have listed : listStage? (R.params src) (R.source src) g.point.fn t.stmt g.point.phase = none :=
-    by simp [listStage?, kind]
+    by simp [listStage_eq, kind]
   have actual : statementRead (R.params src) (R.source src) h g.point =
       some (t.stmt, scopeAt h pos, t.stmt.tokens.length * 4 + 8) := by
-    simp [statementRead, posInfo, same, at_, listed, moved]
+    simp [statementRead, posInfo, same, at_, listed, moved, stagedList?, kind]
   rw [actual] at read
   cases read
   have head : (rowExprs t.stmt).head? = some (.node "expr" [c]) := by simp [rowExprs, kind, kids]

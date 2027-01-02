@@ -412,7 +412,7 @@ the expression whose value it makes. -/
 theorem listRow_whole (whole : partMove? pi.scope (.node "return_stmt" [e]) = none) :
     Single prm src (· = e) act pi.scope pi.fuel (listRow (fun q _ => q) prm src pt act pi es i second) := by
   unfold listRow
-  simp only [there, whole]
+  simp only [there, listedItem, whole]
   split
   · exact .quiet (callRow_ends_at fun _ _ _ _ _ _ => True.intro)
   · split
@@ -425,10 +425,10 @@ theorem listRow_whole (whole : partMove? pi.scope (.node "return_stmt" [e]) = no
 
 /-- So does the second row of a stage whose expression moves a part. -/
 theorem listRow_second {m : PartMove} (moved : partMove? pi.scope (.node "return_stmt" [e]) = some m) :
-    Single prm src (· = (rowExprs m.stmt).headD e) act (m.names pt.pos ++ pi.scope) pi.fuel
+    Single prm src (· = (rowExprs m.stmt).headD e) act ((listedItem pi.scope i e).names pt.pos m ++ pi.scope) pi.fuel
       (listRow (fun q _ => q) prm src pt act pi es i true) := by
   unfold listRow
-  simp only [there, moved, ↓reduceIte]
+  simp only [there, listedItem, moved, ListedItem.evaluated, ↓reduceIte]
   split
   · exact .quiet (callRow_ends_at fun _ _ _ _ _ _ => True.intro)
   · split
@@ -443,7 +443,7 @@ theorem listRow_second {m : PartMove} (moved : partMove? pi.scope (.node "return
 theorem listRow_first {m : PartMove} (moved : partMove? pi.scope (.node "return_stmt" [e]) = some m) :
     RowFinishes Uncreated (listRow (fun q _ => q) prm src pt act pi es i false) := by
   unfold listRow
-  simp only [there, moved, Bool.false_eq_true, ↓reduceIte]
+  simp only [there, listedItem, moved, Bool.false_eq_true, ↓reduceIte]
   exact holdRow_uncreated
 
 end Listed
@@ -477,6 +477,16 @@ theorem made_edge {est : List String} {k : Nat} {q : Option Arrival} {acts after
   refine ⟨⟨acts, v, name, ty, after ++ leaves, nm, rfl, ?_, value⟩, rfl, rfl⟩
   show acts ++ [Act.own name ty] ++ after ++ leaves = acts ++ Act.own name ty :: (after ++ leaves)
   simp only [List.append_assoc, List.cons_append, List.nil_append]
+
+/-- So it is where nothing follows the object's own act. -/
+theorem made_last {est : List String} {k : Nat} {q : Option Arrival} {acts : List (Act σ)} {name v nm : String}
+    {ty : σ.Ty} {owns : List (String × String)} {rd : ActReads σ} {fuel : Nat} {a : Tree}
+    (value : atomActs rd nm fuel a = some (acts, v)) :
+    ∀ ed ∈ (mkEdge f pt est k q (acts ++ [Act.own name ty]) none owns).map
+      (fun x : SymEdge σ => { x with object := some (acts, v) }), Made rd fuel a ed := by
+  have all := made_edge (f := f) (pt := pt) (est := est) (k := k) (q := q) (after := []) (name := name) (ty := ty)
+    (owns := owns) value
+  rwa [List.append_nil] at all
 
 /-- Close `RowCall` from the facts the edges' dispatch leaves. -/
 local macro "edge_evaluates" : tactic => `(tactic| first
@@ -653,9 +663,9 @@ theorem listEdges_whole (whole : partMove? rd.names (.node "return_stmt" [e]) = 
     (object : objectOf prm src e = some (op, [a])) :
     ∀ ed ∈ listEdges prm sp src f pt rd fuel es i second, Made rd fuel a ed := by
   unfold listEdges
-  simp only [there, whole, (makes_of object).undeclared, object]
+  simp only [there, listedItem, whole, (makes_of object).undeclared, object]
   split
-  · next value _ => exact made_edge value
+  · next value _ => exact made_last value
   · intro _ h
     cases h
 
@@ -663,11 +673,11 @@ theorem listEdges_whole (whole : partMove? rd.names (.node "return_stmt" [e]) = 
 theorem listEdges_second {m : PartMove} (moved : partMove? rd.names (.node "return_stmt" [e]) = some m)
     (object : objectOf prm src ((rowExprs m.stmt).headD e) = some (op, [a])) :
     ∀ ed ∈ listEdges prm sp src f pt rd fuel es i true,
-      Made { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) } fuel a ed := by
+      Made { rd with names := (listedItem rd.names i e).names pt.pos m ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) } fuel a ed := by
   unfold listEdges
-  simp only [there, moved, (makes_of object).undeclared, object, ↓reduceIte]
+  simp only [there, listedItem, moved, ListedItem.evaluated, (makes_of object).undeclared, object, ↓reduceIte]
   split
-  · next value _ => exact made_edge value
+  · next value _ => exact made_last value
   · intro _ h
     cases h
 

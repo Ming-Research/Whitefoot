@@ -75,12 +75,14 @@ private theorem target_besides {q : SPos} {p s0 : Tree} {scope : List (String ×
     exact Bool.noConfusion (yes.symm.trans fixed)
 
 theorem point_besides {pt : SourcePt} {pi : PosInfo} (info : posInfo f pt.pos = some pi)
-    (fixed : rebindsRoot f (fnPositions f) x = false) : PointPuts (Besides act x) act (Elsewhere act x) pt pi := by
+    (fixed : rebindsRoot f (fnPositions f) x = false) :
+    PointPuts prm src (Besides act x) act (Elsewhere act x) pt pi := by
   unfold posInfo at info
   obtain ⟨s, hs, rfl⟩ := Option.map_eq_some_iff.mp info
   have R := root_of (stmt_derived reads hf hs)
   refine ⟨fun _ is p found k only below => target_besides hs is found fixed (fun _ h => h) only below,
-    fun m moves is p found k only below => ?_⟩
+    fun m moved is p found k only below => ?_⟩
+  have moves := statementMove_some moved
   have left := KnownReferents.same_target R moves is
   obtain ⟨_, es, eq, _, _⟩ := RootTypes.partMove_restored moves (fun _ => RootTypes.row_written R)
   have set : s.stmt.prod = "set_stmt" := by

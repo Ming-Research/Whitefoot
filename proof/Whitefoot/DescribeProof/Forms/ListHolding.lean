@@ -221,12 +221,13 @@ theorem hold_keeps (premises : DescribePremises w permits program env start rece
   · exact ((blocked (fun _ _ _ => False) False).ok ran).elim
   obtain ⟨pi, info, stmt, scope, _, _⟩ := position_info here.stands
   have holds : Code.rowAt (R.code program) f.point f.act =
-      holdRow (fun q _ => q) (R.params program) (R.source program) f.point f.readAct pi move (20 + 2 * i + 1) := by
+      holdRow (fun q _ => q) (R.params program) (R.source program) f.point f.readAct pi
+        ((listedItem (scopeAt fn f.point.pos) i e).saving move) (20 + 2 * i + 1) := by
     rw [row, ← here.own]
     unfold sourceRowOf sourceRowWith
     simp only [here.caller, here.fn_, info, stmt, stageAt]
     unfold listRow
-    simp only [item, scope, moves, Bool.false_eq_true, ↓reduceIte]
+    simp only [item, scope, listedItem, ListedItem.saving, moves, ListedItem.resume, Bool.false_eq_true, ↓reduceIte]
   have clean := SourceNames.posInfo_plain (premises.contexts.names.source fn here.mem) info
   have sc := clean.scope
   rw [scope] at sc
@@ -234,12 +235,14 @@ theorem hold_keeps (premises : DescribePremises w permits program env start rece
   have held := (SourceNames.partMove_plain sc (SourceNames.single single) moves).2.1
   have straight : strand.reach.redirect = [] := here.reach_plain
   have run := ran
-  rw [holds, holdRow] at run
+  let current := listedItem (scopeAt fn f.point.pos) i e
+  have ended : (current.saving move).ended = move.ended := rfl
+  rw [holds, holdRow, ended] at run
   cases remains : (R.params program).remaining f.point f.readAct move.ended with
   | none => rw [remains] at run; cases run
   | some left =>
     rw [remains] at run
-    obtain ⟨rfl, same⟩ := holds_slots held clean.scope straight (machine_plain premises.static
+    obtain ⟨rfl, same⟩ := holds_slots (SourceNames.listedSaving current (m := move) held) clean.scope straight (machine_plain premises.static
       (fun u source before step => premises.contexts.places u m source before (free u before) step) reach).store run
     have recording := ExitHistory.recording (premises.runsAt free reach).owned.1
     obtain ⟨st, callers, at_, mode, frames, pending, store, _⟩ := exit_step recording (reached_bare reach) here.ready here.at_ ran step
