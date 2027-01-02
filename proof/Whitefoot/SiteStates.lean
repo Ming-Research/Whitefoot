@@ -158,7 +158,7 @@ def siteStateParams (src : Source) (prm : RowParams := secondCaseParams) : Sourc
       let written := params.filterMap fun (x, _) =>
         if decl.effects.any fun (w, r, _) => w && r == x then some x else none
       return Prelude.declaredAt (siteStateSetting src) decl.contract (decl.operation.getD n)
-        true params resultTy written decl.consts
+        (!decl.formal) params resultTy written decl.consts
     else if n == "std::process::exit_status" then
       (secondCaseDeclared src n).map fun d =>
         { params := d.params, contract := d.contract, resultTy := d.resultTy,
@@ -177,6 +177,7 @@ def siteStateParams (src : Source) (prm : RowParams := secondCaseParams) : Sourc
   localInvariant := localRead prm src
   separation _ _ := none
   rowReading := siteRowReading src
+  formal caller offset := (prm.formal caller offset).map (·.name)
 
 /-- The symbolic code of one function of a source: the part `srcCode` gives
 it. Every rule of a point of a function reads that function's points only. -/

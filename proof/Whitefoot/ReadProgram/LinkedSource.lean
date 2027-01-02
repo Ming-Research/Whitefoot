@@ -68,11 +68,38 @@ def OuterCall.name (c : OuterCall) : String :=
   | .inl a => a.1.id
   | .inr h => h.name
 
+/-- The declaration of a function formal that a call goes through. Its contract
+names the constants by their values, which the assembled source does not hold. -/
+def formalLink (b : Built) (o : Outer) (σ : StateSetting) (toTy : MT → Option σ.Ty) (c : Callable) : Option LinkedDecl := do
+  let sig ← signatureOf b o σ toTy c
+  let params ← c.params.mapM fun (x, t) =>
+    match t with
+    | .owned t => some (x, PassMode.owned, t)
+    | .ref (.one t) => some (x, .ref, t)
+    | .ref (.run p e) => some (x, .rangeRef, .run p e)
+    | .unread _ => none
+  let results ← c.results.mapM fun x => MT.ownedTy? x.2
+  let values := b.constants.filterMap fun k => k.int?.map fun n => (constantName k.id, tK n)
+  let contract := { sig.contract with
+    requires := sig.contract.requires.map (·.substMany values)
+    ensures := sig.contract.ensures.map fun e => { e with body := e.body.substMany values } }
+  return encodedDecl
+    { params, results, waits := c.waits, effects := c.row.map fun e => (e.entry.cat == .writes, e.entry.root, e.region)
+      contract, operation := none, formal := true }
+
+/-- The formals that calls go through, each with its declaration. -/
+def formalLinks (b : Built) (o : Outer) : List (String × LinkedDecl) :=
+  match o.formalDecls b with
+  | [] => []
+  | cs =>
+    let I := chapterInput b o (rowInputs b o (selectedOf b))
+    cs.filterMap fun c => (formalLink b o I.chapterSetting some c).map (c.name, ·)
+
 /-- Each name a call finds outside the source, once, with its declaration. -/
 def linkedCalls (b : Built) (o : Outer) : List (String × LinkedDecl) :=
   (o.apps.filterMap fun a => (suppliedLink a).map (a.1.id, ·)) ++
-    ((o.calls.filterMap (·.called.getRight?)).map Callable.name).eraseDups.filterMap fun n =>
-      (hostLink b o n).map (n, ·)
+    (((o.calls.filterMap (·.called.getRight?)).map Callable.name).eraseDups.filterMap fun n =>
+      (hostLink b o n).map (n, ·)) ++ formalLinks b o
 
 /-- The program as every reader takes it. -/
 def builtOf (g : Given) (src : SourceProgram) : Built :=

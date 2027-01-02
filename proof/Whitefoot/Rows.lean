@@ -88,7 +88,9 @@ def SourceFn.modes (f : SourceFn) : List (String × PassMode) :=
 
 /-- The selected declaration, keyed by the same instance name as the
 machine target. The operation table uses the original name. A region
-keeps its category even when a parameter is both read and written. -/
+keeps its category even when a parameter is both read and written. A `formal`
+is the declaration of a function formal that a call goes through: it says what
+the call is judged by, and another entry what it runs [FN-5]. -/
 structure LinkedDecl where
   params : List (String × PassMode × Ty)
   results : List Ty
@@ -98,6 +100,7 @@ structure LinkedDecl where
   operation : Option String
   hostName : Option String := none
   consts : List String := []
+  formal : Bool := false
 
 /-- A source read from its derivation tree: its aliases, each a name and the
 path it stands for; its functions; each enum with its variants and their
