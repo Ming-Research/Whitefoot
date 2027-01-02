@@ -730,6 +730,7 @@ import Fixtures.MemberBorrows
 import Fixtures.LoopIterations
 import Fixtures.PreparedReferenceShapesTesting
 import Fixtures.ReadBodyRows
+import Fixtures.ReturnedPartsTesting
 import Fixtures.ReadBodyTypes
 import Fixtures.ProgramAccess
 import Fixtures.ProgramCallables

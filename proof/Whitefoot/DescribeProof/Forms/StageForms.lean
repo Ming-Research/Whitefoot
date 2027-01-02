@@ -152,7 +152,7 @@ theorem ValueRow.declared (here : Here R program m prior s f strand fn s0 st0 in
     (stageAt : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, second))
     (item : es[i]? = some e)
     (form : ValueRow (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point)
-      f.point.pos s0.stmt e second stmt rd written value gone) :
+      f.point.pos s0.stmt e i second stmt rd written value gone) :
     (declaredCall? (R.params program) (R.stateParams program) (R.source program) fn.name e).isSome =
       (declaredCall? (R.params program) (R.stateParams program) (R.source program) fn.name value).isSome := by
   obtain ⟨ret, exprs, _⟩ := stage (pt := f.point) (s0 := s0) stageAt
@@ -214,7 +214,7 @@ theorem stage_passes (here : Here R program m prior s f strand fn s0 st0 inputs)
     (stageAt : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, second))
     (item : es[i]? = some e)
     (form : ValueRow (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point)
-      f.point.pos s0.stmt e second stmt rd written value gone) {dc : DeclaredCall (R.setting program)}
+      f.point.pos s0.stmt e i second stmt rd written value gone) {dc : DeclaredCall (R.setting program)}
     (decl : declaredCall? (R.params program) (R.stateParams program) (R.source program) fn.name value = some dc) :
     PassesCall (R.symbolic program) (SPt.of f.point) := by
   obtain ⟨edge, mem⟩ := List.exists_mem_of_ne_nil _ (here.listed accepts reads).1
@@ -240,7 +240,7 @@ theorem noncall_row (premises : DescribePremises w permits program env start rec
     (stageAt : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, second))
     (item : es[i]? = some e)
     (form : ValueRow (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point)
-      f.point.pos s0.stmt e second stmt rd written value gone)
+      f.point.pos s0.stmt e i second stmt rd written value gone)
     (undeclared : declaredCall? (R.params program) (R.stateParams program) (R.source program) fn.name value = none) :
     Continues R program env m prior s f strand := by
   cases object : objectOf (R.params program) (R.source program) value with
@@ -277,7 +277,7 @@ theorem stage_continues (premises : DescribePremises w permits program env start
   obtain ⟨e, item⟩ := stage_item here premises.accepts premises.reads stageAt
   let base := actReads (R.params program) (R.stateParams program) (R.source program) fn f.point
   have done : ∀ {stmt value : Tree} {rd : ActReads (R.setting program)} {written : Tree → Tree} {gone : List String},
-      ValueRow base f.point.pos s0.stmt e second stmt rd written value gone →
+      ValueRow base f.point.pos s0.stmt e i second stmt rd written value gone →
         Continues R program env m prior s f strand := by
     intro stmt value rd written gone form
     cases decl : declaredCall? (R.params program) (R.stateParams program) (R.source program) fn.name value with

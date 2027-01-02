@@ -257,7 +257,7 @@ theorem Here.second_transfer (h : Here R src m prior s f strand fn s0 st0 inputs
   case inr =>
     exact ⟨fun _ => by rw [second]; decide, blocked _ _⟩
   obtain ⟨pi, _, same, _, rowed, _, _⟩ := h.second_row role premises expressions writes none_ moves second
-  refine h.transfer_step premises (pi := pi) _ (h.second_edges none_ moves second) (fun ed called => ?_) rfl prod kind
+  refine h.transfer_step premises (pi := pi) _ (h.second_edges premises.accepts premises.reads none_ moves second) (fun ed called => ?_) rfl prod kind
     one self ((returning_opening opening).1 e (by simp [rowExprs, kind, one])).1 (.inr ⟨move, moves, rfl⟩) ordinary
     same (fun _ => rowed f.act) stops jumps
   unfold letLeave

@@ -109,7 +109,8 @@ def BorrowsFollowAt {R : Reader} (src : SourceProgram) (D : Realized (Started Si
   ∀ (names : List (String × String)) (fuel : Nat) (held : List (String × Tree)) (next : Row SourcePt),
     (∃ g pi stmt move, (R.source src).fn? f.point.fn = some g ∧ posInfo g f.point.pos = some pi ∧
       HeldStatement (R.params src) (R.source src) f.point pi stmt ∧ partMove? names stmt = some move ∧
-      pi.scope = names ∧ pi.fuel = fuel ∧ move.held = held) →
+      pi.scope = names ∧ pi.fuel = fuel ∧
+        (move.saved (heldIndex (R.params src) (R.source src) f.point pi)).held = held) →
     RowPrefix st.reach (Code.rowAt (R.code src) f.point f.act) store
       (holdAll (R.params src) (R.source src) f.readAct names fuel f.point.pos held next) store [] →
     ∀ (before : List (String × Tree)) (x : String) (e : Tree) (rest : List (String × Tree)) (p : Place)

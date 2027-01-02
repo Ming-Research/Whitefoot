@@ -24,7 +24,7 @@ variable {R : Reader} {src : SourceProgram} {fn : SourceFn} {pos : SPos} {s0 : T
 
 private theorem late_edge (accepts : R.Accepts src) (reads : R.Reads src)
     (hf : fn ∈ (R.source src).fns) (stands : stmtAt fn.body pos = some s0)
-    (late : p = 4 ∨ p = 9 ∨ p = 14)
+    (other : s0.stmt.prod ≠ "return_stmt") (late : p = 4 ∨ p = 9 ∨ p = 14)
     (state : R.stateAt src (SPt.of { fn := fn.name, pos, phase := p }) = some st) :
     ∃ rd fuel e, e ∈ stmtEdges (R.params src) (R.stateParams src) (R.source src) fn
       ⟨fn.name, pos, p, none⟩ (RootTypes.rowStmt fn pos s0) rd fuel ∧
@@ -43,13 +43,15 @@ private theorem late_edge (accepts : R.Accepts src) (reads : R.Reads src)
     rcases late with rfl | rfl | rfl <;> simp [listStage?]
   have first : (p == 0) = false := by rcases late with rfl | rfl | rfl <;> rfl
   have second : (p == afterPartMove) = false := by rcases late with rfl | rfl | rfl <;> rfl
+  have ordinary : statementMove? (R.params src) (R.source src) fn.name (scopeAt fn pos) s0.stmt =
+      partMove? (scopeAt fn pos) s0.stmt := by simp [statementMove?, stagedList?, other]
   unfold symEdgesOf
   cases move : partMove? (scopeAt fn pos) s0.stmt with
   | none =>
-    simp only [stands, listed, move, RootTypes.rowStmt_none move]
+    simp only [stands, listed, ordinary, move, RootTypes.rowStmt_none move]
     exact ⟨_, _, rfl⟩
   | some m =>
-    simp only [stands, listed, move, RootTypes.rowStmt_some move, first, second, Bool.false_eq_true, ↓reduceIte]
+    simp only [stands, listed, ordinary, move, RootTypes.rowStmt_some move, first, second, Bool.false_eq_true, ↓reduceIte]
     exact ⟨_, _, rfl⟩
 
 private theorem late_next (accepts : R.Accepts src) (reads : R.Reads src)
@@ -91,11 +93,11 @@ theorem late_return (accepts : R.Accepts src) (reads : R.Reads src)
       cases no
     have four : ∀ t, R.stateAt src (SPt.of { fn := fn.name, pos, phase := 4 }) = some t → False := by
       intro t h
-      obtain ⟨_, _, _, mem, _⟩ := late_edge accepts reads hf stands (.inl rfl) h
+      obtain ⟨_, _, _, mem, _⟩ := late_edge accepts reads hf stands ret (.inl rfl) h
       exact ends (.inl rfl) mem
     have nine : ∀ t, R.stateAt src (SPt.of { fn := fn.name, pos, phase := 9 }) = some t → False := by
       intro t h
-      obtain ⟨_, _, _, mem, edge⟩ := late_edge accepts reads hf stands (.inr (.inl rfl)) h
+      obtain ⟨_, _, _, mem, edge⟩ := late_edge accepts reads hf stands ret (.inr (.inl rfl)) h
       by_cases last : GivesBack (R.params src) (R.source src) fn ⟨fn.name, pos, 9, none⟩ (RootTypes.rowStmt fn pos s0)
       · exact ends last mem
       rw [releasing_edges (Bool.eq_false_iff.2 fun empty => last (.inr ⟨rfl, empty⟩))] at mem
@@ -104,7 +106,7 @@ theorem late_return (accepts : R.Accepts src) (reads : R.Reads src)
     rcases late with rfl | rfl | rfl
     · exact four _ state
     · exact nine _ state
-    · obtain ⟨_, _, _, mem, edge⟩ := late_edge accepts reads hf stands (.inr (.inr rfl)) state
+    · obtain ⟨_, _, _, mem, edge⟩ := late_edge accepts reads hf stands ret (.inr (.inr rfl)) state
       rw [exit_joining_edges] at mem
       obtain ⟨u, next⟩ := late_next accepts reads hf stands state mem edge
       exact nine u next

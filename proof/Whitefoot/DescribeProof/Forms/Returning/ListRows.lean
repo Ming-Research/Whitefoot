@@ -40,7 +40,7 @@ theorem Here.several_step (h : Here R src m prior s f strand fn s0 st0 inputs)
   have owned := h.stored_results premises free (newest_reached ex)
   obtain ⟨same, eq⟩ := read.whole phase
   have exprs : s0.stmt.kids.filter (·.prod == "expr") = es := by rw [← same, listed]
-  refine h.returning_statement premises free ex expressions writes read statement phase (.inl rfl)
+  refine h.returning_statement premises free ex expressions writes read (.inl statement) phase (.inl rfl)
     (.inl original) jumps fun _ ret row begun => several_takes ret row kind listed
       (fun e is => many (by rw [is]; rfl)) ?_ (fun _ _ => by rw [eq]; exact .plain) (fun e mem => values e (by rw [exprs]; exact mem)) ?_ owned begun
   · intro e mem
@@ -72,7 +72,8 @@ theorem Here.listed_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (expressions : ExpressionsTake R src env start m prior) (writes : WritesTake R src env start m prior)
     {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written)
-    (statement : RootTypes.rowStmt fn f.point.pos s0 = pi.stmt)
+    (statement : RootTypes.rowStmt fn f.point.pos s0 = pi.stmt ∨
+      f.point.phase = 17 ∧ (stagedList? (R.params src) (R.source src) fn.name s0.stmt).isSome = true ∧ pi.stmt = s0.stmt)
     (phase : f.point.phase = 17)
     {es : List Tree} (exprs : s0.stmt.kids.filter (·.prod == "expr") = es)
     (arrivals : ListStage.ListArrivals R src env start received fn f.point.pos es s)
@@ -85,8 +86,10 @@ theorem Here.listed_step (h : Here R src m prior s f strand fn s0 st0 inputs)
   have kind := read.kind.trans original
   rw [exprs] at count
   have many : es.length ≠ 1 := by omega
-  have same := return_count premises.reads h.mem h.stands original
-  rw [statement, exprs] at same
+  have same : (pi.stmt.kids.filter (·.prod == "expr")).length = es.length := by
+    rcases statement with eq | ⟨_, _, eq⟩
+    · rw [← eq, return_count premises.reads h.mem h.stands original, exprs]
+    · rw [eq, exprs]
   have plain := reached_plain premises free (newest_reached ex)
   have owned := h.stored_results premises free (newest_reached ex)
   refine h.returning_statement premises free ex expressions writes read statement phase (.inr (.inr rfl))

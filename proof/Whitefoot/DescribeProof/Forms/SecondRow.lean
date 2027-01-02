@@ -151,12 +151,21 @@ theorem open_first (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
   rw [read.edges, eq]
   exact ((List.map_congr_left fun e mem => same e (own e mem).1).trans (List.map_id' es)).symm
 
+theorem second_choice (stands : stmtAt fn.body pt.pos = some s0) (named : pt.fn = fn.name)
+    (second : pt.phase = afterPartMove) (listed : listStage? prm src pt.fn s0.stmt pt.phase = none)
+    {m : PartMove} (moved : partMove? (scopeAt fn pt.pos) s0.stmt = some m)
+    (edges : symEdgesOf prm sp src fn pt ≠ []) :
+    statementMove? prm src pt.fn (scopeAt fn pt.pos) s0.stmt = some m := by
+  rw [named] at listed ⊢
+  have ordinary := CallEdges.ordinary_at_row (s := m.stmt) stands listed (.inr ⟨second, m, moved, rfl⟩) edges
+  simp [statementMove?, ordinary, moved]
+
 /-- A statement that moves a part is read so at its second row, by what its
 first row reads with the held values in scope. -/
 theorem open_second_held (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     (stands : stmtAt fn.body pt.pos = some s0) (second : pt.phase = afterPartMove)
     (listed : listStage? prm src pt.fn s0.stmt pt.phase = none) {m : PartMove}
-    (moved : partMove? (scopeAt fn pt.pos) s0.stmt = some m) :
+    (chosen : statementMove? prm src pt.fn (scopeAt fn pt.pos) s0.stmt = some m) :
     ∃ pi, OpenAt prm sp src fn pt s0 pi
         { actReads prm sp src fn pt with
           names := m.names pt.pos ++ scopeAt fn pt.pos
@@ -165,6 +174,11 @@ theorem open_second_held (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some
       pi.stmt = m.stmt ∧ pi.scope = m.names pt.pos ++ scopeAt fn pt.pos ∧
       statementRead prm src fn pt =
         some (m.stmt, m.names pt.pos ++ scopeAt fn pt.pos, s0.stmt.tokens.length * 4 + 8) := by
+  have moved := statementMove_some chosen
+  have ordinary : stagedList? prm src pt.fn s0.stmt = none := by
+    cases st : stagedList? prm src pt.fn s0.stmt with
+    | none => rfl
+    | some es => simp [statementMove?, st] at chosen
   obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
   have named : pt.fn = fn.name := (by simpa using List.find?_some fn_ : fn.name = pt.fn).symm
   have first : pt.phase ≠ 0 := by rw [second]; decide
@@ -183,7 +197,7 @@ theorem open_second_held (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some
       symEdgesOf prm sp src fn pt = es.map (leaving pt (m.held.map fun x => binderName x.1 pt.pos)) := by
     intro es eq off
     unfold symEdgesOf
-    simp only [stands, ← named, listed, moved, zero, after, Bool.false_eq_true, ↓reduceIte]
+    simp only [stands, ← named, listed, chosen, zero, after, Bool.false_eq_true, ↓reduceIte]
     refine (congrArg (List.map _) eq).trans (List.map_congr_left fun e mem => ?_)
     obtain ⟨from_, k, dst, passed, acts, call, owns, start, object, exit⟩ := e
     cases call with
@@ -203,7 +217,7 @@ theorem open_second_held (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some
     edges := fun es eq own => edges es eq fun e mem => (own e mem).2
     calls := fun e mem _ called => by
       unfold symEdgesOf
-      simp only [stands, ← named, listed, moved, zero, after, Bool.false_eq_true, ↓reduceIte]
+      simp only [stands, ← named, listed, chosen, zero, after, Bool.false_eq_true, ↓reduceIte]
       refine List.mem_map.2 ⟨e, mem, ?_⟩
       obtain ⟨from_, k, dst, passed, acts, call, owns, start, object, exit⟩ := e
       cases call with
@@ -223,34 +237,36 @@ theorem open_second_held (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some
     either := .inr ⟨m, second, moved, rfl, rfl, rfl, rfl⟩ }, rfl, by rw [scope], ?_⟩
   · unfold sourceRowOf sourceRowWith opening
     rw [second] at listed
-    simp only [caller, fn_, info, stmt, scope, second, listed, moved]
+    simp only [caller, fn_, info, stmt, scope, second, listed, chosen]
     simp only [show afterPartMove ≠ 0 by decide, ↓reduceIte]
   · unfold rowReads
-    rw [stands]
+    have index : saveIndex prm src fn pt.pos (SPt.of pt).phase = none := by
+      simp [saveIndex, stands, SPt.of_plain caller, ← named, listed]
+    rw [stands, index]
     refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m, ?_, rfl⟩))
     unfold heldMoves
     rw [stands]
-    simp [SPt.of_plain caller, ← named, listed, moved]
-  · simp [statementRead, info, stmt, scope, listed, moved, fuels]
+    simp [SPt.of_plain caller, ← named, listed, chosen]
+  · simp [statementRead, info, stmt, scope, listed, ordinary, moved, fuels]
 
 /-- A statement that moves a part is read so at its second row. -/
 theorem open_second_read (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     (stands : stmtAt fn.body pt.pos = some s0) (second : pt.phase = afterPartMove)
     (listed : listStage? prm src pt.fn s0.stmt pt.phase = none) {m : PartMove}
-    (moved : partMove? (scopeAt fn pt.pos) s0.stmt = some m) :
+    (chosen : statementMove? prm src pt.fn (scopeAt fn pt.pos) s0.stmt = some m) :
     ∃ pi rd fuel, OpenAt prm sp src fn pt s0 pi rd fuel m.written (m.held.map fun x => binderName x.1 pt.pos) ∧
       pi.stmt = m.stmt ∧ pi.scope = m.names pt.pos ++ scopeAt fn pt.pos ∧
       statementRead prm src fn pt = some (m.stmt, m.names pt.pos ++ scopeAt fn pt.pos, fuel) := by
-  obtain ⟨pi, opened⟩ := open_second_held (sp := sp) caller fn_ stands second listed moved
+  obtain ⟨pi, opened⟩ := open_second_held (sp := sp) caller fn_ stands second listed chosen
   exact ⟨pi, _, _, opened⟩
 
 /-- A statement that moves a part is read so at its second row. -/
 theorem open_second (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     (stands : stmtAt fn.body pt.pos = some s0) (second : pt.phase = afterPartMove)
     (listed : listStage? prm src pt.fn s0.stmt pt.phase = none) {m : PartMove}
-    (moved : partMove? (scopeAt fn pt.pos) s0.stmt = some m) :
+    (chosen : statementMove? prm src pt.fn (scopeAt fn pt.pos) s0.stmt = some m) :
     ∃ pi rd fuel, OpenAt prm sp src fn pt s0 pi rd fuel m.written (m.held.map fun x => binderName x.1 pt.pos) := by
-  obtain ⟨pi, rd, fuel, row, _⟩ := open_second_read (sp := sp) caller fn_ stands second listed moved
+  obtain ⟨pi, rd, fuel, row, _⟩ := open_second_read (sp := sp) caller fn_ stands second listed chosen
   exact ⟨pi, rd, fuel, row⟩
 
 theorem OpenAt.first (o : OpenAt prm sp src fn pt s0 pi rd fuel written gone) (first : pt.phase = 0) :

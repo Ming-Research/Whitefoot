@@ -910,11 +910,12 @@ def listed (pt : SourcePt) (pi : PosInfo) (es : List Tree) (i : Nat) (second : B
       | none, some (t, as), _ => target x tc prm src scope pi.fuel t as
       | none, none, some (op, as) => object x tc prm src scope pi.fuel op as
       | none, none, none => discard (expr x tc prm src scope pi.fuel e)
-    match partMove? pi.scope (.node "return_stmt" [e]) with
+    let item := listedItem pi.scope i e
+    match item.move? with
     | none => value pi.scope e
     | some m =>
-      if second then value (m.names pt.pos ++ pi.scope) ((rowExprs m.stmt).headD e)
-      else hold x tc prm src pi m
+      if second then value (item.names pt.pos m ++ pi.scope) (item.evaluated m)
+      else hold x tc prm src pi (item.saving m)
 
 end Walk
 
@@ -945,7 +946,8 @@ def sourceWalk (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) : 
       match listStage? prm src pt.fn pi.stmt pt.phase with
       | some (es, i, second) => .listed x tc prm src pt pi es i second
       | none =>
-        match rowStmt pt pi, partMove? pi.scope pi.stmt with
+        if (stagedList? prm src pt.fn pi.stmt).isSome then .stmt x tc prm src pt act f pi
+        else match rowStmt pt pi, partMove? pi.scope pi.stmt with
         | some (pt', pi'), _ => .stmt x tc prm src pt' act f pi'
         | none, some m => .hold x tc prm src pi m
         | none, none => .untyped

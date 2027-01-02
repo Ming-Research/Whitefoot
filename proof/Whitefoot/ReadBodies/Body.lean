@@ -229,11 +229,15 @@ def ReadBody.leaving (b : ReadBody Ty) (j : Nat) : Option (AState Ty × List (Li
     | _ => none).getD []
   return ({ scope := s.scope, live := s.live }, scopes)
 
+/-- Return candidates with no release owed at the first numbering. -/
+def ReadBody.directReturns (b : ReadBody Ty) : List (Nat × List (Ev Ty)) :=
+  b.direct.filter fun (j, _) => (b.leaving j).any fun (s, scopes) => (edgeReleases b.body s scopes).isEmpty
+
 /-- The points of a body in which each return that keeps its values and owes
 no release returns at once, as its row does [STOR-3]. The point that would
 take the values back is left out. -/
 def ReadBody.returnsAtOnce (b : ReadBody Ty) (pts : List (BodyPt × List (Draft Ty))) : List (BodyPt × List (Draft Ty)) :=
-  let done := b.direct.filter fun (j, _) => (b.leaving j).any fun (s, scopes) => (edgeReleases b.body s scopes).isEmpty
+  let done := b.directReturns
   let out : List (BodyPt × List (Draft Ty × Bool)) := pts.map fun (p, ds) =>
     let n := (b.points.lookup p).getD 0
     (p, ds.zipIdx.map fun ((d, i) : Draft Ty × Nat) => match done.lookup (n + i) with
@@ -246,12 +250,15 @@ def ReadBody.returnsAtOnce (b : ReadBody Ty) (pts : List (BodyPt × List (Draft 
 launches of its overlap sites (`placeLaunches`, `Launches.lean`). -/
 abbrev Placing (Ty : Type) := SourceFn → Drafts Ty → Except (BodyPt × Unread) (Drafts Ty)
 
-/-- Read the body of a function of the source, or the points of it that have
-no reading. -/
-def readBody (inp : Inputs Ty) (f : SourceFn) (place : Placing Ty := fun _ ds => .ok ds) : Except (List UnreadPoint) (ReadBody Ty) := do
+def unreadAt (f : SourceFn) (x : BodyPt × Unread) : UnreadPoint :=
+  { fn := f.name, pos := x.1.1, phase := x.1.2, why := x.2 }
+
+/-- Build and place the reachable drafts before either numbering pass. -/
+def readDrafts (inp : Inputs Ty) (f : SourceFn) (place : Placing Ty) :
+    Except (List UnreadPoint) (Body Ty × Drafts Ty × Made Ty) := do
   let entry : BodyPt := ((entryWith f).1.pos, 0)
   let entry : BodyPt := (entry.1, (entryWith f).1.phase)
-  let unread := fun (x : BodyPt × Unread) => ({ fn := f.name, pos := x.1.1, phase := x.1.2, why := x.2 } : UnreadPoint)
+  let unread := unreadAt f
   let some types := inp.types f.name | throw [unread (entry, .untyped s!"the function {f.name}")]
   let some (_, sig) := inp.sigs.find? (·.1 == f.name) | throw [unread (entry, .callee f.name)]
   let order := bodyOrder f.body
@@ -267,6 +274,13 @@ def readBody (inp : Inputs Ty) (f : SourceFn) (place : Placing Ty := fun _ ds =>
     m ← (readPoint inp f types p m).mapError fun why => [unread (p, why)]
     pts := pts ++ [(p, m.done)]
   pts ← (place f pts).mapError fun x => [unread x]
+  return (sig, pts, m)
+
+/-- Read the body of a function of the source, or the points of it that have
+no reading. -/
+def readBody (inp : Inputs Ty) (f : SourceFn) (place : Placing Ty := fun _ ds => .ok ds) : Except (List UnreadPoint) (ReadBody Ty) := do
+  let unread := unreadAt f
+  let (sig, pts, m) ← readDrafts inp f place
   let kept ← (number inp.appliesRow f sig pts m).mapError fun x => [unread x]
   (number inp.appliesRow f sig (kept.returnsAtOnce pts) m).mapError fun x => [unread x]
 

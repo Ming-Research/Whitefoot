@@ -45,16 +45,16 @@ theorem discard_row {σ : StateSetting} {prm : RowParams} {sp : SourceStateParam
       withExpr prm source act (scopeAt fn pt.pos) fuel (.node "expr" [child]) fun _ =>
         assignmentEdge prm fn pt act [] := by
   dsimp only
-  have listed : listStage? prm source pt.fn s0.stmt pt.phase = none := by simp [listStage?, kind]
+  have listed : listStage? prm source pt.fn s0.stmt pt.phase = none := by simp [listStage_eq, kind]
   obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
   refine ⟨statement_row caller named stands listed moved, ?_, ?_⟩
-  · simp [statementRead, info, stmt, scope, listed, moved, fuels]
+  · simp [statementRead, info, stmt, scope, listed, moved, fuels, stagedList?, kind]
   have same : fn.name = pt.fn := by simpa using List.find?_some named
   rw [same] at decl
   obtain ⟨call, object, library⟩ := operation_path decl inside
   obtain ⟨spawn, noStart, _⟩ := operation_unmarked decl inside
   unfold sourceRowOf sourceRowWith
-  simp only [caller, named, info, stmt, scope, listed, moved]
+  simp only [caller, named, info, stmt, scope, listed, statementMove_none moved]
   obtain ⟨name, pos, ph, site⟩ := pt
   obtain rfl : ph = 0 := phase
   simp only [stmtRow, early0, stmt, kind, kids, call, spawn, object, library, noStart,

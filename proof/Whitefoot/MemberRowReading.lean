@@ -46,7 +46,7 @@ theorem bodyReader_follows {T : Type} [DecidableEq T] (b : ReadBodies T) (tc : T
       | path p =>
         obtain ⟨root, steps⟩ := p
         cases root <;> try rfl
-        simp [Place.renamed, Function.comp_def, names]
+        simp [savingWalk, Place.renamed, Function.comp_def, names]
       | _ => rfl
 
 theorem ReaderFollows.marking {c : SiteCode} (h : ReaderFollows c.base.params) :

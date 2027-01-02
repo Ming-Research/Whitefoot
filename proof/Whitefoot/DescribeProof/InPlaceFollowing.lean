@@ -25,9 +25,9 @@ theorem following_finishes {σ : StateSetting} {prm : RowParams} {fn : SourceFn}
     {owns : List (String × String)} {ed : SymEdge σ} (named : pt.fn = fn.name)
     (phase : pt.phase = 0)
     (mem : ed ∈ mkEdge fn pt names k (followingWith fn.body dest) acts call owns)
-    (act : ActId) (rel : List (Place × (Owned → List ObjId))) :
+    (act : ActId) (rel : List (Place × (Owned → List ObjId))) (ends : List String := []) :
     RowFinishes (FollowsAt ed.dst)
-      (edge (fun q _ => q) prm posInfo fn act pt.pos 0 names (followingWith fn.body dest) rel) := by
+      (edge (fun q _ => q) prm posInfo fn act pt.pos 0 names (followingWith fn.body dest) rel ends) := by
   unfold mkEdge at mem
   rw [phase] at mem
   unfold edge
@@ -51,7 +51,7 @@ theorem assignment_finishes {σ : StateSetting} {prm : RowParams} {src : Source}
           assignmentRow (prm.displaced src pt act) act q.place h (assignmentEdge prm fn pt act)) := by
   refine RowFinishes.of_withExpr fun h => RowFinishes.of_withPlace fun q => ?_
   have next : ∀ rel, RowFinishes (FollowsAt ed.dst) (assignmentEdge prm fn pt act rel) :=
-    following_finishes named phase mem act
+    fun rel => following_finishes named phase mem act rel
   unfold assignmentRow
   split
   · exact .outside _
@@ -184,8 +184,8 @@ private theorem operation_list_row {σ : StateSetting} {prm : RowParams} {sp : S
       withExpr prm src act (MovedRows.stageNames pi.scope pt.pos xs i) pi.fuel e fun v =>
         .write (listSlot act i) v (.finish (.goto { pt with phase := afterListed xs.length i })) := by
   obtain ⟨body, object, target⟩ := operation_path decl inside
-  simp only [listedExpr, item, Option.bind_some] at listed
-  simp only [listRow, MovedRows.stageNames, item, Option.bind_some]
+  simp only [listedExpr, item, Option.bind_some, listedItem, ListedItem.evaluated] at listed
+  simp only [listRow, MovedRows.stageNames, item, listedItem, ListedItem.evaluated]
   cases moved : partMove? pi.scope (.node "return_stmt" [x]) with
   | none =>
     simp only [moved, Option.some.injEq] at listed
@@ -251,7 +251,7 @@ theorem stage_operation {w : Witness R} {permits : HostPermits} {env : Env}
   have source := here.row ran ordinary
   have phase : g.point.phase ≠ 2 := by
     intro two
-    simp [listStage?, two] at stage
+    simp [listStage_eq, two] at stage
   have shape := source.resolve_right (fun x => phase x.1)
   unfold sourceRowOf sourceRowWith at shape
   simp only [here.caller, here.fn_, pos, atPoint] at shape

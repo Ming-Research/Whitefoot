@@ -89,11 +89,12 @@ theorem sharing_head (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
   cases listed : listStage? prm src pt.fn s0.stmt pt.phase with
   | none =>
     rw [listed] at group
-    cases moved : partMove? (scopeAt fn pt.pos) s0.stmt with
+    cases moved : statementMove? prm src pt.fn (scopeAt fn pt.pos) s0.stmt with
     | none =>
       simp only [moved] at group
       rcases phase with first | second
-      · obtain ⟨i, row⟩ := open_first (sp := sp) caller fn_ stands first listed moved
+      · rw [statementMove_at_zero first listed] at moved
+        obtain ⟨i, row⟩ := open_first (sp := sp) caller fn_ stands first listed moved
         apply head_of_open row
         rcases row.either with ⟨_, _, _, same, _⟩ | ⟨_, late, _⟩
         · rw [same]
@@ -113,7 +114,7 @@ theorem sharing_head (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
           rcases row.either with ⟨first, _⟩ | ⟨other, _, move, _, _, same, _⟩
           · rw [second] at first
             cases first
-          · rw [moved] at move
+          · rw [statementMove_some moved] at move
             cases move
             exact same
         rw [same]
@@ -126,7 +127,7 @@ theorem sharing_head (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     · next first =>
       rw [first] at listed
       have shape : i = 0 ∧ other = false := by
-        unfold listStage? at listed
+        rw [listStage_eq] at listed
         dsimp only at listed
         split at listed
         · split at listed

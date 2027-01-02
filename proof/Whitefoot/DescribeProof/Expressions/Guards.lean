@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.GuardSite
 public import Whitefoot.DescribeProof.Expressions.Taken
+public import Whitefoot.DescribeProof.Forms.AtomicPhases
 public import Whitefoot.SourceGuards
 
 /-!
@@ -90,10 +91,9 @@ private theorem at_guard (positions : GuardPositions source) (site : HeaderSite 
     subst pi
     exact choice
   have noMoves : heldMoves prm source fn pt.pos (SPt.of pt).phase = [] := by
-    have ended : endedOwners (scopeAt fn pt.pos) s.stmt = [] := by simp [endedOwners, rowExprs, atomic] <;> rfl
     have stage : listStage? prm source fn.name s.stmt (SPt.of pt).phase = none := by
-      rw [listStage?, atomic] <;> rfl
-    simp only [heldMoves, here, stage, partMove?, ended, Option.toList_none]
+      rw [listStage_eq, atomic] <;> rfl
+    simp only [heldMoves, here, stage, statementMove_none (Opening.whole_atomic atomic), Option.toList_none]
   unfold rowReads at reads
   rw [here] at reads
   dsimp only at reads

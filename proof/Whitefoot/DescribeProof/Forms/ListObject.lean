@@ -69,7 +69,7 @@ private theorem list_second (stage : listStage? prm source name s0.stmt 0 = some
     s0.stmt.prod = "return_stmt" ∧ s0.stmt.kids.filter (·.prod == "expr") = e :: rest ∧
     afterListed (e :: rest).length 0 = 22 ∧
     listStage? prm source name s0.stmt 22 = some (e :: rest, 1, false) := by
-  unfold listStage? at stage ⊢
+  rw [listStage_eq] at stage ⊢
   dsimp only at stage ⊢
   split at stage
   · next ret =>
@@ -137,7 +137,7 @@ private theorem list_slots {R : Reader} {src : SourceProgram} (reads : R.Reads s
       cases row <;> first | exact absurd read List.not_mem_nil | exact absurd read (empty _ begins)
     · simp at returned
   · have noCall := (object_alone (sp := R.stateParams src) fn.name object).2.1
-    simp [fn_, stands, kind, es, listedValues, List.zipIdx_cons, whole, noCall, object] at held
+    simp [fn_, stands, kind, es, listedValues, listedItem, ListedItem.produces, List.zipIdx_cons, whole, noCall, object] at held
     exact held
 
 private theorem list_object_edges {σ : StateSetting} {sp : SourceStateParams σ} {pt : SourcePt}
@@ -157,7 +157,7 @@ private theorem list_object_edges {σ : StateSetting} {sp : SourceStateParams σ
   dsimp only
   rw [listed]
   have noCall := (object_alone (sp := sp) fn.name object).2.1
-  simp only [listEdges, List.getElem?_cons_zero, whole, objectEdges, actReads, object, noCall, later, List.append_nil]
+  simp only [listEdges, listedItem, List.getElem?_cons_zero, whole, objectEdges, actReads, object, noCall, later, List.append_nil]
   cases args with
   | nil => rfl
   | cons a as => cases as <;> rfl
@@ -177,7 +177,7 @@ private theorem list_object_row {σ : StateSetting} (sp : SourceStateParams σ)
     rw [stmt, first]
     exact stage
   obtain ⟨call, _, _, target, _⟩ := object_alone (sp := sp) fn.name object
-  simp only [sourceRowOf, sourceRowWith, caller, fn_, info, listed, listRow, List.getElem?_cons_zero, scope, whole,
+  simp only [sourceRowOf, sourceRowWith, caller, fn_, info, listed, listRow, listedItem, List.getElem?_cons_zero, scope, whole,
     call, target, object, later, listSlot]
   rfl
 

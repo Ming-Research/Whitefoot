@@ -195,7 +195,7 @@ theorem member_stays (rd : RowsAlong.ReaderFollows c.base.params) (stay : Member
               · exact some_.symm
               · exact other
             exact stays_statement rd _ _ _ _ (phase 4 (by decide) four) (phase 9 (by decide) nine)
-              (phase 14 (by decide) joined) (quiet (.inr ⟨m, moved, rfl⟩))
+              (phase 14 (by decide) joined) (quiet (.inr ⟨m, statementMove_some moved, rfl⟩))
 
 /-- The source's row at a statement of a member ends with a control the member
 can go on from, at points of the source's own. -/

@@ -72,7 +72,7 @@ theorem RowRead.of_reads (reads : StateReading src prm sp bound) (hf : fn ∈ sr
         rw [stands] at hm
         dsimp only at hm
         rw [unstaged] at hm
-        exact Option.mem_toList.1 hm
+        exact statementMove_some (Option.mem_toList.1 hm)
       have held := RootTypes.held_reads (RootTypes.body_derived reads hf) stands hm
       exact ⟨m, RootTypes.second_back (RootTypes.root_of (RootTypes.stmt_derived reads hf stands))
         (fun x hx => ⟨(held x hx).1, (held x hx).2.1⟩) moves apart, rfl, fun _ => rfl⟩

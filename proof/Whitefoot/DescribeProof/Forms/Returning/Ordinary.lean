@@ -30,7 +30,8 @@ theorem Here.returning_statement (h : Here R src m prior s f strand fn s0 st0 in
     (ex : Execution (R.started src start received) env (m :: prior))
     (expressions : ExpressionsTake R src env start m prior) (writes : WritesTake R src env start m prior)
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written)
-    (statement : RootTypes.rowStmt fn f.point.pos s0 = pi.stmt)
+    (statement : RootTypes.rowStmt fn f.point.pos s0 = pi.stmt ∨
+      f.point.phase = 17 ∧ (stagedList? (R.params src) (R.source src) fn.name s0.stmt).isSome = true ∧ pi.stmt = s0.stmt)
     {p : Nat} (phase : f.point.phase = p) (low : p = 0 ∨ p = 1 ∨ p = 17)
     (kind : s0.stmt.prod = "return_stmt" ∨ s0.stmt.prod = "let_stmt" ∧ hasNode s0.stmt.kids "propagate_let_rhs" = true)
     (jumps : PlainJump R src m f strand)
@@ -57,8 +58,13 @@ theorem Here.returning_statement (h : Here R src m prior s f strand fn s0 st0 in
   have begun := h.begun premises.validity source read
   have point : f.point = ⟨fn.name, f.point.pos, p, none⟩ :=
     RootTypes.source_same h.named rfl phase h.caller
-  have after := (Scope.row_binds premises.reads h.mem h.stands).after
-  rw [statement] at after
+  have after : bindsAfter pi.stmt = bindsAfter s0 := by
+    rcases statement with eq | ⟨_, _, eq⟩
+    · rw [← eq]
+      exact (Scope.row_binds premises.reads h.mem h.stands).after
+    · rw [eq]
+      exact (Scope.SameBinds.original (RootTypes.stmt_same (RootTypes.stmt_bare_at premises.reads h.mem h.stands))).after
+  rw [phase] at statement
   have ret := h.returns premises free ex (rd := rd) (fuel := fuel) point low kind statement after
     (read.edges.trans (by rw [point]))
   rw [point] at row begun
@@ -82,7 +88,7 @@ theorem Here.single_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (values : ∀ e ∈ s0.stmt.kids.filter (·.prod == "expr"), borrowedOutright e = none)
     (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
   have original := read.kind.symm.trans kind
-  refine h.returning_statement premises free ex expressions writes read statement phase (.inl rfl)
+  refine h.returning_statement premises free ex expressions writes read (.inl statement) phase (.inl rfl)
     (.inl original) jumps fun _ ret row begun => one_takes ret row kind one ?_
       (by rw [(read.whole phase).2]; exact .plain) tail call declared ?_
       (values e (by rw [← (read.whole phase).1, one]; exact List.mem_singleton.2 rfl)) begun
