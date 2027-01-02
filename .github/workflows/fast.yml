@@ -7,7 +7,7 @@
 # gate's correctness groups `static` and `runtime` when it is given them as
 # checks, and the Lean model's check `proof`, the stages proof.yml runs
 # (.github/proof-check.sh). A Lean build estimated at 600 seconds or more is
-# divided over sixteen, eight, six or three machines while there is room (the jobs `proof-start`
+# divided over up to sixteen machines while there is room (the jobs `proof-start`
 # and `proof-part`), and `proof` alone judges the check, building nothing more
 # where a part did not pass. Every other check is the full workflows' (gate.yml,
 # io-hosts.yml, sanitizers.yml, proof.yml and the others of `[ci.full]`), which the check before a merge runs once on the commit
@@ -597,7 +597,7 @@ jobs:
           if-no-files-found: ignore
 
   # Where a Lean check starts from, and how many machines build it. A build
-  # estimated at 600 seconds or more is divided over sixteen, eight, six or three machines, as
+  # estimated at 600 seconds or more is divided over up to sixteen machines, as
   # proof.yml divides a formal check's (decision
   # `wide-fast-lean-checks-build-on-the-machines-that-are-free` in
   # design/decisions/development/verification.md):
@@ -615,9 +615,8 @@ jobs:
   #                builds nothing, reports what every part found and keeps what
   #                they finished
   #
-  # A formal check goes first: a fast one is divided only where its own first job
-  # got a machine at once and the runs of this workflow hold few enough jobs
-  # (.github/proof-room.sh).
+  # Dividing costs more machine time and ends far sooner, so a build stays on one
+  # machine only where machines are really short (.github/proof-room.sh).
   proof-start:
     if: ${{ contains(fromJSON(inputs.checks || '[]'), 'proof') || contains(inputs.tests, 'proof/') }}
     runs-on: ubuntu-24.04
@@ -739,10 +738,8 @@ jobs:
           use: fast
 
       # `room` is set where the build is divided and there are machines for it.
-      # Count the proposed parts against 300 fast jobs. A wait of a minute or
-      # two for machines is less than one machine loses by building it all, so
-      # only a wait of 300 s leaves it to one. Other jobs can still start
-      # independently, so this cannot reserve runners for the formal checks.
+      # A wait of a minute or two for machines is less than one machine loses by
+      # building it all, so only a wait of 300 s leaves it to one.
       # See research/investigations/test-economy/lean-split-fast.md.
       - name: Divide the build and look for room
         id: room
@@ -753,19 +750,11 @@ jobs:
           FILES: ${{ !contains(fromJSON(inputs.checks || '[]'), 'proof') && steps.names.outputs.files || '' }}
         run: |
           read -r -a files <<< "$FILES"
-          divide() {
-            rm -f "$RUNNER_TEMP/split"
-            GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" share "$KEY" "$1" 600 "$RUNNER_TEMP/base" "${files[@]}"
-          }
-          divide 16
+          rm -f "$RUNNER_TEMP/split"
+          GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" share "$KEY" 16 600 "$RUNNER_TEMP/base" "${files[@]}"
           parts=$(sed -n '/^parts<</{n;p;}' "$RUNNER_TEMP/split")
-          if [ "$parts" != '[]' ]; then
-            : > "$RUNNER_TEMP/machines"
-            if GITHUB_OUTPUT="$RUNNER_TEMP/machines" bash "$RUNNER_TEMP/proof-room.sh" 300 300 16 8 6 3; then
-              machines=$(sed -n 's/^machines=//p' "$RUNNER_TEMP/machines")
-              if [ "$machines" != 16 ]; then divide "$machines"; fi
-              echo "room=true" >> "$GITHUB_OUTPUT"
-            fi
+          if [ "$parts" != '[]' ] && bash "$RUNNER_TEMP/proof-room.sh" 300; then
+            echo "room=true" >> "$GITHUB_OUTPUT"
           fi
 
       # `began` is before any part makes a file.
