@@ -1,0 +1,25 @@
+struct Node {
+  value: u64;
+  next: Option<Frozen<Node>>;
+}
+
+fn sum(head: &Option<Frozen<Node>>) -> result: u64 reads(head) {
+  let cursor = head;
+  let total = 0_u64;
+  loop {
+    match cursor^ {
+      Some(value: node) => {
+        let body = &node^.inner;
+        set total = total +wrap body^.value;
+        set cursor = &body^.next;
+      }
+      None() => {
+        return total;
+      }
+    }
+  }
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}
