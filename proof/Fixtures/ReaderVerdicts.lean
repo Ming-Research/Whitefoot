@@ -215,6 +215,48 @@ def moduleRow (name want : String) (root size : Nat) :=
 -- `Side::Left()` holds the variant `Left`, so the constant meets `t.side is Left`.
 #eval compare [row "variant" "accept" (chosen "Left")]
 
+/-- The variant is read below a struct, and is neither the first nor the last. -/
+def between (variant : String) := s!"enum Side \{
+  Left();
+  Middle();
+  Right();
+}
+
+struct Held \{
+  side: Side;
+  n: u8;
+}
+
+struct Turn \{
+  held: Held;
+  invariant middle(t): t.held.side is Middle;
+}
+
+const it: Turn = Turn(held: Held(side: Side::{variant}(), n: 1_u8));
+"
+
+/-- One variant of the enum has a payload and the other has none. -/
+def absent (value : String) := s!"struct Free \{
+  next: Option<u8>;
+  invariant free(f): f.next is None;
+}
+
+const it: Free = Free(next: {value});
+"
+
+/-- The value that holds the variant is an array's element. -/
+def turns (second : String) := (chosen "Left").replace "const it: Turn = Turn(side: Side::Left());"
+  s!"const it: Array<Turn, 2> =[Turn(side: Side::Left()), Turn(side: Side::{second}())];"
+
+#eval compare [
+  row "middle variant" "accept" (between "Middle"),
+  row "middle variant, first held" "refuse REL-6" (between "Left"),
+  row "middle variant, last held" "refuse REL-6" (between "Right"),
+  row "no value asked" "accept" (absent "None<u8>()"),
+  row "no value asked, one held" "refuse REL-6" (absent "Some<u8>(value: 1_u8)"),
+  row "variants of elements" "accept" (turns "Left"),
+  row "variants of elements, second broken" "refuse REL-6" (turns "Right")]
+
 #eval compare [
   moduleRow "own module's constant" "accept" 3 6,
   moduleRow "own module's constant, broken" "refuse REL-6" 100 7]
@@ -255,6 +297,23 @@ const top: Top = Top(a: {tripled 1 4}, b: {tripled 1 4}, c: {tripled 1 4}, size:
 -- verdict where the specification refuses the type.
 #eval compare [row "over the limit" "none" (wide 5),
   row "over the limit, its own invariant broken" "none" wideBroken]
+
+/-- One step more on the way to the leaf allows `16 * 16` paths, so `Wrap` and
+`Option<Triple5>` are within the limit where `Triple5` is over it. A constant
+that forms no `Triple5` is legal, and one that forms it is not: each formation is
+a position of its own [REL-3]. -/
+def overInside (item : String) := (wide 5).replace s!"const table: Triple5 = {tripled 1 5};" item
+
+def wrapped := overInside s!"struct Wrap \{
+  inner: Triple5;
+}
+
+const it: Wrap = Wrap(inner: {tripled 1 5});"
+
+def unformed := overInside "const it: Option<Triple5> = None<Triple5>();"
+
+#eval compare [row "over the limit inside a type within it" "none" wrapped,
+  row "type over the limit that no value has" "accept" unformed]
 
 /-! ## Waits -/
 
