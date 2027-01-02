@@ -50,21 +50,31 @@ theorem coded_of {S : State σ} {act : Act σ} (h : S.edgeAct act = true)
   | declare x root y ver => exact Option.isNone_iff_eq_none.1 h
   | _ => trivial
 
-theorem actsKept_with : ∀ {acts : List (Act σ)} {S : State σ} {made all parts : List String},
-    S.actsFormed acts = true → S.temporariesKept made acts parts = true → (∀ x ∈ made, x ∈ all) → (∀ x ∈ parts, x ∈ all) →
-    (∀ act ∈ acts, act.selectsEntries = false) → ActsKeptWith (fun _ _ _ => True) S all acts
-  | [], _, _, _, _, _, _, _, _, _ => trivial
-  | act :: acts, S, made, all, parts, formed, kept, bound, listed, entries => by
+theorem actsKept_of : ∀ {acts : List (Act σ)} {S : State σ} {made : List String}, S.actsFormed acts = true →
+    S.temporariesKept made acts = true →
+    (∀ act ∈ acts, act.selectsEntries = false) → ActsKeptWith (fun _ _ _ => True) S made acts
+  | [], _, _, _, _, _ => trivial
+  | act :: acts, S, made, formed, kept, entries => by
     have formed := Bool.and_eq_true_iff.1 formed
-    obtain ⟨first, edge, rest⟩ := kept_first kept bound listed
-    obtain ⟨bound, listed⟩ := listed_next (S := S) (act := act) bound listed
-    exact ⟨formed.1, coded_of edge (entries act List.mem_cons_self), first,
-      actsKept_with formed.2 rest bound listed (fun a ha => entries a (List.mem_cons_of_mem _ ha))⟩
-
-theorem actsKept_of {acts : List (Act σ)} {S : State σ} {made : List String} (formed : S.actsFormed acts = true)
-    (kept : S.temporariesKept made acts = true) (entries : ∀ act ∈ acts, act.selectsEntries = false) :
-    ActsKeptWith (fun _ _ _ => True) S made acts :=
-  actsKept_with formed kept (fun _ h => h) (fun _ h => nomatch h) entries
+    simp only [State.temporariesKept, Bool.and_eq_true] at kept
+    obtain ⟨⟨⟨binds, divides⟩, whole, edge⟩, rest⟩ := kept
+    refine ⟨formed.1, coded_of edge (entries act List.mem_cons_self),
+      ⟨fun x eq refers => ?_, fun x eq refers => ?_, whole⟩,
+      actsKept_of formed.2 rest (fun a ha => entries a (List.mem_cons_of_mem _ ha))⟩
+    · rw [eq] at binds
+      have one : (!((S.tyOf (S.canon x)).bind σ.referent).isSome || made.contains (S.canon x)) = true := binds
+      rw [refers] at one
+      exact List.contains_iff_mem.1 one
+    · have parent := List.all_eq_true.1 divides x eq
+      have one : (!((S.tyOf (S.canon x)).bind σ.referent).isSome || !(S.holdersOf x).isEmpty ||
+          made.contains (S.canon x)) = true := parent
+      rw [refers] at one
+      have one : (!(S.holdersOf x).isEmpty || made.contains (S.canon x)) = true := one
+      rcases Bool.or_eq_true_iff.1 one with one | one
+      · refine .inl fun nil => ?_
+        rw [nil] at one
+        exact Bool.false_ne_true one
+      · exact .inr (List.contains_iff_mem.1 one)
 
 /-- Specialize a structural transfer proof for ordinary parts. -/
 theorem ordinary_acts {acts : List (Act σ)} {S : State σ} {made : List String}

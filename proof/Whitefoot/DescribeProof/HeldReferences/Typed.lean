@@ -97,9 +97,12 @@ theorem typed_quiet (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tr
     exact move ver (has_of_isVer (wf_rootVer wf (r, ver) mem))
       (fun g u el => was.1 r ver p g u el mem at_ valid) h t ty
   · intro x mem
-    rcases mem_madeNext mem with ⟨_, _, _, rfl, _⟩ | ⟨_, ⟨name, eq, rfl⟩ | mem⟩
-    · cases quiet
-    · exact new name eq
+    unfold madeNext at mem
+    split at mem
+    · cases mem
+    rcases List.mem_append.1 mem with mem | mem
+    · obtain ⟨name, eq, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 mem)
+      exact new name eq
     obtain ⟨_, _, follows⟩ := lasts
     exact move x (follows x mem).1.1 (was.2 x mem)
 
@@ -228,56 +231,12 @@ theorem typed_put (laws : StateLaws σ) {S T : State σ} (wf : S.WellFormed = tr
     exact referent_put laws al.aligned settled.places there led put spared (part tg g el settled there spared)
   · exact new h t ty
 
-/-- After a write, the references still followed are the ones beside a consumption
-(`madeNext`). It leaves the values where each of those refers. -/
-theorem typed_stays (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true)
-    {made : List String} {root ver : String} {path : SPath} {wk : WriteKind}
-    (formed : (Act.write root path wk ver).formedIn S = true) (own : wk = .consumed → S.formal? root = none)
-    {v w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a v)
-    {A : Place → σ.Ty → Prop} {track : String → Prop} (al : AliveWith σ S v a A track)
-    (taken : ActTaken σ S v a b (.write root path wk ver))
-    (output : ActOutput S (.write root path wk ver) v w) (was : TypedWith S v a made)
-    (source : ∀ x ∈ made, ∀ h t ty, contentIn (evalAll σ v S) x = some h → S.tyOf x = some t →
-      σ.referent t = some ty → S.placesKnown x = true → SelectedSource σ S v a.store x h ty) :
-    ∀ x ∈ madeNext S made (.write root path wk ver),
-      TypedName (S.perform (.write root path wk ver)) w b.store x := by
-  intro x mem
-  have well := wellFormed_iff.1 wf
-  obtain ⟨adds, after⟩ := perform_addsWF laws well _ formed
-  simp only [Act.formedIn, Bool.and_eq_true] at formed
-  obtain ⟨⟨⟨⟨⟨_, project⟩, _⟩, _⟩, _⟩, _⟩ := formed
-  obtain ⟨old, hr⟩ : ∃ old, S.rootVer root = some old := by
-    cases hr : S.rootVer root with
-    | some old => exact ⟨old, rfl⟩
-    | none => simp [State.capturePath, State.versionType, hr] at project
-  obtain ⟨tr, ht⟩ := Writes.version_typed well hr
-  rcases mem_madeNext mem with ⟨listed, _, _, eq, beside⟩ | ⟨quiet, _⟩
-  · cases eq
-    obtain ⟨p, y, _, under, _, put, _, _, apart, _⟩ := taken
-    have has : S.has x = true := by
-      have refers := beside
-      unfold State.beside at refers
-      rw [Bool.and_eq_true, Bool.and_eq_true] at refers
-      obtain ⟨_, is⟩ := Option.isSome_iff_exists.1 refers.1.1
-      obtain ⟨_, typed, _⟩ := Option.bind_eq_some_iff.1 is
-      exact has_of_tyOf typed
-    refine typed_name_move wf after.wellFormed adds.nodes output.1 has ?_
-    intro h t ty content typed ref known
-    have outside := beside_outside cover al hr ht (own rfl) under apart beside (h := h)
-      fun t el typed ref known => source x listed h t el content typed ref known
-    refine referent_move (was.2 x listed h t ty content typed ref known) ?_
-    intro q mem z at_ ok
-    have off := FormalsApart.apart_of_root (outside q.1 (.inr (places_held mem))).symm
-    exact ⟨z, (ownedAt_put put off).trans at_, ok⟩
-  · exact Bool.noConfusion quiet
-
 /-- A direct write can give its new version a known reference only
 by assigning a whole binding. The assigned value comes from the earlier
 acts and the write is outside every place it refers to. -/
 theorem typed_write (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true)
     {made : List String} {root ver : String} {path : SPath} {wk : WriteKind}
     (formed : (Act.write root path wk ver).formedIn S = true) (coded : wk ≠ .effect)
-    (own : wk = .consumed → S.formal? root = none)
     (kept : ActKept S made (.write root path wk ver))
     {v w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a v)
     {A : Place → σ.Ty → Prop} (al : Alive σ S v a A)
@@ -291,14 +250,10 @@ theorem typed_write (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tr
     TypedWith (S.perform (.write root path wk ver)) w b (madeNext S made (.write root path wk ver)) := by
   have well := wellFormed_iff.1 wf
   obtain ⟨adds, after⟩ := perform_addsWF laws well _ formed
-  have stays := typed_stays laws wf formed own cover al taken output was fun x mem h t ty content typed ref known =>
-    by
-      obtain ⟨tg, one, settled⟩ := tracked x mem h t ty content typed ref known
-      exact ⟨tg, one, settled.at_⟩
   obtain ⟨p, y, valid, under, gives, put, same, attr, apart, _, hist, alike, _⟩ := taken
   obtain ⟨tp, led⟩ := write_led wf al cover formed valid under attr alike
   refine ⟨typed_put laws wf after.wellFormed adds.nodes output.1 cover same al was.1 led put apart
-    (gone_of_gives coded gives) hist (part p y tp under gives put led) ?_, stays⟩
+    (gone_of_gives coded gives) hist (part p y tp under gives put led) ?_, fun _ h => nomatch h⟩
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   obtain ⟨⟨⟨⟨⟨fresh, project⟩, reads⟩, types⟩, _⟩, _⟩ := formed
   obtain ⟨old, hr⟩ : ∃ old, S.rootVer root = some old := by
@@ -338,7 +293,7 @@ theorem typed_write (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tr
         rw [(passes_on after.wellFormed (node?_mem node).1 (.inr (.inl rfl))).2,
           known_in wf after.wellFormed adds.nodes has] at known
         obtain ⟨tg, one, settled⟩ := asks.tracked h ty el content typeX ref known
-        have outside := asks.outside wf cover al hr ht under apart has one settled
+        have outside := asks.outside wf cover al hr ht refers under apart has one settled
         refine referent_move (was.2 _ before h ty el content typeX ref known) ?_
         intro q mem z at_ ok
         have off := FormalsApart.apart_of_root (outside q.1 (.inr (places_held mem))).symm

@@ -336,7 +336,7 @@ theorem entry_alive_at (laws : StateLaws σ) (beside : WordsApart σ) (ha : Entr
   · intro r d formal
     obtain ⟨x, t, hp, rfl, rfl⟩ := entry_observed ha.1 formal
     exact ⟨formal?_of_name (entryRoots_names_param ha.1 hp), own _ hp⟩
-  · intro r ver _ r' ver' p q mem ordinary _ other formal place there
+  · intro r ver _ r' ver' p q mem ordinary _ _ other formal place there
     obtain ⟨_, _, hp, _⟩ := entry_ordinary ha.1 mem ordinary
     obtain ⟨d, observed⟩ := Option.isSome_iff_exists.1 formal
     exact separate.values r (own _ hp) p place r' ⟨ver', other⟩

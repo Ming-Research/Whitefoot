@@ -12,11 +12,11 @@ evaluated in the first row whole. The arguments of a started call are of this ki
 parameter of its callee is a value parameter [WAIT-3], so what acceptance asks of the acts
 before a start (`State.temporariesKept`) refuses none of these programs.
 
-An ordinary call that borrows an element or a run of a run is one of them too, though the
-move of a held subscript comes between the run and the act that divides it
-(`Act.divides`): the run is of another binding (`State.nextFormed`). With the run's own
-binding moved there instead, the act that divides it is refused. The run can also be of
-what a parameter refers to, or of a run a variable holds.
+An ordinary call that borrows an element or a run of a run is one of them too. Its second
+row reads the held subscripts, so nothing is moved between the run and the act that divides
+it (`Act.divides`), and the part is moved after that. With a move between the two, of any
+binding, the act that divides the run is refused. The run can also be of what a parameter
+refers to, or of a run a variable holds.
 -/
 
 namespace HeldSubscriptsTesting
@@ -209,33 +209,40 @@ def positionPrograms : List (String × Nat) :=
     unless judged source == some (true, true, true, 0, 0, 0) do
       throw (IO.userError s!"equal offsets: {source}\nfound {repr (judged source)}")
 
-/-! ## The binding moved between a run and its part [REF-2] -/
+/-! ## A binding moved between a run and its part [REF-2] -/
 
-/-- What an edge that moves a binding before it divides a run says: whether each use there is
-of a reference that has not ended, the same with the binding of the run's storage in place of
-each binding moved after it, and that again without the acts that divide a run. The last tells a
-refusal of the division from one of the move. Then whether the run outlives the consumption of
-the binding the edge moves, and that of the root its storage is in (`State.beside`). -/
-def movedBetween (source : String) : Option (Bool × Bool × Bool × Bool × Bool) := do
+private def isMove {σ : StateSetting} : Act σ → Bool
+  | .write _ [] .consumed _ => true
+  | _ => false
+
+/-- What `State.temporariesKept` says of an edge that divides a run formed on it: as the edge
+is, and with the consumption of a binding put before the act that divides the run, each time
+followed by the same without the acts that divide one. Those tell a refusal of the division
+from one of the move. First the binding is the one the edge moves, whose move comes earlier,
+and then the one the run's storage is in. -/
+def movedBetween (source : String) : Option (Bool × (Bool × Bool) × (Bool × Bool)) := do
   let tree ← treeOf source
   let c := symOf tree
   let states := Kernel.statesOf c srcDerives
   let (p, acts) ← (c.table.flatMap (·.2.edges)).find? fun (_, acts) =>
-    ((acts.dropWhile (·.forms?.isNone)).dropWhile (·.consumes?.isNone)).any fun act => !act.divides.isEmpty
+    (acts.dropWhile (·.divides.isEmpty)).any isMove
   let st ← states.lookup p
-  -- The held endpoints are consumed before the run is formed, and the held offsets after it.
-  let forming := acts.takeWhile (·.forms?.isNone)
-  let rest := acts.drop forming.length
-  let before := forming ++ rest.takeWhile (·.consumes?.isNone)
+  -- The last act that divides a run stands between `before` and `after`.
+  let after := (acts.reverse.takeWhile (·.divides.isEmpty)).reverse
+  let upTo := acts.take (acts.length - after.length)
+  let before := upTo.dropLast
+  let division ← upTo.getLast?
+  let run ← division.divides.head?
   let here := st.applyAll before
-  let run ← (before.filterMap Act.forms?).getLast?
-  let own ← rest.findSome? Act.consumes?
+  guard (here.holdersOf run).isEmpty
+  let .write other [] .consumed ver ← after.find? isMove | none
   let root := (← (here.targetsOf here.nodes.length run).head?).root
-  let moved := forming ++ rest.map fun act => match act with
-    | .write _ [] .consumed ver => .write root [] .consumed ver
-    | act => act
-  return (st.temporariesKept [] acts, st.temporariesKept [] moved,
-    st.temporariesKept [] (moved.filter (·.divides.isEmpty)), here.beside own run, here.beside root run)
+  guard (root != other && !(before.any isMove))
+  let rest := after.filter (!isMove ·)
+  let kept := fun (root : String) =>
+    let moved := before ++ .write root [] .consumed ver :: division :: rest
+    (st.temporariesKept [] moved, st.temporariesKept [] (moved.filter (·.divides.isEmpty)))
+  return (st.temporariesKept [] acts, kept other, kept root)
 
 #eval show IO Unit from do
   for source in [text "look(at: &v[0_u64..3_u64][s.k], token: move s.token)",
@@ -243,16 +250,16 @@ def movedBetween (source : String) : Option (Bool × Bool × Bool × Bool × Boo
       text "peek(run: &v[s.lo..s.lo][s.lo..s.lo], token: move s.token)",
       heldText "look(at: &r^[s.lo..s.hi][s.k], token: move s.token)",
       heldText "peek(run: &r^[s.lo..s.lo][s.lo..s.lo], token: move s.token)"] do
-    unless movedBetween source == some (true, false, true, true, false) do
+    unless movedBetween source == some (true, (false, true), (false, true)) do
       throw (IO.userError s!"{source}\nfound {repr (movedBetween source)}")
 
--- No act consumes what a parameter refers to (`State.edgeAct`), so there the move alone is
--- refused too, and the last two parts tell the two roots apart.
+-- No act consumes what a parameter refers to (`State.edgeAct`), so there the move of the
+-- storage alone is refused too.
 #eval show IO Unit from do
   for source in [parameterText false "look(at: &v^[s.lo..s.hi][s.k], token: move s.token)",
       parameterText false "peek(run: &v^[s.lo..s.lo][s.lo..s.lo], token: move s.token)",
       parameterText true "look(at: &v^[s.lo..s.hi][s.k], token: move s.token)"] do
-    unless movedBetween source == some (true, false, false, true, false) do
+    unless movedBetween source == some (true, (false, true), (false, false)) do
       throw (IO.userError s!"{source}\nfound {repr (movedBetween source)}")
 
 end HeldSubscriptsTesting

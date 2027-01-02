@@ -121,7 +121,7 @@ theorem Ordinary.transfer_kept (know : FormalsApart.RunsKnown R src) (accepts : 
   exact ⟨made, ordinary_acts ok (plain.1 p S acts mem), unknown, init⟩
 
 /-- Later operands either leave the arrival alone or consume a whole
-binding. The latter can drop a name from madeNext even when the value survives. -/
+binding. The latter can clear madeNext even when the value survives. -/
 theorem saved_operands (laws : StateLaws σ) {S : State σ} {made : List String}
     {saved : SValuation → String → Held → Prop} {x : String} {h : Held} {w : SValuation}
     {acts : List (Act σ)} (wf : S.WellFormed = true) {part : State σ → String → SPath → Prop} (ok : ActsKeptWith part S made acts)
@@ -203,11 +203,6 @@ theorem madeAfter_mono (acts : List (Act σ)) (S : State σ) {xs ys : List Strin
   | cons act acts ih =>
     apply ih (S.perform act) (xs := madeNext S xs act) (ys := madeNext S ys act)
     unfold madeNext
-    split
-    · intro x hx
-      obtain ⟨old, keep⟩ := List.mem_filter.1 hx
-      exact List.mem_filter.2 ⟨sub old, keep⟩
-    unfold State.nextMade
     split
     · intro x hx; exact hx
     intro x hx

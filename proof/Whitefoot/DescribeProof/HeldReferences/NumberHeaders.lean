@@ -188,14 +188,14 @@ theorem alive_header (laws : StateLaws σ) (derives : State σ → Obligation �
   · intro r d projection
     rw [formal] at projection ⊢
     exact al.own r d projection
-  · intro r x t r' x' p p' mem ordinary typed mem' other place place'
+  · intro r x t r' x' p p' mem ordinary typed ref mem' other place place'
     obtain ⟨y, old, yt⟩ := header_input_type laws derives A formed shares stay mem typed
     obtain ⟨n, hn, name⟩ := node_of_has (has_of_isVer (wf_rootVer final.wf (r', x') mem'))
     have typed' := tyOf_of_mem (wf_parts final.wf).1 hn
     rw [name] at typed'
     obtain ⟨z, old', _⟩ := header_input_type laws derives A formed shares stay mem' typed'
     rw [formal] at ordinary other
-    exact al.apart r y t r' z p p' old ordinary yt old' other place place'
+    exact al.apart r y t r' z p p' old ordinary yt ref old' other place place'
   · intro r x mem t typed ref known
     obtain ⟨ty, refers⟩ := Option.isSome_iff_exists.1 ref
     obtain ⟨y, old, yt, ky, same⟩ := header_binding laws derives A formed own described retained cover al after

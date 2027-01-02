@@ -18,7 +18,7 @@ does not say that a reference refers to a run. Each conclusion fails
 somewhere under one of them, so none holds of whatever state there is.
 
 The last program moves a part out of the binding its subscripts read, so its second row
-walks `&v[move #held0..move #held1][move #held2]`. The last subscript is taken after the
+walks `&v[#held0..#held1][#held2]`. The last subscript is read after the
 run is formed, and what was so of the run where it was formed still holds.
 
 No program here refers to a number of selected entries. `Fixtures/EntriesBorrow.lean`
@@ -99,12 +99,17 @@ structure Cut (d : TypeDecls) where
   whole : List (String × String)
   /-- The other references the source says a place of, with the place. -/
   within : List (String × ReferentPlace)
-  /-- Whether a held value was taken after a run was formed on this edge. -/
-  taken : Bool
+  /-- Whether a held value was read after a run was formed on this edge. -/
+  readSince : Bool
 
 /-- Whether the act takes the value of a held operand. -/
 def takesHeld : Act (tracedOf d) → Bool
   | .write root [] .consumed _ => root.startsWith "#held"
+  | _ => false
+
+/-- Whether the act reads the value of a held operand. -/
+def readsHeld : Act (tracedOf d) → Bool
+  | .read _ root [] => root.startsWith "#held"
   | _ => false
 
 def formsRun : Act (tracedOf d) → Bool
@@ -117,7 +122,7 @@ def cutsOf (later : SValuation) (known : List (String × ReferentPlace)) :
     Nat → State (tracedOf d) → List (Act (tracedOf d)) → ArrivalAt (tracedOf d) → SValuation → Bool → Bool →
       List (Cut d) × Option Nat
   | _, _, [], _, _, _, _ => ([], none)
-  | n, st, act :: acts, a, v, formed, taken =>
+  | n, st, act :: acts, a, v, formed, readSince =>
     let next := v.supply (supplied st act later)
     let after := match act with
       | .constant .. | .measureAt .. | .measureThrough .. => some a
@@ -126,11 +131,11 @@ def cutsOf (later : SValuation) (known : List (String × ReferentPlace)) :
     | none => ([], some n)
     | some b =>
       let (cuts, stop) := cutsOf later known (n + 1) (st.perform act) acts b (placed next b) (formed || formsRun act)
-        (taken || (formed && takesHeld act))
+        (readSince || (formed && readsHeld act))
       let whole := (known.filter fun x => x.2.path.isEmpty && !x.2.run && (st.rootVer x.1).any (st.refersWhole · x.2.root)).map
         fun x => (x.1, x.2.root)
       let within := known.filter fun x => !(x.2.path.isEmpty && !x.2.run)
-      ({ st, act, a, v, next, whole, within, taken } :: cuts, stop)
+      ({ st, act, a, v, next, whole, within, readSince } :: cuts, stop)
 
 /-- The final interval follows the endpoint givers, with at most the
 projection of the storage from a reference between them and the interval.
@@ -143,8 +148,7 @@ def formationPrefix (cuts : List (Cut d)) : Bool := Id.run do
   let start := before.dropWhile fun c => mainName c.act != some lo
   let upper := start.dropWhile fun c => mainName c.act != some hi
   if start.isEmpty || upper.isEmpty || lo == hi then return false
-  let rest := upper.tail.dropWhile fun c => takesHeld c.act
-  match rest with
+  match upper.tail with
   | [] => return parent != some (name ++ " base")
   | [c] =>
     let .refPart x .. := c.act | return false
@@ -537,31 +541,31 @@ def unaltered (texts : List String) : Except String (List (String × Nat)) := do
 
 #eval expectRun "the other premises" (· == []) (unaltered [passed])
 
-/-! ## A subscript taken after its run is formed -/
+/-! ## A subscript read after its run is formed -/
 
 #guard HeldSubscripts.rowsOf beside ==
-  some [("v [ move #held0 .. move #held1 ] [ move #held2 ]", "v [ s . lo .. s . hi ] [ s . index ]")]
+  some [("v [ #held0 .. #held1 ] [ #held2 ]", "v [ s . lo .. s . hi ] [ s . index ]")]
 
-/-- What the premises say of the reference to the run where a held value was taken since,
+/-- What the premises say of the reference to the run where a held value was read since,
 and under the controls, one with the run the place starts in taken for another. The reference
 then has no content in the state, so nothing says there that it is a run. -/
-def sinceTaken (text : String) : Except String (List (String × List (Option Bool))) := do
+def sinceRead (text : String) : Except String (List (String × List (Option Bool))) := do
   let ⟨_, cuts, stops⟩ ← cutsAlong text
   unless stops.isEmpty do throw s!"not taken: {stops}"
-  let some c := cuts.find? fun c => c.taken && c.ref?.isSome | throw "no act through a run after a held value is taken"
+  let some c := cuts.find? fun c => c.readSince && c.ref?.isSome | throw "no act through a run after a held value is read"
   let of := fun (c : Cut _) => ["live.selected", "within", "held.run"].map fun what => (c.says.lookup what).join
   return ("as it was", of c) :: ["emptied", "moved"].filterMap fun how => (Cut.altered.lookup how).map fun f => (how, of (f c))
 
-#eval expectRun "a subscript taken after its run is formed"
+#eval expectRun "a subscript read after its run is formed"
   (· == [("as it was", [some true, some true, some true]), ("emptied", [some false, some true, some true]),
-    ("moved", [some false, some false, none])]) (sinceTaken beside)
+    ("moved", [some false, some false, none])]) (sinceRead beside)
 
-/-- Take the spots just after the formation and again after consuming the
+/-- Take the spots just after the formation and again after reading the
 offset. Removing either list breaks the route independently. -/
 def spotChecks (text : String) : Except String (List Bool) := do
   let ⟨d, cuts, stops⟩ ← cutsAlong text
   unless stops.isEmpty do throw s!"not taken: {stops}"
-  let some c := cuts.find? fun c => c.taken && c.ref?.isSome | throw "no use"
+  let some c := cuts.find? fun c => c.readSince && c.ref?.isSome | throw "no use"
   let some ref := c.ref? | throw "no reference"
   let some t := c.target? | throw "no selected target"
   let some ty := c.refers? | throw "no type"
@@ -784,8 +788,8 @@ def passedTrace := ["path 0 size 4", "parent size 3", "length 3", "parent size 2
   { fn := "main", pos := [7], count := 2 }]))
 #eval expectRun "projected range" (· == ["path 0 size 2", "projected size 2"]) (trial below
   (some [{ fn := "main", pos := [3] }, { fn := "main", pos := [5] }]))
--- The last held value is the part the call takes, after the place is complete.
-#eval expectRun "held offsets" (· == ["#held0", "#held1", "path 0 size 2", "#held2", "#held3"]) (trial beside
+-- Only the part the call takes is moved, after the place is complete. The offsets are read.
+#eval expectRun "held offsets" (· == ["path 0 size 2", "#held3"]) (trial beside
   (some [{ fn := "main", pos := [4], phase := afterPartMove }]))
 #eval expectRun "empty range" (· == ["path 0 size 2", "parent size 0", "length 0"]) (trial emptyPart
   (some [{ fn := "main", pos := [1] }, { fn := "main", pos := [2], count := 2 }]))

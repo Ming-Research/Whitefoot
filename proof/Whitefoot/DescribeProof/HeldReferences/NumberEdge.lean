@@ -22,7 +22,7 @@ def NumberAct (S : State σ) (act : Act σ) : Prop :=
     ∀ u w a b A, CoversUnder σ S a u → AliveNumbers S u a A →
       (∀ x ∈ made, TracksEither S u a.store A x) → (∀ x ∈ made, Present σ S u x) →
       ActTaken σ S u a b act → ActOutput S act u w → CoversUnder σ (S.perform act) b w →
-      ∃ B, AfterWith TracksEither S u a A act w b B ∧ StaysBeside TracksEither S u a A act w b B ∧
+      ∃ B, AfterWith TracksEither S u a A act w b B ∧
         ∀ name, act.makesReference? = some name →
           NumberFollows (S.perform act) w b.store B ((S.perform act).canon name)
 
@@ -35,8 +35,8 @@ theorem number_follows (laws : StateLaws σ) {S : State σ} {made : List String}
     (coverT : CoversUnder σ (S.perform act) b w) : ∃ v, prior v ∧ CoversUnder σ S a v ∧
       (∀ x, S.has x = true → contentIn (evalAll σ w (S.perform act)) x = contentIn (evalAll σ v S) x) ∧
       ∀ A, AliveNumbers S v a A → (∀ x ∈ made, NumberFollows S v a.store A x) → ∃ B, AliveNumbers (S.perform act) w b B ∧
-        (∀ x, ((∀ h, contentIn (evalAll σ v S) x = some h → ∀ ev, act.ends S v a = some ev →
-          h.endedBy ev = false) ∨ BesideMoved S act x) → NumberFollows S v a.store A x → NumberFollows (S.perform act) w b.store B x) ∧
+        (∀ x, (∀ h, contentIn (evalAll σ v S) x = some h → ∀ ev, act.ends S v a = some ev →
+          h.endedBy ev = false) → NumberFollows S v a.store A x → NumberFollows (S.perform act) w b.store B x) ∧
         (∀ name, act.makesReference? = some name → NumberFollows (S.perform act) w b.store B ((S.perform act).canon name)) ∧
         (act.givesReference = true → ∀ x, S.has x = false → (S.perform act).has x = true →
           TracksEither (S.perform act) w b.store B x) := by
@@ -55,11 +55,10 @@ theorem number_follows (laws : StateLaws σ) {S : State σ} {made : List String}
       move x (follows x mem).1.1 (follows x mem).2
     have there : ∀ x ∈ made, Present σ S (v.supply batch) x := fun x mem =>
       present_move wS wS (fun _ h => h) keeps (follows x mem).1.1 (follows x mem).1.2
-    obtain ⟨B, after, stays, makes⟩ := step made wS formed coded kept _ _ _ _ _ cover' al' tracked there taken output coverT
-    refine ⟨B, after.1, fun x how was => ⟨⟨adds.kept.has was.1.1,
+    obtain ⟨B, after, makes⟩ := step made wS formed coded kept _ _ _ _ _ cover' al' tracked there taken output coverT
+    refine ⟨B, after.1, fun x spared was => ⟨⟨adds.kept.has was.1.1,
         present_move wS wT.wellFormed adds.nodes (fun n mem => (keeps n mem).trans (output.1 n mem)) was.1.1 was.1.2⟩,
-      how.elim (fun spared => after.2 x was.1.1 (fun h content ev ends => ?_) (move x was.1.1 was.2))
-        fun beside => stays x was.1.1 beside (move x was.1.1 was.2)⟩, makes, fun gives x old new => ?_⟩
+      after.2 x was.1.1 (fun h content ev ends => ?_) (move x was.1.1 was.2)⟩, makes, fun gives x old new => ?_⟩
     · rw [contents] at content
       rw [ends_supply fresh] at ends
       exact spared h content ev ends
@@ -68,18 +67,22 @@ theorem number_follows (laws : StateLaws σ) {S : State σ} {made : List String}
 
 theorem number_next {S : State σ} {made : List String} {act : Act σ} {v w : SValuation} {a b : ArrivalAt σ}
     {A B : Place → σ.Ty → Prop} (follows : ∀ x ∈ made, NumberFollows S v a.store A x)
-    (stay : ∀ x, ((∀ h, contentIn (evalAll σ v S) x = some h → ∀ ev, act.ends S v a = some ev →
-      h.endedBy ev = false) ∨ BesideMoved S act x) → NumberFollows S v a.store A x → NumberFollows (S.perform act) w b.store B x)
+    (stay : ∀ x, (∀ h, contentIn (evalAll σ v S) x = some h → ∀ ev, act.ends S v a = some ev →
+      h.endedBy ev = false) → NumberFollows S v a.store A x → NumberFollows (S.perform act) w b.store B x)
     (makes : ∀ name, act.makesReference? = some name →
       NumberFollows (S.perform act) w b.store B ((S.perform act).canon name)) :
     ∀ x ∈ madeNext S made act, NumberFollows (S.perform act) w b.store B x := by
   intro x mem
-  rcases mem_madeNext mem with ⟨old, beside⟩ | ⟨quiet, ⟨name, eq, rfl⟩ | old⟩
-  · exact stay x (.inr beside) (follows x old)
-  · exact makes name eq
-  · refine stay x (.inl fun _ _ ev ends => ?_) (follows x old)
-    rw [ends_none quiet] at ends
-    cases ends
+  unfold madeNext at mem
+  split at mem
+  · cases mem
+  · next quiet =>
+    rcases List.mem_append.1 mem with mem | mem
+    · obtain ⟨name, eq, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 mem)
+      exact makes name eq
+    · refine stay x (fun _ _ ev ends => ?_) (follows x mem)
+      rw [ends_none (Bool.eq_false_iff.2 quiet)] at ends
+      cases ends
 
 /-- One obligation for the act reached after a particular prefix. -/
 def NumberStepAt (P : State σ → SValuation → ArrivalAt σ → List String → Prop)
@@ -132,7 +135,7 @@ theorem numbers_carry (laws : StateLaws σ) (P : State σ → SValuation → Arr
     · exact ⟨⟨new, fun _ _ _ _ => by rw [content]; rfl⟩, fresh gives x old new⟩
     obtain ⟨was, spared⟩ := before v a a' one coverT
     have earlier := (contents x has).symm.trans content
-    refine stay x (.inl fun g eq ev ends => ?_) (extra x h was earlier)
+    refine stay x (fun g eq ev ends => ?_) (extra x h was earlier)
     obtain rfl := Option.some.inj (earlier.symm.trans eq)
     exact spared ev ends
 

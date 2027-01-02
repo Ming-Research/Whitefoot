@@ -43,7 +43,7 @@ theorem prefix_operands {tail : List (Act (R.setting src))} (h : StaticPremises 
     (taken : ActsTaken (R.setting src) S acts a b prior out) (was : OperandsAt S a prior)
     (v : SValuation) (hv : out v) (took : v.took = b.took) (place : v.place = b.place)
     (choice : v.choosesIn (S.applyAll acts)) :
-    (∃ names, ReadyOperands (S.applyAll acts) v names ∧ KeptFrom (S.applyAll acts) names tail) ∧
+    (∃ names, ReadyOperands (S.applyAll acts) v names ∧ (S.applyAll acts).temporariesKept names tail = true) ∧
     ∀ pre one post x, acts = pre ++ one :: post → one.makesReference? = some x →
       OperandName (S.applyAll acts) v (((S.applyAll pre).perform one).canon x) := by
   obtain ⟨formed, begins⟩ := transfers_start R src h.accepts h.reads p S (acts ++ tail) mem

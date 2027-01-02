@@ -2913,7 +2913,6 @@ public import Whitefoot.DescribeProof.CallPath
 public import Whitefoot.DescribeProof.CalleeEnds.LaunchLine
 public import Whitefoot.DescribeProof.CalleeEnds.Lineage
 public import Whitefoot.DescribeProof.PassedArguments
-public import Whitefoot.DescribeProof.PassedApart
 public import Whitefoot.DescribeProof.PassedParents
 public import Whitefoot.DescribeProof.PassedGiven
 public import Whitefoot.DescribeProof.PassedCapture

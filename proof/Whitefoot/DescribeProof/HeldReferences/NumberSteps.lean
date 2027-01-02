@@ -55,7 +55,7 @@ theorem number_part_act (laws : StateLaws σ) : NumberAct S (.refPart name ref p
   intro made wf formed coded kept u w a b A cover al tracked there taken output after
   have old := numbers_divided laws wf kept cover al tracked (ref := ref) List.mem_cons_self
     (fun held => referenceValid_held taken.2.2.1 held)
-  refine ⟨_, number_quiet laws wf formed rfl cover al taken output after, .of_none rfl, fun y eq => ?_⟩
+  refine ⟨_, number_quiet laws wf formed rfl cover al taken output after, fun y eq => ?_⟩
   obtain rfl : name = y := Option.some.inj eq
   exact (number_part laws wf formed cover taken output after old).1
 
@@ -74,6 +74,6 @@ theorem number_act (laws : StateLaws σ) (act : Act σ) : NumberAct S act := by
   | formRange => exact number_range laws
   | _ =>
     intro made wf formed coded kept u w a b A cover al tracked there taken output after
-    exact ⟨_, number_quiet laws wf formed rfl cover al taken output after, .of_none rfl, fun _ eq => nomatch eq⟩
+    exact ⟨_, number_quiet laws wf formed rfl cover al taken output after, fun _ eq => nomatch eq⟩
 
 end Kernel.DescribeProof.HeldReferences

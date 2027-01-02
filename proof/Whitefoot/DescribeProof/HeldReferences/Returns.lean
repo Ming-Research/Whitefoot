@@ -330,11 +330,11 @@ theorem aliveWith_call (laws : StateLaws σ) {S : State σ} {info : CallInfo σ}
   · intro r d hd
     rw [formal] at hd ⊢
     exact al.own r d hd
-  · intro r x t s z p u mem own typed other hd at_ there
+  · intro r x t s z p u mem own typed ref other hd at_ there
     obtain ⟨y, old, ty⟩ := older r x mem
     obtain ⟨k, prior, _⟩ := older s z other
     rw [formal] at own hd
-    exact al.apart r y t s k p u old own (ty.trans typed) prior hd at_ there
+    exact al.apart r y t s k p u old own (ty.trans typed) ref prior hd at_ there
   · intro r x mem
     rcases call_root_version laws wf formed mem with old | ⟨_, unknown, _⟩
     · exact present_move wf well sub inputs (has_of_isVer (wf_rootVer wf _ old)) (al.filled r x old)

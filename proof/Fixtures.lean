@@ -727,6 +727,7 @@ import Fixtures.ReadBodies
 import Fixtures.ReadBodyLaunches
 import Fixtures.PreparedReferenceShapesTesting
 import Fixtures.ReadBodyRows
+import Fixtures.HeldOffsetRows
 import Fixtures.ReadBodyTypes
 import Fixtures.ProgramAccess
 import Fixtures.ProgramCallables
@@ -792,6 +793,7 @@ import Fixtures.FoundReads
 import Fixtures.OffsetReads
 import Fixtures.ParentRuns
 import Fixtures.HeldSubscripts
+import Fixtures.HeldKeySets
 import Fixtures.PlacePremises
 import Fixtures.PayloadPlaces
 import Fixtures.HeldSubscriptsTesting

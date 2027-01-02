@@ -337,8 +337,7 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
               alive' step output old fresh with ⟨name, makes, rfl⟩ | impossible
           · apply typedNext.2
             have quiet : act.mayEnd = false := by cases act <;> first | rfl | cases makes
-            have stays : act.consumes? = none := by cases act <;> first | rfl | cases quiet
-            simp [madeNext, State.nextMade, stays, quiet, makes]
+            simp [madeNext, quiet, makes]
           · intro g ty el content type ref known
             exact (impossible g ty el content type ref known).elim
       refine .inr (.inl ⟨whole, typedName g tr ty content type refers ?_⟩)

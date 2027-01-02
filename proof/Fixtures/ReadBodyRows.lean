@@ -30,10 +30,17 @@ def inRange {T : Type} (_ _ : Nat) : Query T → Bool
 def captured {T : Type} (inp : Inputs T) (r : ReadBodies T) (prm : RowParams) (m : Machine SourcePt) (st : Strand SourcePt)
     (f : Frame SourcePt) : List ((ActId × Sym) × Nat) :=
   match (r.parts.lookup f.point.fn).bind id, inp.src.fn? f.point.fn with
-  | some b, some fn => b.captures.filterMap fun (i, pos, phase, a) =>
-    if pos != f.point.pos || phase != f.point.phase then none else
+  | some b, some fn =>
+    -- A statement that moves a part captures in its second row, as the statement over the held
+    -- values does in phase 0.
+    let move := (stmtAt fn.body f.point.pos).bind fun s => partMove? (scopeAt fn f.point.pos) s.stmt
+    let asked := if move.isNone then some f.point.phase else
+      if f.point.phase == 0 then none else some (if f.point.phase == afterPartMove then 0 else f.point.phase)
+    b.captures.filterMap fun (i, pos, phase, a) =>
+    if pos != f.point.pos || some phase != asked then none else
     let tmp := Place.binding f.act "#offset"
-    let row : Row SourcePt := withAtom prm inp.src f.act (scopeAt fn pos) (fuelOf a) a fun h =>
+    let held := (move.map (·.names pos)).getD []
+    let row : Row SourcePt := withAtom prm inp.src f.act (held ++ scopeAt fn pos) (fuelOf a) a fun h =>
       .write tmp h (.finish (.goto f.point))
     match execRow st.reach row m.store [] with
     | .ok s _ _ => match s.get? tmp with
@@ -42,28 +49,35 @@ def captured {T : Type} (inp : Inputs T) (r : ReadBodies T) (prm : RowParams) (m
     | .stuck _ => none
   | _, _ => []
 
-/-- Where the run of a program under `change`d parameters differs from its
-bodies, with the points no step of the run was at. -/
-def runDifferences {T : Type} [DecidableEq T] (plain : T) (inp : Inputs T) (r : ReadBodies T) (change : RowParams → RowParams := id) : List String :=
+/-- The points a run of a program under `change`d parameters is at, what `look` says of
+each step of it, and whether it ends. -/
+def alongRun {T β : Type} [DecidableEq T] (plain : T) (inp : Inputs T) (r : ReadBodies T) (change : RowParams → RowParams)
+    (look : RowNodes T → SourceCodeK → Machine SourcePt → Strand SourcePt → List β) : List SourcePt × List β × Bool :=
   let prm := change (r.params inp.tc inp.prm)
   let code : SourceCodeK := { source := inp.src, params := prm }
   let ms := FirstCaseProbe.picked code {} 600 (Machine.start code)
-  let step := fun (acc : List ((ActId × Sym) × Nat) × List SourcePt × List String) (m : Machine SourcePt) =>
+  let step := fun (acc : List ((ActId × Sym) × Nat) × List SourcePt × List β) (m : Machine SourcePt) =>
     if m.ended.isSome then acc else
-    m.strands.foldl (init := acc) fun (held, seen, bad) st =>
+    m.strands.foldl (init := acc) fun (held, seen, found) st =>
       match st.mode, st.pending, st.frames with
       | .run, [], f :: _ =>
         let held := captured inp r prm m st f ++ held
         let n : RowNodes T := {
           cells := inp.tc, prog := r.prog, nodeOf := { node := r.bodyNode }, answers := inRange
           values := fun _ f s => (held.lookup (f.act, s)).getD 0, plain }
-        (held, if seen.contains f.point then seen else f.point :: seen,
-          bad ++ (rowDifferences n code m st).map fun (p, why) => s!"{p}: {why}")
-      | _, _, _ => (held, seen, bad)
-  let (_, seen, bad) := ms.foldl step ([], [], [])
+        (held, if seen.contains f.point then seen else f.point :: seen, found ++ look n code m st)
+      | _, _, _ => (held, seen, found)
+  let (_, seen, found) := ms.foldl step ([], [], [])
+  (seen, found, (ms.getLast?.bind (·.ended)).isSome)
+
+/-- Where the run of a program under `change`d parameters differs from its
+bodies, with the points no step of the run was at. -/
+def runDifferences {T : Type} [DecidableEq T] (plain : T) (inp : Inputs T) (r : ReadBodies T) (change : RowParams → RowParams := id) : List String :=
+  let (seen, bad, ends) := alongRun plain inp r change fun n code m st =>
+    (rowDifferences n code m st).map fun (p, why) => s!"{p}: {why}"
   let unseen := r.parts.flatMap fun (name, b) => ((b.map (·.points)).getD []).filterMap fun ((pos, phase), _) =>
     if seen.contains { fn := name, pos, phase } then none else some s!"not run: {name} {pos} {phase}"
-  bad.eraseDups ++ unseen ++ if (ms.getLast?.bind (·.ended)).isSome then [] else ["the run does not end"]
+  bad.eraseDups ++ unseen ++ if ends then [] else ["the run does not end"]
 
 /-- The premises `staticPremises` joins, each by its name. -/
 def staticParts {T : Type} [DecidableEq T] (tc : TypeCells T) (prog : OwnProgram T) : List (String × Bool) := [

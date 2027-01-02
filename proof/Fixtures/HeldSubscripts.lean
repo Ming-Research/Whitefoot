@@ -7,7 +7,7 @@ import Whitefoot.StateReading
 
 A statement that moves a part out of a binding evaluates its operands first, and its
 second row reads their values. A borrow keeps its place there, so its subscripts and
-endpoints are moves of the held values (`holdOperand`). `PlacesRead.heldCells` asks that
+endpoints are reads of the held values (`holdOperand`). `PlacesRead.heldCells` asks that
 the rows give such a step the cell of the step the source writes.
 
 A reading that tells steps apart by where their brackets stand has that, with another
@@ -58,9 +58,9 @@ def sourceOf (text : String) : Option Source := (DeclaredPlaces.treeOf text).map
 def rowsOf (text : String) : Option (List (String × String)) :=
   (sourceOf text).map fun src => (pairs DeclaredPlaces.params src).map fun (p, w) => (tokensOf p, tokensOf w)
 
-#guard rowsOf elements == some [("v [ move #held0 ]", "v [ s . index ]"), ("w [ move #held1 ]", "w [ s . lo ]")]
+#guard rowsOf elements == some [("v [ #held0 ]", "v [ s . index ]"), ("w [ #held1 ]", "w [ s . lo ]")]
 #guard rowsOf run ==
-  some [("v [ move #held0 .. move #held1 ]", "v [ s . lo .. s . hi ]"), ("w [ move #held2 ]", "w [ s . index ]")]
+  some [("v [ #held0 .. #held1 ]", "v [ s . lo .. s . hi ]"), ("w [ #held2 ]", "w [ s . index ]")]
 
 /-! ## The cells -/
 
@@ -129,7 +129,7 @@ private def mixedPlace : Option (String × List (Option Nat) × List (Option Nat
   return (tokensOf mixed, firstSlots mixedCell src mixed, firstSlots mixedCell src (m.written mixed))
 
 #guard slotsOf mixedCell run == some [([some 0], [some 0]), ([some 1], [some 1])]
-#guard mixedPlace == some ("v [ move #held0 .. s . hi ]", [some 5], [some 0])
+#guard mixedPlace == some ("v [ #held0 .. s . hi ]", [some 5], [some 0])
 
 /-! ## A part move in each item of a staged return -/
 
@@ -176,7 +176,7 @@ private def stagedPlaces : Option (List String × String) := do
   guard ((listStage? prm src fn.name pi.stmt 17).isNone)
   return (places.map (tokensOf ·.1), tokensOf second)
 
-#guard stagedPlaces == some (["v [ move #held0 ]", "w [ move #held0 ]"], "w [ move #held2 ]")
+#guard stagedPlaces == some (["v [ #held0 ]", "w [ #held0 ]"], "w [ #held2 ]")
 
 /-- Both stages use #held0, but its source changes. Neither a
 neighbouring stage nor a whole-list rewrite supplies this occurrence. -/
@@ -286,7 +286,7 @@ private def stageChecks (pick : Choice) : Option (List (Option Nat × Bool) × B
 private def indexedRun := text "at: &u64, other: &u64" "at: &v[s.lo..s.hi][s.index], other: &w[0_u64]"
 
 #guard rowsOf indexedRun == some [
-  ("v [ move #held0 .. move #held1 ] [ move #held2 ]", "v [ s . lo .. s . hi ] [ s . index ]"),
+  ("v [ #held0 .. #held1 ] [ #held2 ]", "v [ s . lo .. s . hi ] [ s . index ]"),
   ("w [ 0_u64 ]", "w [ 0_u64 ]")]
 #guard accepts bracket indexedRun == some true
 #guard accepts (secondBorrow "#held2") indexedRun == some false

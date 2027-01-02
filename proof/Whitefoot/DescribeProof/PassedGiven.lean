@@ -26,8 +26,22 @@ open StateProof.Growing StateProof.ValueActs
 
 variable {σ : StateSetting}
 
+/-- The acts of an evaluation leave every root its place. -/
+theorem operands_place : ∀ {acts : List (Act σ)} {st : State σ} {a b : ArrivalAt σ} {prior out : SValuation → Prop},
+    ArgumentActs acts → st.actsFormed acts = true → ActsTaken σ st acts a b prior out → (∃ v, out v) →
+      b.place = a.place
+  | [], _, _, _, _, _, _, _, taken, _ => by
+    cases taken
+    rfl
+  | act :: acts, st, a, b, prior, out, evals, formed, taken, some_ => by
+    obtain ⟨one, rest⟩ := formed_cons formed
+    obtain ⟨a', mid, head, later⟩ := FormsProof.taken_split [act] (ys := acts) taken
+    obtain ⟨v, batch, _, covers, _, took⟩ := one_covered head (taken_from later some_)
+    exact (operands_place (fun x mem => evals x (List.mem_cons_of_mem _ mem)) rest later some_).trans
+      (operand_act_place (evals act List.mem_cons_self) one took (show v.place = a.place from covers.2.1))
+
 /-- A reference one of the acts of an evaluation gives is live after them, where
-the bindings they move end nothing of what its name holds there (`every`), and none of
+the bindings they move end nothing it selects or depends on (`spare`), and none of
 them is the binding that held it (`own`). -/
 theorem passed_live (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : List (Act σ)} {a0 a : ArrivalAt σ}
     {inputs out : SValuation → Prop} {r : String} {v : SValuation} {h : Held} {ty rty : σ.Ty}
@@ -37,13 +51,11 @@ theorem passed_live (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : Li
     (content : contentIn (evalAll σ v (st.applyAll acts)) ((st.applyAll acts).canon r) = some h)
     (refers : h.targets.isSome = true) (type : (st.applyAll acts).tyOf ((st.applyAll acts).canon r) = some ty)
     (isRef : σ.referent ty = some rty) (plain : ∀ s, Act.read r s [] ∈ acts → st.formal? s = none)
-    (every : ∀ z, out z → CoversUnder σ (st.applyAll acts) a z → ∀ g,
-      contentIn (evalAll σ z (st.applyAll acts)) ((st.applyAll acts).canon r) = some g → Spared g a0 acts)
+    (spare : Spared h a0 acts)
     (whole : ∀ root ver p, Act.write root [] .consumed ver ∈ acts → a0.place root = some p → p.path = [])
     (own : ∀ root ver p s q, Act.write root [] .consumed ver ∈ acts → a0.place root = some p →
       Act.read r s [] ∈ acts → a0.place s = some q → a0.store.get? q = some h → p.root ≠ q.root) :
     LiveReference st a0 inputs acts a out v r := by
-  have spare := every v holds covers h content
   obtain ⟨before, act, since, rfl, named⟩ := gives
   obtain ⟨b, there, first, tail⟩ := FormsProof.taken_split before taken
   obtain ⟨c, after, step, rest⟩ := FormsProof.taken_split [act] (ys := since) tail
@@ -73,22 +85,17 @@ theorem passed_live (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : Li
     rw [← same, isRef] at none_
     cases none_
   -- one the act formed
-  have made : act.forms? = some r → LiveReference st a0 inputs (before ++ act :: since) a out v r := by
-    intro forms
-    obtain ⟨givesRef, new, now⟩ := forms_has one evalsAct forms
+  have made : act.givesReference = true → (st.applyAll before).has r = false →
+      ((st.applyAll before).perform act).has r = true →
+        LiveReference st a0 inputs (before ++ act :: since) a out v r := by
+    intro givesRef new now
     have known : (st.applyAll (before ++ act :: since)).has r = true := by
       obtain ⟨n, mem, called⟩ := has_iff.1 now
       rw [split_, ← called]
       exact has_of_mem (stay n mem)
-    have spareBefore : PartSpared st a0 before act c after := by
-      intro other forms' z admitted cover g held
-      obtain rfl : r = other := Option.some.inj (forms.symm.trans forms')
-      obtain ⟨z', last, final, same⟩ := acts_forward laws ws later rest admitted cover
-      exact (every z' last (by rw [split_]; exact final) g
-        (by rw [wf.canon known, split_, same r now]; exact held)).within fun _ mem => List.mem_append_left _ mem
     refine live_made laws w formed first step rest givesRef new now
-      (fun ref isParent => parent_live laws w (before.length + 1) (Nat.lt_succ_self _) ranges formed evals kept whole first step
-        isParent spareBefore) (by rw [wf.canon known] at content; exact content) evals2 fun _ _ _ => ?_
+      (fun ref isParent => parent_live laws w (before.length + 1) (Nat.lt_succ_self _) ranges formed evals kept first step
+        isParent) (by rw [wf.canon known] at content; exact content) evals2 fun _ _ _ => ?_
     exact fun root ver p mem at_ => spare root ver p (by simp [mem]) (by rw [← place2]; exact at_)
   cases act with
   | lit name x u =>
@@ -145,20 +152,33 @@ theorem passed_live (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : Li
     subst eq
     exact absurd (laws.int_no_referent 64 false) (reference _ (value_lengthOf laws wb one))
   | form name root path u extent =>
-    obtain rfl : r = name := (Option.some.inj named).symm
-    exact made rfl
+    have eq : r = name := (Option.some.inj named).symm
+    subst eq
+    cases extent with
+    | some _ => simp [argumentAct] at evalsAct
+    | none =>
+      obtain ⟨one_, two, three⟩ := form_names one (.inl ⟨root, path, u, rfl⟩)
+      exact made one_ two three
   | formRange name len root path u sel e =>
-    obtain rfl : r = name := (Option.some.inj named).symm
-    exact made rfl
+    have eq : r = name := (Option.some.inj named).symm
+    subst eq
+    obtain ⟨one_, two, three⟩ := form_names one (.inr (.inl ⟨len, root, path, u, sel, e, rfl⟩))
+    exact made one_ two three
   | refPart name ref path u =>
-    obtain rfl : r = name := (Option.some.inj named).symm
-    exact made rfl
+    have eq : r = name := (Option.some.inj named).symm
+    subst eq
+    obtain ⟨one_, two, three⟩ := form_names one (.inr (.inr (.inl ⟨ref, path, u, rfl⟩)))
+    exact made one_ two three
   | slice name len ref mode lo hi u e =>
-    obtain rfl : r = name := (Option.some.inj named).symm
-    exact made rfl
+    have eq : r = name := (Option.some.inj named).symm
+    subst eq
+    obtain ⟨one_, two, three⟩ := form_names one (.inr (.inr (.inr (.inl ⟨len, ref, mode, lo, hi, u, e, rfl⟩))))
+    exact made one_ two three
   | entries name len map set u e =>
-    obtain rfl : r = name := (Option.some.inj named).symm
-    exact made rfl
+    have eq : r = name := (Option.some.inj named).symm
+    subst eq
+    obtain ⟨one_, two, three⟩ := form_names one (.inr (.inr (.inr (.inr ⟨len, map, set, u, e, rfl⟩))))
+    exact made one_ two three
   | _ => cases named
 
 /-- In an accepted program, the acts that evaluate a call's arguments use no

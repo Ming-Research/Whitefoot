@@ -87,12 +87,12 @@ theorem number_declare (laws : StateLaws σ) {name root y ver : String} :
   obtain ⟨B, next⟩ := (aliveWith_declare (opening_numbers laws) laws wf formed cover al taken output after
     (fun t typed refers => tracked _ (kept.binds y rfl (by rw [typed]; exact refers)))
     (fun t typed refers => there _ (kept.binds y rfl (by rw [typed]; exact refers)) t typed refers) coded).1
-  exact ⟨B, next, .of_none rfl, fun _ eq => nomatch eq⟩
+  exact ⟨B, next, fun _ eq => nomatch eq⟩
 
 theorem number_read (laws : StateLaws σ) {name root : String} {path : SPath} :
     NumberAct S (.read name root path) := by
   intro made wf formed coded kept u w a b A cover al tracked there taken output after
-  refine ⟨_, number_quiet laws wf formed rfl cover al taken output after, .of_none rfl, fun y eq => ?_⟩
+  refine ⟨_, number_quiet laws wf formed rfl cover al taken output after, fun y eq => ?_⟩
   obtain rfl : name = y := Option.some.inj eq
   obtain ⟨has, was⟩ := numbers_read laws wf formed cover al taken output after
   exact ⟨has, was.reached laws⟩
@@ -102,13 +102,12 @@ theorem number_made (laws : StateLaws σ) (wf : S.WellFormed = true)
     (cover : CoversUnder σ S a u) (al : AliveNumbers S u a A)
     (taken : ActTaken σ S u a b act) (output : ActOutput S act u w)
     (after : CoversUnder σ (S.perform act) b w) {name : String} (makes : act.makesReference? = some name)
-    (keeps : act.consumes? = none)
     (follows : Follows σ (S.perform act) w a.store (Reached σ a.store A) ((S.perform act).canon name))
     (runs : Follows σ (S.perform act) w a.store (Reached σ a.store A) ((S.perform act).canon name) →
       TracksRun (S.perform act) w a.store (Reached σ a.store A) ((S.perform act).canon name)) :
-    ∃ B, AfterWith TracksEither S u a A act w b B ∧ StaysBeside TracksEither S u a A act w b B ∧ ∀ y, act.makesReference? = some y →
+    ∃ B, AfterWith TracksEither S u a A act w b B ∧ ∀ y, act.makesReference? = some y →
       NumberFollows (S.perform act) w b.store B ((S.perform act).canon y) := by
-  refine ⟨_, number_quiet laws wf formed quiet cover al taken output after, .of_none keeps, fun y eq => ?_⟩
+  refine ⟨_, number_quiet laws wf formed quiet cover al taken output after, fun y eq => ?_⟩
   obtain rfl := Option.some.inj (makes.symm.trans eq)
   rw [quiet_same quiet taken]
   exact ⟨follows.1, .inl ⟨follows.2, runs follows⟩⟩
@@ -116,7 +115,7 @@ theorem number_made (laws : StateLaws σ) (wf : S.WellFormed = true)
 theorem number_form (laws : StateLaws σ) {name root : String} {path : SPath} {t : σ.Ty} {ext : Option Term} :
     NumberAct S (.form name root path t ext) := by
   intro made wf formed coded kept u w a b A cover al tracked there taken output after
-  exact number_made laws wf formed rfl cover al taken output after (name := name) rfl rfl
+  exact number_made laws wf formed rfl cover al taken output after (name := name) rfl
     (named_form laws wf formed cover al taken output after).1 (by
       intro follows
       have parts := formed
@@ -144,14 +143,14 @@ theorem number_slice_act (laws : StateLaws σ) {name len ref lo hi : String} {mo
   intro made wf formed coded kept u w a b A cover al tracked there taken output after
   have old := numbers_divided laws wf kept cover al tracked (ref := ref) List.mem_cons_self
     (fun held => referenceValid_held (sliceAt_valid taken.2.2.1) held)
-  exact number_made laws wf formed rfl cover al taken output after (name := name) rfl rfl
+  exact number_made laws wf formed rfl cover al taken output after (name := name) rfl
     (named_slice laws wf formed cover taken output after (number_slice laws taken.2.2.1 old))
     (slice_runs laws wf formed cover taken output after old)
 
 theorem number_range (laws : StateLaws σ) {name len root : String} {path : SPath} {t : σ.Ty}
     {sel : Capture} {e : Term} : NumberAct S (.formRange name len root path t sel e) := by
   intro made wf formed coded kept u w a b A cover al tracked there taken output after
-  refine number_made laws wf formed rfl cover al taken output after (name := name) rfl rfl
+  refine number_made laws wf formed rfl cover al taken output after (name := name) rfl
     (named_formRange laws wf formed cover al taken output after fun mode lo hi ref eq => ?_) ?_
   case refine_2 =>
     intro follows
@@ -189,7 +188,7 @@ theorem number_atomic (laws : StateLaws σ) {root ver site : String} {ty : σ.Ty
     NumberAct S (.atomic root ver ty site) := by
   intro made wf formed coded kept u w a b A cover al tracked there taken output after
   obtain ⟨B, next⟩ := (aliveWith_atomic (opening_numbers laws) laws wf formed cover al taken output after).1
-  exact ⟨B, next, .of_none rfl, fun _ eq => nomatch eq⟩
+  exact ⟨B, next, fun _ eq => nomatch eq⟩
 
 theorem leave_numbers : LeaveMove (σ := σ) TracksEither := by
   intro S T u w s A B x wf well sub formals keeps took places has roots smaller changeSet old
@@ -207,7 +206,7 @@ theorem number_leave (laws : StateLaws σ) {root : String} : NumberAct S (.leave
   intro made wf formed coded kept u w a b A cover al tracked there taken output after
   obtain ⟨B, next⟩ := aliveWith_leave Inactive.either leave_numbers wf formed coded cover al taken output after
     (perform_addsWF laws (wellFormed_iff.mp wf) _ formed).2.wellFormed
-  exact ⟨B, next, .of_none rfl, fun _ eq => nomatch eq⟩
+  exact ⟨B, next, fun _ eq => nomatch eq⟩
 
 
 theorem write_numbers (laws : StateLaws σ) : WriteRules (σ := σ) TracksEither := by
@@ -224,11 +223,10 @@ theorem write_numbers (laws : StateLaws σ) : WriteRules (σ := σ) TracksEither
 theorem number_write (laws : StateLaws σ) {root ver : String} {path : SPath} {wk : WriteKind} :
     NumberAct S (.write root path wk ver) := by
   intro made wf formed coded kept u w a b A cover al tracked there taken output after
-  suffices next : ∃ B, AfterWith TracksEither S u a A (.write root path wk ver) w b B ∧
-      StaysBeside TracksEither S u a A (.write root path wk ver) w b B by
-    obtain ⟨B, next, stays⟩ := next
-    exact ⟨B, next, stays, fun _ eq => nomatch eq⟩
-  refine aliveWith_write (write_numbers laws) laws wf formed coded.1 (fun eq => (coded.2 eq).2) cover al taken output after ?_
+  suffices next : ∃ B, AfterWith TracksEither S u a A (.write root path wk ver) w b B by
+    obtain ⟨B, next⟩ := next
+    exact ⟨B, next, fun _ eq => nomatch eq⟩
+  refine aliveWith_write (write_numbers laws) laws wf formed coded.1 cover al taken output after ?_
   intro x t eq typed refers
   subst wk
   have isRef : ((S.tyOf (S.canon x)).bind σ.referent).isSome = true := by rw [typed]; exact refers

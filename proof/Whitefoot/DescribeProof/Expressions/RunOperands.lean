@@ -270,7 +270,7 @@ theorem RunOrigins.interval_parent (laws : StateLaws σ) (wf : st.WellFormed = t
     {name len root lo hi : String} {path : SPath} {mode : RangeMode} {e : Term}
     {names : List String} {tail : List (Act σ)}
     (ready : ReadyOperands st v names)
-    (kept : KeptFrom st names (.formRange name len root path tr (.interval mode lo hi (some ref)) e :: tail))
+    (kept : st.temporariesKept names (.formRange name len root path tr (.interval mode lo hi (some ref)) e :: tail) = true)
     (formed : (Act.formRange name len root path tr (.interval mode lo hi (some ref)) e).formedIn st = true)
     (refers : σ.referent tr = some ty)
     (content : contentIn (evalAll σ v st) (st.canon ref) = some h) :
@@ -544,7 +544,7 @@ theorem OperandPremises.run_operands_at (given : OperandPremises env start recei
     {act : Act (R.setting src)} {rest : List (Act (R.setting src))} {v : SValuation}
     (edge : OnEdge R src m prior s f (act :: rest) st a inputs) (holds : inputs v)
     (cover : CoversUnder (R.setting src) st a v) :
-    ∃ names tail, ReadyOperands st v names ∧ KeptFrom st names (act :: (rest ++ tail)) := by
+    ∃ names tail, ReadyOperands st v names ∧ st.temporariesKept names (act :: (rest ++ tail)) = true := by
   obtain ⟨_, _, h⟩ := given.premises
   have hg : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
   have name : (SPt.of f.point).fn = fn.name := (RootTypes.named_fn given.fn_).symm
@@ -570,8 +570,7 @@ theorem OperandPremises.run_operands_at (given : OperandPremises env start recei
 
 /-- A known parent without a holder comes from a strictly earlier act
 on this edge. The initial temporary of a call continuation is excluded
-because extending the nodes cannot give that result a known target. Acts
-that can end a reference may follow the producer only if it formed the parent. -/
+because extending the nodes cannot give that result a known target. -/
 theorem OperandPremises.temporary_parent (given : OperandPremises env start received m prior s f K fn rd q written)
     {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
     {act : Act (R.setting src)} {rest : List (Act (R.setting src))} {ref : String}
@@ -585,7 +584,7 @@ theorem OperandPremises.temporary_parent (given : OperandPremises env start rece
       ActsTaken (R.setting src) (earlier.perform producer) since c a after inputs ∧
       st = (earlier.perform producer).applyAll since ∧ producer.makesReference? = some name ∧
       (earlier.perform producer).canon name = st.canon ref ∧
-      ((∀ step ∈ since, step.mayEnd = false) ∨ producer.forms? = some name) := by
+      ∀ step ∈ since, step.mayEnd = false := by
   obtain ⟨_, _, h⟩ := given.premises
   have hg : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
   have fnName : (SPt.of f.point).fn = fn.name := (RootTypes.named_fn given.fn_).symm
@@ -610,23 +609,13 @@ theorem OperandPremises.temporary_parent (given : OperandPremises env start rece
   have divided := List.all_eq_true.1 keptNow.1.1.2 ref parent
   simp only [Bool.or_eq_true, Bool.not_eq_true', List.contains_iff_mem] at divided
   simp [typed, empty] at divided
-  have found : ∃ before producer since name, pre = before ++ producer :: since ∧
-      producer.makesReference? = some name ∧
-      ((S.applyAll before).perform producer).canon name = (S.applyAll pre).canon ref ∧
-      ((∀ step ∈ since, step.mayEnd = false) ∨ producer.forms? = some name) := by
-    rcases divided with divided | divided
-    · rcases each _ divided with ⟨mem, _⟩ | ⟨before, producer, since, name, eq, makes, safe, same⟩
-      · obtain ⟨has, unknown⟩ := initial _ mem
-        have cannot := (HeldReferences.known_in wf wf' sub has).trans unknown
-        have ok := (RootTypes.formed_cons formed.2).1
-        unfold State.placesKnown at cannot
-        rw [known_canon _ _ (canon_of_has wf' (PassedLive.parent_known ok parent))] at cannot
-        exact absurd (known.symm.trans cannot) (by decide)
-      · exact ⟨before, producer, since, name, eq, makes, same, .inl safe⟩
-    · rcases PassedLive.formed_split divided with none_ | ⟨before, producer, since, name, eq, forms, same⟩
-      · cases none_
-      · exact ⟨before, producer, since, name, eq, Act.forms_makes forms, same, .inr forms⟩
-  obtain ⟨before, producer, since, name, rfl, makes, eq, safe⟩ := found
+  rcases each _ divided with ⟨mem, _⟩ | ⟨before, producer, since, name, rfl, makes, safe, eq⟩
+  · obtain ⟨has, unknown⟩ := initial _ mem
+    have cannot := (HeldReferences.known_in wf wf' sub has).trans unknown
+    have ok := (RootTypes.formed_cons formed.2).1
+    unfold State.placesKnown at cannot
+    rw [known_canon _ _ (canon_of_has wf' (PassedLive.parent_known ok parent))] at cannot
+    exact absurd (known.symm.trans cannot) (by decide)
   obtain ⟨b, priorVals, first, later⟩ := FormsProof.taken_split before taken
   obtain ⟨c, after, one, remaining⟩ := FormsProof.taken_split [producer] (ys := since) later
   refine ⟨S.applyAll before, producer, since, name, b, c, priorVals, after,
@@ -658,63 +647,41 @@ private theorem unended_arrival {σ : StateSetting} {S : State σ} {steps : List
     · exact still x mem
 
 /-- Locate a live production inside this expression. If the
-canonical value predates the expression, the actual spelling still has its
-own producing act. Since the producer no step can end a reference, unless
-one moves a whole binding. -/
+canonical value predates the expression, every step since entry was
+safe and the actual spelling still has its own producing act. -/
 private theorem parent_in_prefix {σ : StateSetting} {S : State σ} {init tail : List (Act σ)}
     {act : Act σ} {names : List String} {ref : String}
     (laws : StateLaws σ) (wf : S.WellFormed = true) (formed : S.actsFormed init = true)
     (evals : Formed.ArgumentActs init) (made : ActsMake init ref)
-    (kept : KeptFrom S names (init ++ act :: tail))
+    (kept : S.temporariesKept names (init ++ act :: tail) = true)
     (parent : ref ∈ act.divides) (empty : (S.applyAll init).holdersOf ref = [])
     (typed : (((S.applyAll init).tyOf ((S.applyAll init).canon ref)).bind σ.referent).isSome = true) :
     ∃ pre producer since name, init = pre ++ producer :: since ∧ mainName producer = some name ∧
       ((S.applyAll pre).perform producer).canon name = (S.applyAll init).canon ref ∧
-      ((∀ step ∈ since, step.mayEnd = false) ∨ ∃ root ver, Act.write root [] .consumed ver ∈ since) := by
-  obtain ⟨_, _, check, _, _⟩ := kept
-  obtain ⟨_, atCut, each⟩ := PassedLive.kept_split init check
+      ∀ step ∈ since, step.mayEnd = false := by
+  obtain ⟨_, atCut, each⟩ := PassedLive.kept_split init kept
   simp only [State.temporariesKept, Bool.and_eq_true] at atCut
   have asked := List.all_eq_true.1 atCut.1.1.2 ref parent
   simp only [Bool.or_eq_true, Bool.not_eq_true', List.contains_iff_mem] at asked
   simp [typed, empty] at asked
-  have earlier : ∃ pre producer since name, init = pre ++ producer :: since ∧ mainName producer = some name ∧
-      ((S.applyAll pre).perform producer).canon name = (S.applyAll init).canon ref := by
-    obtain ⟨producer, mem, main⟩ := made
+  rcases each _ asked with ⟨_, safe⟩ | ⟨pre, producer, since, name, eq, makes, safe, same⟩
+  · obtain ⟨producer, mem, main⟩ := made
     obtain ⟨pre, since, rfl⟩ := List.append_of_mem mem
     obtain ⟨first, rest⟩ := RootTypes.formed_append formed
     obtain ⟨one, more⟩ := RootTypes.formed_cons rest
     have well := acts_wellFormed laws wf first
     have next := (RootTypes.perform_wf laws (wellFormed_iff.mp well) one).wellFormed
-    refine ⟨pre, producer, since, ref, rfl, main, ?_⟩
+    refine ⟨pre, producer, since, ref, rfl, main, ?_, fun x hx => safe x (by simp [hx])⟩
     rw [RootTypes.applyAll_append]
     exact ((keepsNames_acts laws since next more).canon (main_known laws well main one)).symm
-  have makesMain : ∀ producer ∈ init, ∀ name, producer.makesReference? = some name → mainName producer = some name := by
-    intro producer mem name makes
-    have arg := evals producer mem
+  · refine ⟨pre, producer, since, name, eq, ?_, same, safe⟩
+    have arg := evals producer (by rw [eq]; simp)
     cases producer with
     | form n root path ty extent =>
       cases extent with
       | none => exact makes
       | some _ => cases arg
     | _ => first | exact makes | cases makes
-  have found : ∃ pre producer since name, init = pre ++ producer :: since ∧ mainName producer = some name ∧
-      ((S.applyAll pre).perform producer).canon name = (S.applyAll init).canon ref := by
-    rcases asked with asked | asked
-    · rcases each _ asked with _ | ⟨pre, producer, since, name, eq, makes, _, same⟩
-      · exact earlier
-      · exact ⟨pre, producer, since, name, eq, makesMain producer (by rw [eq]; simp) name makes, same⟩
-    · rcases PassedLive.formed_split asked with _ | ⟨pre, producer, since, name, eq, forms, same⟩
-      · exact earlier
-      · exact ⟨pre, producer, since, name, eq,
-          makesMain producer (by rw [eq]; simp) name (Act.forms_makes forms), same⟩
-  obtain ⟨pre, producer, since, name, eq, main, same⟩ := found
-  refine ⟨pre, producer, since, name, eq, main, same, ?_⟩
-  by_cases moves : ∃ root ver, Act.write root [] .consumed ver ∈ since
-  · exact .inr moves
-  refine .inl fun step mem => ?_
-  rcases PassedLive.argument_act_cases (evals step (by rw [eq]; simp [mem])) with ⟨root, ver, rfl⟩ | ⟨quiet, _⟩
-  · exact (moves ⟨root, ver, mem⟩).elim
-  · cases step <;> first | rfl | cases quiet
 
 /-- Recover the selected target, content, type and producing valuation
 for a temporary parent. The path proof at production suffices for the
@@ -742,7 +709,7 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
   obtain ⟨wf, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
   obtain ⟨ok, next⟩ := RootTypes.formed_append formed
   obtain ⟨u, admitted, before⟩ := (acts_back taken ⟨w, holds, covered⟩).1
-  have kept : ∃ names tail, KeptFrom S names (init ++ act :: tail) := by
+  have kept : ∃ names tail, S.temporariesKept names (init ++ act :: tail) = true := by
     have nonempty : init ++ act :: rest ≠ [] := by simp
     obtain ⟨head, more, eq⟩ := List.exists_cons_of_ne_nil nonempty
     rw [eq] at edge
@@ -753,7 +720,6 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
   obtain ⟨_, _, kept⟩ := kept
   obtain ⟨pre, producer, since, name, rfl, main, same, safe⟩ :=
     parent_in_prefix prem.laws wf ok evals made kept parent empty (by rw [typed, Option.bind_some, refers]; rfl)
-  have safe := safe.resolve_right fun ⟨_, _, consumed⟩ => resolved (.moved rfl main same consumed)
   obtain ⟨b, mid, first, next_⟩ := taken_split pre taken
   obtain ⟨d, after, step, remaining⟩ := taken_split [producer] (ys := since) next_
   obtain ⟨sameArrival, still⟩ := unended_arrival remaining (fun x mem => evals x (by simp [mem])) safe ⟨w, holds⟩

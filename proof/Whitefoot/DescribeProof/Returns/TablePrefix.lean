@@ -88,9 +88,8 @@ private theorem new_operand (arg : Formed.argumentAct act = true)
       n.name ∈ madeNext S made act := by
     intro name makes eq
     have quiet : act.mayEnd = false := by cases act <;> first | rfl | cases makes
-    have consumes : act.consumes? = none := by cases act <;> first | rfl | cases makes
     rw [← eq] at makes
-    simp [madeNext, consumes, State.nextMade, quiet, makes, canon_of_has well new]
+    simp [madeNext, quiet, makes, canon_of_has well new]
   have run : ∀ {name len : String} {ts : List RefTarget} {t : σ.Ty}, act.makesReference? = some name →
       n ∈ ((S.addValue name (.ref ts) t).addValue len (.extent name) (σ.int 64 false)).nodes →
       n.name ∈ madeNext S made act := by
@@ -181,7 +180,7 @@ theorem operand_names (laws : StateLaws σ) {acts : List (Act σ)} {prior out : 
     obtain ⟨prev, safe⟩ := before v a c one cu
     have read := (contents x has).symm.trans content
     obtain ⟨f, typed, named⟩ := extra x g prev read
-    refine ⟨stay x (.inl fun h eq ev ends => ?_) f,
+    refine ⟨stay x (fun h eq ev ends => ?_) f,
       operand_step laws wf (entry.params laws cv) (evals z List.mem_cons_self) formed coded cv was
         one cu now.captured al has f.2 typed named read safe⟩
     obtain rfl := Option.some.inj (read.symm.trans eq)

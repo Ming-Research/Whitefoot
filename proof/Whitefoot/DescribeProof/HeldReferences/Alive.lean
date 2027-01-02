@@ -390,7 +390,7 @@ through, and each valid reference it holds is settled among them.
 - `plain`: a root's version is no write of a value to a whole older one, which only a write
   through a reference makes, for another version to choose [STATE-3].
 - `own`: a parameter's binding is no referent root, nor has the name of one.
-- `apart`: no parameter was passed a reference into a binding of this function.
+- `apart`: no parameter was passed a reference into a binding of a reference type.
 - `filled`: the version of a binding of a reference type has a content, valid or not. -/
 structure AliveWith (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (A : Place → σ.Ty → Prop)
     (track : String → Prop) :
@@ -413,7 +413,8 @@ structure AliveWith (σ : StateSetting) (st : State σ) (v : SValuation) (a : Ar
   plain : ∀ r ver n old y, (r, ver) ∈ st.roots → st.node? ver = some n → n.kind ≠ .ver (.write old [] (.value y))
   own : ∀ r d, st.formal? r = some d → st.formal? d.parameter = none ∧ referentBinding d.parameter = none
   apart : ∀ r ver t r' ver' p p', (r, ver) ∈ st.roots → st.formal? r = none → st.tyOf ver = some t →
-    (r', ver') ∈ st.roots → (st.formal? r').isSome = true → a.place r = some p → a.place r' = some p' → p.root ≠ p'.root
+    (σ.referent t).isSome = true → (r', ver') ∈ st.roots → (st.formal? r').isSome = true → a.place r = some p →
+    a.place r' = some p' → p.root ≠ p'.root
   filled : ∀ r ver, (r, ver) ∈ st.roots → Present σ st v ver
 
 abbrev Alive (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (A : Place → σ.Ty → Prop) :=

@@ -19,11 +19,10 @@ open DescribeProof.RootTypes
 
 variable {σ : StateSetting}
 
-private theorem kept_write {st : State σ} {made parts : List String} {act : Act σ}
-    {before after : List (Act σ)}
-    (kept : st.temporariesKept made (before ++ act :: after) parts = true) :
+private theorem kept_write {st : State σ} {made : List String} {act : Act σ}
+    {before after : List (Act σ)} (kept : st.temporariesKept made (before ++ act :: after) = true) :
     (st.applyAll before).bindsWhole act = true := by
-  induction before generalizing st made parts with
+  induction before generalizing st made with
   | nil =>
     simp only [List.nil_append, State.temporariesKept, Bool.and_eq_true] at kept
     exact kept.1.2.1

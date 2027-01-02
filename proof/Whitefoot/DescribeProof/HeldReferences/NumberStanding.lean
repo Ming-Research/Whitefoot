@@ -47,7 +47,7 @@ theorem spared_alive (laws : StateLaws σ) {h : Held} {S : State σ} {acts : Lis
     have contentS := (contents x has).symm.trans content
     obtain ⟨A, al, follows, one⟩ := here v holds cover contentS
     obtain ⟨B, alT, stay, makes, _⟩ := step A al follows
-    refine ⟨B, alT, number_next follows stay makes, (stay x (.inl fun g is ev ends => ?_)
+    refine ⟨B, alT, number_next follows stay makes, (stay x (fun g is ev ends => ?_)
       ⟨⟨has, fun _ _ _ _ => by rw [contentS]; rfl⟩, one⟩).2⟩
     obtain rfl := Option.some.inj (contentS.symm.trans is)
     exact spares v holds cover ev ends

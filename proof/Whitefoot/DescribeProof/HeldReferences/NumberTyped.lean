@@ -101,7 +101,6 @@ acts and the write is outside every place it refers to. -/
 theorem typed_write (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true)
     {made : List String} {root ver : String} {path : SPath} {wk : WriteKind}
     (formed : (Act.write root path wk ver).formedIn S = true) (coded : wk ≠ .effect)
-    (own : wk = .consumed → S.formal? root = none)
     (kept : ActKept S made (.write root path wk ver))
     {v w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a v)
     {A : Place → σ.Ty → Prop} (al : AliveNumbers S v a A)
@@ -115,12 +114,10 @@ theorem typed_write (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tr
     TypedWith (S.perform (.write root path wk ver)) w b (madeNext S made (.write root path wk ver)) := by
   have well := wellFormed_iff.1 wf
   obtain ⟨adds, after⟩ := perform_addsWF laws well _ formed
-  have stays := typed_stays laws wf formed own cover al taken output was fun x mem h t ty content typed ref known =>
-    ((tracked x mem).selected laws content typed ref known).1
   obtain ⟨p, y, valid, under, gives, put, same, attr, apart, _, hist, alike, _⟩ := taken
   obtain ⟨tp, led⟩ := write_led wf al cover formed valid under attr alike
   refine ⟨typed_put laws wf after.wellFormed adds.nodes output.1 cover same al was.1 led put apart
-    (gone_of_gives coded gives) hist (part p y tp under gives put led) ?_, stays⟩
+    (gone_of_gives coded gives) hist (part p y tp under gives put led) ?_, fun _ h => nomatch h⟩
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   obtain ⟨⟨⟨⟨⟨fresh, project⟩, reads⟩, types⟩, _⟩, _⟩ := formed
   obtain ⟨old, hr⟩ : ∃ old, S.rootVer root = some old := by
@@ -160,7 +157,7 @@ theorem typed_write (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tr
         rw [(passes_on after.wellFormed (node?_mem node).1 (.inr (.inl rfl))).2,
           known_in wf after.wellFormed adds.nodes has] at known
         obtain ⟨tg, one, hit⟩ := (asks.tracked.selected laws content typeX ref known).1
-        have outside := asks.outside wf cover al hr ht under apart has one hit
+        have outside := asks.outside wf cover al hr ht refers under apart has one hit
         refine referent_move (was.2 _ before h ty el content typeX ref known) ?_
         intro q mem z at_ ok
         have off := FormalsApart.apart_of_root (outside q.1 (.inr (places_held mem))).symm
@@ -233,7 +230,7 @@ theorem write_typed (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tr
     (output : ActOutput S (.write root path wk ver) v w) :
     TypedWith (S.perform (.write root path wk ver)) w b (madeNext S made (.write root path wk ver)) := by
   obtain ⟨A, al, follows⟩ := lasts
-  refine typed_write laws wf formed coded.1 (fun eq => (coded.2 eq).2) kept cover al (fun x mem => (follows x mem).2) was taken output ?_
+  refine typed_write laws wf formed coded.1 kept cover al (fun x mem => (follows x mem).2) was taken output ?_
   intro p y tp under gives _ led tg h ty settled there spared
   obtain ⟨p', y', valid, under', gives', _, _, attributed, _, _, _, alike, leaves⟩ := taken
   obtain rfl := Option.some.inj (under'.symm.trans under)

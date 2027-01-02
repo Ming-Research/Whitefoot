@@ -255,7 +255,7 @@ theorem aliveWith_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValua
     | some d' =>
       rw [formals _ _ here] at none_
       cases none_
-  · intro r ver t r' ver' p p' mem formal typed mem' formal' at_ at'
+  · intro r ver t r' ver' p p' mem formal typed ref mem' formal' at_ at'
     obtain ⟨old', m', _, place', same'⟩ : ∃ old, (r', old) ∈ S.roots ∧ S.tyOf old = T.tyOf ver' ∧
         b.place r' = a.place r' ∧ T.formal? r' = S.formal? r' := by
       rcases older r' ver' mem' with one | ⟨none_, _⟩
@@ -264,7 +264,7 @@ theorem aliveWith_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValua
         cases formal'
     rw [place'] at at'
     rcases older r ver mem with ⟨old, m, e, place, same⟩ | ⟨_, off⟩
-    · exact al.apart r old t r' old' p p' m (same.symm.trans formal) (e.trans typed) m'
+    · exact al.apart r old t r' old' p p' m (same.symm.trans formal) (e.trans typed) ref m'
         (by rw [← same']; exact formal') (place.symm.trans at_) at'
     · exact off p at_ r' old' p' m' (by rw [← same']; exact formal') at'
   · intro r ver mem

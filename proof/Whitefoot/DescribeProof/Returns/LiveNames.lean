@@ -37,15 +37,8 @@ private theorem fresh_argument (arg : Formed.argumentAct act = true)
       | atomic => cases arg
       | write | through | leave => cases gives
       | _ => rfl
-    have whole : act.consumes? = none := by
-      cases act with
-      | write => cases gives
-      | _ => rfl
     rw [← eq] at given
-    unfold madeNext
-    rw [whole]
-    change n.name ∈ S.nextMade made act
-    rw [State.nextMade, no, given, Option.map_some, canon_of_has wt new]
+    rw [madeNext, no, given, Option.map_some, canon_of_has wt new]
     exact List.mem_cons_self
   have run : ∀ {name len : String} {ts : List RefTarget} {t : σ.Ty}, act.makesReference? = some name →
       n ∈ ((S.addValue name (.ref ts) t).addValue len (.extent name) (σ.int 64 false)).nodes →

@@ -312,7 +312,7 @@ theorem write_typed (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tr
     (output : ActOutput S (.write root path wk ver) v w) :
     TypedWith (S.perform (.write root path wk ver)) w b (madeNext S made (.write root path wk ver)) := by
   obtain ⟨A, al, follows⟩ := lasts
-  refine typed_write laws wf formed coded.1 (fun eq => (coded.2 eq).2) kept cover al (fun x mem => (follows x mem).2) was taken output ?_
+  refine typed_write laws wf formed coded.1 kept cover al (fun x mem => (follows x mem).2) was taken output ?_
   intro p y tp under gives _ led tg h ty settled there spared
   obtain ⟨p', y', valid, under', gives', _, _, attributed, _, _, _, alike, leaves⟩ := taken
   obtain rfl := Option.some.inj (under'.symm.trans under)

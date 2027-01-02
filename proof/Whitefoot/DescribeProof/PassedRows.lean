@@ -164,8 +164,8 @@ theorem empty_spares {store : Store} {rt : Root → Option R.BodyTy} {t : R.Body
   · exact based b hb y root none_
 
 /-- A reference a listed call is passed is live once its arguments are evaluated,
-where no binding they move ends what its name holds there (`clear`) and none of those
-held a reference (`owners`). -/
+where no binding they move ends it (`clear`) and none of those held a reference
+(`owners`). -/
 theorem passed_spared (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     {pt : SourcePt} (caller : pt.caller = none) {act : ActId} {st : State (R.setting src)}
     (state : R.stateAt src (SPt.of pt) = some st) {before : List (Act (R.setting src))}
@@ -183,9 +183,7 @@ theorem passed_spared (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
     (content : contentIn (evalAll (R.setting src) v (st.applyAll before)) ((st.applyAll before).canon r) = some u)
     (isRef : u.targets.isSome = true) (type : (st.applyAll before).tyOf ((st.applyAll before).canon r) = some ty)
     (referent : (R.setting src).referent ty = some rty)
-    (clear : ∀ z, values z → CoversUnder (R.setting src) (st.applyAll before) a1 z → ∀ g,
-      contentIn (evalAll (R.setting src) z (st.applyAll before)) ((st.applyAll before).canon r) = some g →
-        ∀ y, MovedRows.MovedAmong y before → g.endedBy (.consume (Place.binding act y)) = false)
+    (clear : ∀ y, MovedRows.MovedAmong y before → u.endedBy (.consume (Place.binding act y)) = false)
     (owners : ∀ y, MovedRows.MovedAmong y before → ∀ held, a.store.get? (Place.binding act y) = some held →
       held.targets = none) :
     LiveReference st a inputs before a1 values v r ∧ Formed.ArgumentActs before ∧ PassedLive.Spared u a before := by
@@ -223,17 +221,15 @@ theorem passed_spared (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
     obtain ⟨_, _, moves⟩ := givenBy.2.2.1 y moved
     obtain ⟨_, inScope⟩ := moves.1.2.2.1
     exact (own _ (StateProof.mem_of_lookup _ inScope)).1
-  have every : ∀ z, values z → CoversUnder (R.setting src) (st.applyAll before) a1 z → ∀ g,
-      contentIn (evalAll (R.setting src) z (st.applyAll before)) ((st.applyAll before).canon r) = some g →
-        PassedLive.Spared g a before := by
-    intro z admitted cover g held y ver p mem at_
+  have spare : PassedLive.Spared u a before := by
+    intro y ver p mem at_
     have moved : MovedRows.MovedAmong y before := ⟨ver, mem⟩
     obtain rfl := placed y p (movedOwn y moved) at_
-    exact clear z admitted cover g held y moved
+    exact clear y moved
   refine ⟨PassedLive.passed_live laws wf formed evals (PassedLive.continuation_kept accepts reads member state) ranges
     taken (gives x r ref) holds covers content isRef type referent
-    (fun y mem => (FormsProof.states_referents laws codeFormed wellFormed _ _ state).own (readOwn y mem)) every ?_ ?_,
-    evals, every v holds covers u content⟩
+    (fun y mem => (FormsProof.states_referents laws codeFormed wellFormed _ _ state).own (readOwn y mem)) spare ?_ ?_,
+    evals, spare⟩
   · intro y ver p mem at_
     exact (congrArg Place.path (placed y p (movedOwn y ⟨ver, mem⟩) at_)).trans rfl
   · intro y ver p z q mem at_ read at' stored same
@@ -259,7 +255,7 @@ theorem passes_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   have act : f.readAct = f.act := Others.read_ready h.toLandsAt ready
   refine ⟨(EntryRows.passed_entry h ready found state listed ran enters).1, ?_⟩
   intro v holds covers x r u ty rty ref content type referent
-  obtain ⟨_, _, kept, owners, _, _, _, _, _, _, _, capture⟩ :=
+  obtain ⟨targets, selectors, kept, owners, based, _, _, _, _, _, ⟨_, fit⟩, capture⟩ :=
     EntryRows.passed_store h ready found state listed ran enters given holds covers ref content type referent
   refine ⟨?_, capture, kept⟩
   obtain ⟨_, _, isRef, control⟩ :=
@@ -279,10 +275,8 @@ theorem passes_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   · intro y p none_ at_
     rw [← act]
     exact Option.some.inj (at_.symm.trans (FormsProof.reading_place none_))
-  · intro z admitted cover g held y moved
-    obtain ⟨targets, selectors, _, _, based, _, _, _, _, _, ⟨_, fit⟩, _⟩ :=
-      EntryRows.passed_store h ready found state listed ran enters given admitted cover ref held type referent
-    exact empty_spares fit targets selectors based (OwedMoves.owed_gone h.reads caller listed moved redirect calls ran')
+  · exact fun y moved => empty_spares fit targets selectors based
+      (OwedMoves.owed_gone h.reads caller listed moved redirect calls ran')
   · intro y moved held stored
     obtain ⟨a, hm, take, lies⟩ := OwedMoves.owed_consumes h.reads caller listed moved calls ran'
     exact owners y

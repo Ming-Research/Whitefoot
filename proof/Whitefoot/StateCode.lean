@@ -627,74 +627,24 @@ def State.edgeAct {σ : StateSetting} (st : State σ) : Act σ → Bool
   | .declare _ root .. => (referentBinding root).isNone
   | _ => true
 
-/-- The binding an act consumes whole. -/
-def Act.consumes? {σ : StateSetting} : Act σ → Option String
-  | .write root [] .consumed _ => some root
-  | _ => none
-
-theorem Act.consumes_write {σ : StateSetting} {act : Act σ} {root : String} (h : act.consumes? = some root) :
-    ∃ ver, act = .write root [] .consumed ver := by
-  unfold Act.consumes? at h
-  split at h
-  · cases h
-    exact ⟨_, rfl⟩
-  · cases h
-
-/-- Whether the reference value `x` refers to known places, none of them in the binding
-`root`. A consumption of `root` whole leaves such a value its target. A binding and a
-parameter's referent lie in different roots of the store (`Separate`), so a reference
-into a referent passes as one into another binding does. The key sets that selected the
-value are not compared here. A consumption that ends one of them ends the reference
-[REF-2], and then what is passed and was taken of it too, which the call's check refuses
-[EFF-5]. -/
-def State.beside {σ : StateSetting} (st : State σ) (root x : String) : Bool :=
-  ((st.tyOf x).bind σ.referent).isSome && st.placesKnown x &&
-    (st.targetsOf st.nodes.length x).all fun t => t.root != root
-
-/-- The name an act gives a reference value it forms. A read names one that a binding
-holds. -/
-def Act.forms? {σ : StateSetting} : Act σ → Option String
-  | .form name .. | .formRange name .. | .refPart name .. | .slice name .. | .entries name .. => some name
-  | _ => none
-
-theorem Act.forms_makes {σ : StateSetting} {act : Act σ} {name : String} (h : act.forms? = some name) :
-    act.makesReference? = some name := by
-  cases act <;> first | exact h | cases h
-
-/-- The references made that the acts after `act` may bind: none where the act can end one. -/
-def State.nextMade {σ : StateSetting} (st : State σ) (made : List String) (act : Act σ) : List String :=
-  if act.mayEnd then [] else (act.makesReference?.map (st.perform act).canon).toList ++ made
-
-/-- The references formed that the acts after `act` may take a part of though a
-consumption came between. The consumption of a binding whole leaves one of places outside
-the binding where it is (`State.beside`), and any other act that can end a reference
-leaves none listed. -/
-def State.nextFormed {σ : StateSetting} (st : State σ) (formed : List String) (act : Act σ) : List String :=
-  match act.consumes? with
-  | some root => formed.filter (st.beside root)
-  | none => if act.mayEnd then [] else (act.forms?.map (st.perform act).canon).toList ++ formed
-
 /-- Whether each reference value the acts bind is one of `made`: those the acts before
 made or read under a name, with no act since that can end one. A binding that already
 holds the value does not do, for it may have ended, and nothing asks its validity of
-an act that binds. What the acts take a part or a run of is one of `made`, one of `formed`,
-which only consumptions of other bindings came after (`State.nextFormed`), or held by a
+an act that binds. What the acts take a part or a run of is one of `made` or held by a
 binding of the state, whose validity `ActTaken` asks (`referenceValid`, `rangeAt`,
 `sliceAt`, `mapEntriesAt`). Of a reference no binding holds that says nothing, so a use of one that
 ended would pass for a live one's. The write through one has a condition of its own
 (`TemporaryResolves`), since an exchange writes one place before it writes through the
 reference to the other [OP-11]. Each act is one that an edge has. -/
-def State.temporariesKept {σ : StateSetting} (st : State σ) (made : List String) (acts : List (Act σ))
-    (formed : List String := []) : Bool :=
-  match acts with
+def State.temporariesKept {σ : StateSetting} (st : State σ) (made : List String) : List (Act σ) → Bool
   | [] => true
   | act :: acts =>
+    let next := st.perform act
     let refers := fun (x : String) => ((st.tyOf (st.canon x)).bind σ.referent).isSome
     act.binds?.all (fun x => !refers x || made.contains (st.canon x)) &&
-      act.divides.all (fun x => !refers x || !(st.holdersOf x).isEmpty || made.contains (st.canon x) ||
-        formed.contains (st.canon x)) &&
+      act.divides.all (fun x => !refers x || !(st.holdersOf x).isEmpty || made.contains (st.canon x)) &&
       (st.bindsWhole act && st.edgeAct act) &&
-      (st.perform act).temporariesKept (st.nextMade made act) acts (st.nextFormed formed act)
+      next.temporariesKept (if act.mayEnd then [] else (act.makesReference?.map next.canon).toList ++ made) acts
 
 /-- A named reference uses the history and content of its binding.
 A run's parent still held as a temporary (`rangeAt`) can instead have its

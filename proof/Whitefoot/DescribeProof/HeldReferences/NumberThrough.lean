@@ -139,7 +139,7 @@ theorem number_through (laws : StateLaws σ) {S : State σ} {ref ver : String} {
   intro made wf formed coded kept u w a b A cover al tracked there taken output after
   suffices next : ∃ B, AfterWith TracksEither S u a A (.through ref place wk ver) w b B by
     obtain ⟨B, next⟩ := next
-    exact ⟨B, next, .of_none rfl, fun _ eq => nomatch eq⟩
+    exact ⟨B, next, fun _ eq => nomatch eq⟩
   refine aliveWith_through (write_numbers laws) laws wf formed coded.1 cover al taken output after ?_
   intro t p one valid resolves known under attributed
   have ordinary := through_ordinary formed one
