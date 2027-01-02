@@ -1,0 +1,12 @@
+fn apply<fn op(w: &Slots<u64, 4>, v: u64) -> r: unit writes(w) contract {
+  requires w^.len > 0_u64;
+  requires w^.len < w^.cap;
+  ensures w^[0_u64] == entry(w)^[0_u64];
+}>() -> result: unit pure {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let x = apply::<fn place_back::<Slots<u64, 4>, u64>>();
+  return std::process::exit_status(code: 0_u8);
+}

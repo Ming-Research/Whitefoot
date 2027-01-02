@@ -731,6 +731,8 @@ import Fixtures.ProgramAccess
 import Fixtures.ProgramCallables
 import Fixtures.ProgramCalls
 import Fixtures.FormalCalls
+import Fixtures.FormalReader
+import Fixtures.FormalReaderTesting
 import Fixtures.GenericBodies
 import Fixtures.ProgramBindings
 import Fixtures.ProgramRows
