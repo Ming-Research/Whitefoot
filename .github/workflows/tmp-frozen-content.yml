@@ -22,5 +22,6 @@ jobs:
           for f in tmp-frozen-content/*.wf; do
             echo "=== $(basename "$f")"; cat "$f"
             set +e; timeout 60 "$bin" --check "$f"; code=$?; set -e
+            set +e; timeout 60 "$bin" --par --par-ledger --emit-llvm "$f" -o "$RUNNER_TEMP/out.ll"; echo "ledger exit $?"; grep -n -A14 "^define.*formed" "$RUNNER_TEMP/out.ll"; set -e
             echo "--- exit $code"
           done
