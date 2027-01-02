@@ -175,15 +175,8 @@ def MarkWrite (m : Machine SourcePt) (x : Strand SourcePt) (a : Access) : Prop :
 
 theorem cell_family {prm : RowParams} {src : Source} {σ : SourceSite} {d : SiteCell} (cell : d ∈ σ.cells prm src) :
     d.how.family? = some d.family := by
-  unfold SourceSite.cells at cell
-  split at cell
-  · unfold cellsOf at cell
-    dsimp only at cell
-    obtain ⟨r, _, made⟩ := List.mem_filterMap.mp cell
-    obtain ⟨how, _, made⟩ := Option.bind_eq_some_iff.mp made
-    obtain ⟨fam, eq, rfl⟩ := Option.map_eq_some_iff.mp made
-    exact eq
-  · cases cell
+  rw [SourceSite.cells_nil] at cell
+  exact absurd cell List.not_mem_nil
 
 theorem combines_of_family {prm : RowParams} {src : Source} {σ : SourceSite} {d : SiteCell}
     (cell : d ∈ σ.cells prm src) (none_ : ∀ v, d.family ≠ .mark v) : d.combines := by

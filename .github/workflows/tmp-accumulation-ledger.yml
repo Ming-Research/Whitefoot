@@ -1,0 +1,30 @@
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  ledger:
+    name: ledger
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: perl .github/run-check.pl build sh -c 'cd compiler && cargo build --locked --profile gate --bin whitefootc'
+      - name: Ledger
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/led"
+          one() {
+            n=$(echo "$1" | tr / _)
+            if ! timeout 60 compiler/target/gate/whitefootc --par-ledger --emit-llvm -o "$RUNNER_TEMP/led/$n.ll" "$1" > "$RUNNER_TEMP/led/$n.txt" 2>&1; then
+              mv "$RUNNER_TEMP/led/$n.txt" "$RUNNER_TEMP/led/$n.fail"
+            fi
+            rm -f "$RUNNER_TEMP/led/$n.ll"
+          }
+          export -f one
+          find tests/programs tests/conformance/cases research/experiments -name '*.wf' | xargs -P 4 -I{} bash -c 'one "$1"' _ {}
+          cd "$RUNNER_TEMP/led"
+          echo "compiled $(ls | grep -c 'txt$') refused-or-module $(ls | grep -c 'fail$')"
+          echo "files with accumulation: $(grep -l accumulates *.txt | wc -l)"
+          grep -h accumulates *.txt | cut -c1-260
+          echo "failed tests/programs:"; ls | grep '^tests_programs.*fail$' | sed 's/^tests_programs_//' | tr '\n' ' '

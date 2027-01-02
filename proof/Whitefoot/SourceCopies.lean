@@ -1602,21 +1602,8 @@ theorem launchCells_open (rd : ReaderNames prm src) (s : SourceSite) (pt : Sourc
   intro x hx
   obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
   refine ⟨_, _, rfl, ?_⟩
-  unfold SourceSite.cells at hy
-  split at hy
-  rotate_left
-  · cases hy
-  rename_i f fn
-  have hf := fnOf rd.source fn
-  unfold cellsOf at hy
-  dsimp only at hy
-  obtain ⟨r, mem, hy⟩ := List.mem_filterMap.mp hy
-  obtain ⟨c, member, named⟩ := List.mem_flatMap.mp (List.mem_eraseDups.mp mem)
-  obtain ⟨m, _, rfl⟩ := List.mem_map.mp member
-  have open_ : OpenName r := candidates_open (c := MemberCtx.of prm src f s.outer m) hf named
-  obtain ⟨how, _, hy⟩ := Option.bind_eq_some_iff.mp hy
-  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hy
-  exact open_
+  rw [SourceSite.cells_nil] at hy
+  exact absurd hy List.not_mem_nil
 
 /-- The cells a site's launch lists are bindings of the source. -/
 theorem launchCells_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : SourcePt) (act : ActId) :

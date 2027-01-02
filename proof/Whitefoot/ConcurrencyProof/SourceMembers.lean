@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.SourceRowsProof.Operands
 public import Whitefoot.ConcurrencyProof.JoinSiblingsApart
+public import Whitefoot.SourceLaunches
 
 /-!
 # The members of a site that lists no cell start from one store
@@ -58,5 +59,33 @@ theorem siteCode_contributions {Q : Type} {c : Started SiteCode} {env : Env} {J 
       exact ⟨⟨names, row.endsNoStatement⟩, u, run, rfl, rfl, rfl, ⟨rfl, rfl⟩, rfl, fun _ _ => rfl,
         fun _ _ _ _ => ⟨fun x found => by simp [bare] at found, fun i hi => by simp [bare] at hi⟩,
         fun _ _ _ x found => by simp [bare] at found⟩
+
+/-- No launch read from a source lists a cell: the permission admits disjoint
+accesses alone [PAR-1]. -/
+theorem siteCode_noCells {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {b : MemberSite SourcePt}
+    (occurs : b.Occurs c env m) : b.cells = [] := by
+  obtain ⟨_, _, _, _, _, ⟨_, row⟩, _⟩ := occurs
+  obtain ⟨s, _, _, listed, _⟩ := SiteCode.launch_row (c := c.code) row
+  rw [listed, SourceSite.launchCells, SourceSite.cells_nil]
+  rfl
+
+/-- No launch of a source has a cell whose value could be unlawful. -/
+theorem siteCode_lawful {c : Started SiteCode} {env : Env} {m : Machine SourcePt} (T : CellDomain) :
+    CellsLawfulIn c T env m := by
+  intro m₀ st f fs s' es accs cells next x _ _ _ _ _ row part
+  obtain ⟨s, _, _, listed, _⟩ := SiteCode.launch_row (c := c.code) row
+  have none_ : cells = [] := by
+    rw [listed, SourceSite.launchCells, SourceSite.cells_nil]
+    rfl
+  subst none_
+  obtain ⟨_, at_, _⟩ := part
+  simp at at_
+
+/-- The targets and the contributions of each taken site of a source. -/
+theorem siteCode_sites {Q : Type} {c : Started SiteCode} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
+    {m : Machine SourcePt} (sound : ObligationsSound c J V den env m) (sites : SitesFaithfulIn c J V den env m)
+    (permitted : PermittedChoice J V env) (T : CellDomain) :
+    ∀ b : MemberSite SourcePt, b.Occurs c env m → b.Targets c env V den T ∧ b.Contributions c env T :=
+  fun b occurs => siteCode_contributions sound sites permitted T b occurs (siteCode_noCells occurs)
 
 end Kernel

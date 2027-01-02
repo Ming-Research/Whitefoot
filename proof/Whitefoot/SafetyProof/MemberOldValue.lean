@@ -619,15 +619,11 @@ theorem singletonMark {prm : RowParams} {src : Source} {site : SourceSite} {fn :
       ∃ key clean, a.use = .markWrite 0 key clean) ∧
     ∀ w ∈ c.marksOf x.root, w = v := by
   have mem := List.mem_of_getElem? listed
-  rw [SourceSite.cells, found] at mem
-  change x ∈ cellsOf prm src fn site.outer site.serves site.solo at mem
-  unfold cellsOf at mem
-  dsimp only at mem
-  obtain ⟨_, _, h⟩ := List.mem_filterMap.mp mem
-  obtain ⟨_, atCell, h⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
-  exact marksOnly (atCell.trans (congrArg some how))
-    (List.mem_map.mpr ⟨_, List.mem_map.mpr ⟨m, member, rfl⟩, rfl⟩)
+  have _ := found
+  have _ := member
+  have _ := how
+  rw [SourceSite.cells_nil] at mem
+  exact absurd mem List.not_mem_nil
 
 #print axioms singletonMark
 

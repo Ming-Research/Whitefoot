@@ -59,7 +59,7 @@ overlapping rejects it under [PAR-3]. -/
 theorem steps_hold_of_certificate (J : Judges Q) (l : CertifiedLoop Q)
     (h : J.certificate l = none) :
     ∃ basisDecides rels, judgeProofSteps (J.steps l) basisDecides l.steps = .ok rels ∧
-      firstOverlapping (J.separateWith rels) (J.accOf .certificate [l.iteration]) l.iteration =
+      firstOverlapping (J.separateWith rels) (fun _ => none) l.iteration =
         none := by
   simp only [Judges.certificate] at h
   split at h
@@ -151,7 +151,8 @@ theorem word_of_pair {J : Judges Q} {V : Views Q} {den : Denotes Q} (sound : Pos
       (proved_of_pairOk hu hv either both pu pv back)
 
 theorem certificateGivesDisjointness : CertificateGivesDisjointness := by
-  intro Q J V den l o n hsound hV hcert k k' a b hkk ha hb hao hbo hw hacc
+  intro Q J V den l o n hsound hV hcert k k' a b hkk ha hb hao hbo hw
+  have hacc := accumulatingPair_none a.use b.use
   obtain ⟨bd, rels, hj, hfirst⟩ := steps_hold_of_certificate J l hcert
   have hpair := pairOk_of_firstOverlapping_none _ _ _ hfirst a b ha hb
   have hback := pairOk_of_firstOverlapping_none _ _ _ hfirst b a hb ha

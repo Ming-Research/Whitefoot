@@ -42,19 +42,23 @@ theorem permittedPairs (v : SiteView Q) {n i j : Nat}
     simp [ne.symm, List.getElem?_eq_getElem h, List.getElem?_eq_getElem h',
       Judges.pairPermits, List.all_eq_true] at back
     refine ⟨J.separate, .inl rfl, ?_, fun a ha d hd => ?_⟩
-    · simpa [SiteView.member, SiteView.acc, List.getD, h, h'] using pair.2
+    · intro a ha d hd
+      simp [SiteView.member, List.getD, h] at ha
+      simp [SiteView.member, List.getD, h'] at hd
+      exact pairOk_mono _ (pair.2 a ha d hd)
     · simp [SiteView.member, List.getD, h] at ha
       simp [SiteView.member, List.getD, h'] at hd
-      exact back.2 d hd a ha
+      exact pairOk_mono _ (back.2 d hd a ha)
   | loop it =>
     simp [SiteView.permits, Judges.loopPermits, Judges.pairPermits, List.all_eq_true] at ok
-    exact ⟨J.separate, .inl rfl, ok.2, fun a ha d hd => ok.2 d hd a ha⟩
+    exact ⟨J.separate, .inl rfl, fun a ha d hd => pairOk_mono _ (ok.2 a ha d hd),
+      fun a ha d hd => pairOk_mono _ (ok.2 d hd a ha)⟩
   | certified l =>
     simp [SiteView.permits, Judges.certifiedPermits] at ok
     obtain ⟨b, rels, steps, pairs⟩ := steps_hold_of_certificate J l ok.1
     exact ⟨J.separateWith rels, .inr ⟨l, b, rels, rfl, steps, rfl⟩,
-      fun a ha d hd => pairOk_of_firstOverlapping_none _ _ _ pairs a d ha hd,
-      fun a ha d hd => pairOk_of_firstOverlapping_none _ _ _ pairs d a hd ha⟩
+      fun a ha d hd => pairOk_mono _ (pairOk_of_firstOverlapping_none _ _ _ pairs a d ha hd),
+      fun a ha d hd => pairOk_mono _ (pairOk_of_firstOverlapping_none _ _ _ pairs d a hd ha)⟩
 
 theorem differentRoots {z w : StrandId} {k l : MemberKey} {b : MemberSite P}
     (left : b.Starts z k) (right : b.Starts w l) (ne : k.index ≠ l.index) :

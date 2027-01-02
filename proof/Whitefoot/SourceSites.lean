@@ -109,6 +109,10 @@ def SourceSite.cells (prm : RowParams) (src : Source) (s : SourceSite) : List Si
   | some f => cellsOf prm src f s.outer s.serves s.solo
   | none => []
 
+theorem SourceSite.cells_nil (prm : RowParams) (src : Source) (s : SourceSite) : s.cells prm src = [] := by
+  unfold SourceSite.cells
+  split <;> rfl
+
 /-- The views of a site's members, each with whether its obligations are
 proved; none when one of them has no view. -/
 def SourceSite.members (prm : RowParams) (src : Source) (s : SourceSite) : Option (List (Member SitePlace × Bool)) :=

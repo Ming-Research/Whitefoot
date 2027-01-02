@@ -910,23 +910,10 @@ theorem iterationCandidate {prm : RowParams} {src : Source} {site : SourceSite}
     x.root ∉ declaredInside (.iteration site.first) fn ∧
       (((siteBindings src fn prm).lookup x.root).bind cellTy?).isNone = false := by
   have mem := List.mem_of_getElem? listed
-  rw [SourceSite.cells, found] at mem
-  change x ∈ cellsOf prm src fn site.outer site.serves site.solo at mem
-  unfold cellsOf at mem
-  dsimp only at mem
-  obtain ⟨r, roots, result⟩ := List.mem_filterMap.mp mem
-  obtain ⟨c, contexts, candidate⟩ := List.mem_flatMap.mp (List.mem_eraseDups.mp roots)
-  obtain ⟨m, member, rfl⟩ := List.mem_map.mp contexts
-  have solo : site.solo = [.iteration site.first] := by
-    unfold SourceSite.solo
-    cases h : site.form
-    · exact (loop h).elim
-    all_goals rfl
-  rw [solo, List.mem_singleton] at member
-  subst m
-  obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.mp result
-  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp result
-  exact outsideCandidate (c := MemberCtx.of prm src fn site.outer (.iteration site.first)) candidate
+  have _ := loop
+  have _ := found
+  rw [SourceSite.cells_nil] at mem
+  exact absurd mem List.not_mem_nil
 
 private theorem skippedLets (body : List Tree) (b : SPos) (env : List (String × String))
     (n j : Nat) (first : firstRunnable body n = some j) : letsBefore body b n j env = env := by

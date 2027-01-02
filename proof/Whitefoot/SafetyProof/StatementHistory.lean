@@ -5,6 +5,7 @@ public import Whitefoot.ConcurrencyProof.MemberConsequences
 public import Whitefoot.SafetyProof.History
 public import Whitefoot.StatementCover
 public import Whitefoot.CalleeCover
+public import Whitefoot.ConcurrencyProof.SourceMembers
 
 /-! # One step of the statement coverage and what it takes of earlier machines (#2410)
 
@@ -27,9 +28,6 @@ do not give. -/
 structure Supplement (c : Started SiteCode) (env : Env) (J : Judges Q) (r : LaunchReading SourcePt Q T)
     (D : CellDomain) (m : Machine SourcePt) : Prop where
   obligations : ObligationsSound c J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) env m
-  lawful : CellsLawfulIn c D env m
-  sites : ∀ b : MemberSite SourcePt, b.Occurs c env m →
-    b.Targets c env (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) D ∧ b.Contributions c env D
   resources : ∀ n, PassesThrough c env m n → ∀ st ∈ n.strands, st.member = true → MemberResources n st
   soloHandles : ∀ y k start, MemberStart c env m y k start →
     ∀ n, StepsAlone c env.solo y (fun _ => True) start n → StoredHandlesLive n ∧ HandlesCountedIn n
@@ -56,7 +54,7 @@ theorem memberFacts (h : SiteInputs c env J r) (g : Grounds c env J r)
   exact cut.facts (reach.tail edge) inputs.sound inputs.choice inputs.values
     ⟨inputs.covered, inputs.positions, inputs.sites, inputs.localRows, inputs.layered,
       counts.inclusive now.count, inputs.tails, inputs.names⟩
-    rest.obligations rest.lawful rest.sites rest.resources rest.soloHandles
+    rest.obligations (siteCode_lawful D) (siteCode_sites rest.obligations inputs.sites inputs.choice D) rest.resources rest.soloHandles
 
 /-! ## The two coverage statements at one step -/
 

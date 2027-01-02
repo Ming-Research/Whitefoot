@@ -864,15 +864,20 @@ def cellHow (prm : RowParams) (src : Source) (serves : Serves) (ms : List Member
     | [] => none
   | none => none
 
-/-- The cells the members `ms` accumulate [PAR-4]: of the bindings declared
+/-- The cells whose writes the members `ms` make by accumulating them: of the bindings declared
 outside them that they assign whole or pass to a function, those they accumulate
 in one way (`cellHow`). Each is judged by itself, so what bars one leaves the
 others. -/
-def cellsOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (serves : Serves)
+def accumulatedOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (serves : Serves)
     (ms : List SoloMember) : List SiteCell :=
   let members := ms.map fun m => MemberCtx.of prm src f outer m
   (members.flatMap (·.candidates)).eraseDups.filterMap fun r =>
     (cellHow prm src serves members r).bind fun how => how.family?.map fun family => { root := r, how, family }
+
+/-- The cells a site's launch gives its members copies of: none, for the
+permission admits disjoint accesses alone [PAR-1]. -/
+def cellsOf (_ : RowParams) (_ : Source) (_ : SourceFn) (_ : List SoloMember) (_ : Serves)
+    (_ : List SoloMember) : List SiteCell := []
 
 /-- The views of the members `ms` of one site, each with whether its obligations
 are proved, the cells they accumulate told as such; none when one of them has no

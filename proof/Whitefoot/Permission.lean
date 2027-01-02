@@ -450,14 +450,31 @@ def pairOk (sep : Q → Q → Derived) (acc : Nat → Option AccBy) (a b : FootA
     | some p, some q => sep p q == .proved
     | _, _ => false
 
+theorem accumulatingPair_none (a b : Use) : accumulatingPair (fun _ => none) a b = false := by
+  unfold accumulatingPair
+  split <;> simp
+
+/-- A pair apart without an accumulation is apart with any. -/
+theorem pairOk_mono {sep : Q → Q → Derived} (acc : Nat → Option AccBy) {a b : FootAccess Q}
+    (h : pairOk sep (fun _ => none) a b = true) : pairOk sep acc a b = true := by
+  have no := accumulatingPair_none a.use b.use
+  unfold pairOk at h ⊢
+  rw [no] at h
+  by_cases o : (a.own || b.own) = true
+  · simp [o]
+  by_cases w : (a.use.writes || b.use.writes) = true
+  · by_cases y : accumulatingPair acc a.use b.use = true
+    · simp [y]
+    · simpa [o, w, y] using h
+  · simp [w]
+
 -- spec PAR-1 2c5f21deeda384ab
 /-- Whether [PAR-1] permits two members, among the members `all` whose
 accumulations it judges, to be executed overlapped. -/
-def Judges.pairPermits (J : Judges Q) (serves : Serves) (all : List (Member Q)) (m₁ m₂ : Member Q) :
+def Judges.pairPermits (J : Judges Q) (m₁ m₂ : Member Q) :
     Bool :=
-  let acc := J.accOf serves all
   !m₁.barred J && !m₂.barred J &&
-    m₁.accesses.all fun a => m₂.accesses.all fun b => pairOk J.separate acc a b
+    m₁.accesses.all fun a => m₂.accesses.all fun b => pairOk J.separate (fun _ => none) a b
 
 -- spec PAR-1 c8020c4be2042f69
 /-- Whether a run of adjacent statements of one block may be executed
@@ -469,7 +486,7 @@ def Judges.runPermits (J : Judges Q) (ms : List (Member Q)) : Bool :=
   (List.range ms.length).all fun i => (List.range ms.length).all fun j =>
     i == j ||
       match ms[i]?, ms[j]? with
-      | some x, some y => J.pairPermits .statements ms x y
+      | some x, some y => J.pairPermits x y
       | _, _ => true
 
 -- spec PAR-2 96b59661abdcc396
@@ -486,7 +503,7 @@ counted loop inside the iteration is its own site, judged by this function on
 its own; its accesses are among the iteration's, and no judgment joins two
 ranges into one. -/
 def Judges.loopPermits (J : Judges Q) (it : Member Q) : Bool :=
-  J.pairPermits .loop [it] it it
+  J.pairPermits it it
 
 /-- A rejection: the rule, the location and the payload [DIAG-1]. -/
 structure PermissionRejection where
@@ -535,7 +552,7 @@ overlapping and the disposition of its obligation, unproved where a place is
 not resolved. A certificate without steps asks the derivation to prove the
 obligation, and is never redundant. -/
 def Judges.certificate (J : Judges Q) (l : CertifiedLoop Q) : Option PermissionRejection :=
-  let acc := J.accOf .certificate [l.iteration]
+  let acc : Nat → Option AccBy := fun _ => none
   let byBasis : Q → Q → Derived := fun p q => if J.basis p q then .proved else .unproved
   let leftOverlapping (rels : List Stated) : Option PermissionRejection :=
     (firstOverlapping (J.separateWith rels) acc l.iteration).map fun (i, j) =>

@@ -245,8 +245,8 @@ end MemberCtx
 /-! ## The cells of a derived site -/
 
 /-- The cells of a site are distinct bindings. -/
-theorem cellsOf_distinct (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (serves : Serves)
-    (ms : List SoloMember) : ((cellsOf prm src f outer serves ms).map (·.root)).Nodup := by
+theorem accumulatedOf_distinct (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (serves : Serves)
+    (ms : List SoloMember) : ((accumulatedOf prm src f outer serves ms).map (·.root)).Nodup := by
   have kept : ∀ (g : String → Option SiteCell), (∀ r c, g r = some c → c.root = r) →
       ∀ l : List String, ((l.filterMap g).map (·.root)).Sublist l := by
     intro g named l
@@ -259,7 +259,7 @@ theorem cellsOf_distinct (prm : RowParams) (src : Source) (f : SourceFn) (outer 
       · rename_i c made
         rw [List.map_cons, named _ _ made]
         exact ih.cons_cons r
-  unfold cellsOf
+  unfold accumulatedOf
   refine List.Pairwise.sublist (kept _ ?_ _) (SelectProof.nodup_eraseDups _ _ (Nat.le_refl _))
   intro r c made
   obtain ⟨how, _, made⟩ := Option.bind_eq_some_iff.mp made
@@ -268,10 +268,8 @@ theorem cellsOf_distinct (prm : RowParams) (src : Source) (f : SourceFn) (outer 
 
 theorem SourceSite.cells_distinct (prm : RowParams) (src : Source) (s : SourceSite) :
     ((s.cells prm src).map (·.root)).Nodup := by
-  unfold SourceSite.cells
-  split
-  · exact cellsOf_distinct _ _ _ _ _ _
-  · exact List.Pairwise.nil
+  rw [s.cells_nil]
+  exact List.Pairwise.nil
 
 theorem SourceSite.view_footMembers {src : Source} {s : SourceSite} {ms : List (Member SitePlace)}
     {v : SiteView SitePlace} (h : s.view src ms = some v) : v.footMembers = ms := by

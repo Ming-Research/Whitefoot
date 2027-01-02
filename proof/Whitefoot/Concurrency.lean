@@ -2197,15 +2197,13 @@ def MarkRecombines : Prop :=
 -- spec PAR-3 adb68d8088a58db6
 /-- [PAR-3]: under a sound derivation, a holding certificate makes the places
 of each pair of accesses of two distinct iterations of which one writes
-disjoint, unless they are a pair of accumulating accesses of one cell whose
-accumulation lies in the loop body; it establishes nothing more. -/
+disjoint; it establishes nothing more. -/
 def CertificateGivesDisjointness : Prop :=
   ∀ (Q : Type) (J : Judges Q) (V : Views Q) (den : Denotes Q) (l : CertifiedLoop Q) (o : StrandId)
     (n : Nat),
     SeparationSound J V den → V o n = .certified l → J.certificate l = none →
     ∀ (k k' : Nat) (a b : FootAccess Q), k ≠ k' → a ∈ l.iteration.accesses → b ∈ l.iteration.accesses →
       a.own = false → b.own = false → (a.use.writes || b.use.writes) = true →
-      accumulatingPair (J.accOf .certificate [l.iteration]) a.use b.use = false →
       ∃ p q, a.place = some p ∧ b.place = some q ∧
         ∀ x y, den o n k p x → den o n k' q y → x.overlaps y = false
 

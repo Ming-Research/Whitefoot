@@ -415,15 +415,8 @@ theorem CellBy.family_kind {h : CellBy} {fam : Family} (e : h.family? = some fam
 by. -/
 theorem SourceSite.cells_family {prm : RowParams} {src : Source} {s : SourceSite} {x : SiteCell}
     (h : x ∈ s.cells prm src) : x.how.family? = some x.family := by
-  unfold SourceSite.cells at h
-  split at h
-  · unfold cellsOf at h
-    dsimp only at h
-    obtain ⟨_, _, h⟩ := List.mem_filterMap.mp h
-    obtain ⟨how, _, h⟩ := Option.bind_eq_some_iff.mp h
-    obtain ⟨_, family, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact family
-  · cases h
+  rw [SourceSite.cells_nil] at h
+  exact absurd h List.not_mem_nil
 
 /-- Each launch of a source's code on the way to `m` fits the view of the place
 it is made from, where the reader's sites are formed, its views have their

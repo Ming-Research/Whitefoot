@@ -63,27 +63,10 @@ structure MarkedBy (c : Started SiteCode) (env : Env) (ms : Nat → Machine Sour
 /-- A site accumulates a binding in one way. -/
 theorem cell_once {prm : RowParams} {src : Source} {σ : SourceSite} {d d' : SiteCell} (one : d ∈ σ.cells prm src)
     (two : d' ∈ σ.cells prm src) (root : d.root = d'.root) : d = d' := by
-  unfold SourceSite.cells at one two
-  cases fn : src.fn? σ.fn with
-  | none =>
-    rw [fn] at one
-    cases one
-  | some g =>
-    rw [fn] at one two
-    dsimp only at one two
-    unfold cellsOf at one two
-    dsimp only at one two
-    obtain ⟨r, _, made⟩ := List.mem_filterMap.mp one
-    obtain ⟨how, way, made⟩ := Option.bind_eq_some_iff.mp made
-    obtain ⟨family, kind, rfl⟩ := Option.map_eq_some_iff.mp made
-    obtain ⟨r', _, made'⟩ := List.mem_filterMap.mp two
-    obtain ⟨how', way', made'⟩ := Option.bind_eq_some_iff.mp made'
-    obtain ⟨family', kind', rfl⟩ := Option.map_eq_some_iff.mp made'
-    have root : r = r' := root
-    subst root
-    cases Option.some.inj (way.symm.trans way')
-    cases Option.some.inj (kind.symm.trans kind')
-    rfl
+  have _ := two
+  have _ := root
+  rw [SourceSite.cells_nil] at one
+  exact absurd one List.not_mem_nil
 
 /-- The write of a mark's join has an earlier write of a copy by a member of the
 launch it joins. -/

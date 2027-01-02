@@ -135,41 +135,8 @@ its members. -/
 theorem cells_scope {s : SourceSite} {x : SiteCell} (h : x ∈ s.cells prm src) :
     ∃ f m q t, src.fn? s.fn = some f ∧ m ∈ s.solo ∧ m.region <+: q ∧ stmtAt f.body q = some t ∧
       ∃ e ∈ scopeAt f q, e.2 = x.root := by
-  unfold SourceSite.cells at h
-  split at h
-  · rename_i f found
-    unfold cellsOf at h
-    obtain ⟨r, hr, made⟩ := List.mem_filterMap.mp h
-    obtain ⟨c, hc, hr⟩ := List.mem_flatMap.mp (List.mem_eraseDups.mp hr)
-    obtain ⟨m, hm, rfl⟩ := List.mem_map.mp hc
-    have root : x.root = r := by
-      obtain ⟨how, _, made⟩ := Option.bind_eq_some_iff.mp made
-      obtain ⟨family, _, rfl⟩ := Option.map_eq_some_iff.mp made
-      rfl
-    unfold MemberCtx.candidates at hr
-    obtain ⟨⟨q, n⟩, node, hr⟩ := List.mem_flatMap.mp hr
-    obtain ⟨y, _, hr⟩ := List.mem_filterMap.mp hr
-    obtain ⟨r', look, hr⟩ := Option.bind_eq_some_iff.mp hr
-    have same : r' = r := by
-      split at hr
-      · cases hr
-      · exact Option.some.inj hr
-    have node : (q, n) ∈ m.statementNodes f := node
-    unfold SoloMember.statementNodes at node
-    obtain ⟨q', at_, stmts⟩ := List.mem_flatMap.mp node
-    unfold SoloMember.positions at at_
-    have under := (List.mem_filter.mp at_).2
-    cases stands : stmtAt f.body q' with
-    | none =>
-      rw [stands] at stmts
-      exact absurd stmts List.not_mem_nil
-    | some t =>
-      rw [stands] at stmts
-      obtain ⟨_, _, eq⟩ := List.mem_map.mp stmts
-      obtain rfl : q' = q := congrArg Prod.fst eq
-      obtain ⟨e, he, is⟩ := SourceNames.lookup_mem look
-      exact ⟨f, m, q', t, found, hm, List.isPrefixOf_iff_prefix.mp under, stands, e, he, by rw [is, same, root]⟩
-  · cases h
+  rw [SourceSite.cells_nil] at h
+  exact absurd h List.not_mem_nil
 
 /-- **The launch of a site names bindings in scope there, each in the activation
 the member around it has it in, and passes on the references read before.** -/

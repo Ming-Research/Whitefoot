@@ -232,8 +232,8 @@ theorem run_separate {J : Judges Q} {xs : List (Member Q)} {i i' : Nat} {a b : F
   simp [ne, List.getElem?_eq_getElem hi, List.getElem?_eq_getElem hi', Judges.pairPermits] at ok
   simp [SiteView.member, List.getD, hi, hi'] at ha hb
   have pair := ok.2 a ha b hb
-  have acc : accumulatingPair (J.accOf .statements xs) a.use b.use = false := by
-    simp [accumulatingPair, none_]
+  have _ := none_
+  have acc : accumulatingPair (fun _ => none) a.use b.use = false := accumulatingPair_none _ _
   simpa [pairOk, own, own', write, acc, place, place'] using pair
 
 end CallProof

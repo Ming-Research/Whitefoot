@@ -202,18 +202,18 @@ private theorem pairAt {o : StrandId} {site count i j : Nat} {a d : FootAccess Q
     simp [ne.symm, List.getElem?_eq_getElem li, List.getElem?_eq_getElem lj,
       Judges.pairPermits] at back
     simp [SiteView.member, List.getD, li, lj] at ha hd
-    exact ⟨J.separate, .inl rfl, ok.2 a ha d hd, back.2 d hd a ha⟩
+    exact ⟨J.separate, .inl rfl, pairOk_mono _ (ok.2 a ha d hd), pairOk_mono _ (back.2 d hd a ha)⟩
   | loop it =>
     rw [view] at permitted ha hd
     simp [SiteView.permits, Judges.loopPermits, Judges.pairPermits] at permitted
-    exact ⟨J.separate, .inl rfl, permitted.2 a ha d hd, permitted.2 d hd a ha⟩
+    exact ⟨J.separate, .inl rfl, pairOk_mono _ (permitted.2 a ha d hd), pairOk_mono _ (permitted.2 d hd a ha)⟩
   | certified l =>
     rw [view] at permitted ha hd
     simp [SiteView.permits, Judges.certifiedPermits] at permitted
     obtain ⟨basis, rels, steps, pairs⟩ := steps_hold_of_certificate J l permitted.1
     exact ⟨J.separateWith rels, .inr ⟨l, basis, rels, rfl, steps, rfl⟩,
-      pairOk_of_firstOverlapping_none _ _ _ pairs a d ha hd,
-      pairOk_of_firstOverlapping_none _ _ _ pairs d a hd ha⟩
+      pairOk_mono _ (pairOk_of_firstOverlapping_none _ _ _ pairs a d ha hd),
+      pairOk_mono _ (pairOk_of_firstOverlapping_none _ _ _ pairs d a hd ha)⟩
 
 /-- How a child's write reaches the target: at a root of the child's own,
 or from above the target and under no original cell, since a write

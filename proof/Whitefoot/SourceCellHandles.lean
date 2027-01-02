@@ -118,16 +118,8 @@ theorem choice {prm : RowParams} {src : Source} {s : SourceSite} {x : SiteCell}
     (mem : x ∈ s.cells prm src) :
     ∃ f, src.fn? s.fn = some f ∧
       cellHow prm src s.serves (s.solo.map fun m => MemberCtx.of prm src f s.outer m) x.root = some x.how := by
-  unfold SourceSite.cells at mem
-  split at mem
-  · rename_i f found
-    unfold cellsOf at mem
-    dsimp only at mem
-    obtain ⟨_, _, h⟩ := List.mem_filterMap.mp mem
-    obtain ⟨_, atCell, h⟩ := Option.bind_eq_some_iff.mp h
-    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact ⟨f, found, atCell⟩
-  · cases mem
+  rw [SourceSite.cells_nil] at mem
+  exact absurd mem List.not_mem_nil
 
 theorem cell {prm : RowParams} {src : Source} {s : SourceSite} {x : SiteCell}
     (mem : x ∈ s.cells prm src) : x.family.MakesNoHandle := by
