@@ -6,7 +6,9 @@ import Fixtures.ProgramReaderDefs
 `Fixtures/FormalCalls.lean` and `Fixtures/ProgramBindings.lean` ask single
 judgments of a program. Here each program is asked every condition that
 `Reader.Accepts` has of the concrete reader, so a second judgment that refuses a
-valid program, or a part left unread, shows. The references are the rules named
+valid program, or a part left unread, shows. The `main` of these programs is no
+process entry [PROG-3], so the modules are judged by `functionVerdict`, which
+asks for that refusal first and then for every other report. The references are the rules named
 at each pair. The compiler gave the same verdict for each of these programs in
 run 53218504368.
 -/
@@ -17,7 +19,8 @@ open Kernel.Modules.Fixtures.Forms (demand)
 open Kernel.SafetyControls (headersPass isAccept)
 local instance : DecidableEq Ty := Ty.decEq
 
-/-- The conditions of `Reader.Accepts` that a program fails on its own text. -/
+/-- The conditions of `Reader.Accepts` that a program fails on its own text,
+apart from the signature of its entry. -/
 def failing (p : SourceProgram) : List String :=
   let a := ProgramReader.R p
   letI := a.bodyTypes p
@@ -25,7 +28,7 @@ def failing (p : SourceProgram) : List String :=
   let st := statesOf c (a.derives p)
   ([("unread", a.readable p), ("invariants", (a.invariantFailures p).isEmpty), ("binds", p.binds),
     ("records", p.records.all ProgramReader.record),
-    ("modules", isAccept (Modules.check a.moduleParams (a.fuel p) a.select a.judgments a.instances a.suppliedDecl (a.modules p))),
+    ("modules", isAccept (ProgramReader.functionVerdict a p)),
     ("ownership", accepted (a.cells p) (a.answers p) (a.bodies p)),
     ("calls", (a.functions p).all fun f => (fnCheck (a.functions p) (a.nodeStates p f.name) f).isNone),
     ("flow", (incompleteFlow (a.params p) (a.source p) c st).isEmpty),

@@ -99,6 +99,7 @@ def readBy (read : SourceProgram → Parallel) (p : SourceProgram) : Reader :=
     setting := fun q => (read q).input.chapterSetting
     stateParams := fun q => (read q).params
     derives := fun q => (read q).derive
+    bindings := fun q => let r := read q; bindingsOf r.built r.outer r.code.base.params
     history := fun _ => ValidityDigest.ofTrace
     BodyTy := Ty
     bodyTyEq := Ty.decEq

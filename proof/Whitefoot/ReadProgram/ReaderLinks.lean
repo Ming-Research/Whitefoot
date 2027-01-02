@@ -596,8 +596,8 @@ theorem selected_boundary {α : Type} {g : Given} {src : SourceProgram} {r : Dec
   have name : c.name = "main" := by simpa using List.find?_some found
   have mem := List.mem_of_find?_eq_some found
   rcases named_origin mem with ⟨i, m, f, d, _, _, decl, made⟩ | ⟨x, formal⟩
-  swap
-  · have chars := congrArg String.toList (formal.symm.trans name)
+  case inr =>
+    have chars := congrArg String.toList (formal.symm.trans name)
     rw [x.name_chars] at chars
     cases chars
   have key := keyOf made
