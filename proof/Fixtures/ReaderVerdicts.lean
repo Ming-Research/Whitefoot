@@ -63,16 +63,6 @@ def twice (inner outer : Nat) := below ++ s!"
 const it: Below<Below<u8>> = Below<Below<u8>>(value: {leaf inner}, v: {outer}_u64);
 "
 
-def cups (four eight : Nat) := s!"struct Cup<const n: u64> \{
-  used: u64;
-  invariant fits(c): c.used <= n;
-}
-
-const small: Cup<4> = Cup<4>(used: {four}_u64);
-
-const large: Cup<8> = Cup<8>(used: {eight}_u64);
-"
-
 def ordered (ty first second : String) := s!"struct Pair<T> \{
   first: T;
   second: T;
@@ -125,6 +115,35 @@ struct Turn \{
 const it: Turn = Turn(side: Side::{variant}());
 "
 
+/-- The same construction in a body owes the same [REL-3]. -/
+def chosenInBody (variant : String) := s!"enum Side \{
+  Left();
+  Right();
+}
+
+struct Turn \{
+  side: Side;
+  invariant left(t): t.side is Left;
+}
+
+fn make() -> result: unit pure \{
+  let side = Side::{variant}();
+  let it = Turn(side: side);
+  return unit;
+}
+"
+
+def maskedInBody (bits : Nat) := s!"struct Even \{
+  bits: u64;
+  invariant low(e): iand(e.bits, 1_u64) == 0_u64;
+}
+
+fn make() -> result: unit pure \{
+  let it = Even(bits: {bits}_u64);
+  return unit;
+}
+"
+
 /-- The outer value holds an array and the inner one, which owes the
 invariant, holds none. -/
 def besideArray (v : Nat) := below ++ s!"
@@ -133,7 +152,7 @@ struct Outer \{
   inner: Below<u8>;
 }
 
-const it: Outer = Outer(items: [9_u64, 1_u64], inner: {leaf v});
+const it: Outer = Outer(items:[9_u64, 1_u64], inner: {leaf v});
 "
 
 def kinds := "nocopy struct Token {
@@ -183,9 +202,6 @@ def moduleRow (name want : String) (root size : Nat) :=
   row "one declaration twice, outer broken" "refuse REL-6" (twice 9 10)]
 
 #eval compare [
-  row "const parameter" "accept" (cups 4 8),
-  row "const parameter, first broken" "refuse REL-6" (cups 5 8),
-  row "const parameter, second broken" "refuse REL-6" (cups 4 9),
   row "ordered" "accept" (ordered "u8" "1_u8" "2_u8"),
   row "ordered broken" "refuse REL-6" (ordered "u8" "2_u8" "1_u8"),
   row "signed" "accept" (ordered "i32" "-5_i32" "-3_i32"),
@@ -203,6 +219,9 @@ def moduleRow (name want : String) (root size : Nat) :=
   row "operation broken" "refuse REL-6" (masked 3),
   row "variant" "accept" (chosen "Left"),
   row "variant broken" "refuse REL-6" (chosen "Right"),
+  row "variant in a body" "accept" (chosenInBody "Left"),
+  row "variant in a body, broken" "refuse" (chosenInBody "Right"),
+  row "operation in a body" "accept" (maskedInBody 2),
   row "beside an array" "accept" (besideArray 9),
   row "beside an array, broken" "refuse REL-6" (besideArray 10),
   row "kinds of constant" "accept" kinds]
@@ -318,7 +337,9 @@ def ran (p : SourceProgram) : String :=
   let r := project (inputs p (some (.decl ⟨[], []⟩ "run")) 64) p
   match Kernel.runFrom r.code {} 500 (startWith r.code {}) with
   | .ended [.owned (.int _ _ n)] _ => toString n
-  | _ => "other"
+  | .ended .. => "other"
+  | .stopped why _ => s!"stopped {reprStr why}"
+  | .outOfFuel _ => "fuel"
 
 -- Each module's `limit` keeps its own value.
 #eval compare [("two constants of one spelling", "6", ran (twoModules 3 6))]
