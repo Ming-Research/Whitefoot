@@ -341,7 +341,7 @@ private theorem sourceRowWith_origin_and_joins (mk : SourcePt → List Passed �
         rw [row]
         exact listRow_origin_and_joins mk prm src info pt act pi es i second
       | none =>
-      cases moves : partMove? pi.scope pi.stmt with
+      cases moves : statementMove? prm src pt.fn pi.scope pi.stmt with
       | none =>
         have row : ∀ act, sourceRowWith mk prm src info pt act = stmtRow mk prm src info pt act f pi := by
           intro act
@@ -374,7 +374,7 @@ private theorem sourceRowWith_origin_and_joins (mk : SourcePt → List Passed �
           rw [row]
           apply (stmtRow_origin_and_joins mk prm src info _ act f _).mono
           rintro c ⟨origin, joins⟩
-          refine ⟨origin.fromSource hf fun _ _ kind _ => absurd kind (partMove_not_atomic moves), ?_⟩
+          refine ⟨origin.fromSource hf fun _ _ kind _ => absurd kind (partMove_not_atomic (statementMove_some moves)), ?_⟩
           cases c
           case join => exact ⟨f, hf, joins⟩
           case joinOne =>
@@ -408,13 +408,13 @@ theorem atomicRow_choice {prm : RowParams} {src : Source} {pt : SourcePt} {f : S
     simp only [sourceRowOf, sourceRowWith, caller]
     exact .outside _
   | none =>
-    have stage : listStage? prm src pt.fn pi.stmt pt.phase = none := by rw [listStage?, kind] <;> rfl
+    have stage : listStage? prm src pt.fn pi.stmt pt.phase = none := by rw [listStage_eq, kind] <;> rfl
     have noMoves : partMove? pi.scope pi.stmt = none := by
       have ended : endedOwners pi.scope pi.stmt = [] := by simp [endedOwners, rowExprs, kind] <;> rfl
       rw [partMove?, ended]
     have same : sourceRowOf prm src posInfo pt act =
         stmtRow (fun q _ => q) prm src posInfo pt act f pi := by
-      simp only [sourceRowOf, sourceRowWith, caller, fn, info, stage, noMoves]
+      simp only [sourceRowOf, sourceRowWith, caller, fn, info, stage, statementMove_none noMoves]
     rw [same]
     apply (stmtRow_origin_and_joins (fun q _ => q) prm src posInfo pt act f pi).mono
     rintro _ ⟨origin, _⟩ o header next rfl

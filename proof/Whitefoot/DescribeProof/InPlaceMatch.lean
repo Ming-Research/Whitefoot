@@ -683,13 +683,13 @@ theorem operation_match_row {pt : SourcePt} (caller : pt.caller = none) (named :
           (dispatched prm src act fn pt stmt.stmt [] (followingWith fn.body pt.pos) none) := by
   have notReturn : stmt.stmt.prod ≠ "return_stmt" := by
     rcases is with ⟨kind, _⟩ | ⟨kind, _⟩ <;> simp [kind]
-  have listed : listStage? prm src pt.fn stmt.stmt pt.phase = none := by simp [listStage?, notReturn]
+  have listed : listStage? prm src pt.fn stmt.stmt pt.phase = none := by simp [listStage_eq, notReturn]
   obtain ⟨pi, same, read⟩ := statement_row_exact (sp := sp) caller named stands listed moved
   have edges := read.edges
   rw [same] at edges
   refine ⟨_, _, edges, ?_, ?_⟩
   · obtain ⟨p, info, at_, scope, fuels, _⟩ := position_info stands
-    simp [statementRead, info, at_, scope, listed, moved, fuels]
+    simp [statementRead, info, at_, scope, listed, moved, fuels, stagedList?, notReturn]
   have name : fn.name = pt.fn := by simpa using List.find?_some named
   rw [name] at decl
   obtain ⟨call, object, library⟩ := operation_path decl inside

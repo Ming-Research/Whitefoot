@@ -689,6 +689,17 @@ theorem lookup_names (q : SPos) (x : String) : ∀ l : List (String × Tree),
       rfl
     | false => exact lookup_names q x l
 
+theorem lookup_saved_names (index : Option Nat) (q : SPos) (x : String) : ∀ l : List (String × Tree),
+    (l.map fun (y, _) => (y, binderName (saveKey index y) q)).lookup x = (l.lookup x).map fun _ => binderName (saveKey index x) q
+  | [] => rfl
+  | (k, c) :: l => by
+    rw [List.map_cons, List.lookup_cons, List.lookup_cons]
+    cases h : x == k with
+    | true =>
+      rw [eq_of_beq h]
+      rfl
+    | false => exact lookup_saved_names index q x l
+
 theorem nameTy_scope {x : String} (h : m.held.lookup x = none) :
     nameTy sp f q m rootTy x = ((scopeAt f q).lookup x).bind rootTy := by
   unfold nameTy
@@ -699,7 +710,7 @@ names: a held value's, where `B` has one, is that of the atom the source wrote
 for it. -/
 structure WalkTypes (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (q : SPos)
     (m : PartMove) (rd : ActReads σ) (rootTy : String → Option σ.Ty) (B : String → Option σ.Ty) : Prop where
-  names : ∀ x, rd.names.lookup x = (m.names q ++ scopeAt f q).lookup x
+  names : ∃ index, ∀ x, rd.names.lookup x = (m.savedNames q index ++ scopeAt f q).lookup x
   exprs : ∀ e, rd.exprTy e = sp.exprTy f q (m.written e)
   lits : rd.litTy = sp.litTy
   measure : rd.measure = measured? prm src
@@ -710,7 +721,7 @@ structure WalkTypes (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
 
 theorem WalkReads.types (w : WalkReads prm sp src f q m rd) :
     WalkTypes prm sp src f q m rd rootTy (nameTy sp f q m rootTy) where
-  names := w.names
+  names := ⟨none, w.names⟩
   exprs := w.exprs
   lits := w.lits
   measure := w.measure
@@ -726,9 +737,10 @@ variable {B : String → Option σ.Ty}
 /-- A name no part move holds a value by is looked up in the scope. -/
 theorem WalkTypes.scope (w : WalkTypes prm sp src f q m rd rootTy B) {x : String} (h : m.held.lookup x = none) :
     rd.names.lookup x = (scopeAt f q).lookup x := by
-  rw [w.names, lookup_append]
-  unfold PartMove.names
-  rw [lookup_names, h] <;> rfl
+  obtain ⟨index, names⟩ := w.names
+  rw [names, lookup_append]
+  unfold PartMove.savedNames
+  rw [lookup_saved_names, h] <;> rfl
 
 section Walk
 

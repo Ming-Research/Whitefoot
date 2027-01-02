@@ -497,8 +497,13 @@ theorem later_listed {k : String} {ph : Nat} (later : laterAt k ph = true) (h : 
 
 set_option maxHeartbeats 8000000 in
 /-- A statement calls and starts nothing at a phase after its first row. -/
-theorem stmtRow_quiet (later : laterAt pi.stmt.prod pt.phase = true) :
+theorem stmtRow_quiet_of (later : laterAt pi.stmt.prod pt.phase = true ∨
+    pi.stmt.prod = "return_stmt" ∧ pt.phase = afterPartMove) :
     RowFinishes (BeginsNone pt.phase) (stmtRow (fun q _ => q) prm src info pt act f pi) := by
+  have noZero : (pt.phase == 0) = true → False := fun h =>
+    later.elim (fun l => later_zero l h) fun l => by rw [l.2] at h; cases h
+  have noFirst : (pt.phase == 0 || pt.phase == 16) = true → False := fun h =>
+    later.elim (fun l => later_listed l h) fun l => by rw [l.2] at h; cases h
   have jump : ∀ {est own : List String} {first : List (Place × (Owned → List ObjId))} {ph : Nat}
       {target : Option Arrival}, RowFinishes (BeginsNone pt.phase)
         (edge (fun q _ => q) prm info f act pt.pos ph est target first own) :=
@@ -508,8 +513,8 @@ theorem stmtRow_quiet (later : laterAt pi.stmt.prod pt.phase = true) :
   repeat' first
     | with_reducible exact .outside _
     | with_reducible exact jump
-    | exact (later_zero later (by assumption)).elim
-    | exact (later_listed later (by assumption)).elim
+    | exact (noZero (by assumption)).elim
+    | exact (noFirst (by assumption)).elim
     | with_reducible apply RowFinishes.write
     | with_reducible apply RowFinishes.of_writeAll
     | (with_reducible apply RowFinishes.consume; intro)
@@ -536,9 +541,13 @@ theorem stmtRow_quiet (later : laterAt pi.stmt.prod pt.phase = true) :
        exfalso
        clear jump
        have after : ¬ 20 ≤ pt.phase := low
-       grind [laterAt])
+       grind [laterAt, afterPartMove])
     | dsimp only
     | split
+
+theorem stmtRow_quiet (later : laterAt pi.stmt.prod pt.phase = true) :
+    RowFinishes (BeginsNone pt.phase) (stmtRow (fun q _ => q) prm src info pt act f pi) :=
+  stmtRow_quiet_of (.inl later)
 
 theorem holdRow_scope {m : PartMove} {second : Nat} {Q : Control SourcePt → Prop}
     (scope : ∀ rest, Q (.scopeExit [] rest { pt with phase := second })) :

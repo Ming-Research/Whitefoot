@@ -777,7 +777,7 @@ theorem sourceRow_follows (texts : ReaderTexts prm src) (fn : src.fn? p.fn = som
         exact ne prod
       exact of_listRow texts fun ph => ⟨rfl, plain, goes_phase (none_ _ (by decide)) (.inr (none_ _ (by decide)))⟩
     | none =>
-      cases moves : partMove? pi.scope pi.stmt with
+      cases moves : statementMove? prm src p.fn pi.scope pi.stmt with
       | none =>
         simp only [sourceRowWith, plain, fn, hi, stage, moves]
         exact stmtRow_follows texts fn plain at' (by rw [stmt]) fit next_ (bound (.inl stmt))
@@ -790,13 +790,13 @@ theorem sourceRow_follows (texts : ReaderTexts prm src) (fn : src.fn? p.fn = som
           · exact .inl (.inl under)
           · have phase : (11 : Nat) = 7 ∨ (11 : Nat) = 8 := phase
             omega
-        · have carried : SourceStarts.Carries pi.scope pi.stmt m.stmt := .inr ⟨m, moves, rfl⟩
+        · have carried : SourceStarts.Carries pi.scope pi.stmt m.stmt := .inr ⟨m, statementMove_some moves, rfl⟩
           have row : RowFinishes (Follows src f { p with phase := if p.phase = afterPartMove then 0 else p.phase })
               (stmtRow (fun q _ => q) prm src posInfo
                 { p with phase := if p.phase = afterPartMove then 0 else p.phase } act f
                 { pi with stmt := m.stmt, scope := m.names p.pos ++ pi.scope }) :=
             stmtRow_follows texts fn plain at' (by rw [← stmt]; exact carried.prod.symm) (second_fit fit) next_
-              (bound (.inr ⟨m, by rw [← stmt]; exact moves, rfl⟩))
+              (bound (.inr ⟨m, by rw [← stmt]; exact statementMove_some moves, rfl⟩))
           simp only [sourceRowWith, plain, fn, hi, stage, moves, ite_eq_right zero]
           have row := row.mono (Q' := Follows src f p) fun ctl h => ⟨fun n mem => by
             obtain ⟨name, called, goes⟩ := h.1 n mem
@@ -857,8 +857,8 @@ theorem atomicRow_begins (fn : src.fn? p.fn = some f) (plain : p.caller = none)
              | (apply RowFinishes.read; intro)
              | split)
     have stage : listStage? prm src p.fn pi.stmt p.phase = none := by
-      simp [listStage?, stmt, prod]
-    cases moves : partMove? pi.scope pi.stmt with
+      simp [listStage_eq, stmt, prod]
+    cases moves : statementMove? prm src p.fn pi.scope pi.stmt with
     | none =>
       simp only [sourceRowWith, plain, fn, hi, stage, moves]
       exact .inr (begins p pi rfl rfl (by rw [stmt]; exact prod) phase)
@@ -867,7 +867,7 @@ theorem atomicRow_begins (fn : src.fn? p.fn = some f) (plain : p.caller = none)
       · simp only [sourceRowWith, plain, fn, hi, stage, moves, ite_eq_left zero]
         exact .inl (of_holdRow fun rest => ⟨rest, by simp only [plain]⟩)
       · have second : p.phase = afterPartMove := phase.resolve_left zero
-        have carried : SourceStarts.Carries pi.scope pi.stmt m.stmt := .inr ⟨m, moves, rfl⟩
+        have carried : SourceStarts.Carries pi.scope pi.stmt m.stmt := .inr ⟨m, statementMove_some moves, rfl⟩
         have here := begins { p with phase := 0 } { pi with stmt := m.stmt, scope := m.names p.pos ++ pi.scope }
           rfl rfl (by
             show m.stmt.prod = _

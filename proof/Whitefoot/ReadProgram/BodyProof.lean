@@ -34,24 +34,32 @@ theorem numbered_header {applies : Ev T → Bool} {f : SourceFn} {sig : Body T} 
   cases read
   rfl
 
-theorem body_header {inp : ReadBodies.Inputs T} {f : SourceFn} {place : Placing T}
-    {part : ReadBody T} (read : readBody inp f place = .ok part) :
-    ∃ sig, inp.sigs.find? (·.1 == f.name) = some (f.name,sig) ∧ header part.body = header sig := by
-  unfold readBody at read
+theorem drafts_signature {inp : ReadBodies.Inputs T} {f : SourceFn} {place : Placing T}
+    {x : Body T × Drafts T × Made T} (read : readDrafts inp f place = .ok x) :
+    inp.sigs.find? (·.1 == f.name) = some (f.name,x.1) := by
+  unfold readDrafts at read
   dsimp only at read
   split at read
   · split at read
     · rename_i name sig found
       have same : name = f.name := by simpa using List.find?_some found
       subst name
-      refine ⟨sig,found,?_⟩
       split at read
       · cases read
       split at read
       · cases read
       repeat obtain ⟨_,_,read⟩ := success read
-      exact numbered_header (mapped_ok read)
+      cases read
+      exact found
     · cases read
   · cases read
+
+theorem body_header {inp : ReadBodies.Inputs T} {f : SourceFn} {place : Placing T}
+    {part : ReadBody T} (read : readBody inp f place = .ok part) :
+    ∃ sig, inp.sigs.find? (·.1 == f.name) = some (f.name,sig) ∧ header part.body = header sig := by
+  unfold readBody at read
+  obtain ⟨⟨sig,_,_⟩,drafts,read⟩ := success read
+  obtain ⟨_,_,read⟩ := success read
+  exact ⟨sig,drafts_signature drafts,numbered_header (mapped_ok read)⟩
 end
 end Kernel.ReadProgram

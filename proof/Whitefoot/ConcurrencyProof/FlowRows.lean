@@ -766,7 +766,7 @@ theorem of_listRow (texts : OwedRows.TargetEntries prm src) {es : List Tree} {i 
        exact of_callRow (OwedRows.callOf_fn (by assumption)) fun _ eq => some_next eq after)
     | (with_reducible show RowFinishes _ (targetRow _ _ _ _ _ _ _ _ _ _)
        exact of_targetRow (OwedRows.TargetEntries.instance_supplies texts (by assumption)) fun _ eq => some_next eq after)
-    | exact of_holdRow (h _ (.inr (by omega)))
+    | exact of_holdRow (h _ (.inr (by simp only [ListedItem.resume, listedItem]; omega)))
     | exact of_apply after
     | exact .write _ _ _ (.finish _ after)
     | (apply RowFinishes.of_withAtom; intro)
@@ -777,7 +777,7 @@ theorem of_listRow (texts : OwedRows.TargetEntries prm src) {es : List Tree} {i 
 /-- A result list has a stage at every phase from 20 where it has one. -/
 theorem listStage_every {caller : String} {ph ph' : Nat} {r : List Tree × Nat × Bool}
     (h : listStage? prm src caller s ph = some r) (big : 20 ≤ ph') : (listStage? prm src caller s ph').isSome = true := by
-  unfold listStage? at h ⊢
+  rw [listStage_eq] at h ⊢
   dsimp only at h ⊢
   split at h
   · rename_i ret
@@ -907,18 +907,19 @@ theorem sourceRow_flows_of_entries (texts : OwedRows.TargetEntries prm c.src) (s
           | exact .inr (.inr ⟨rfl, by assumption⟩)
       · rw [eq]
         exact .inl (by decide)
-  cases moves : partMove? pi.scope pi.stmt with
+  cases moves : statementMove? prm c.src pt.fn pi.scope pi.stmt with
   | none =>
     simp only [sourceRowWith, plain, fn, hi, stage, moves]
     exact row pt pi rfl rfl plain (.inl rfl) rfl here.row here.prod
   | some m =>
     have carried : m.stmt ∈ rowStmts c.f pt.pos t.stmt := by
+      have moves := statementMove_some moves
       rw [scope, stmt] at moves
       unfold rowStmts
       rw [moves]
       exact List.mem_cons_of_mem _ List.mem_cons_self
     have prod : m.stmt.prod = t.stmt.prod :=
-      SourceStarts.Carries.prod (scope := pi.scope) (.inr ⟨m, by rw [← stmt]; exact moves, rfl⟩)
+      SourceStarts.Carries.prod (scope := pi.scope) (.inr ⟨m, by rw [← stmt]; exact statementMove_some moves, rfl⟩)
     by_cases zero : pt.phase = 0
     · simp only [sourceRowWith, plain, fn, hi, stage, moves, ite_eq_left zero]
       rw [node_plain (by omega)]

@@ -103,18 +103,18 @@ theorem test_row {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams �
     · simp [is]
     · simp [is]
     · simp [(RootTypes.value_right value).1]
-  have listed : listStage? prm source pt.fn s0.stmt pt.phase = none := by simp [listStage?, notReturn]
+  have listed : listStage? prm source pt.fn s0.stmt pt.phase = none := by simp [listStage_eq, notReturn]
   obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
   obtain ⟨_, read⟩ := statement_row (sp := sp) caller named stands listed moved
   have edges := read.edges
   rw [(read.whole phase).1] at edges
   refine ⟨_, _, edges, ?_, ?_⟩
-  · simp [statementRead, info, stmt, scope, listed, moved, fuels]
+  · simp [statementRead, info, stmt, scope, listed, moved, fuels, stagedList?, notReturn]
   have same : fn.name = pt.fn := by simpa using List.find?_some named
   rw [same] at decl
   obtain ⟨call, object, library⟩ := operation_path decl inside
   unfold sourceRowOf sourceRowWith
-  simp only [caller, named, info, stmt, scope, listed, moved]
+  simp only [caller, named, info, stmt, scope, listed, statementMove_none moved]
   obtain ⟨name, pos, ph, site⟩ := pt
   obtain rfl : ph = 0 := phase
   rcases form with direct | ⟨bound, v, value, test⟩

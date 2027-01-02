@@ -727,7 +727,7 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
       h.here row h.reads h.stands h.kind low h.each
       (by have ends := h.ends; rw [edges, failure, exits] at ends; exact ends) listed
       (by
-        rw [h.statement, ← exits]
+        rw [h.exit_eq, ← exits]
         simp only [statementExit, kind, passed, ↓reduceIte]
         rfl)
       (fun e mem => List.mem_append_right _ mem) returningEdges_some

@@ -632,7 +632,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 /-- The source's statement binds the same list as the row's. -/
 theorem list_back {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source}
     {bound : List (String × Owned)} {pos : SPos} (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns) (hs : stmtAt fn.body pos = some s0)
-    {c : Tree} (find : (RootTypes.rowStmt fn pos s0).kids.find? (·.prod == "call") = some c) :
+    (kind : s0.stmt.prod = "let_stmt") {c : Tree} (find : (RootTypes.rowStmt fn pos s0).kids.find? (·.prod == "call") = some c) :
     ∃ pm, Back s0 pm (RootTypes.rowStmt fn pos s0) := by
   cases move : partMove? (scopeAt fn pos) s0.stmt with
   | none =>
@@ -642,7 +642,7 @@ theorem list_back {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams 
   | some pm =>
     rw [rowStmt_some move] at find ⊢
     have root := root_of (stmt_derived reads hf hs)
-    have mem : pm ∈ heldMoves prm source fn pos 1 := by simp [heldMoves, hs, unstaged_one, move]
+    have mem : pm ∈ heldMoves prm source fn pos 1 := by simp [heldMoves, hs, unstaged_one, statementMove?, stagedList?, kind, move]
     have held := held_reads (body_derived reads hf) hs mem
     refine ⟨pm, second_back root (fun x hx => ⟨(held x hx).1, (held x hx).2.1⟩) move fun is k hk place => ?_⟩
     obtain ⟨v0, there, prod⟩ := RootTypes.let_kids root move is c (List.mem_of_find?_eq_some find)
@@ -713,7 +713,7 @@ theorem Here.resumed_list (h : Here R src m prior s f strand fn s0 st0 inputs)
   obtain ⟨pm, back⟩ : ∃ pm, Back s0 pm pi.stmt := by
     have find0 := find
     rw [is] at find0 ⊢
-    exact list_back premises.reads h.mem h.stands find0
+    exact list_back premises.reads h.mem h.stands (read.kind.symm.trans kind) find0
   have binds : ∀ x ∈ bindsAfter pi.stmt, Word x := by
     rw [tuple_binds back kind tuple]
     exact after_word premises.reads h.mem h.stands

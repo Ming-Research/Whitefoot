@@ -243,7 +243,8 @@ theorem second_test_returns {x cond : Tree} {dc : DeclaredCall (R.setting src)}
     (spent : SecondSpent made s g move own) :
     OperationReturns R src m prior s f made earlier g store events ctl := by
   obtain ⟨pi, rd, fuel, opened, statement, scope, read⟩ :=
-    open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed moved
+    open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed
+      (second_choice here.stands here.named phase listed moved (here.listed h.accepts h.reads).1)
   have root := RootTypes.root_of (RootTypes.stmt_derived h.reads here.mem here.stands)
   obtain ⟨original, kind, first⟩ := original_test root moved kids form
   obtain ⟨d, old, same⟩ := original_declaration root moved kids item decl
@@ -352,7 +353,8 @@ theorem second_match_returns {x cond : Tree} {dc : DeclaredCall (R.setting src)}
     second_match_target here phase moved is item decl inside op spent ordinary row.row
   obtain ⟨original, sameArms, arms, fits⟩ := second_match_table h here moved kids item is decl
   obtain ⟨pi, rd, fuel, opened, stmt, _, _⟩ :=
-    open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed moved
+    open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed
+      (second_choice here.stands here.named phase listed moved (here.listed h.accepts h.reads).1)
   have nonempty := opened.some_ (here.listed h.accepts h.reads).1
   rw [stmt] at nonempty
   have ordinaryKind : s0.stmt.prod ≠ "give_stmt" ∧ s0.stmt.prod ≠ "return_stmt" := by
@@ -499,7 +501,8 @@ theorem second_ordinary {x cond : Tree} {dc : DeclaredCall (R.setting src)}
         writes ordinary phase listed moved (.give pair.1 pair.2 kind init expr) passed item decl inside op spent)
     | none =>
       obtain ⟨_, _, _, opened, statement, _⟩ :=
-        open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed moved
+        open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed
+          (second_choice here.stands here.named phase listed moved (here.listed h.accepts h.reads).1)
       have test : testKind? move.stmt = none := by simp [testKind?, valueForm?, kind]
       apply False.elim
       apply opened.some_ (here.listed h.accepts h.reads).1

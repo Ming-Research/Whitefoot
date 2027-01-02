@@ -248,7 +248,7 @@ end Kernel.DescribeProof.RootTypes
 namespace Kernel.DescribeProof.ObjectRows
 
 open OwedRows CallEdges EntryCalls
-open RootTypes (Each HeldAtoms noMove scopeReads heldReads root_of node_of no_when back_plain back_second call_own
+open RootTypes (Each HeldAtoms noMove scopeReads heldReads savedReads root_of node_of no_when back_plain back_second call_own
   argument_own object_argument taken_expr written_prod written_expr written_none kids_back stage_return stage_exprs
   stage_held unstaged_held row_written)
 
@@ -329,11 +329,12 @@ theorem own_reading (stands : stmtAt f.body p.pos = some s0) :
   rw [stands]
   exact List.mem_append_left _ List.mem_cons_self
 
-theorem held_reading (caller : p.caller = none) (stands : stmtAt f.body p.pos = some s0) (mem : m ∈ heldMoves prm src f p.pos p.phase) :
-    (m.stmt, heldReads m p.pos (scopeReads prm sp src f p.pos), s0.stmt.tokens.length * 4 + 8, p.pos, m.written) ∈
+theorem held_reading {index : Option Nat} (caller : p.caller = none) (stands : stmtAt f.body p.pos = some s0) (mem : m ∈ heldMoves prm src f p.pos p.phase)
+    (key : saveIndex prm src f p.pos p.phase = index) :
+    (m.stmt, savedReads m p.pos index (scopeReads prm sp src f p.pos), s0.stmt.tokens.length * 4 + 8, p.pos, m.written) ∈
       rowReads prm sp src f p := by
   unfold rowReads
-  rw [stands, SPt.of_plain caller]
+  rw [stands, SPt.of_plain caller, key]
   exact List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m, mem, rfl⟩))
 
 variable (here : p.pos ∈ fnPositions f) (stands : stmtAt f.body p.pos = some s0)
@@ -348,26 +349,27 @@ theorem argued_first (stage : listStage? prm src f.name s0.stmt p.phase = none) 
   have rowed : Rowed f p s0 s0.stmt := .inl ⟨zero, still, rfl⟩
   refine ⟨?_, ⟨s0.stmt, own_reading stands, .inl rfl⟩, atom, ?_⟩
   · unfold symEdgesOf
-    simp only [stands, stage, still]
+    simp only [stands, stage, statementMove_none still]
     exact stmtEdges_made (rd := scopeReads prm sp src f p.pos) zero (rowed_side derived rowed) at_ object
   · rw [written_none (m := noMove) rfl] at typed
     exact typed
 
 theorem argued_second (caller : p.caller = none) (stage : listStage? prm src f.name s0.stmt p.phase = none) (eleven : p.phase = afterPartMove)
-    (moves : partMove? (scopeAt f p.pos) s0.stmt = some m) (atoms : HeldAtoms m.held) (at_ : RowCall m.stmt e)
+    (chosen : statementMove? prm src f.name (scopeAt f p.pos) s0.stmt = some m) (atoms : HeldAtoms m.held) (at_ : RowCall m.stmt e)
     (object : objectOf prm src e = some (op, [a])) :
     Argued prm sp src f p (heldReads m p.pos (scopeReads prm sp src f p.pos)) (s0.stmt.tokens.length * 4 + 8) m.written
       a := by
+  have moves := statementMove_some chosen
   obtain ⟨atom, typed⟩ := argument_typed here stands derived
     (back_second derived moves atoms fun is => let_side is at_) at_ object
   have rowed : Rowed f p s0 m.stmt := .inr ⟨eleven, m, moves, rfl⟩
   have one := rowed_side derived rowed
   have mem : m ∈ heldMoves prm src f p.pos p.phase := by
-    rw [unstaged_held stands stage, moves]
+    rw [unstaged_held stands stage, chosen]
     exact List.mem_singleton.2 rfl
   obtain ⟨ck, kids, args⟩ := object_argument object
   have source := HeldOrigin.ordinary (prm := prm) (src := src) (pt := p) stands moves at_ kids
-  refine ⟨?_, ⟨m.stmt, held_reading caller stands mem, source.argument (by
+  refine ⟨?_, ⟨m.stmt, held_reading (index := none) caller stands mem (RootTypes.save_index stands stage), source.argument (by
     rw [operandsOf, kids]
     change a ∈ (callArgs ck).map (·.2)
     rw [args]
@@ -375,7 +377,7 @@ theorem argued_second (caller : p.caller = none) (stage : listStage? prm src f.n
   · have later : (p.phase == 0) = false := by rw [eleven]; rfl
     have second : (p.phase == afterPartMove) = true := beq_iff_eq.2 eleven
     unfold symEdgesOf
-    simp only [stands, stage, moves, later, second, Bool.false_eq_true, ↓reduceIte]
+    simp only [stands, stage, chosen, later, second, Bool.false_eq_true, ↓reduceIte]
     intro ed mem
     obtain ⟨x, hx, rfl⟩ := List.mem_map.1 mem
     obtain ⟨⟨acts, v, name, ty, rest, nm, made, eq, value⟩, called, exit⟩ :=
@@ -405,7 +407,7 @@ theorem argued_listed (stage : listStage? prm src f.name s0.stmt p.phase = some 
 theorem argued_taken (caller : p.caller = none) (stage : listStage? prm src f.name s0.stmt p.phase = some (es, i, true)) (there : es[i]? = some e)
     (moved : partMove? (scopeAt f p.pos) (.node "return_stmt" [e]) = some m) (atoms : HeldAtoms m.held)
     (object : objectOf prm src ((rowExprs m.stmt).headD e) = some (op, [a])) :
-    Argued prm sp src f p (heldReads m p.pos (scopeReads prm sp src f p.pos)) (s0.stmt.tokens.length * 4 + 8) m.written
+    Argued prm sp src f p (savedReads m p.pos (some i) (scopeReads prm sp src f p.pos)) (s0.stmt.tokens.length * 4 + 8) m.written
       a := by
   have W : RootTypes.Written e := by
     refine row_written (root_of derived) ?_
@@ -420,7 +422,7 @@ theorem argued_taken (caller : p.caller = none) (stage : listStage? prm src f.na
     exact List.mem_singleton.2 rfl
   obtain ⟨ck, kids, args⟩ := object_argument object
   have source := HeldOrigin.staged caller stands stage there moved one
-  refine ⟨?_, ⟨m.stmt, held_reading caller stands mem, source.argument (by
+  refine ⟨?_, ⟨m.stmt, held_reading (index := some i) caller stands mem (RootTypes.save_index stands stage), source.argument (by
     rw [operandsOf, kids]
     change a ∈ (callArgs ck).map (·.2)
     rw [args]
@@ -460,8 +462,7 @@ of the atom each edge evaluates. -/
 theorem sourceRow_argued (caller : p.caller = none) (fn_ : src.fn? p.fn = some f) (named : p.fn = f.name)
     (stands : stmtAt f.body p.pos = some s0) (here : p.pos ∈ fnPositions f) (derived : Each RootTypes.Derived s0.stmt)
     (held : ∀ m ∈ heldMoves prm src f p.pos p.phase, HeldAtoms m.held)
-    (phase : listStage? prm src f.name s0.stmt p.phase = none → (p.phase = 0 ∨ TransferAt prm src f p s0) ∨
-      laterAt s0.stmt.prod p.phase = true ∨ p.phase = afterPartMove ∧ (partMove? (scopeAt f p.pos) s0.stmt).isSome = true) :
+    (some_ : symEdgesOf prm sp src f p ≠ []) :
     Argues prm sp src f p act (sourceRowOf prm src posInfo p act) := by
   by_cases joined : TransferAt prm src f p s0
   · obtain ⟨_, _, _, _, _, _, _, _, row⟩ := joined.row caller fn_ stands act
@@ -495,9 +496,9 @@ theorem sourceRow_argued (caller : p.caller = none) (fn_ : src.fn? p.fn = some f
           have moved' : partMove? (scopeAt f p.pos) (.node "return_stmt" [e]) = some m := by
             rw [← sc]
             exact moved
-          refine Single.argued (rd := heldReads m p.pos (scopeReads prm sp src f p.pos)) (w := m.written)
+          refine Single.argued (rd := savedReads m p.pos (some i) (scopeReads prm sp src f p.pos)) (w := m.written)
             (listRow_second there moved)
-            (show m.names p.pos ++ pi.scope = m.names p.pos ++ scopeAt f p.pos from by rw [sc]) fu
+            (by rw [sc] <;> rfl) fu
             fun e' op a is object => ?_
           subst is
           refine argued_taken here stands derived caller stage there moved' (held m ?_) object
@@ -506,22 +507,24 @@ theorem sourceRow_argued (caller : p.caller = none) (fn_ : src.fn? p.fn = some f
   | none =>
     dsimp only
     rw [st, named] at stage
-    have phase := (phase stage).imp_left fun first => first.resolve_right joined
-    cases moved : partMove? pi.scope pi.stmt with
+    have phase := (symEdges_later stands some_ stage).imp_left fun first => first.resolve_right joined
+    cases moved : statementMove? prm src p.fn pi.scope pi.stmt with
     | none =>
       dsimp only
       have moved' := moved
-      rw [sc, st] at moved'
-      rcases phase with zero | later | ⟨_, moves⟩
-      · exact Single.argued (rd := scopeReads prm sp src f p.pos) (w := id) stmtRow_single sc fu
+      rw [sc, st, named] at moved'
+      rcases phase with zero | later | ⟨eleven, moves⟩
+      · rw [statementMove_at_zero zero stage] at moved'
+        exact Single.argued (rd := scopeReads prm sp src f p.pos) (w := id) stmtRow_single sc fu
           fun e op a at_ object => argued_first here stands derived stage zero moved' (by rw [← st]; exact at_) object
       · exact Or.inl (stmtRow_uncreated (by rw [st]; exact later))
-      · rw [moved'] at moves
-        cases moves
+      · obtain ⟨m, raw⟩ := Option.isSome_iff_exists.mp moves
+        have ordinary := CallEdges.ordinary_at_row (s := m.stmt) stands stage (.inr ⟨eleven, m, raw, rfl⟩) some_
+        simp [statementMove?, ordinary, raw] at moved'
     | some m =>
       dsimp only
       have moved' := moved
-      rw [sc, st] at moved'
+      rw [sc, st, named] at moved'
       by_cases zero : p.phase = 0
       · rw [ite_eq_left zero]
         exact Or.inl holdRow_uncreated
@@ -531,7 +534,7 @@ theorem sourceRow_argued (caller : p.caller = none) (fn_ : src.fn? p.fn = some f
         · have other : p.phase ≠ afterPartMove := fun h => later_eleven (h ▸ later)
           refine Or.inl (stmtRow_uncreated ?_)
           show laterAt m.stmt.prod (if p.phase = afterPartMove then 0 else p.phase) = true
-          rw [ite_eq_right other, Formed.partMove_prod moved']
+          rw [ite_eq_right other, Formed.partMove_prod (statementMove_some moved')]
           exact later
         · refine Single.argued (rd := heldReads m p.pos (scopeReads prm sp src f p.pos)) (w := m.written) stmtRow_single
             (show m.names p.pos ++ pi.scope = m.names p.pos ++ scopeAt f p.pos from by rw [sc]) fu
@@ -595,7 +598,7 @@ theorem created_argued (H : FormsProof.Here R src m prior s f strand fn s0 st0 i
       (fun m hm x hx =>
         let all := RootTypes.held_reads (RootTypes.body_derived reads H.mem) H.stands hm x hx
         ⟨all.1, all.2.1⟩)
-      fun stage => symEdges_later H.stands some_ stage
+      some_
   have row := H.source_of_non_goto ran (by rintro _ eq; cases eq)
   rw [row] at ran ⊢
   exact argues.resolve_left fun quiet => own_execRow_finishes reach quiet ran

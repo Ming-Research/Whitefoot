@@ -627,6 +627,20 @@ theorem held_lookup (pos : SPos) {z : String × Tree} (mem : z ∈ move.held) :
     · rw [beq_eq_false_iff_ne.2 same]
       exact ih ((List.mem_cons.1 mem).resolve_left fun eq => same (congrArg Prod.fst eq))
 
+theorem listed_lookup (item : ListedItem) (pos : SPos) {z : String × Tree} (mem : z ∈ move.held) :
+    (item.names pos move ++ scope).lookup z.1 = some (binderName (listedKey item.index z.1) pos) := by
+  unfold ListedItem.names
+  generalize move.held = held at mem ⊢
+  induction held with
+  | nil => cases mem
+  | cons h held ih =>
+    obtain ⟨x, a⟩ := h
+    rw [List.map_cons, List.cons_append, List.lookup_cons]
+    by_cases same : z.1 = x
+    · rw [same, beq_self_eq_true]
+    · rw [beq_eq_false_iff_ne.2 same]
+      exact ih ((List.mem_cons.1 mem).resolve_left fun eq => same (congrArg Prod.fst eq))
+
 /-- After evaluating these operands, including references, the trace has
 no valid reference into a held binding. -/
 theorem second_unselected {P : Type} {m : Machine P} {strand : StrandId} {r : StrandReach}

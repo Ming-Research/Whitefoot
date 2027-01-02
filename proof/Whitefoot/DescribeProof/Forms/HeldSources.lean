@@ -214,8 +214,8 @@ theorem held_typed (reads : StateReading src prm sp bound) (laws : StateLaws σ)
     (here : pos ∈ fnPositions f) (hm : m ∈ heldMoves prm src f pos phase) {s : Tree}
     (moves : partMove? (scopeAt f pos) s = some m) (one : updateOperands s = 0 ∨ (rowExprs s).length ≤ 1)
     (direct : ∀ e ∈ rowExprs s, ∀ a ∈ (operandsOf e).drop (updateOperands s), DirectPart a)
-    {fuel : Nat} {nm : String → String} {acts : List (Act σ)}
-    (gives : partMoveActs (scopeReads prm sp src f pos) fuel pos m nm = some acts) (formed : st.actsFormed acts = true)
+    {index : Option Nat} {fuel : Nat} {nm : String → String} {acts : List (Act σ)}
+    (gives : partMoveActs (scopeReads prm sp src f pos) fuel pos (m.saved index) nm = some acts) (formed : st.actsFormed acts = true)
     (along : ∀ pre post, acts = pre ++ post →
       WF (st.applyAll pre) ∧ Typed (Want prm sp src f pos phase) (st.applyAll pre)) :
     FormsProof.HeldRead f pos (scopeReads prm sp src f pos) m := by
@@ -238,10 +238,11 @@ theorem held_typed (reads : StateReading src prm sp bound) (laws : StateLaws σ)
     have mem := typed x hx
     rw [same, atom] at mem
     obtain ⟨holds, made, rfl⟩ := FormsProof.partMoveActs_some gives
-    obtain ⟨pre, as, post, held, eq⟩ := mapM_split _ made x hx
-    obtain ⟨core, v, taken, rfl, _⟩ := FormsProof.heldActs_some (x := x.1) (a := x.2) held
-    have taken : atomActs (scopeReads prm sp src f pos) (nm x.1) fuel (heldAtom x.2) = some (core, v) := taken
-    rw [same, atom] at taken
+    obtain ⟨z, hz, sameAtom⟩ := PartMove.saved_mem index hx
+    obtain ⟨pre, as, post, held, eq⟩ := mapM_split _ made z hz
+    obtain ⟨core, v, taken, rfl, _⟩ := FormsProof.heldActs_some (x := z.1) (a := z.2) held
+    have taken : atomActs (scopeReads prm sp src f pos) (nm z.1) fuel (heldAtom z.2) = some (core, v) := taken
+    rw [sameAtom, same, atom] at taken
     rw [eq, List.append_assoc] at formed
     obtain ⟨wf, wants⟩ := along pre _ (by rw [eq, List.append_assoc])
     have formed := (formed_append (formed_append (formed_append (formed_append formed).2).1).1).1
@@ -274,7 +275,10 @@ theorem held_typed (reads : StateReading src prm sp bound) (laws : StateLaws σ)
     have place : q = "place" := fit.self.2.1 rfl
     subst place
     refine ⟨rfl, bare, ?_⟩
-    obtain ⟨_, rd, _, _, ⟨_, _⟩, names, acts⟩ := acts_parts (prm := prm) (src := src) rfl (fun _ => rfl) gives x hx moved
+    obtain ⟨saved, member, sameAtom⟩ := PartMove.saved_mem index hx
+    have selected := acts_parts (prm := prm) (src := src) (f := f) (pos := pos) rfl (fun _ => rfl) gives saved member
+    rw [sameAtom] at selected
+    obtain ⟨_, rd, _, _, ⟨_, _⟩, names, acts⟩ := selected moved
       (.node "place" (.node "pbase" [.leaf y] :: steps)) (by rw [shape]; exact List.mem_cons_self) rfl
     obtain ⟨c, look, _⟩ := FormsProof.placeActs_rooted some_ owned bare acts
     rw [names] at look
@@ -305,8 +309,8 @@ theorem Here.held_read (h : Here R src m prior s f strand fn s0 st0 inputs) (acc
     (moves : partMove? (scopeAt fn f.point.pos) stmt = some move)
     (one : updateOperands stmt = 0 ∨ (rowExprs stmt).length ≤ 1)
     (direct : ∀ e ∈ rowExprs stmt, ∀ a ∈ (operandsOf e).drop (updateOperands stmt), DirectPart a)
-    {fuel : Nat} {nm : String → String} {acts : List (Act (R.setting src))}
-    (gives : partMoveActs (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) fuel f.point.pos move
+    {index : Option Nat} {fuel : Nat} {nm : String → String} {acts : List (Act (R.setting src))}
+    (gives : partMoveActs (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) fuel f.point.pos (move.saved index)
       nm = some acts) (edge : OnEdge R src f st0 acts) :
     HeldRead fn f.point.pos (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) move := by
   obtain ⟨after, transfer⟩ := edge
@@ -314,7 +318,7 @@ theorem Here.held_read (h : Here R src m prior s f strand fn s0 st0 inputs) (acc
   rw [actsFormed_append, Bool.and_eq_true] at formed
   rw [SPt.of_plain h.caller] at transfer
   have coded := RootTypes.coded R src accepts reads laws h.mem
-  exact RootTypes.held_typed reads laws h.mem (h.listed accepts reads).2.2 inside moves one direct gives formed.1
+  exact RootTypes.held_typed (index := index) reads laws h.mem (h.listed accepts reads).2.2 inside moves one direct gives formed.1
     fun pre post eq => coded.along _ _ _ pre (post ++ after) transfer h.named (by rw [eq, List.append_assoc])
 
 /-- No binding the statement ends is known by a path of a referent. -/
@@ -349,7 +353,7 @@ theorem Here.part_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w 
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
   refine part_first h premises expressions writes free so borrows described first listed moves
-    (fun gives edge => h.held_read premises.accepts premises.reads premises.laws ?_ moves
+    (fun gives edge => h.held_read (index := none) premises.accepts premises.reads premises.laws ?_ moves
       (update_rows (statement_grown premises.reads h.mem h.stands)) (h.direct_parts premises.accepts premises.reads) gives edge)
     (h.ended_plain premises.accepts premises.reads premises.laws moves)
     (fun r mem q at_ value got refers => by
@@ -359,7 +363,7 @@ theorem Here.part_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w 
   rw [h.stands]
   dsimp only
   rw [listed]
-  exact Option.mem_toList.2 moves
+  exact Option.mem_toList.2 ((statementMove_at_zero first listed _).trans moves)
 
 /-- So does the first row of an item of a returned list that moves a part. -/
 theorem Here.stage_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
@@ -396,7 +400,7 @@ theorem Here.stage_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w
     simp [rowExprs, kind, kids, expr]
   have direct := h.direct_parts premises.accepts premises.reads e row
   refine stage_first h premises expressions writes free so borrows described stage at_ moves
-    (fun gives edge => h.held_read premises.accepts premises.reads premises.laws ?_ moves (.inl single) ?_ gives edge)
+    (fun gives edge => h.held_read (index := some i) premises.accepts premises.reads premises.laws ?_ moves (.inl single) ?_ gives edge)
     (h.ended_plain premises.accepts premises.reads premises.laws moves)
     (fun r mem q at_ value got refers => by
       rw [others.placed s f h.ready st0 h.state r mem q at_ (.inr ⟨value, got, refers⟩)] <;> rfl) jumps

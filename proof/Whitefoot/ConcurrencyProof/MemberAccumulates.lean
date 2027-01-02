@@ -106,12 +106,12 @@ theorem member_row {c : SiteCode} {w : MemberAt} {pt : SourcePt} {f : SourceFn} 
   cases (show who = some (.member w) from role)
   have fn_ : c.base.source.fn? fn = some f := fn_
   have info : posInfo f pos = some pi := info
-  have stage : listStage? c.marking.base.params c.base.source fn pi.stmt 0 = none := by simp [listStage?, stays]
+  have stage : listStage? c.marking.base.params c.base.source fn pi.stmt 0 = none := by simp [listStage_eq, stays]
   have base : sourceRowOf c.marking.base.params c.base.source posInfo { fn, pos, phase := 0, caller := none } act =
       stmtRow (fun q _ => q) c.marking.base.params c.base.source posInfo { fn, pos, phase := 0, caller := none } act
         f pi := by
     unfold sourceRowOf sourceRowWith
-    simp only [fn_, info, stage, unmoved]
+    simp only [fn_, info, stage, statementMove_none unmoved]
   have plain : c.marking.plainRow { fn, pos, phase := 0, caller := none } act =
       stmtRow (fun q _ => q) c.marking.base.params c.base.source posInfo { fn, pos, phase := 0, caller := none } act
         f pi := by

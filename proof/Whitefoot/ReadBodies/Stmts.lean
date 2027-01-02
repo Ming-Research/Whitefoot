@@ -643,7 +643,7 @@ def letNodes (at_ : At Ty) : Rd Ty Unit := do
           if ← intoBinding at_ e (name x) then resume at_ at_.next
           else
             bindValue (name x) mode (← valueOf at_ e)
-            go at_ at_.next
+            go at_ at_.next [] (savedOperandEnds at_.inp.info at_.f at_.pos at_.scope)
     | none, some rhs =>
       let e ← need (expr? rhs) (.form "a propagation with no expression")
       if at_.phase == 0 then
@@ -858,9 +858,8 @@ def stmtNodes (at_ : At Ty) : Rd Ty Unit := do
   | "atomic_stmt", _ => beginAtomic at_
   | _, _ => throw (.form "no row at this point")
 
-/-- The bindings that hold the operands of a statement that moves a part. Two
-expressions of a result list hold theirs under the same names, which have one
-type each in a body. -/
+/-- The bindings that hold the operands of a statement that moves a part. Each
+held binding has one type across the saving and consuming rows. -/
 def declareHeld [DecidableEq Ty] (at_ : At Ty) (m : PartMove) : Rd Ty Unit := do
   for (x, a) in m.held do
     let t ← match at_.types.atom at_.pos a with
@@ -913,15 +912,16 @@ def pointNodes [DecidableEq Ty] (inp : Inputs Ty) (f : SourceFn) (types : BodyTy
   | some (es, i, second) =>
     let e ← need es[i]? (.form "a result list's stage past its expressions")
     let s := Tree.node "return_stmt" [e]
-    match partMove? pi.scope s with
+    let item := listedItem pi.scope i e
+    match item.move? with
     | none => listNode at_ es i e
     | some m =>
       if second then
-        declareHeld at_ m
-        listNode { at_ with scope := m.names pos ++ pi.scope, written := rewritten s m } es i ((rowExprs m.stmt).headD e)
-      else holdNode at_ m (20 + 2 * i + 1)
+        declareHeld at_ (item.saving m)
+        listNode { at_ with scope := item.names pos m ++ pi.scope, written := rewritten s m } es i (item.evaluated m)
+      else holdNode at_ (item.saving m) item.resume
   | none =>
-    match partMove? pi.scope pi.stmt with
+    match statementMove? inp.prm inp.src f.name pi.scope pi.stmt with
     | none => stmtNodes at_
     | some m =>
       if phase = 0 then holdNode at_ m afterPartMove

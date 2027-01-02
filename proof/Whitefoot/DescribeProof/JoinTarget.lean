@@ -147,11 +147,13 @@ theorem takes_one {p : SourcePt} (caller : p.caller = none) (five : p.phase = 5)
   subst origin phase
   obtain ⟨pi, info, stmt, _, scope⟩ := join_info at_ binds
   have stage : ∀ n, listStage? prm src n t.stmt 5 = none := fun n => by
-    simp [listStage?, spawnBinding_prod binds]
+    simp [listStage?, stagedList?, spawnBinding_prod binds]
   unfold symEdgesOf at he
   unfold sourceRowOf sourceRowWith
-  simp only [fn, info, stmt, scope, stage]
-  simp only [at_, stage] at he
+  have ordinary : ∀ n, statementMove? prm src n (scopeAt f pos) t.stmt = partMove? (scopeAt f pos) t.stmt :=
+    fun n => by simp [statementMove?, stagedList?, spawnBinding_prod binds]
+  simp only [fn, info, stmt, scope, stage, ordinary]
+  simp only [at_, stage, ordinary] at he
   cases moved : partMove? (scopeAt f pos) t.stmt with
   | none =>
     obtain ⟨a, y, b, c, shape, rfl, form, marked⟩ := binding_shape binds

@@ -377,7 +377,7 @@ Lean checks can reuse whole builds alongside differences from a shared anchor, w
 - rejected: an agent proposed keeping a difference from each work's own starting build of main; the overseer rejected it for the owner, because 26 whole builds and 50 differences would take about 104 GB (data: `research/investigations/lean-cache-size/README.md`).
 
 ### decision lean-builds-start-from-the-closest-history
-Hosted checks minimize rebuilds from history, else main, with work builds only for fast checks and a copy for the join when part zero restores the chosen difference.
+Hosted checks minimize rebuilds from history, else main, with work builds only for fast checks and a copy for a later join when part zero restores the chosen difference.
 - replaced: Restoring the start from cache alone was on main; the overseer changed it for the owner, because three joins rebuilt thousands of modules after eviction (data: `research/investigations/lean-cache-size/README.md`).
 - replaced: Reusing the initial candidates at a fast join was on main; the architect changed it for the owner, because they may omit main and the selected build can disappear while parts run (data: `research/investigations/lean-cache-size/README.md`).
 - replaced: Trying exact main, exact work, the work's newest, then main's newest build in fast checks was on main; the architect changed it for the owner, because a check rebuilt for 1,799 s what main's own build already held (data: `research/investigations/test-economy/lean-build-starts.md`).
@@ -416,8 +416,15 @@ Each machine of a divided Lean build times the same small modules, and machine 0
 - rejected: an agent proposed that each machine works out the division itself; the architect rejected it for the owner, because machines that saw different speeds could then follow two divisions.
 - rejected: an agent proposed only spreading the exchange of products over the build; the architect rejected it for the owner, because it was forecast to save about 30 s and slow machines would still queue (data: `research/investigations/test-economy/lean-machine-speeds.md`).
 
+### decision the-last-lean-job-starts-with-the-parts
+The job that joins a divided fast Lean build starts with the parts, restores the kept build meanwhile and then waits for them.
+- replaced: Starting it once all parts had ended was on main; the overseer changed it for the owner, because it then prepared for 142 s in the median before it could join anything, though a machine now waits with the parts (data: `research/investigations/test-economy/lean-split-fast.md`).
+
 ### decision wide-fast-lean-checks-build-on-the-machines-that-are-free
-A fast Lean build estimated at 600 s or more that waited under 300 s tries eight machines, six, then three, up to 300 fast jobs, else one.
+A fast Lean build estimated at 600 s or more is divided over sixteen machines, eight if its first job waited 15 s for one, and is left to one from 300 s on.
+- replaced: Sixteen whenever the wait was under 300 s was on main; the overseer changed it for the owner, because 81 jobs then waited, the median 121 s, while 176 ran, and eight machines take a quarter less machine time (data: `research/investigations/test-economy/lean-split-fast.md`).
+- replaced: Fewer machines and then one from 300 fast jobs on was on main; the overseer changed it for the owner, because it kept three builds on one machine for over 34 minutes while no job waited 81 s (data: `research/investigations/test-economy/lean-split-fast.md`).
+- replaced: Trying eight machines first was on main; the overseer changed it for the owner, because one rebuild compiled in 1,074 s on eight and 718 s on sixteen with the same exchange (data: `research/investigations/test-economy/lean-machine-speeds.md`).
 - replaced: Trying six machines first was on main; the overseer changed it for the owner, because with each module made once three real checks are estimated at 806, 698 and 893 s on eight against 911, 790 and 1,032 s on six.
 - rejected: an agent proposed twelve machines; the overseer rejected it for the owner, because a run lists 1,000 artifacts, and after 51 pieces each of twelve machines sent one only every 200 s.
 - replaced: A limit of 96 fast jobs was on main; the overseer changed it for the owner, because it left five checks of 11,000 to 20,300 s of work on one machine when fifteen works began at once, while GitHub gave 136 machines at once within 17 s.
@@ -463,7 +470,7 @@ Lean stops at max(21 fast or 30 formal min, 60 a part from nothing, budget + 5),
 - replaced: Stopping a fast build with nothing to restore and no estimate at 21 minutes was on main; the architect changed it for the owner, because one was stopped at 1260 s (data: `research/investigations/test-economy/ci-check-reporting.md`).
 
 ### decision workflow-waits-cover-the-serial-lean-jobs
-The engine allows 215 minutes full and 435 fast, with fast queue time excludable and fast build/job caps of 150/160 minutes per part and 225/240 for a single build or join.
+The engine allows 215 minutes full and 435 fast, with fast queue time excludable and fast build/job caps of 150/160 minutes per part, 225/240 for a single build and 350 for a join.
 - replaced: A 50/60-minute part, 75/90-minute proof and 170-minute fast wait was on main; the architect changed it for the owner, because 62 stopped commands could use more of their allowance (data: `research/investigations/test-economy/lean-fast-deadlines.md`).
 - rejected: an agent proposed 120 minutes for parts, 180 for proof and 360 overall; the architect rejected it for the owner, because 15 commands would still stop short of their allowance (data: `research/investigations/test-economy/lean-fast-deadlines.md`).
 - replaced: A 170-minute wait for full workflows was on main; the architect changed it for the owner, because the formal Lean jobs now allow 205 minutes in sequence, before queues.

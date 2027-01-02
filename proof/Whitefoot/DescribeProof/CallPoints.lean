@@ -62,7 +62,7 @@ theorem symEdges_joined {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (f
     ∀ ed ∈ symEdgesOf prm sp src f pt, ed.call ≠ none ∧ ed.acts = [] := by
   intro ed h
   have stage : listStage? prm src f.name s0.stmt pt.phase = none := by
-    unfold listStage?
+    rw [listStage_eq]
     dsimp only
     repeat' first
       | with_reducible rfl
@@ -71,7 +71,7 @@ theorem symEdges_joined {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (f
       | split
   unfold symEdgesOf at h
   simp only [stands, stage] at h
-  cases moved : partMove? (scopeAt f pt.pos) s0.stmt with
+  cases moved : statementMove? prm src f.name (scopeAt f pt.pos) s0.stmt with
   | none =>
     simp only [moved] at h
     exact stmtEdges_joined five ed h

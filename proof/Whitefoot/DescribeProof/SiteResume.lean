@@ -493,8 +493,8 @@ theorem call_point (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source sr
         Continued f { fn := f.name, pos := pos } target e ∧ ∃ info, e.call = some { info, after := [] } := by
     intro e own he calls
     rw [own] at he
-    have listed : listStage? (R.params src) (R.source src) f.name s0.stmt 0 = none := by simp [listStage?, kind]
-    simp only [symEdgesOf, at_, listed, whole] at he
+    have listed : listStage? (R.params src) (R.source src) f.name s0.stmt 0 = none := by simp [listStage_eq, kind]
+    simp only [symEdgesOf, at_, listed, statementMove_none whole] at he
     exact call_edge at_ kind kids call kept next he calls
   obtain ⟨i, mem⟩ := stated_entry reads state
   have mem := in_part reads hf mem rfl
@@ -647,7 +647,7 @@ theorem release_point (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source
   obtain ⟨f', hf', named, reached⟩ := point_reached reads (p := { fn := f.name, pos := pos, phase := 3 }) rfl state
   obtain rfl : f = f' := same_of_nodup_map reads.functionKeys f hf f' hf' named
   have placed := released_position _ _ _ f (by simp [prodAt, at_, kind]) reached
-  have listed : listStage? (R.params src) (R.source src) f.name s0.stmt 3 = none := by simp [listStage?, kind]
+  have listed : listStage? (R.params src) (R.source src) f.name s0.stmt 3 = none := by simp [listStage_eq, kind]
   obtain ⟨e, he, made, bare⟩ := release_edge (prm := R.params src) (sp := R.stateParams src) (src := R.source src)
     (name := f.name) (rd :=
       { names := scopeAt f pos, referent := referentAt f pos, place := selectedReferent ((R.params src).storage (R.source src)) f pos,
@@ -668,7 +668,7 @@ theorem release_point (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source
   · refine List.mem_flatMap.2 ⟨pos, placed, List.mem_map.2 ⟨3, ?_, rfl⟩⟩
     unfold stmtPhases
     exact List.mem_append_left _ (List.mem_append_left _ (List.mem_range.2 (by decide)))
-  · simp only [symEdgesOf, at_, listed, whole]
+  · simp only [symEdgesOf, at_, listed, statementMove_none whole]
     exact he
 
 /-- An arrival goes on from a member's return to its statement's

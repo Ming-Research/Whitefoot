@@ -421,8 +421,9 @@ private def movedChecks : Option (Bool × Bool × Bool × Bool × Bool) := do
   let [held] := (before.roots.map (·.1)).filter (fun x => (st.roots.lookup x).isNone) | none
   let operand := Place.binding f.act held
   let run := fun (s : Store) => execRow strand.reach (Code.rowAt code f.point f.act) s []
-  let .ok _ _ (.goto dst) := run k.prev.store | none
-  guard (g.point == dst)
+  -- The edge ends the scope of the held value.
+  let .ok _ _ (.scopeExit [ended] [] dst) := run k.prev.store | none
+  guard (g.point == dst && ended == held)
   let stops := match run (k.prev.store.setRoot operand.root none) with
     | .stuck _ => true
     | .ok .. => false

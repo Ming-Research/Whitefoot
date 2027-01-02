@@ -4,9 +4,6 @@ inputs:
   directory:
     description: The directory that .github/proof-share.pl works with. It holds `base`, `machine`, proof-sources.pl and, where the machine has timed the sample, `speed`.
     required: true
-  minutes:
-    description: How long a part may take, which the uploads of a machine are spread over. The default is the stage of a part in proof.yml.
-    default: '95'
 runs:
   using: node24
   main: dist/index.js

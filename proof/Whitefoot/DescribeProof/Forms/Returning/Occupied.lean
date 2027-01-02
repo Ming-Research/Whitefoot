@@ -179,7 +179,7 @@ theorem predecessor_object
     (stageAt : listStage? (R.params src) (R.source src) g.point.fn s0.stmt g.point.phase = some (es, i, second))
     (item : es[i]? = some e)
     (form : ValueRow (actReads (R.params src) (R.stateParams src) (R.source src) fn g.point)
-      g.point.pos s0.stmt e second stmt rd written value gone)
+      g.point.pos s0.stmt e i second stmt rd written value gone)
     (object : objectOf (R.params src) (R.source src) value = some (op, [a])) :
     ListPredecessor (R.stateParams src) fn g.point.pos es s f m prior :=
   predecessor_filled h free so.execution ready arrives row once here.named here.caller
@@ -211,7 +211,7 @@ theorem predecessor_ordinary
     (stageAt : listStage? (R.params src) (R.source src) g.point.fn s0.stmt g.point.phase = some (es, i, second))
     (item : es[i]? = some e)
     (form : ValueRow (actReads (R.params src) (R.stateParams src) (R.source src) fn g.point)
-      g.point.pos s0.stmt e second stmt rd written value gone)
+      g.point.pos s0.stmt e i second stmt rd written value gone)
     (original : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none)
     (undeclared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name value = none)
     (object : objectOf (R.params src) (R.source src) value = none) :
@@ -224,7 +224,7 @@ theorem predecessor_ordinary
         ((stepBy_started (R.started src start received) env n s).trans step) jump
       obtain ⟨type, inside, name⟩ := ordinary_source here h.accepts h.reads h.laws stageAt item form original object
       have filled := (ordinary_row h free reach others here expressions writes jumps stageAt item form undeclared
-        object inside name).2 t evs control ran m1 st1 step found
+        object inside name).2.1 t evs control ran m1 st1 step found
       rw [type] at filled
       exact filled)
 
@@ -296,7 +296,7 @@ theorem predecessor_after_call
     {second : Bool} {stmt value : Tree} {rd : ActReads (R.setting src)}
     {written : Tree → Tree} {gone : List String} {dc : DeclaredCall (R.setting src)}
     (form : ValueRow (actReads (R.params src) (R.stateParams src) (R.source src) fn g.point)
-      g.point.pos s0.stmt e second stmt rd written value gone)
+      g.point.pos s0.stmt e i second stmt rd written value gone)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name value = some dc) :
     ListPredecessor (R.stateParams src) fn pos es s f m prior := by
   have ex := so.execution
