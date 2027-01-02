@@ -16,7 +16,7 @@ assignment and the second row of one that moves a part, so it names no phase.
 The program is accepted and the state at the arrival holds (`DescribePremises`,
 `Reader.Described`), so the derivation judged the subscript's bound in the state
 after the call. The conclusion is then reached with no stop at all, once that
-state holds at the store the call left. #2259 proves it from the parts of
+state holds at the store the call left. #2471 proves it from the parts of
 `DescribeProof/InPlaceCalls.lean` and `DescribeProof/InPlaceReturns.lean`
 (#1995) that need the call's value alone. A row that stops after the call
 completes no row, so nothing said of a completed row applies to it.

@@ -75,7 +75,7 @@ private def cells := ChapterSettingCases.input.cells
 private def setting := ChapterSettingCases.input.chapterSetting
 private def store : Store := { acts := [([], 0)], roots := [(m.root, .owned (.emptyMap 0))] }
 
-/-- The count at the selection's own word (EntriesCounted, supplied by #2259). -/
+/-- The count at the selection's own word (EntriesCounted, supplied by #2471). -/
 private def countAgrees (a : Store) (base : Place) (n : Nat) : Bool :=
   a.get? (base.below [Layout.lengths, n]) == some (.owned (.int 64 false n))
 
