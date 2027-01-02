@@ -121,6 +121,32 @@ def unreadMembers (b : Built) (o : Outer) (calls : CallReading) : List ReadRecor
       some { site := ((b.callable? s.fn).map (·.site)).getD (programSite b.parts.raw)
              form := .node s!"parallel accesses or transfers at {s.first}" }
 
+/-- `memberAccounted` over the source's code, given. -/
+def memberAccountedIn (b : Built) (o : Outer) (calls : CallReading) (input : ChapterInput)
+    (code : SrcCode input.chapterSetting) (s : SourceSite) (f : SourceFn) (m : SoloMember) : Bool :=
+  let c := calls.points.code
+  let prm := c.base.params
+  let path := s.outer ++ [m]
+  let alone := path.foldl (fun acc member => member.code s.fn acc) code
+  let site := soloCode prm c.base.source f path
+  (accountsFor calls (MemberEntry.context c s f m) && entriesMatch b o prm f) &&
+    decide (memberTransfers encodedMT s.fn m alone = memberTransfers id s.fn m site)
+
+/-- `unreadMembers` for compiled code, which reads the source's code once and
+not again for each member. -/
+def unreadMembersOnce (b : Built) (o : Outer) (calls : CallReading) : List ReadRecords.Unread :=
+  let prm := calls.points.code.base.params
+  let input := chapterInput b o prm
+  let code := srcCode prm (stateParams b o prm input) b.source
+  calls.points.code.sites.filterMap fun s =>
+    if (calls.points.code.base.source.fn? s.fn).any (fun f => s.solo.all (memberAccountedIn b o calls input code s f)) then
+      none
+    else
+      some { site := ((b.callable? s.fn).map (·.site)).getD (programSite b.parts.raw)
+             form := .node s!"parallel accesses or transfers at {s.first}" }
+
+@[csimp] theorem unreadMembers_eq_once : @unreadMembers = @unreadMembersOnce := rfl
+
 /-- Body and signature failures, and calls without a declaration, keep their record diagnostics.
 The unread list must be empty before taking a verdict. -/
 def readParallel (g : Given) (p : SourceProgram) : Except (List ReadBodies.UnreadForm) Parallel := do

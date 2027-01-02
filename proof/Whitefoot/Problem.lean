@@ -794,4 +794,27 @@ instance (p : Problem) : Decidable p.WellFormed := by
   unfold Problem.WellFormed
   exact inferInstance
 
+/-- The same decision for compiled code, which lists the atoms of the values,
+the facts and the reads once and not again for each join and range fact. -/
+def Problem.decideWellFormed (p : Problem) : Decidable p.WellFormed :=
+  let values := p.valueAtoms
+  let factAtoms := p.facts.foldl (fun acc f => acc ++ f.2.atoms) []
+  let readAtoms := p.reads.foldl (fun acc r => acc ++ r.atoms) []
+  let decided : Decidable (
+      (∀ a ∈ p.atoms, a < p.next) ∧
+      (∀ s ∈ p.allSchemas, (s.vars.map (·.atom) ++ s.reads.map (·.atom)).Nodup) ∧
+      (∀ s ∈ p.schemas, ∀ a ∈ s.vars.map (·.atom) ++ s.reads.map (·.atom), a ∉ factAtoms ∧ a ∉ readAtoms) ∧
+      ∀ j ∈ p.joins, j.sel ∉ values ∧
+        (∀ f ∈ p.facts, ∀ l ∈ f.1, l.selectsOnly j.sel j.cases.length = true) ∧
+        (∀ s ∈ p.allSchemas, ∀ l ∈ s.cond, l.selectsOnly j.sel j.cases.length = true) ∧
+        (∀ j' ∈ p.joins, ∀ c ∈ j'.cases, ∀ l ∈ c,
+          (if j'.id == j.id then !(l.atoms.contains j.sel) else l.selectsOnly j.sel j.cases.length) = true)) :=
+    inferInstance
+  decided
+
+@[csimp] theorem instDecidableWellFormed_eq_once :
+    @instDecidableWellFormed = @Problem.decideWellFormed := by
+  funext p
+  exact Subsingleton.elim _ _
+
 end Kernel.Der

@@ -320,7 +320,10 @@ def readCallsChecked (b : Built) (o : Outer) (sites : List SourceSite) :
     Except (List ReadBodies.UnreadForm) CallReading := do
   let ps ← readPointsChecked b o sites
   let I := chapterInput b o ps.code.base.params
-  let inputs := ps.inputs b o I
+  let prm := ps.code.base.params
+  let derive := localDerives b o prm I
+  let states := statesOf (srcCode prm (stateParams b o prm I) b.source) derive
+  let inputs := pointInputs ps b I derive states
   let prog := functionsOf b o (fun _ => none)
   let results : List (ResultAt I.cells b ps inputs) := b.source.fns.map fun f => ⟨f.name, readFunction ps b o I inputs prog f⟩
   let bad := results.filterMap fun ⟨name, body⟩ =>

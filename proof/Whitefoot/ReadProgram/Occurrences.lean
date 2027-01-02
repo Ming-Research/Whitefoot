@@ -217,38 +217,44 @@ structure PointInputs where
   raw : Nat → Query Ty → Bool
   flow : ReferenceFacts
 
+/-- The inputs of one body from the states of the code. -/
+def pointInputs (ps : Points) (b : Built) (I : ChapterInput)
+    (derive : State I.chapterSetting → Obligation → Bool) (states : List (SPt × State I.chapterSetting))
+    (r : RecordBody) (part : ReadBodies.ReadBody Ty) (self : Boundary Ty RelClause) (fn : Nat) : PointInputs :=
+  let heads := fun fn j => (ps.sourcePoint fn j).map fun pt => s!"L{pt.pos}"
+  let atNode := fun fn j => (ps.sourcePoint fn j).bind fun pt => states.lookup (SPt.of pt)
+  let basic := prOfStates derive heads ps.bodies.prog atNode
+  let state := fun pos phase => states.lookup (SPt.of { fn := r.fn.name, pos, phase })
+  let table := part.points.map fun ((pos, ph), _) =>
+    ((pos, ph), positionFacts r part self state pos ph)
+  let facts := fun j => ((ps.sourcePoint fn j).bind fun pt =>
+    table.lookup (pt.pos, pt.phase)).getD ⟨[], [], []⟩
+  let candidate := fun j q => basic fn j q || (atNode fn j).any fun st =>
+    (captureObligation I part j st (facts j) q).any (derive st)
+  -- Storage questions require an occurrence at this node. A fixed
+  -- length alone survives a move even when the storage does not.
+  let raw := fun j q => candidate j q && match q with
+    | .ltLen .. | .leLen .. | .ltPageCount .. | .pageFilled .. | .variant .. =>
+      ArrivalValues.generated I.cells candidate part.body j q
+    | _ => true
+  letI := b.typeSys
+  let flow := referenceFacts I.cells (fun j =>
+    let atPoint := facts j
+    let located := (ps.sourcePoint fn j).bind fun (pt : SourcePt) =>
+      (r.statement pt.pos).map fun stmt =>
+        r.positionEnv I part.body (entryState part.body) pt.pos stmt.1 atPoint.positions atPoint.captures
+    let env := located.getD (TargetReading.ofState I part.body {} atPoint.positions [])
+    ((env.overlap part.body (raw j)).withRow self).pr) part.body
+  ⟨facts, raw, flow⟩
+
+/-- A reading of several bodies computes the states once and gives them to
+`pointInputs`, since compiled code would compute them here for each. -/
 def Points.inputs (ps : Points) (b : Built) (o : Outer) (I : ChapterInput) :
     RecordBody → ReadBodies.ReadBody Ty → Boundary Ty RelClause → Nat → PointInputs :=
   let prm := ps.code.base.params
   let c := srcCode prm (stateParams b o prm I) b.source
   let derive := localDerives b o prm I
-  let states := statesOf c derive
-  let heads := fun fn j => (ps.sourcePoint fn j).map fun pt => s!"L{pt.pos}"
-  let atNode := fun fn j => (ps.sourcePoint fn j).bind fun pt => states.lookup (SPt.of pt)
-  let basic := prOfStates derive heads ps.bodies.prog atNode
-  fun r part self fn =>
-    let state := fun pos phase => states.lookup (SPt.of { fn := r.fn.name, pos, phase })
-    let table := part.points.map fun ((pos, ph), _) =>
-      ((pos, ph), positionFacts r part self state pos ph)
-    let facts := fun j => ((ps.sourcePoint fn j).bind fun pt =>
-      table.lookup (pt.pos, pt.phase)).getD ⟨[], [], []⟩
-    let candidate := fun j q => basic fn j q || (atNode fn j).any fun st =>
-      (captureObligation I part j st (facts j) q).any (derive st)
-    -- Storage questions require an occurrence at this node. A fixed
-    -- length alone survives a move even when the storage does not.
-    let raw := fun j q => candidate j q && match q with
-      | .ltLen .. | .leLen .. | .ltPageCount .. | .pageFilled .. | .variant .. =>
-        ArrivalValues.generated I.cells candidate part.body j q
-      | _ => true
-    letI := b.typeSys
-    let flow := referenceFacts I.cells (fun j =>
-      let atPoint := facts j
-      let located := (ps.sourcePoint fn j).bind fun (pt : SourcePt) =>
-        (r.statement pt.pos).map fun stmt =>
-          r.positionEnv I part.body (entryState part.body) pt.pos stmt.1 atPoint.positions atPoint.captures
-      let env := located.getD (TargetReading.ofState I part.body {} atPoint.positions [])
-      ((env.overlap part.body (raw j)).withRow self).pr) part.body
-    ⟨facts, raw, flow⟩
+  pointInputs ps b I derive (statesOf c derive)
 
 /-- Identify the occurrence within the point, without using an ownership
 event to choose the callee, actuals or call kind. -/

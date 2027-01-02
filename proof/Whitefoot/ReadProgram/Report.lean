@@ -21,45 +21,48 @@ namespace Kernel.ReadProgram
 
 /-- The reader whose answers for one program come from its reading `r`, with
 `done` in the place of whether the reading is complete. -/
-def readerOf (g : Given) (std : Modules.DirId) (r : Parallel) (done : Bool) : Reader where
-  readable p := decide (p.stdRoot = std) && done && hostRecords p && selectedComposition g p
-  invariantFailures _ := r.built.invariantFailures ++ (r.memberFailures.getD []) ++ r.contractFailures
-  source _ := r.code.base.source
-  params _ := r.code.base.params
-  sites _ := r.code.sites
-  modules := typedProgram g
-  selectedEntry := g.entry
-  moduleParams := g.modules
-  fuel _ := g.fuel
-  select := selectReport
-  judgments := chapter6Judgments g.modules g.types
-  Request := L3.NominalDemand
-  instances := checks g
-  suppliedDecl := suppliedByBuild std
-  typing _ := r.typing
-  OverlapPlace := SitePlace
-  judges _ := r.judges
-  views _ := r.views
-  certified _ := r.certified
-  setting _ := r.input.chapterSetting
-  stateParams _ := r.params
-  derives _ := r.derive
-  history _ := ValidityDigest.ofTrace
-  BodyTy := Ty
-  bodyTyEq := Ty.decEq
-  cells _ := r.calls.cells
-  bodies _ := r.calls.points.bodies.prog
-  ownType _ := MT.ownedTy?
-  answers _ := r.proves
-  bodyTypes _ := r.built.typeSys
-  Clause := RelClause
-  clauseReads := inferInstanceAs (ContractReads RelClause)
-  functions _ := r.calls.functions
-  nodeStates _ := r.calls.nodeStates
-  layout _ := r.calls.points.layout r.built r.outer
-  declaration _ := declarationOf? r.built r.outer r.input.chapterSetting some
-  hostArguments _ := r.hostRoots
-  inputTy _ := r.inputType
+def readerOf (g : Given) (std : Modules.DirId) (r : Parallel) (done : Bool) : Reader :=
+  -- one input and one derivation for every obligation
+  let input := r.input
+  let derive := localDerives r.built r.outer r.code.base.params input
+  { readable p := decide (p.stdRoot = std) && done && hostRecords p && selectedComposition g p
+    invariantFailures _ := r.built.invariantFailures ++ (r.memberFailures.getD []) ++ r.contractFailures
+    source _ := r.code.base.source
+    params _ := r.code.base.params
+    sites _ := r.code.sites
+    modules := typedProgram g
+    selectedEntry := g.entry
+    moduleParams := g.modules
+    fuel _ := g.fuel
+    select := selectReport
+    judgments := chapter6Judgments g.modules g.types
+    Request := L3.NominalDemand
+    instances := checks g
+    suppliedDecl := suppliedByBuild std
+    typing _ := r.typing
+    OverlapPlace := SitePlace
+    judges _ := r.judges
+    views _ := r.views
+    certified _ := r.certified
+    setting _ := r.input.chapterSetting
+    stateParams _ := r.params
+    derives _ := derive
+    history _ := ValidityDigest.ofTrace
+    BodyTy := Ty
+    bodyTyEq := Ty.decEq
+    cells _ := r.calls.cells
+    bodies _ := r.calls.points.bodies.prog
+    ownType _ := MT.ownedTy?
+    answers _ := r.proves
+    bodyTypes _ := r.built.typeSys
+    Clause := RelClause
+    clauseReads := inferInstanceAs (ContractReads RelClause)
+    functions _ := r.calls.functions
+    nodeStates _ := r.calls.nodeStates
+    layout _ := r.calls.points.layout r.built r.outer
+    declaration _ := declarationOf? r.built r.outer r.input.chapterSetting some
+    hostArguments _ := r.hostRoots
+    inputTy _ := r.inputType }
 
 /-- Whether a reading is complete, as `complete` says of a program. -/
 def readDone (read : Except (List ReadBodies.UnreadForm) Parallel) : Bool :=
@@ -93,7 +96,7 @@ theorem readOnce_checks (g : Given) (p : SourceProgram) :
     readOnce g p (readParallel g p) = readerChecks (reader g p.stdRoot) p := by
   unfold readOnce
   rw [readingOf_read, readDone_complete]
-  dsimp only [readerChecks, Reader.symbolic, readerOf, reader]
+  dsimp only [readerChecks, Reader.symbolic, readerOf, reader, Parallel.derive] <;> rfl
 
 /-! ## What was not read -/
 
