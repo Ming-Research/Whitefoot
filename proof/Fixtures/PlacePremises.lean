@@ -657,6 +657,19 @@ def arm : Act cx := .arm "op" [] 0 "site"
 -- A write between them may give the enum another variant.
 #guard leftOf [arm, .write "op" [] (.value "z") "op1"] == (1, false)
 
+/-- What `PayloadsSettled` asks of the acts between the place's own and the one that takes it. -/
+def quietBetween (between : List (Act cx)) : Bool := between.all fun act => !act.opensPayload branch.base
+
+/-- Its conclusion that the variant is settled by the end of the place's own acts. `settled`
+is a prefix of the acts it is given, so its length says where it ends. -/
+def settledBy (upTo between : List (Act cx)) : Bool :=
+  (branch.settled 0 (upTo ++ between)).length <= upTo.length
+
+-- An endpoint's read may lie between, as where a run is formed below the payload.
+#guard quietBetween [.read "i" "x" []] && settledBy [arm] [.read "i" "x" []]
+-- An arm between opens the payload, and the variant is then settled only after the place.
+#guard !quietBetween [arm] && !settledBy [] [arm] && !settledBy [.read "i" "x" []] [arm]
+
 /-! ### An ended parameter
 
 The version of a parameter's referent is asked for only where an act goes to it. Here `x^`
