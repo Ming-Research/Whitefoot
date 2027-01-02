@@ -67,13 +67,14 @@ structure FormalAt where
   site : Site
   args : ClosedArgs
 
-/-- The characters that end a formal's name, after those of its owner's. -/
+/-- The characters that follow the owner's in a formal's name. -/
 def FormalAt.ordinalChars (x : FormalAt) : List Char := ' ' :: ("formal " ++ toString x.ordinal).toList
 
-/-- The owner's name as an instance (`ReadRecords.instanceName`), then the
-ordinal. No instance and no written name has such a name. -/
+/-- The characters of the owner (`ReadRecords.instanceChars`), then the ordinal,
+in the frame an instance's name has (`ReadRecords.instanceName`). No instance
+and no written name has such a name. -/
 def FormalAt.name (x : FormalAt) : String :=
-  String.ofList ('@' :: ReadRecords.instanceChars x.owner x.ordinalChars)
+  String.ofList ('@' :: ReadRecords.safeFrame (ReadRecords.instanceChars x.owner x.ordinalChars))
 
 /-- The members of an interface at the arguments of an application. -/
 def interfaceFormals (sc : NameScope) (r : DeclRef) (a : ClosedArgs) : Option (List FormalAt) :=

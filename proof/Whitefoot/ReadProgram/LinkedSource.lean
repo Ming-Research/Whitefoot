@@ -158,7 +158,7 @@ theorem builtOf_own {g : Given} {src : SourceProgram} {fn : String} {c : Callabl
 
 /-- The name of a formal is no instance's, and starts as one does. -/
 theorem FormalAt.name_chars (x : FormalAt) :
-    x.name.toList = '@' :: ReadRecords.instanceChars x.owner x.ordinalChars := by
+    x.name.toList = '@' :: ReadRecords.safeFrame (ReadRecords.instanceChars x.owner x.ordinalChars) := by
   unfold FormalAt.name
   rw [String.toList_ofList]
 
@@ -167,7 +167,9 @@ theorem FormalAt.name_apart (x : FormalAt) (b : Parts) (i : Inst) : x.name ≠ b
     intro e
     have chars := congrArg String.toList e
     rw [x.name_chars, ReadRecords.instanceName_chars] at chars
-    have tail := (ReadRecords.instance_injective _ _ _ _ (List.cons.inj chars).2).2
+    have same := ReadRecords.safeFrame_inj (ReadRecords.instance_unmarked x.owner)
+      (ReadRecords.instance_unmarked i) (List.cons.inj chars).2
+    have tail := (ReadRecords.instance_injective _ _ _ _ same).2
     exact List.cons_ne_nil _ _ tail
   unfold Parts.name
   split

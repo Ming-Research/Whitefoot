@@ -114,6 +114,26 @@ def boundCallee (b : Built) : FnTy → Option (Option ((Prelude.Application × P
         | [h] => some (some (.inr h))
         | _ => none
 
+/-- A host function a formal is bound to is listed and has no source body. -/
+theorem bound_host {b : Built} {t : FnTy} {h : Callable}
+    (got : boundCallee b t = some (some (.inr h))) :
+    h ∈ b.callables ∧ Modules.definitionOf b.parts.raw h.inst.fn = none := by
+  unfold boundCallee at got
+  split at got
+  · cases got
+  split at got
+  · obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp got
+    cases eq
+  · split at got
+    · cases got
+    · rename_i missing
+      split at got
+      · rename_i a unique
+        cases got
+        have kept := List.mem_filter.mp (unique.symm ▸ (show h ∈ [h] by simp))
+        exact ⟨kept.1, by rw [eq_of_beq kept.2]; simpa using missing⟩
+      · cases got
+
 /-- The name of a function a formal is bound to. -/
 def boundName (b : Parts) : FnTy → Option String
   | .param _ => none

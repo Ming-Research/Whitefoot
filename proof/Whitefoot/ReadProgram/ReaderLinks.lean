@@ -595,8 +595,11 @@ theorem selected_boundary {α : Type} {g : Given} {src : SourceProgram} {r : Dec
       bd.results = [processType raw "ExitStatus"] := by
   have name : c.name = "main" := by simpa using List.find?_some found
   have mem := List.mem_of_find?_eq_some found
-  obtain ⟨i, _, got⟩ := List.mem_filterMap.mp mem
-  obtain ⟨⟨m, f, d⟩, decl, made⟩ := Option.bind_eq_some_iff.mp got
+  rcases named_origin mem with ⟨i, m, f, d, _, _, decl, made⟩ | ⟨x, formal⟩
+  swap
+  · have chars := congrArg String.toList (formal.symm.trans name)
+    rw [x.name_chars] at chars
+    cases chars
   have key := keyOf made
   have named : (partsOf g src).name i = "main" := key.1.symm.trans name
   change (match entryOf g (typedProgram g src) with
@@ -642,7 +645,7 @@ theorem selected_body {α : Type} {g : Given} {src : SourceProgram} {r : DeclRef
       EntryBindings.processParams (processType raw "Inputs") b.params ∧
       b.results = [processType raw "ExitStatus"] := by
   have found : (builtOf g src).callable? "main" = some c := by
-    unfold Built.callable?
+    apply builtOf_own
     rw [head, List.find?_cons]
     simp [name]
   obtain ⟨inst, args, _, _, result⟩ := selected_boundary pass checked selected found boundary

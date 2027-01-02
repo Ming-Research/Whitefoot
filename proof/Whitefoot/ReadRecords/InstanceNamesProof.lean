@@ -144,15 +144,16 @@ theorem key_safe (xs : List Char) (k : Char) (hk : k ∈ xs.flatMap keyChar) :
   all_goals simp only [List.mem_cons, List.not_mem_nil, or_false] at h
   all_goals first | (rcases h with rfl | rfl <;> decide) | (subst k; simp_all)
 
-theorem instance_second (i : Inst) : ∃ c rest, instanceChars i [] = c :: rest ∧ (c = '+' ∨ c = '.') := by
+theorem instance_second (i : Inst) (tail : List Char := []) :
+    ∃ c rest, instanceChars i tail = c :: rest ∧ (c = '+' ∨ c = '.') := by
   obtain ⟨fn, tys, fns⟩ := i
   rw [instanceChars, Modules.component]
   cases fn.text.toList with
   | nil => exact ⟨_, _, rfl, .inr rfl⟩
   | cons => exact ⟨_, _, rfl, .inl rfl⟩
 
-theorem instance_unmarked (i : Inst) (cs : List Char) : instanceChars i [] ≠ '~' :: cs := by
-  obtain ⟨c, rest, h, rfl | rfl⟩ := instance_second i <;> simp [h]
+theorem instance_unmarked (i : Inst) {tail : List Char} (cs : List Char) : instanceChars i tail ≠ '~' :: cs := by
+  obtain ⟨c, rest, h, rfl | rfl⟩ := instance_second i tail <;> simp [h]
 
 theorem safeFrame_inj {xs ys : List Char}
     (left : ∀ cs, xs ≠ '~' :: cs) (right : ∀ cs, ys ≠ '~' :: cs)

@@ -31,14 +31,23 @@ variable {σ : StateSetting}
 
 /-- What a binding fixes: each parameter of the formal stays. -/
 def fixed (sig : EntrySig σ) : DescribeProof.KnownReferents.Fixes :=
-  { refers := fun _ _ => False, version := fun _ _ => False, passed := fun _ => False
+  { refers := fun _ _ => False, spot := fun _ _ _ => False, run := fun _ => False
+    version := fun _ _ => False, passed := fun _ => False
     stays := fun r => r ∈ sig.params.map (·.1), known := (entryRoots σ sig).known }
 
+/-- A binding fixes the referent of no parameter. -/
+theorem fixed_whole (sig : EntrySig σ) (r : String) : ¬ (fixed sig).Whole r
+  | .inl ⟨_, h⟩ => h
+  | .inr (.inl ⟨_, _, h⟩) => h
+  | .inr (.inr h) => h
+
 theorem fixed_sound (sig : EntrySig σ) : (fixed sig).Sound :=
-  ⟨fun _ _ _ h => False.elim h, fun _ h => False.elim h, fun _ _ => fun ⟨_, h⟩ => h, fun _ _ _ h => False.elim h⟩
+  ⟨fun _ _ _ h => False.elim h, fun _ h => False.elim h, fun _ _ => fixed_whole sig _,
+    fun _ _ _ h => False.elim h, fun _ _ _ _ h => False.elim h⟩
 
 theorem fixed_enters (sig : EntrySig σ) : DescribeProof.KnownReferents.Enters (fixed sig) sig :=
-  ⟨rfl, fun _ _ _ h => False.elim h, fun _ h => False.elim h, fun _ _ _ => fun ⟨_, h⟩ => h⟩
+  ⟨rfl, fun _ _ _ h => False.elim h, fun _ h => False.elim h, fun _ _ _ => fixed_whole sig _,
+    fun _ _ ⟨_, _, h⟩ => h, fun _ _ h => h⟩
 
 theorem acts_walk (b : BoundActual σ) : KnownReferents.Walks (fixed b.formal) b.acts :=
   walks_all fun act mem => by

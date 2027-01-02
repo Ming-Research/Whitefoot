@@ -86,7 +86,17 @@ theorem hostSource {b : Built} {c : OuterCall} {h : Callable}
     refine ⟨member, ?_, u, tree, i, m, f, d, pt, w, inside, hi, hd, written, rfl, rfl⟩
     rw [same]
     exact Bool.eq_false_iff.mpr absent
-  all_goals cases got
+  all_goals first
+    | cases got
+    | (split at got
+       · cases got
+       · rename_i k hk
+         cases got
+         obtain ⟨_, _, bound⟩ := Option.bind_eq_some_iff.mp hk
+         obtain ⟨member, missing⟩ := bound_host (bound.trans (congrArg (fun z => some (some z)) called))
+         exact ⟨member, by simp only [missing, Option.isSome_none], u, tree, i, m, f, d, pt, w, inside, hi, hd,
+           written, rfl, rfl⟩
+       · cases got)
 
 /-- In particular, escaping a caller's frame cannot change the existing
 key of a host whose own instance already had a readable spelling. -/

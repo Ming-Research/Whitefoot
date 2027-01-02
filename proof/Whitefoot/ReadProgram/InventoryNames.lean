@@ -129,56 +129,38 @@ theorem callableResults {b : Parts} {i : Modules.Inst} {m : Modules.ModId} {f : 
     rfl
   · contradiction
 
-/-- Packing can omit a non-owned result, but cannot reorder the names
-or introduce another occurrence of a name. -/
-private theorem packedNames (xs : List (String × MT)) :
-    ((xs.filterMap fun (name, t) => (MT.ownedTy? t).map fun ty =>
-      ({name, ty} : Field)).map Field.name).Sublist (xs.map Prod.fst) := by
-  induction xs with
-  | nil => exact .slnil
-  | cons x xs ih =>
-    obtain ⟨n,t⟩ := x
-    cases h : MT.ownedTy? t with
-    | none =>
-      simp only [List.filterMap_cons, h, Option.map_none, List.map_cons]
-      exact .cons _ ih
-    | some u =>
-      simp only [List.filterMap_cons, h, Option.map_some, List.map_cons]
-      exact .cons_cons _ ih
+/-- The fields of a result list are named by their ordinals. -/
+private theorem listNames (n : Nat) : ((listDecl n).fields.map Field.name).Nodup := by
+  unfold listDecl
+  dsimp only
+  rw [List.map_map]
+  exact List.pairwise_map.mpr (List.nodup_range.imp fun other same => other (Nat.repr_inj.mp same))
 
 section
 variable {g : Given} {p : SourceProgram}
     (clean : ∀ m ∈ (ReadRecords.readProgram p).unitModules,
       type6Inventory g.modules g.types (ReadRecords.readProgram p) m = [])
-    (headers : ∀ i ∈ (partsOf g p).instances, ∀ m f d,
-      declarationOf (ReadRecords.readProgram p) i.fn = some (m,f,d) →
-      recordLocalFaults g.modules g.types
-        ((Modules.inventory (ReadRecords.readProgram p) m).map (·.2)) d = [])
-include clean headers
+include clean
 
 theorem inventoryNames
     {id : DeclId} {d : Decl} (found : (builtOf g p).inv.find? id = some d) :
     DeclNames d := by
   obtain ⟨entry, selected, rfl⟩ := Option.map_eq_some_iff.mp found
   have mem := List.mem_of_find?_eq_some selected
-  rcases List.mem_append.mp mem with source | packed
+  rcases List.mem_append.mp mem with source | listed
   · exact programDeclarationNames clean source
-  · obtain ⟨c, hc, shape⟩ := List.mem_filterMap.mp packed
-    unfold builtOf assembledOf at hc
-    obtain ⟨i, inside, read⟩ := List.mem_filterMap.mp hc
-    obtain ⟨⟨m,f,decl⟩, get, made⟩ := Option.bind_eq_some_iff.mp read
-    have names := result_names (headers i inside m f decl get)
-    rw [← callableResults made] at names
+  · obtain ⟨n, _, shape⟩ := List.mem_filterMap.mp listed
     split at shape <;> cases shape
-    exact ⟨List.nodup_nil, names.sublist (packedNames _), fun _ h => nomatch h⟩
+    exact ⟨List.nodup_nil, listNames n, fun _ h => nomatch h⟩
 
-/-- The same two TYPE-6 checks cover ordinary declarations and packed results.
+/-- The TYPE-6 check covers ordinary declarations, and result lists name
+their fields by ordinal.
 This direction does not use the projection from Lawful. -/
 theorem checkedNames
     (prm : RowParams) :
     Laws.DistinctNames (chapterInput (builtOf g p) (outerOf (builtOf g p)) prm) := by
-  exact ⟨fun _ _ h => (inventoryNames clean headers h).1,
-    fun _ _ h => (inventoryNames clean headers h).2⟩
+  exact ⟨fun _ _ h => (inventoryNames clean h).1,
+    fun _ _ h => (inventoryNames clean h).2⟩
 
 end
 
