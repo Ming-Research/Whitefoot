@@ -1,0 +1,18 @@
+interface Cap<const k: u64> {
+  fn op(n: u64) -> r: u64 pure contract {
+    requires n < k;
+    requires n >= k;
+  };
+}
+
+fn act(n: u64) -> r: u64 pure {
+  return n;
+}
+
+binding Nine : Cap<9> {
+  op = act;
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}

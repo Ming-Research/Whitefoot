@@ -1,0 +1,17 @@
+fn act(p: &u64) -> r: unit pure {
+  return unit;
+}
+
+fn apply<fn op(p: &u64) -> r: unit writes(p)>(v: &u64, w: &u64) -> result: u64 reads(v), reads(w), writes(v), writes(w) {
+  let z = 3_u64;
+  op(p: v);
+  let y = v^;
+  return z;
+}
+
+fn main() -> result: unit pure {
+  let v = 1_u64;
+  let w = 2_u64;
+  let x = apply::<fn act>(v: &v, w: &w);
+  return unit;
+}

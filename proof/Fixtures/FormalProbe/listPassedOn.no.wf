@@ -1,0 +1,32 @@
+fn need(n: u64) -> result: unit pure contract {
+  requires n < 5_u64;
+} {
+  return unit;
+}
+
+fn two() -> (a: u64, b: u64) pure contract {
+  ensures a <= 3_u64;
+  ensures b <= 9_u64;
+} {
+  return 1_u64, 2_u64;
+}
+
+fn inner<fn ip() -> (x: u64, y: u64) pure contract {
+  ensures x <= 4_u64;
+}>() -> result: unit pure {
+  let (l, h) = ip();
+  need(n: l);
+  return unit;
+}
+
+fn apply<fn op() -> (y: u64, x: u64) pure contract {
+  ensures x <= 9_u64;
+}>() -> result: unit pure {
+  let z = inner::<fn op>();
+  return unit;
+}
+
+fn main() -> result: unit pure {
+  let x = apply::<fn two>();
+  return unit;
+}
