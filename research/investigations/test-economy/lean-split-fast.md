@@ -722,3 +722,21 @@ One rebuild of some 3,159 modules ended 219 s after its last part (run
 that waits, 754 s in that run, and the requests of the wait: one listing every 30
 seconds, some 25 in that run, and 2,400 an hour should twenty such checks wait at
 once.
+
+## No limit on the jobs held (2027-01-02)
+
+The 400 fast checks from 22:38 UTC of 2027-01-01 to 00:29 UTC, from each job's times
+at GitHub: no job waited more than 80 s for its machine, and the median wait was 2
+to 3 s in every ten minutes. In that time the limit of 300 jobs left three large
+checks on one machine, which counted 300 to 311 jobs of the workflow as held (runs
+53217360954, 53219121029 and 53219117170). At 00:28 they had run 51, 34 and 34
+minutes and none had ended.
+
+Each limit before, 72, 81, 84, 96 and 300, was raised for the same reason.
+What is left are the check's own wait of 300 s, which shows a real shortage, and
+the 1,500 requests kept for the joining. Dividing costs more machine time than one
+machine does (`lean-machine-costs.md`), and checks that start together do not see
+each other's parts: some 27 large ones at once would fill 500 machines, make other
+jobs queue and take up to 3,200 requests an hour for their waits. That is accepted,
+since in those two hours at most 311 jobs were held. The listing of every other
+unfinished run, 32 requests in one trial, is gone.
