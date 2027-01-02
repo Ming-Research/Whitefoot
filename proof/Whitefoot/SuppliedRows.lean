@@ -44,7 +44,9 @@ def suppliedEvent [TypeSys T] (tc : TypeCells T) (bodies : OwnProgram T) (prog :
     | some e =>
       let c : Ctx T := { tc, pr, body, node := j, counted := countedAt body j }
       eventRowPresent bodies e &&
-        ((viewAt prog states vm fn j).any fun (_, v, n, _) => sameNode vm fn (v.node n) e) &&
+        ((viewAt prog states vm fn j).any fun (_, v, n, _) =>
+          sameNode vm fn (v.node n) e &&
+            sameWriteDeclaration bodies vm ((body.nodes[j]?).bind (·.formalRow)) (v.node n) e) &&
         argumentsAt tc bodies prog states vm fn c st e && writesFromRows bodies
 
 def valueRow [TypeSys T] (b : Boundary T K) : Bool :=
@@ -54,7 +56,7 @@ def valueRow [TypeSys T] (b : Boundary T K) : Bool :=
 the state's full row and contract paths with the selected declaration
 before checking refinement. A start has two value-only signatures. -/
 def selectionCore [TypeSys T] [ContractReads K] {σ : StateSetting}
-    (prog : Prog T K) (site : CallSite) (path : List String) (selected : Option CallTarget)
+    (prog : Prog T K) (site : CallSite) (formalName : Option String) (selected : Option CallTarget)
     (declaration : String → Option (EntrySig σ)) (entry : SourcePt) : Bool := Id.run do
   let some t := selected | return false
   let .supplied pt := t.kind | return false
@@ -62,18 +64,18 @@ def selectionCore [TypeSys T] [ContractReads K] {σ : StateSetting}
   let some sig := declaration t.name | return false
   let some formal := boundaryOf prog site.callee | return false
   let actual := f.boundary
-  return pt == entry && f.body.isNone && !f.host && actual.supplied && sig.fn == t.name &&
+  return site.targetName == t.name && pt == entry && f.body.isNone && !f.host && actual.supplied && sig.fn == t.name &&
     t.params == actual.params.map (fun p => (p.name, p.mode)) &&
     sig.params.map (fun p => (p.1, p.2.2)) == actual.params.map (fun p => (p.name, p.mode != .owned)) &&
     actual.regionsRead σ t.name &&
     (actual.refParams.all fun x => (sig.contractPaths x).all fun q => (actual.contractPaths x).contains q) &&
-    (site.callee == t.name || (site.callee == String.intercalate "::" path &&
-      StateProof.SuppliedComparison.agrees actual formal site.args))
+    site.callee == formalName.getD t.name &&
+    (site.callee == t.name || StateProof.SuppliedComparison.agrees actual formal site.args)
 
 def suppliedSelection [TypeSys T] [ContractReads K] {σ : StateSetting}
-    (prog : Prog T K) (site : CallSite) (path : List String) (selected : Option CallTarget)
+    (prog : Prog T K) (site : CallSite) (formalName : Option String) (selected : Option CallTarget)
     (declaration : String → Option (EntrySig σ)) (entry : SourcePt) : Bool :=
-  selectionCore prog site path selected declaration entry &&
+  selectionCore prog site formalName selected declaration entry &&
     (!site.starts || selected.any fun t =>
       (boundaryOf prog t.name).any valueRow && (boundaryOf prog site.callee).any valueRow)
 
@@ -104,14 +106,14 @@ def suppliedAt [TypeSys T] [ContractReads K] {σ : StateSetting}
     (tc : TypeCells T) (bs : OwnProgram T) (fs : Prog T K) (states : String → Nat → OverlapAt T)
     (vm : ViewMap) (resolver : String → OverlapAt T) (k j : Nat) (pr : Nat → Query T → Bool)
     (st : AState T) (site : CallSite) (prm : RowParams) (pt : SourcePt) (offset : Nat)
-    (path : List String) (declaration : String → Option (EntrySig σ)) (entry : SourcePt)
+    (declaration : String → Option (EntrySig σ)) (entry : SourcePt)
     (starts : Bool) (operands : List Held) (args : List (String × Held)) (after : Store) (act : ActId) : Bool :=
   let selected := prm.target pt.fn offset
   suppliedRowsAgree bs fs states vm resolver &&
     suppliedEvent tc bs fs states vm k pr j st &&
     decide (((viewAt fs states vm k j).bind fun (_, b, i, _) => (b.node i).callSite?) = some site) &&
     decide (site.starts = starts) &&
-    suppliedSelection fs site path selected declaration entry &&
+    suppliedSelection fs site ((prm.formal pt.fn offset).map (·.name)) selected declaration entry &&
     (selected.any fun t => installedArgs t operands args after act) &&
     (!starts || (decide (args.map Prod.snd = operands) && operands.all fun h => h.targets.isNone))
 
@@ -119,7 +121,8 @@ def substitutesRow : Ev T → Bool
   | .call .. | .update .. => true
   | _ => false
 
-/-- Extract the exact two directions of writesFromRows for this event.
+/-- The declaration determines the recorded writes in both directions.
+They include the writes of the implementation.
 The presence check rules out the vacuous none case for calls and updates. -/
 theorem event_writes [TypeSys T] {tc : TypeCells T} {bs : OwnProgram T} {fs : Prog T K}
     {states : String → Nat → OverlapAt T} {vm : ViewMap} {k j : Nat}
@@ -127,9 +130,11 @@ theorem event_writes [TypeSys T] {tc : TypeCells T} {bs : OwnProgram T} {fs : Pr
     (ok : suppliedEvent tc bs fs states vm k pr j st = true)
     (body : bs[k]? = some b) (node : b.nodes[j]? = some n) (last : n.evs.getLast? = some e)
     (ordinary : substitutesRow e = true) :
-    ∃ sub ws, e.calledRow bs = some (sub, ws) ∧
-      let want := sub.filterMap fun (_, cat, p) => if cat == .writes then some p else none
-      ws.all (want.contains ·) = true ∧ want.all (ws.contains ·) = true := by
+    ∃ sub ws row, e.calledRow bs = some (sub, ws) ∧
+      e.declaredEffects bs n.formalRow = some row ∧
+      (ws.all ((substitutedWrites row).contains ·) = true ∧
+        (substitutedWrites row).all (ws.contains ·) = true) ∧
+      writesCoveredBy sub row = true := by
   simp only [suppliedEvent, body, node, Option.bind_some, last, Bool.and_eq_true] at ok
   have present := ok.1.1.1
   have someRow : (e.calledRow bs).isSome = true := by
@@ -140,6 +145,8 @@ theorem event_writes [TypeSys T] {tc : TypeCells T} {bs : OwnProgram T} {fs : Pr
   have here := List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp all b
     (List.mem_of_getElem? body)) n (List.mem_of_getElem? node)) e (List.mem_of_getLast? last)
   rw [eq] at here
-  exact ⟨sub, ws, eq, Bool.and_eq_true_iff.mp here⟩
+  obtain ⟨row, found, both⟩ := (Option.any_eq_true _ _).mp here
+  obtain ⟨exactRow, included⟩ := Bool.and_eq_true_iff.mp both
+  exact ⟨sub, ws, row, eq, found, Bool.and_eq_true_iff.mp exactRow, included⟩
 
 end Kernel

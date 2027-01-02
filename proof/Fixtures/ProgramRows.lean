@@ -84,14 +84,18 @@ def hosted : SourceProgram := modules
 #eval gives "a host function" hosted 77 (fun _ => .int 64 false 77)
 #guard ((outerOf (builtOf given hosted)).names (builtOf given hosted)).map (·.2 matches .host _ false) == [true]
 
-/-! ## What stays unread -/
+/-! ## A call through a function parameter -/
 
-/-- A call through a function parameter, whose boundary is the parameter's and
-not the actual's [FN-5]. -/
+/-- The parameter's boundary judges the call, and the function bound to it runs
+[FN-5]. -/
 def bound : SourceProgram := bundle
   "fn apply<fn op(n: u64) -> r: u64 pure>(n: u64) -> result: u64 pure {\n  let x = op(n: n);\n  return x;\n}\n\nfn same(n: u64) -> r: u64 pure {\n  return n;\n}\n\nfn main() -> result: u64 pure {\n  let x = apply::<fn same>(n: 1_u64);\n  return x;\n}\n"
 
-#guard (outerOf (builtOf given bound)).unread.map (·.form) == [.boundCall]
+#eval gives "a call through a function parameter" bound 1
+#guard (outerOf (builtOf given bound)).unread.isEmpty
+
+/-! ## What stays unread -/
+
 #guard (outerOf (builtOf given parts)).unread.isEmpty
 
 -- a place whose base has no type

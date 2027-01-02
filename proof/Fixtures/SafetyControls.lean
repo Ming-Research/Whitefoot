@@ -138,6 +138,7 @@ def readerOver (σ : StateSetting) (sp : SourceStateParams σ)
   stateParams _ := sp
   derives _ := derives
   history _ := history
+  bindings _ := []
   BodyTy := String
   bodyTyEq := inferInstance
   cells _ := secondCaseCells
@@ -539,7 +540,8 @@ theorem zeroDivision_accepted : misreader.Accepts program := by
     contexts := contexts
     certificates := by
       intro l mem
-      exact absurd mem List.not_mem_nil }
+      exact absurd mem List.not_mem_nil
+    bindings := rfl }
 
 theorem zeroDivision_checked : entryChecked misreader program {} = true := by
   decide +kernel
@@ -562,7 +564,7 @@ theorem misreading_not_neverStuck : ¬ misreader.NeverStuck := by
   unfold zeroDivisionStuckAfter at stuck
   split at stuck
   · rename_i m reached
-    exact safe program zeroDivision_accepted (fun _ => True) firstCaseEnv {}
+    exact safe program zeroDivision_accepted ⟨fun _ _ => rfl, fun _ _ => rfl⟩ (fun _ => True) firstCaseEnv {}
       (trusted zeroDivision_checked empty_startFormed (noFrozenObjects rfl)) m
       (reaches_of_base (divisionAfter_reaches reached)) [] divisionDomainFails
       ((stepStrand_nil m []).trans (stuckFor_stop stuck))

@@ -132,11 +132,11 @@ theorem ref_param (va : ViewsAgree tc pr bodies prog states vm) (typed : callsTy
     (hi : args[i]? = some (.ref q)) :
     (callee.params.map (·.name)).Nodup ∧ ∃ p, callee.params[i]? = some p ∧ p.mode ≠ .owned := by
   have cl := clauses va.program
-  have node' := same_node cl.nodes hb hn he ca.view
+  have node' := (same_node cl.nodes hb hn he ca.view).1
   have hs := ca.makes
   have typed' := (callsTyped_at typed hb (List.mem_of_getElem? hn) he).1
   -- the callee's body and the mode of the parameter there
-  obtain ⟨cb, hcb, name, x, tk, hp⟩ : ∃ cb, bodies[g]? = some cb ∧ site.callee = vm.name g ∧
+  obtain ⟨cb, hcb, name, x, tk, hp⟩ : ∃ cb, bodies[g]? = some cb ∧ site.targetName = vm.name g ∧
       ∃ x tk, cb.params[i]? = some (x, tk, .ref) := by
     have param : ∀ {cb : Body T} {as : List (Arg T)} {k : Nat} {i : Nat}, argsTyped tc b cb as k = true →
         as[i]? = some (.ref q) → ∃ x tk, cb.params[i + k]? = some (x, tk, .ref) := by
@@ -154,8 +154,8 @@ theorem ref_param (va : ViewsAgree tc pr bodies prog states vm) (typed : callsTy
         cases mode with
         | own => cases one
         | ref => exact ⟨x, tk, rfl⟩
-    have callee' : ∀ {f' : Nat}, (∀ s, (v.node n).callSite? = some s → s.callee = vm.name f') →
-        site.callee = vm.name f' := fun h => h site hs
+    have callee' : ∀ {f' : Nat}, (∀ s, (v.node n).callSite? = some s → s.targetName = vm.name f') →
+        site.targetName = vm.name f' := fun h => h site hs
     cases e with
     | call f' as ws dest tail =>
       cases hm

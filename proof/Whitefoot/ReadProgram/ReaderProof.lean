@@ -282,6 +282,29 @@ theorem once (h : (reader g std).Accepts p) :
   rw [found]
   rfl
 
+/-- Where the reader lists no call through a formal, the whole-run statements
+speak of the program (`Reader.CallsDirect`). -/
+theorem callsDirect (h : (reader g std).Accepts p) (none_ : (project g p).outer.formals = []) :
+    (reader g std).CallsDirect p := by
+  let r := project g p
+  have eq : r.code.base.params = r.calls.points.bodies.params r.built.relationInput.cells
+      (rowInputs r.built r.outer (selectedOf r.built)) :=
+    point_params (functions_read (calls_read h)).2.1
+  have empty : r.outer.formals = [] := none_
+  constructor
+  · intro caller offset
+    change r.code.base.params.formal caller offset = none
+    rw [eq]
+    change formalDecls r.built r.outer caller offset = none
+    unfold formalDecls
+    rw [empty]
+    rfl
+  · intro caller offset
+    change r.outer.formal? caller offset = none
+    unfold Outer.formal?
+    rw [empty]
+    rfl
+
 theorem invariant_formed (h : (reader g std).Accepts p) :
     (builtOf g p).invariantFailures = [] := by
   rw [← (parallelSource (projected h).1).1]

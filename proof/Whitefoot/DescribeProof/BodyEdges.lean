@@ -32,7 +32,8 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src 
   {ed : SymEdge σ} {c : SymCall σ} {t s : Tree}
 
 /-- The two readings at phase zero agree on how the call returns. -/
-theorem statement_lands (returns : Resumes ctl dests resume) {pi : PosInfo} {rd : ActReads σ} {fuel : Nat}
+theorem statement_lands (direct : ∀ caller e, sp.formalOf caller e = none)
+    (returns : Resumes ctl dests resume) {pi : PosInfo} {rd : ActReads σ} {fuel : Nat}
     (measure : rd.measure = measured? prm src)
     (named : pt.fn = f.name) (caller : pt.caller = none) (zero : pt.phase = 0)
     (following : pi.next = followingWith f.body pt.pos)
@@ -73,7 +74,7 @@ theorem statement_lands (returns : Resumes ctl dests resume) {pi : PosInfo} {rd 
     have byDecl := read.given measure making
     obtain ⟨y, hy, dec⟩ := making
     obtain rfl := rowCall_same one hy at_
-    rw [byDecl.callee, (names_declared names dec).2]
+    rw [byDecl.callee, (names_declared (direct _ _) names dec).2]
     exact entryAt
   have ends : dc.endsRow = true := by
     rcases declared_cases declared with ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, rfl⟩ |
@@ -125,7 +126,8 @@ private theorem more_leaves {rd : ActReads σ} {fuel : Nat} {l : Landing}
     obtain ⟨x, mem, rfl⟩ := List.mem_map.mp new
     exact ⟨_, rfl, .inr (parts x mem)⟩
 
-theorem source_lands (returns : Resumes ctl dests resume) (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (caller : pt.caller = none)
+theorem source_lands (direct : ∀ caller e, sp.formalOf caller e = none)
+    (returns : Resumes ctl dests resume) (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (caller : pt.caller = none)
     (stands : stmtAt f.body pt.pos = some t) (derived : RootTypes.Each RootTypes.Derived t.stmt)
     (ran : execRow r (sourceRowOf prm src posInfo pt act) u [] = .ok v es ctl)
     (edge : ed ∈ symEdgesOf prm sp src f pt) (called : ed.call = some c) :
@@ -138,7 +140,7 @@ theorem source_lands (returns : Resumes ctl dests resume) (found : src.fn? pt.fn
     obtain ⟨_, _, eq⟩ := InPlaceCalls.sourceRow_joins five ran
     cases returns <;> cases eq
   rotate_left
-  · obtain ⟨body, result⟩ := stage_lands returns found named caller stands ran edge called stage
+  · obtain ⟨body, result⟩ := stage_lands direct returns found named caller stands ran edge called stage
     exact ⟨body, .inr ⟨xs, i, second, stage, result⟩⟩
   have ordinary := CallEdges.ordinary_at_row stands stage rowed (List.ne_nil_of_mem edge)
   have raw : statementMove? prm src f.name (scopeAt f pt.pos) t.stmt =
@@ -162,7 +164,7 @@ theorem source_lands (returns : Resumes ctl dests resume) (found : src.fn? pt.fn
     simp only [none_] at edge
     rw [← st] at one
     rw [← st] at edge
-    obtain ⟨body, l, landed, places, next, result⟩ := statement_lands returns (by exact rfl) named caller zero following one ran edge called
+    obtain ⟨body, l, landed, places, next, result⟩ := statement_lands direct returns (by exact rfl) named caller zero following one ran edge called
     rw [st] at landed places result
     obtain ⟨fn, pos, phase, own⟩ := pt
     dsimp only at zero
@@ -181,7 +183,7 @@ theorem source_lands (returns : Resumes ctl dests resume) (found : src.fn? pt.fn
       have plain : ({ pt with phase := 0 } : SourcePt) = { fn := pt.fn, pos := pt.pos } := by
         simp only [caller]
       rw [← plain] at ran
-      obtain ⟨body, l, landed, places, next, result⟩ := statement_lands returns (pt := { pt with phase := 0 })
+      obtain ⟨body, l, landed, places, next, result⟩ := statement_lands direct returns (pt := { pt with phase := 0 })
         (pi := { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope })
         (by exact rfl) named caller rfl following one ran hx cx
       exact ⟨body, .inl ⟨_, _, _, l, .inr ⟨second, m, moved, rfl⟩, landed, places, next, more_leaves result (m.names pt.pos)
@@ -443,7 +445,7 @@ theorem delivery_edge (returns : Resumes ctl dests resume) {R : Reader} {program
   subst fn
   rcases here.row ran (fun _ eq => by cases returns <;> cases eq) with row | ⟨_, _, eq⟩
   · rw [row] at ran
-    have landed := source_lands returns here.fn_ here.named here.caller here.stands
+    have landed := source_lands reads.direct returns here.fn_ here.named here.caller here.stands
       (RootTypes.stmt_derived reads here.mem here.stands) ran at_ called
     obtain ⟨_, continues, plain⟩ := landed.properties
     have live := (edge_live accepts reads here.caller here.state here.fn_ at_ continues).2.2

@@ -271,8 +271,15 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
       ty = σ.int bits signed)
     (unmeasured : ∀ (bits : Nat) (signed : Bool) (m : String) (w : Owned),
       σ.measure (σ.int bits signed) m w = none)
-    (cells : StateProof.SourceCells σ) (least : σ.theorySup = ObligationProblem.sup σ.toRelSetting) :
+    (cells : StateProof.SourceCells σ) (least : σ.theorySup = ObligationProblem.sup σ.toRelSetting)
+    (direct : ∀ caller start, sp.formal caller start = none := by intros; rfl) :
     StateReading (readSource tree) prm sp bound where
+  operationsDirect := fun e _ _ _ _ _ _ caller => DescribeProof.formalOf_empty direct caller e
+  formalRows := by
+    intro caller e name d found
+    rw [DescribeProof.formalOf_empty direct caller e] at found
+    cases found
+  direct := DescribeProof.formalOf_empty direct
   table := table
   operation := operation
   instanceArguments := instances

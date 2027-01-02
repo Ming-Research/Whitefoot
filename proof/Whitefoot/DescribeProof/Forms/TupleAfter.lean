@@ -694,7 +694,8 @@ theorem Here.resumed_list (h : Here R src m prior s f strand fn s0 st0 inputs)
   have cases_ : ∃ d, (R.stateParams src).declared t.name = some d ∧ dc.decl = d ∧ dc.way = .target t ∧
       listResults (R.params src) (R.stateParams src) (R.source src) fn.name (.node "expr" [c]) =
         some (d.ctx.results.map (·.1)) := by
-    rcases DescribeProof.declared_cases decl with
+    have direct := premises.reads.direct fn.name (.node "expr" [c])
+    rcases DescribeProof.declared_direct direct decl with
       ⟨g, bs, d, called, declared, rfl⟩ | ⟨t', bs, d, called, inst', declared, rfl⟩ | ⟨_, _, _, _, _, no, _⟩
     · rw [callOf_instance called] at inst
       cases inst
@@ -703,8 +704,7 @@ theorem Here.resumed_list (h : Here R src m prior s f strand fn s0 st0 inputs)
       unfold listResults
       rw [called, inst]
       dsimp only
-      rw [Option.bind_some, declared]
-      rfl
+      rw [Option.bind_some, declared, Option.map_some]
     · rw [inst] at no
       cases no
   obtain ⟨d, declared, rfl, way, results⟩ := cases_

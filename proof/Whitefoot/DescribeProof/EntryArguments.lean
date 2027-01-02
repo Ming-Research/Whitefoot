@@ -176,7 +176,7 @@ def BoundReading (w : Witness R) (src : SourceProgram) (env : Env) (start : Entr
   ∀ sig ty written, R.declaration src target.name = some (sig, ty, written) →
   ∀ actual formal, boundaryOf (R.functions src) target.name = some actual →
     boundaryOf (R.functions src) site.callee = some formal →
-    SuppliedBinding path target.name site actual formal → site.callee ≠ target.name →
+    SuppliedBinding (((R.params src).formal fr.point.fn offset).map (·.name)) target.name site actual formal → site.callee ≠ target.name →
   ∀ store events args dests resume, target.Binds args →
     execRow strand.reach (Code.rowAt (R.code src) fr.point fr.act) m.store [] =
       .ok store events (.call entry args dests resume) →
@@ -215,15 +215,15 @@ theorem supplied_comparison (h : DescribePremises w permits src env entryStart r
     (ran : execRow strand.reach (Code.rowAt (R.code src) fr.point fr.act) m.store [] = .ok store events ctl)
     (enters : Entering ctl entry args) :
     letI := R.bodyTypes src
-    ∃ fn i, ∃ site : CallSite, ∃ actual formal path tyOf resolve,
+    ∃ fn i, ∃ site : CallSite, ∃ actual formal path offset tyOf resolve,
       (R.layout src).site fr.point = some (fn, i) ∧ info.callee = name ∧
       sig.formed = true ∧ info.sig.params = sig.params ∧
       (∀ x ty mode, (x, ty, mode) ∈ sig.params → referentBinding x = none) ∧
-      (∃ offset t, EntryCalls.AtToken (R.params src) (R.source src) fr.point offset path ∧
+      (∃ t, EntryCalls.AtToken (R.params src) (R.source src) fr.point offset path ∧
         (R.params src).target fr.point.fn offset = some t ∧ t.name = name ∧ t.kind = .supplied entry ∧ t.Binds args) ∧
       boundaryOf (R.functions src) name = some actual ∧
       boundaryOf (R.functions src) site.callee = some formal ∧
-      SuppliedBinding path name site actual formal ∧
+      SuppliedBinding (((R.params src).formal fr.point.fn offset).map (·.name)) name site actual formal ∧
       (∃ f b, (R.functions src).fn? fn = some f ∧ f.body = some b ∧ (b.node i).callSite? = some site) ∧
       SuppliedRegions sig tyOf actual { R.nodeStates src fn i with resolve := resolve } ∧
       (R.nodeStates src fn i).tc = R.cells src ∧
@@ -253,8 +253,8 @@ theorem supplied_comparison (h : DescribePremises w permits src env entryStart r
     rw [agrees.referents p hp]
   have plain : ∀ x ty mode, (x, ty, mode) ∈ sig.params → referentBinding x = none := fun x ty mode hp =>
     (agrees.plain x (by rw [← agrees.params.1]; exact List.mem_map.mpr ⟨_, hp, rfl⟩)).1
-  exact ⟨fn, i, site, actual, formal, path, tyOf, resolve, loc, named, agrees.formed, order, plain,
-    ⟨offset, t, token, lookup, rfl, kind, binds⟩,
+  exact ⟨fn, i, site, actual, formal, path, offset, tyOf, resolve, loc, named, agrees.formed, order, plain,
+    ⟨t, token, lookup, rfl, kind, binds⟩,
     selected, judged, binding, ⟨f, body, found, code, call⟩, regions, cells, evaluation,
     h.compared free m ordered sid strand fr fn i site formal store events ctl args running loc
       ⟨f, body, found, code, call⟩ judged ran passed⟩
@@ -434,7 +434,7 @@ theorem incoming (extra : BoundReading w src env entryStart received) (passes : 
     letI := R.bodyTypes src
     let arrival := R.reading src m (made :: earlier) s f
     ∃ sid g strand store events c args st before info inputs a1 values v params fn i,
-    ∃ site : CallSite, ∃ actual formal path tyOf resolve,
+    ∃ site : CallSite, ∃ actual formal path offset tyOf resolve,
       EntryRows.PassedTo R src made earlier sid g strand store events c f.point args st before info inputs a1 values ∧
       (∃ dests resume, c = .call f.point args dests resume) ∧
       ArgumentsPassed R src st before info (R.reading src made earlier sid g) inputs store f.point args a1 values ∧
@@ -443,11 +443,11 @@ theorem incoming (extra : BoundReading w src env entryStart received) (passes : 
       (∀ e ∈ params, (e.name, e.held) ∈ args) ∧
       (R.layout src).site g.point = some (fn, i) ∧ info.callee = name ∧
       sig.formed = true ∧ info.sig.params = sig.params ∧
-      (∃ offset t, EntryCalls.AtToken (R.params src) (R.source src) g.point offset path ∧
+      (∃ t, EntryCalls.AtToken (R.params src) (R.source src) g.point offset path ∧
         (R.params src).target g.point.fn offset = some t ∧ t.name = name ∧ t.kind = .supplied f.point ∧ t.Binds args) ∧
       boundaryOf (R.functions src) name = some actual ∧
       boundaryOf (R.functions src) site.callee = some formal ∧
-      SuppliedBinding path name site actual formal ∧
+      SuppliedBinding (((R.params src).formal g.point.fn offset).map (·.name)) name site actual formal ∧
       SuppliedRegions sig tyOf actual { R.nodeStates src fn i with resolve := resolve } ∧
       LawfulCells (R.nodeStates src fn i).tc ∧
       ReadAt (w.realization src) made g fn i site actual formal sig tyOf
@@ -489,7 +489,7 @@ theorem incoming (extra : BoundReading w src env entryStart received) (passes : 
     intro rel eq
     obtain ⟨_, _, _, _, _, callers, frames⟩ := run
     exact never (List.suffix_refl _) ⟨row.ready, row.found, frames, by rw [← eq]; exact row.ran⟩
-  obtain ⟨fn, i, site, actual, formal, path, tyOf, resolve, loc, named, valid, order, plain, token,
+  obtain ⟨fn, i, site, actual, formal, path, offset, tyOf, resolve, loc, named, valid, order, plain, token,
     selected, compared, binding, ⟨f0, body, found, code, siteAt⟩, regions, cells, evaluation, judged⟩ :=
       supplied_comparison h free prior.inOrder run caller outside mark decl
       row.state row.given row.owed row.ran row.enters
@@ -520,19 +520,19 @@ theorem incoming (extra : BoundReading w src env entryStart received) (passes : 
       ReadAt (w.realization src) made g fn i site actual formal sig translate
         { R.nodeStates src fn i with resolve := resolve' } params := by
     by_cases direct : site.callee = name
-    · have same : formal = actual := by simpa only [SuppliedBinding, direct, ite_true] using binding
+    · have same : formal = actual := by simpa only [direct, ite_true] using binding.2.2
       obtain ⟨rt, val, ch, positions, operands, paths⟩ :=
         evaluation direct free made sid strand g prior.inOrder run rfl store events args dests resume row.ran
           params orderedParams mem stores.1
       exact ⟨tyOf, resolve, regions, rt, val, ch, positions, operands, paths, .inl same⟩
-    · obtain ⟨offset, t, atToken, lookup, rfl, kind, binds⟩ := token
+    · obtain ⟨t, atToken, lookup, rfl, kind, binds⟩ := token
       obtain ⟨tr, res, _, reg, read⟩ := extra made sid strand g prior.inOrder run fn i f0 body site loc found code
         siteAt offset path t atToken lookup f.point kind mark sig ty written decl actual formal selected compared
         binding direct store events args dests resume binds row.ran params orderedParams mem stores.1
       exact ⟨tr, res, reg, read⟩
   obtain ⟨tr, res, reg, read⟩ := reading
   exact ⟨sid, g, strand, store, events, _, args, st, before, info, inputs, a1, values, v, params, fn, i, site,
-    actual, formal, path, tr, res, row, ⟨dests, resume, rfl⟩, gives, hv, cov, ordered, mem, loc, named, valid,
+    actual, formal, path, offset, tr, res, row, ⟨dests, resume, rfl⟩, gives, hv, cov, ordered, mem, loc, named, valid,
     order, token, selected, compared, binding, reg, by rw [cells]; exact lawful, read, judged, stores⟩
 
 /-! ## The entries of the function's row -/
@@ -757,7 +757,7 @@ theorem entryArgumentsApartWith
       rw [(first_places so.execution arrives first).1]
       exact EntryApart.comparedApart_entry h.laws (by rw [K.cells]; exact K.lawful) K.whole K.below K.own each
     · obtain ⟨sid, caller, strand, store, events, c, args, st, before, info, inputs, a1, vs, v, params,
-        fn, i, site, actual, formal, path, tyOf, resolve, row, call, gives, hv, cov, ordered, mem, loc, named,
+        fn, i, site, actual, formal, path, offset, tyOf, resolve, row, call, gives, hv, cov, ordered, mem, loc, named,
         valid, order, token, selected, compared, binding, regions, lawful, read, judged, captures, moves, installed⟩ :=
           incoming (reading R w permits src env entryStart received h free) passes covered formed typed others rows h free so ready arrives first entry mark decl values
       exact read_installed_of_laws (arrival := R.reading src m (made :: earlier) s f) (evaluated := a1.store)

@@ -321,14 +321,13 @@ def lifted (t : Term) : List Stated :=
   let crate := Term.field t "crate"
   let boxed := Term.payload crate "Some" "value"
   let inner := Term.index boxed (n "#0")
-  let once : List Binder := [{ var := "#", lo := u 0, hi := u 1 }]
   let slots : Binder := { var := "#0", lo := u 0, hi := .measure bank "len" }
   let full (p : Term) : Rel := .isV p false "Some"
   let inside := full crate :: within "#0" (.measure boxed "len")
   [.rel (under main 4), .rel (narrow main "u8"),
    .range ⟨"below", [⟨"k", u 0, u 4⟩], [], [reaches main]⟩,
-   .range ⟨"under", once, [full spare], [under one 4]⟩,
-   .range ⟨"narrow", once, [full spare], [narrow one "u8"]⟩,
+   .range ⟨"under", [], [full spare], [under one 4]⟩,
+   .range ⟨"narrow", [], [full spare], [narrow one "u8"]⟩,
    .range ⟨"below", [every "k"], full spare :: within "k" (u 4), [reaches one]⟩,
    .range ⟨"under", [slots], [], [under slot 9]⟩,
    .range ⟨"narrow", [slots], [], [narrow slot "i32"]⟩,
@@ -336,6 +335,15 @@ def lifted (t : Term) : List Stated :=
    .range ⟨"under", [every "#0"], inside, [under inner 4]⟩,
    .range ⟨"narrow", [every "#0"], inside, [narrow inner "u8"]⟩,
    .range ⟨"below", [every "#0", every "k"], inside ++ within "k" (u 4), [reaches inner]⟩]
+
+-- A guarded payload fact has no index to instantiate. The same shape
+-- as a written forall still lacks its required bound variable [REL-5].
+#guard match ((lifted (n "s"))[3]? : Option Stated) with
+  | some (Stated.range c) =>
+    let inv := TypeInvariant.range "s" c
+    (typeInvariantFailure program8.toRelSetting { binder := some ("s", shelf) } [inv] inv).any
+      (·.condition == 5)
+  | _ => false
 
 /-- `fn keep(s: Shelf) -> r: Shelf`, which writes no clause of its own. -/
 def keep (σ : StateSetting) (ty : σ.Ty) : EntrySig σ :=

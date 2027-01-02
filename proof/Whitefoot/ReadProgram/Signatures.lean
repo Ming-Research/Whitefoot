@@ -25,7 +25,7 @@ def marked (p : String × MT) := (p.1, p.2, p.2.isRef)
 
 theorem declared_params {b : Built} {o : Outer} {I : ChapterInput} {c : Callable}
     {d : DeclaredFn I.chapterSetting} (read : declaredOf b o I.chapterSetting some c = some d) :
-    d.ctx.params = c.params ∧ d.ctx.supplied = !c.bodied ∧
+    d.ctx.params = c.params ∧ d.ctx.supplied = c.supplied ∧
       d.ctx.written = (rowRegions b o .writes c.name).map Prod.fst ∧
       d.resultTy = (c.result b.parts).2 ∧ d.ctx.results = [(d.contract.result, d.resultTy)] := by
   unfold declaredOf at read
@@ -41,7 +41,7 @@ theorem declared_params {b : Built} {o : Outer} {I : ChapterInput} {c : Callable
 
 theorem signature_params {b : Built} {o : Outer} {I : ChapterInput} {c : Callable}
     {sig : EntrySig I.chapterSetting} (read : signatureOf b o I.chapterSetting some c = some sig) :
-    sig.params = c.params.map marked ∧ sig.ctx.params = c.params ∧ sig.ctx.supplied = !c.bodied := by
+    sig.params = c.params.map marked ∧ sig.ctx.params = c.params ∧ sig.ctx.supplied = c.supplied := by
   unfold signatureOf at read
   obtain ⟨d, hd, eq⟩ := Option.bind_eq_some_iff.mp read
   cases eq
@@ -148,18 +148,37 @@ theorem callable_source (ok : (reader g std).Accepts p) {c : Callable}
     apply List.eq_nil_iff_forall_not_mem.mpr
     intro bad listed
     have there : bad ∈ (builtOf g p).unreadCallables :=
-      List.mem_flatMap.mpr ⟨c, mem, List.mem_append_left _ listed⟩
+      List.mem_flatMap.mpr ⟨c, List.mem_append_left _ mem, List.mem_append_left _ listed⟩
     rw [empty] at there
     contradiction
-  unfold builtOf assembledOf at mem
+  unfold builtOf assembledOf Built.binding calledOf at mem
   obtain ⟨i, inside, read⟩ := List.mem_filterMap.mp mem
   obtain ⟨⟨m,f,d⟩, _, found⟩ := Option.bind_eq_some_iff.mp read
   obtain ⟨name, inst, bodied, typed⟩ := readable_callable found clear
   rw [inst]
   exact ⟨inside,name,bodied,typed⟩
 
+private theorem named_readable (ok : (reader g std).Accepts p) {c : Callable}
+    (mem : c ∈ (project g p).built.named) (host : ¬ (!c.supplied) = true) :
+    ∀ x flag, (x, MT.unread flag) ∉ c.params := by
+  rw [(parallelSource (projected ok).1).1] at mem
+  have clean := (no_unread ok).1
+  simp only [unreadData, Built.unread, List.append_eq_nil_iff] at clean
+  have empty : (builtOf g p).unreadCallables = [] := clean.2.1.1.1.1.1.1
+  have clear : c.unread = [] := by
+    apply List.eq_nil_iff_forall_not_mem.mpr
+    intro bad listed
+    have there : bad ∈ (builtOf g p).unreadCallables :=
+      List.mem_flatMap.mpr ⟨c, mem, List.mem_append_left _ listed⟩
+    rw [empty] at there
+    contradiction
+  rcases named_declaration mem with ⟨_,_,_,_,_,_,_,made⟩ | ⟨x,rfl⟩
+  · exact (readable_callable made clear).2.2.2
+  · exact False.elim (host rfl)
+
 theorem callable_referents (ok : (reader g std).Accepts p) {c : Callable}
-    (mem : c ∈ (project g p).built.callables) {sig : EntrySig ((reader g std).setting p)}
+    (mem : c ∈ (project g p).built.named) (host : ¬ (!c.supplied) = true)
+    {sig : EntrySig ((reader g std).setting p)}
     (read : signatureOf (project g p).built (project g p).outer (project g p).input.chapterSetting some c = some sig) :
     ∀ q ∈ sig.params, (((reader g std).setting p).referent q.2.1).isSome = q.2.2 := by
   rw [(signature_params (I := (project g p).input) read).1]
@@ -168,7 +187,7 @@ theorem callable_referents (ok : (reader g std).Accepts p) {c : Callable}
   cases t with
   | owned => rfl
   | ref k => cases k <;> rfl
-  | unread flag => exact False.elim ((callable_source ok mem).2.2.2 x flag member)
+  | unread flag => exact False.elim (named_readable ok mem host x flag member)
 
 theorem declaration_referents (ok : (reader g std).Accepts p) {name : String}
     {sig : EntrySig ((reader g std).setting p)} {ty : ((reader g std).setting p).Ty}
@@ -189,7 +208,7 @@ theorem declaration_referents (ok : (reader g std).Accepts p) {name : String}
       obtain ⟨_, _, tail⟩ := Option.bind_eq_some_iff.mp tail
       obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp tail
       cases eq
-      exact callable_referents ok (List.mem_of_find?_eq_some found) hs
+      exact callable_referents ok (List.mem_of_find?_eq_some found) (by assumption) hs
   | none =>
     rw [found] at read
     obtain ⟨⟨a,s⟩, _, tail⟩ := Option.bind_eq_some_iff.mp read

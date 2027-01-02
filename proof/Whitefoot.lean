@@ -31,6 +31,10 @@ public import Whitefoot.ChapterSettingProof.OwnSteps
 public import Whitefoot.ChapterSettingProof.Occupied
 public import Whitefoot.ChapterSettingProof.Equality
 public import Whitefoot.ChapterSettingProof.Presence
+public import Whitefoot.DescribeProof.BindingChain
+public import Whitefoot.DescribeProof.BindingEntry
+public import Whitefoot.DescribeProof.BindingLink
+public import Whitefoot.DescribeProof.BindingReturn
 public import Whitefoot.DescribeProof.Expressions.DescriptorActs
 public import Whitefoot.DescribeProof.Expressions.DescriptorCase
 public import Whitefoot.DescribeProof.Expressions.DescriptorCuts
@@ -475,6 +479,7 @@ public import Whitefoot.SecondCaseState
 public import Whitefoot.StateAnswers
 public import Whitefoot.StateAcceptance
 public import Whitefoot.StateJudgments
+public import Whitefoot.BindingJudgment
 public import Whitefoot.StateTypes
 public import Whitefoot.StatePlaces
 public import Whitefoot.StateRows
@@ -3814,6 +3819,7 @@ public import Whitefoot.ReadBodies.Types
 public import Whitefoot.ReadProgram.Applications
 public import Whitefoot.ReadProgram.Boundaries
 public import Whitefoot.ReadProgram.Callables
+public import Whitefoot.ReadProgram.Bound
 public import Whitefoot.ReadProgram.Calls
 public import Whitefoot.ReadProgram.Control
 public import Whitefoot.ReadProgram.Functions
@@ -3887,6 +3893,8 @@ public import Whitefoot.ReadProgram.SourceProof
 public import Whitefoot.ReadProgram.StateInputs
 public import Whitefoot.ReadProgram.Unread
 public import Whitefoot.ReadProgram.BindingNames
+public import Whitefoot.ReadProgram.Bindings
+public import Whitefoot.ReadProgram.BindingsListed
 public import Whitefoot.ReadProgram.CallableLaws
 public import Whitefoot.ReadProgram.Carried
 public import Whitefoot.ReadProgram.CarrierLaws

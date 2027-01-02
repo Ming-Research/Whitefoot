@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ReadProgram.ReadingEvidence
+public import Whitefoot.ReadProgram.OperationNames
 public import Whitefoot.ReadProgram.LiteralOrigins
 public import Whitefoot.ReadProgram.JudgedKeys
 
@@ -14,6 +15,9 @@ namespace Kernel.ReadProgram.Laws
 /-- The projections outside the expression, place and operation reading. -/
 structure OtherState {σ : StateSetting} (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
     (bound : List (String × Owned)) : Prop where
+  /-- `Reader.CallsDirect`, a condition of the whole-run statements, gives it.
+  The proof of the other runs removes it (S5-PREMISES/2267.md). -/
+  direct : ∀ caller e, sp.formalOf caller e = none
   instanceResults : InstanceResultsRead src prm sp
   parts : PartsMovedDirectly src
   returned : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, x.2.stmt.prod = "return_stmt" →
@@ -83,6 +87,41 @@ structure OtherTypes : Prop where
       borrowedOutright x.2 = some p → entriesBorrow? ((prm).key src) p = some (m,set) →
       (sp).exprTy f x.1 x.2 = some ty → EntriesTyped sp f x.1 m set ty
 
+/-- Release information changes the walk of places. Formal lookup reads
+only the token, the formal table and the declarations. -/
+private theorem releasedFormal (b : Built) (o : Outer) (base : RowParams)
+    (bs : ReadBodies.ReadBodies Ty) (tc : TypeCells Ty) (caller : String) (e : Tree) :
+    (stateParams b o (bs.params tc base) (chapterInput b o (bs.params tc base))).formalOf caller e =
+      (stateParams b o base (chapterInput b o base)).formalOf caller e := by
+  unfold SourceStateParams.formalOf
+  split <;> rfl
+
+/-- Installing the ownership release functions preserves call resolution
+and the declarations selected by the state reader. -/
+theorem operationsDirect (read : readParallel g program = .ok r) :
+    DescribeProof.OperationsDirect prm sp src := by
+  obtain ⟨_, params⟩ := releases read
+  unfold Parallel.params Parallel.input
+  rw [params, (parallelSource read).2.1, (parallelSource read).1]
+  intro e ck row d kids op declared caller
+  rw [releasedFormal]
+  exact Declarations.operationsDirect (g := g) (p := program) e ck row d kids op declared caller
+
+/-- Completeness gives a listed chain at each formal token. In particular
+the formal denotes a callable rather than a supplied operation. -/
+theorem formalRows (read : readParallel g program = .ok r) (complete : r.unread = []) :
+    (sp).FormalRows := by
+  obtain ⟨built, outer, _, _, _, clear⟩ := parallelSource read
+  have data := (clear complete).1
+  simp only [unreadData, Built.unread, List.append_eq_nil_iff] at data
+  have linked : (outerOf (builtOf g program)).unread = [] := data.2.1.1.1.1.1.2
+  obtain ⟨_, params⟩ := releases read
+  unfold Parallel.params Parallel.input
+  rw [params, outer, built]
+  intro caller e name d found
+  rw [releasedFormal] at found
+  exact Declarations.formalRows (g := g) (p := program) linked caller e name d found
+
 theorem stateReading (read : readParallel g program = .ok r)
     (derives : State r.input.chapterSetting → Obligation → Bool)
     (ok : letI := r.built.typeSys; Accepted r.calls.functions r.calls.nodeStates)
@@ -93,6 +132,10 @@ theorem stateReading (read : readParallel g program = .ok r)
     Kernel.StateReading src prm sp bound := by
   refine {
     other with
+    operationsDirect := operationsDirect read
+    formalRows := fun caller e _ _ found => by
+      rw [other.direct caller e] at found
+      cases found
     table := ?_
     operation := ?_
     instanceArguments := StateReading.instanceArguments _ _ _ r.calls ok s.boundary

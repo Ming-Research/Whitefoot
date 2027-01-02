@@ -70,11 +70,38 @@ def OuterCall.name (c : OuterCall) : String :=
   | .inl a => a.1.id
   | .inr h => h.name
 
+/-- The declaration of a function formal that a call goes through. Its contract
+names the constants by their values, which the assembled source does not hold. -/
+def formalLink (b : Built) (o : Outer) (σ : StateSetting) (toTy : MT → Option σ.Ty) (c : Callable) : Option LinkedDecl := do
+  let sig ← signatureOf b o σ toTy c
+  let params ← c.params.mapM fun (x, t) =>
+    match t with
+    | .owned t => some (x, PassMode.owned, t)
+    | .ref (.one t) => some (x, .ref, t)
+    | .ref (.run p e) => some (x, .rangeRef, .run p e)
+    | .unread _ => none
+  let results ← c.results.mapM fun x => MT.ownedTy? x.2
+  let values := b.constants.filterMap fun k => k.int?.map fun n => (constantName k.id, tK n)
+  let contract := { sig.contract with
+    requires := sig.contract.requires.map (·.substMany values)
+    ensures := sig.contract.ensures.map fun e => { e with body := e.body.substMany values } }
+  return encodedDecl
+    { params, results, waits := c.waits, effects := c.row.map fun e => (e.entry.cat == .writes, e.entry.root, e.region)
+      contract, operation := none, formal := true }
+
+/-- The formals that calls go through, each with its declaration. -/
+def formalLinks (b : Built) (o : Outer) : List (String × LinkedDecl) :=
+  match o.formalDecls b with
+  | [] => []
+  | cs =>
+    let I := chapterInput b o (rowInputs b o (selectedOf b))
+    cs.filterMap fun c => (formalLink b o I.chapterSetting some c).map (c.name, ·)
+
 /-- Each name a call finds outside the source, once, with its declaration. -/
 def linkedCalls (b : Built) (o : Outer) : List (String × LinkedDecl) :=
   (o.apps.filterMap fun a => (suppliedLink a).map (a.1.id, ·)) ++
-    ((o.calls.filterMap (·.called.getRight?)).map Callable.name).eraseDups.filterMap fun n =>
-      (hostLink b o n).map (n, ·)
+    (((o.calls.filterMap (·.called.getRight?)).map Callable.name).eraseDups.filterMap fun n =>
+      (hostLink b o n).map (n, ·)) ++ formalLinks b o
 
 /-- The program as every reader takes it. -/
 def builtOf (g : Given) (src : SourceProgram) : Built :=
@@ -98,7 +125,104 @@ theorem builtOf_fns (g : Given) (src : SourceProgram) : (builtOf g src).source.f
 theorem builtOf_decls (g : Given) (src : SourceProgram) :
     (builtOf g src).source.decls = (sourceOf g src).decls := rfl
 
+/-- Resolving calls uses the records and the names of the assembled program.
+Adding the declarations found by that resolution leaves its inputs unchanged. -/
+private theorem outerOf_source (b : Built) (s : Source) :
+    outerOf { b with source := s } = outerOf b := by
+  cases b
+  rfl
+
 /-- The linked declarations are those of the calls the reader resolves. -/
-theorem builtOf_outer (g : Given) (src : SourceProgram) : outerOf (builtOf g src) = outerOf (assembledOf g src) := rfl
+theorem builtOf_outer (g : Given) (src : SourceProgram) : outerOf (builtOf g src) = outerOf (assembledOf g src) := by
+  exact outerOf_source (assembledOf g src)
+    { (assembledOf g src).source with linked := linkedCalls (assembledOf g src) (outerOf (assembledOf g src)) }
+
+open Modules (Inst)
+
+theorem builtOf_passed (g : Given) (src : SourceProgram) :
+    (builtOf g src).passed = passedBy (calledOf g src) src (bindingsWritten (calledOf g src)) := by
+  dsimp only [builtOf]
+  unfold assembledOf
+  exact Built.binding_passed ..
+
+theorem builtOf_supplied (g : Given) (src : SourceProgram) :
+    (builtOf g src).supplied = suppliedBy (partsOf g src) (bindingsWritten (calledOf g src)) := by
+  dsimp only [builtOf]
+  unfold assembledOf
+  exact Built.binding_supplied ..
+
+/-- A name of one of the program's own functions finds that function. -/
+theorem builtOf_own {g : Given} {src : SourceProgram} {fn : String} {c : Callable}
+    (own : (builtOf g src).callables.find? (·.name == fn) = some c) : (builtOf g src).callable? fn = some c := by
+  exact Built.own_lookup own
+
+/-- The name of a formal is no instance's, and starts as one does. -/
+theorem FormalAt.name_chars (x : FormalAt) :
+    x.name.toList = '@' :: ReadRecords.instanceChars x.owner x.ordinalChars := by
+  unfold FormalAt.name
+  rw [String.toList_ofList]
+
+theorem FormalAt.name_apart (x : FormalAt) (b : Parts) (i : Inst) : x.name ≠ b.name i := by
+  have other : x.name ≠ ReadRecords.instanceName i := by
+    intro e
+    have chars := congrArg String.toList e
+    rw [x.name_chars, ReadRecords.instanceName_chars] at chars
+    have tail := (ReadRecords.instance_injective _ _ _ _ (List.cons.inj chars).2).2
+    exact List.cons_ne_nil _ _ tail
+  unfold Parts.name
+  split
+  · unfold ReadRecords.unitName
+    split
+    · intro e
+      have chars := congrArg String.toList e
+      rw [x.name_chars] at chars
+      cases chars
+    · exact other
+  · exact other
+
+/-- Where a name the setting finds comes from: a function of the program that
+has a declaration, at an instance, or a formal. -/
+theorem named_declaration {g : Given} {src : SourceProgram} {c : Callable} (mem : c ∈ (builtOf g src).named) :
+    (∃ i m f d body tree, declarationOf (partsOf g src).raw i.fn = some (m, f, d) ∧
+      callableAt (partsOf g src) i m f d body tree = some c) ∨ ∃ x : FormalAt, c = x.callable (partsOf g src) src := by
+  rcases List.mem_append.1 mem with own | passed
+  · obtain ⟨i, _, got⟩ := List.mem_filterMap.1 own
+    obtain ⟨⟨m, f, d⟩, decl, read⟩ := Option.bind_eq_some_iff.1 got
+    exact .inl ⟨i, m, f, d, _, _, decl, read⟩
+  · rw [builtOf_passed] at passed
+    unfold passedBy at passed
+    rcases List.mem_append.1 (oneOfEach_mem (List.mem_filter.1 passed).1) with formal | function
+    · obtain ⟨x, _, eq⟩ := List.mem_map.1 formal
+      exact .inr ⟨x, eq.symm⟩
+    · obtain ⟨i, _, got⟩ := List.mem_filterMap.1 function
+      obtain ⟨⟨m, f, d⟩, decl, read⟩ := Option.bind_eq_some_iff.1 got
+      exact .inl ⟨i, m, f, d, _, _, decl, read⟩
+
+theorem named_origin {g : Given} {src : SourceProgram} {c : Callable} (mem : c ∈ (builtOf g src).named) :
+    (∃ i m f d body tree, declarationOf (partsOf g src).raw i.fn = some (m, f, d) ∧
+      callableAt (partsOf g src) i m f d body tree = some c) ∨ ∃ x : FormalAt, c.name = x.name := by
+  rcases named_declaration mem with h | ⟨x,rfl⟩
+  · exact .inl h
+  · exact .inr ⟨x,rfl⟩
+
+theorem suppliedAt_origin {b : Parts} {n : String} {args : ClosedArgs} {a : Prelude.Application}
+    {s : Prelude.Specialization} (h : suppliedAt b n args = some (a, s)) :
+    (∃ i : Inst, i.fn = .prel a.name ∧ a.id = b.name i) ∧
+      ∃ z, Prelude.specializationOf a.name a.types a.consts b.inv = some z ∧ s.fn.boundary = z.fn.boundary := by
+  unfold suppliedAt at h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨z, hz, h⟩ := Option.map_eq_some_iff.1 h
+  cases h
+  exact ⟨⟨_, rfl, rfl⟩, z, hz, rfl⟩
+
+theorem supplied_origin {g : Given} {src : SourceProgram} {a : Prelude.Application} {s : Prelude.Specialization}
+    (mem : (a, s) ∈ (builtOf g src).supplied) :
+    (∃ i : Inst, i.fn = .prel a.name ∧ a.id = (partsOf g src).name i) ∧
+      ∃ z, Prelude.specializationOf a.name a.types a.consts (partsOf g src).inv = some z ∧
+        s.fn.boundary = z.fn.boundary := by
+  rw [builtOf_supplied] at mem
+  unfold suppliedBy at mem
+  obtain ⟨⟨n, args⟩, _, got⟩ := List.mem_filterMap.1 (oneOfEach_mem mem)
+  exact suppliedAt_origin got
 
 end Kernel.ReadProgram

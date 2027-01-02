@@ -83,7 +83,7 @@ theorem called_serving (pr : DescribePremises w permits src env start received)
     ((Realized.run_passesAbove (R := w.realized src env start received)).mpr path) lastOwned
   obtain ⟨_, level, _⟩ := Returns.waiting_top current lastOwned lastRun
     ⟨below, callers, frames, { g with point := resume }, List.mem_cons_self, waits⟩
-  refine ⟨CallWrites.calling (w.realized src env start received).run made s strand g rest store resume passed ws fa cb pos,
+  refine ⟨CallWrites.calling (w.realized src env start received).run made s strand g rest store resume passed ws _ fa cb pos,
     rfl, rfl, next, y, f, _, rfl, segment, ⟨begun.ready, checked, ?_, firstRun, rfl, enter, ?_⟩, level, bound⟩
   · intro boundary' ofName' i p hi mode' rd hrd eq physical u ts given targets
     obtain rfl := Option.some.inj (ofName.symm.trans ofName')

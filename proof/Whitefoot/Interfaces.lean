@@ -362,7 +362,20 @@ structure CallSite where
   borrowOffsets : List (Nat × CodePath) := []
   /-- An in-place call takes only the updated place from its first argument. -/
   updates : Bool := false
+  /-- The selected implementation when the call is judged by a formal [FN-5]. -/
+  implementation : Option String := none
   deriving DecidableEq, Repr
+
+/-- Chapter 7 numbers the function that runs. Chapter 9 looks up `callee`. -/
+def CallSite.targetName (site : CallSite) : String :=
+  site.implementation.getD site.callee
+
+def CallSite.withTarget (site : CallSite) (target : String) : CallSite :=
+  { site with implementation := if target = site.callee then none else some target }
+
+theorem CallSite.targetName_withTarget (site : CallSite) (target : String) :
+    (site.withTarget target).targetName = target := by
+  by_cases h : target = site.callee <;> simp [withTarget, targetName, h]
 
 /-- The targets and evaluated offset reads of an exchange, by argument. -/
 structure ExchangeOperands where

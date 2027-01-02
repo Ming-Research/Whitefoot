@@ -734,7 +734,7 @@ private theorem second_calls (reads : StateReading src prm sp bound) (hf : f ∈
       · next name target =>
         obtain ⟨g', found, eq⟩ := Option.map_eq_some_iff.1 called
         obtain ⟨uses, count⟩ := second_arguments reads hf written side typed moves held call kids
-        have all : ((((callArgs ck).zip g'.params).map fun ((n, a), p) => (n.getD p, a)).map (·.2)) =
+        have all : ((((callArgs ck).zip g'.params).map fun ((_, a), p) => (p, a)).map (·.2)) =
             argumentsOf ck := by
           rw [List.map_map]
           refine Eq.trans ?_ (congrArg (List.map (·.2)) (List.map_fst_zip (Nat.le_of_eq (count name g' target found))))

@@ -80,15 +80,6 @@ theorem first_expression (one : s.prod = "let_stmt" → (among letParts s.kids).
     all_goals first | exact absurd is outside | simp [rowExprs, is, expr]
   | assigned is expr | given is expr | alone is expr | returned is expr => simp [rowExprs, is, expr]
 
-theorem operation_of {σ : StateSetting} {sp : SourceStateParams σ} {dc : DeclaredCall σ}
-    {caller : String} (read : declaredCall? prm sp src caller e = some dc) (runs : dc.endsRow = false) :
-    ∃ ck, e.kids = [.node "call" ck] ∧ resolveCall prm src (.node "call" ck) = .operation dc.callee := by
-  rcases declared_cases read with ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, rfl⟩ |
-      ⟨ck, _, _, _, _, _, kids, _, resolved, _, rfl⟩
-  · cases runs
-  · cases runs
-  · exact ⟨ck, kids, resolved⟩
-
 /-- An operation enters no function and calls no host. -/
 theorem not_entered (kids : e.kids = [.node "call" ck])
     (resolved : resolveCall prm src (.node "call" ck) = .operation op)

@@ -187,6 +187,31 @@ def calleeAt (hosts : List String) (src : Source) : List String → Callee
 def Built.resultTypes (b : Built) (fn : String) : Option (List Ty) :=
   (b.callable? fn).bind fun c => c.results.mapM fun x => MT.ownedTy? x.2
 
+/-- The functions with no source body that a call names as their instances: the
+host functions, and those of the prelude that a call through a formal runs. -/
+def calleeHosts (b : Built) (o : Outer) : List String :=
+  (b.callables.filter (!·.bodied)).map (·.name) ++ o.apps.map (·.1.id)
+
+/-- What a caller of a function formal sees of its declaration. -/
+def Callable.formalDecl (c : Callable) : FormalDecl where
+  name := c.name
+  params := c.params.map (·.1)
+  waits := c.waits
+  repeatable := c.repeatable
+  references := (c.params.filter (·.2.isRef)).map (·.1)
+  row := c.row.filterMap fun e => (c.params.findIdx? (·.1 == e.entry.root)).map (e.entry.cat == .writes, ·, e.region)
+
+/-- A type as the source writes it. -/
+def Built.writtenType (b : Built) (t : Ty) : String :=
+  ((typeWords b.parts.name t).map fun ws => String.join (ws.map (·.2))).getD t.text
+
+/-- What the formal that a call goes through declares, by the function that
+writes the call and the offset of its callee. -/
+def formalDecls (b : Built) (o : Outer) (caller : String) (offset : Nat) : Option FormalDecl :=
+  (o.formals.find? fun c => c.caller == caller && c.offset == offset).bind fun c =>
+    (b.callable? c.formal).map fun d =>
+      { d.formalDecl with typeArgs := ((o.app? c.target).map fun x => x.1.types.map b.writtenType).getD [] }
+
 /-- The handle at the written ordinal. For an unprojected binding the
 declaration suffices even when the record has no expression for its use. -/
 def Built.handleAt (b : Built) (fn : String) (pos : SPos) (k : Nat) : Option Ty := do
@@ -220,10 +245,11 @@ def Built.atomicModules (b : Built) (fn : String) (pos : SPos) (i : Nat) :
 /-- The rows' parameters that no body decides. -/
 def rowInputs (b : Built) (o : Outer) (sel : Selected) : RowParams :=
   let tc := b.relationInput.cells
-  let hosts := (b.callables.filter (!·.bodied)).map (·.name)
+  let hosts := calleeHosts b o
   let at_ (s : Tree) : Option StepRead := (startOf s).bind (sel.steps.lookup ·)
   Prelude.linkedParams
     { boundaries := BoundaryGraph.read b o
+      formal := formalDecls b o
       concrete := fun fn => (b.callable? fn).any (fun c => concreteInstance c.inst)
       operation := tableOperation
       callee := calleeAt hosts

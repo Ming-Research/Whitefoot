@@ -42,7 +42,7 @@ theorem concretePlain (g : ReadProgram.Given) (src : SourceProgram) (prm : RowPa
     (ReadProgram.chapterInput b (ReadProgram.outerOf b) prm).StructsPlain := by
   intro b id d found kind
   change (((Inventory.ofProgram g.modules g.types (ReadRecords.readProgram src)).decls ++
-    ReadProgram.listDecls b.parts b.callables).find? (·.1 == id)).map (·.2) = some d at found
+    ReadProgram.listDecls b.parts b.listLengths).find? (·.1 == id)).map (·.2) = some d at found
   rw [List.find?_append] at found
   cases own : (Inventory.ofProgram g.modules g.types (ReadRecords.readProgram src)).decls.find?
       (·.1 == id) with
@@ -839,12 +839,12 @@ theorem OrderedLaunchParts.parts (p : OrderedLaunchParts) (rows : TypedRowsEnd) 
   guards := p.guards
 
 theorem inOrder (p : LaunchParts false) : InOrderGroupsGiveFacts :=
-  fun _ src permits env start base w accepts =>
-    p.combine ⟨src, permits, env, start, base, accepts⟩ w
+  fun _ src permits env start base w accepts direct =>
+    p.combine ⟨src, permits, env, start, base, accepts, direct⟩ w
 
 theorem afterOverlap (p : LaunchParts true) : OverlappedGroupsGiveFacts :=
-  fun _ src permits env start base w accepts =>
-    p.combine ⟨src, permits, env, start, base, accepts⟩ w
+  fun _ src permits env start base w accepts direct =>
+    p.combine ⟨src, permits, env, start, base, accepts, direct⟩ w
 
 /-- Program formation and the point layout are independent of which
 caller storage is present. Cell laws come from the corresponding view. -/
@@ -894,16 +894,16 @@ theorem safetyAt (p : Pieces R read) (i : Input R) :
     (p.effects i) (p.members i) (p.stops i) (p.rows i)
   exact chaptersGiveSafety ownershipStepsProgress CallProof.callStepsProgress HolderOrder.chapterTwelveRaceFree
     p.typed (inOrder (p.ordered.parts p.typed)) (afterOverlap p.taken) R i.src i.permits i.env i.start i.base
-    i.accepts ⟨(i.startReading (read i)).witness, chapters⟩ (Input.arrivalPaths (p.static i) history)
+    i.accepts i.direct ⟨(i.startReading (read i)).witness, chapters⟩ (Input.arrivalPaths (p.static i) history)
 
 theorem neverStuck (p : Pieces R read) : R.NeverStuck :=
-  fun src accepted permits env start base => (safetyAt p ⟨src, permits, env, start, base, accepted⟩).1
+  fun src accepted direct permits env start base => (safetyAt p ⟨src, permits, env, start, base, accepted, direct⟩).1
 
 theorem factsHold (p : Pieces R read) : R.FactsHold :=
-  fun src accepted permits env start base => (safetyAt p ⟨src, permits, env, start, base, accepted⟩).2.1
+  fun src accepted direct permits env start base => (safetyAt p ⟨src, permits, env, start, base, accepted, direct⟩).2.1
 
 theorem raceFree (p : Pieces R read) : R.RaceFree :=
-  fun src accepted permits env start base => (safetyAt p ⟨src, permits, env, start, base, accepted⟩).2.2
+  fun src accepted direct permits env start base => (safetyAt p ⟨src, permits, env, start, base, accepted, direct⟩).2.2
 
 end Kernel.SafetyAssembly
 

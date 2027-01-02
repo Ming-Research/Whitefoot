@@ -69,10 +69,23 @@ theorem spawnOf_args (h : spawnOf prm src e = some (g, as)) :
     · cases h
   · cases h
 
+/-- A call of a function of the source, through no formal, is judged by that function. -/
+theorem source_reading {σ : StateSetting} {sp : SourceStateParams σ} {caller : String} {dc : DeclaredCall σ} {g : SourceFn}
+    {as : List (String × Tree)} (direct : sp.formalOf caller e = none) (is : callOf prm src e = some (g, as))
+    (declared : declaredCall? prm sp src caller e = some dc) : dc.callee = g.name ∧ dc.args = as := by
+  rcases declared_direct direct declared with ⟨_, _, _, is', _, rfl⟩ | ⟨_, _, _, none_, _⟩ | ⟨_, _, _, _, none_, _⟩
+  · rw [is] at is'
+    cases is'
+    exact ⟨rfl, rfl⟩
+  · rw [is] at none_
+    cases none_
+  · rw [is] at none_
+    cases none_
+
 /-- What a start is given is what the call of its function is, and it passes no
 reference. -/
 theorem start_read {caller : String} {σ : StateSetting} {sp : SourceStateParams σ} {rd : ActReads σ} {fuel : Nat} {launch : String → String}
-    {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
+    {result site : String} {acts : List (Act σ)} {info : CallInfo σ} (direct : sp.formalOf caller e = none)
     (h : startCall prm sp src caller rd fuel e launch result site = some (acts, info)) :
     ∃ g as decl, startedCall? prm src caller e = some (g, as) ∧ sp.declared g = some decl ∧ info.refs = [] ∧
       callInfoOf rd fuel { callee := g, decl, args := as, way := .body } launch result site = some (acts, info) := by
@@ -82,6 +95,7 @@ theorem start_read {caller : String} {σ : StateSetting} {sp : SourceStateParams
   obtain ⟨⟨acts', info'⟩, read, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨_, none_, h⟩ := Option.bind_eq_some_iff.1 h
   cases h
+  rw [judgedName_direct direct, judgedDecl_direct direct, judgedArgs_direct direct] at read
   refine ⟨g, as, decl, spawn, declared, ?_, read⟩
   cases refs : info.refs with
   | nil => rfl
@@ -629,11 +643,7 @@ theorem entered_given (H : Known w permits src env start received m prior) (read
     ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
   obtain ⟨hg, ck, kids, sub⟩ := callOf_args is
   have made := given_of (rowReads_measure at_.listed) (declared_of declared) read
-  have same : dc.callee = g.name ∧ dc.args = as := by
-    unfold declaredCall? at declared
-    rw [is] at declared
-    obtain ⟨d, _, rfl⟩ := Option.map_eq_some_iff.1 declared
-    exact ⟨rfl, rfl⟩
+  have same := source_reading (H.base.reads.direct _ _) is declared
   have leads := call_leads H ready found at_ (siteless ran evaluates) call is plain
   rw [← same.2] at leads sub
   have present : Present H ready found rd dc.args (Entered g) := entered_present H ready found ran

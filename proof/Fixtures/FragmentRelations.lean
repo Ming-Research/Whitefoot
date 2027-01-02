@@ -272,7 +272,7 @@ def resultTys (decl : Tree) : List (String × Whitefoot.Ty) :=
 /-- The type of the value a call of the function `name` gives, whose results
 are `results`: its one result's type; for a list, a struct type of the
 fragment's own, named after the function in parentheses, which begin no
-type's name, with the results as its fields in order (`packResults`). -/
+type's name, with the results as its fields at their ordinals (`packResults`). -/
 def callTy (name : String) : List (String × Whitefoot.Ty) → Option Whitefoot.Ty
   | [] => none
   | [(_, ty)] => some ty
@@ -309,7 +309,7 @@ def typeDeclsOf (tree : Tree) : TypeDecls :=
       | _, _ => none))
   { structs := structs ++ (decls.filter (·.prod == "fn_decl")).filterMap fun f =>
       match resultTys f with
-      | fs@(_ :: _ :: _) => some (s!"({(readFn f).name})", fs)
+      | fs@(_ :: _ :: _) => some (s!"({(readFn f).name})", (readFn f).results.zip (fs.map (·.2)))
       | _ => none,
     enums := (decls.filter (·.prod == "enum_decl")).map fun e =>
       (typeName e.kids, (e.kids.filter (·.prod == "variant")).map fun v =>

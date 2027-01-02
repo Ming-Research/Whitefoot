@@ -431,8 +431,9 @@ theorem owed_of_written {σ : StateSetting} {prm : RowParams} {sp : SourceStateP
       (p.phase = 0 ∨ (p.phase = afterPartMove ∨ p.phase = 16) ∨ 20 ≤ p.phase) := by
   unfold missingCalls at complete
   obtain ⟨n, listed⟩ : ∃ n : String, (match resolveCall prm src (.node "call" ck) with
-      | .function g => g
-      | .external g => ((instanceAt prm f.name (.node "call" ck)).map (·.name)).getD g
+      | .function g => sp.judgedCall f.name (.node "call" ck) g
+      | .external g => sp.judgedCall f.name (.node "call" ck)
+          (((instanceAt prm f.name (.node "call" ck)).map (·.name)).getD g)
       | _ => "") = n := ⟨_, rfl⟩
   have written := erased_all (fun o : SPt × List (Act σ) × CallInfo σ =>
       (({ o.1 with phase := if o.1.phase == afterPartMove || o.1.phase == 16 || 20 ≤ o.1.phase then 0 else o.1.phase } : SPt),
@@ -461,14 +462,17 @@ section Callee
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {caller : String}
   {marked : Bool} {e : Tree} {name : String}
 
-/-- An expression that calls a declared function is a call of it. -/
-theorem names_declared (names : Names prm src caller marked e name) {dc : DeclaredCall σ}
-    (h : declaredCall? prm sp src caller e = some dc) : marked = false ∧ dc.callee = name := by
+/-- The row names the implementation. The symbolic call uses the declaration
+selected at this occurrence, and the implementation has its own declaration. -/
+theorem names_judged (names : Names prm src caller marked e name) {dc : DeclaredCall σ}
+    (h : declaredCall? prm sp src caller e = some dc) : marked = false ∧
+      dc.callee = sp.judgedName caller e name ∧
+      ∃ d, sp.declared name = some d ∧ dc.decl = sp.judgedDecl caller e d := by
   obtain ⟨ck, kids, mark, resolved⟩ := names
   have one : ∀ {ck' : List Tree}, e.kids = [.node "call" ck'] → ck = ck' := fun kids' => by
     rw [kids] at kids'
     simpa using kids'
-  rcases declared_cases h with ⟨g, as, d, call, _, rfl⟩ | ⟨t, as, d, _, inst, _, rfl⟩ |
+  rcases declared_cases h with ⟨g, as, d, call, dec, rfl⟩ | ⟨t, as, d, _, inst, dec, rfl⟩ |
     ⟨ck', _, _, _, _, _, kids', _, callee', _⟩
   · unfold callOf at call
     split at call
@@ -481,8 +485,10 @@ theorem names_declared (names : Names prm src caller marked e name) {dc : Declar
         rcases resolved with callee | ⟨_, _, callee, _⟩
         · simp only [callee] at call
           obtain ⟨g', found, eq⟩ := Option.map_eq_some_iff.1 call
+          have same : g'.name = name := by simpa using List.find?_some found
           cases eq
-          exact ⟨mark.symm.trans plain, by simpa using List.find?_some found⟩
+          subst name
+          exact ⟨mark.symm.trans plain, rfl, d, dec, rfl⟩
         · simp [callee] at call
     · cases call
   · obtain ⟨ck', n, kids', plain, callee', at_⟩ := instance_shape inst
@@ -492,9 +498,15 @@ theorem names_declared (names : Names prm src caller marked e name) {dc : Declar
       cases callee'
     · rw [at_] at at'
       cases at'
-      exact ⟨mark.symm.trans plain, rfl⟩
+      exact ⟨mark.symm.trans plain, rfl, d, dec, rfl⟩
   · obtain rfl := one kids'
     rcases resolved with callee | ⟨_, _, callee, _⟩ <;> · rw [callee] at callee'; cases callee'
+
+/-- An expression that calls a declared function is a call of it. -/
+theorem names_declared (direct : sp.formalOf caller e = none) (names : Names prm src caller marked e name) {dc : DeclaredCall σ}
+    (h : declaredCall? prm sp src caller e = some dc) : marked = false ∧ dc.callee = name := by
+  obtain ⟨plain, judged, _⟩ := names_judged names h
+  exact ⟨plain, judged.trans (judgedName_direct direct _)⟩
 
 /-- A call an edge makes has no mark of a self-tail transfer. -/
 theorem declared_unmarked {ck : List Tree} (kids : e.kids = [.node "call" ck]) {dc : DeclaredCall σ}
@@ -527,16 +539,15 @@ theorem listed_declared {scope : List (String × String)} {s : Tree} {i : Nat} {
   have unmarked := same.1.symm.trans spawn
   have path : resolveCall prm src (.node "call" ck0) = resolveCall prm src (.node "call" ck) := by
     simp only [resolveCall, Tree.kids, same.2]
-  have declared := declared_of decl
   rcases source with ⟨n, g, callee, found⟩ | ⟨n, t, callee, inst⟩
   · have names : Names prm src caller false e n := ⟨ck, kids, spawn, .inl callee⟩
     have named : g.name = n := by simpa using List.find?_some found
-    rw [(names_declared names decl).2] at declared
+    obtain ⟨_, _, _, declared, _⟩ := names_judged names decl
     simp [declaredCall?, callOf, original, ordinary, unmarked, path, callee, found, named, declared]
   · have names : Names prm src caller false e t.name :=
       ⟨ck, kids, spawn, .inr ⟨n, t, callee, inst, rfl⟩⟩
     have target : instanceAt prm caller (.node "call" ck0) = some t := same.target.symm.trans inst
-    rw [(names_declared names decl).2] at declared
+    obtain ⟨_, _, _, declared, _⟩ := names_judged names decl
     simp [declaredCall?, callOf, instanceOf?, original, ordinary, unmarked, path, callee, target, declared]
 
 /-- An expression that starts a call starts one of the function or the instance
@@ -687,7 +698,7 @@ theorem staged_given (accepts : R.Accepts src) (reads : R.Reads src) {p : Source
   obtain ⟨e', dc, listed', made, given⟩ := call c called
   obtain rfl := Option.some.inj (listed.symm.trans listed')
   obtain ⟨q, after, into, mem⟩ := edge_into accepts reads hg he0 called
-  refine ⟨_, _, ⟨_, _, _, _, dc, given⟩, given.callee.trans (names_declared names made).2, List.mem_append_left _
+  refine ⟨_, _, ⟨_, _, _, _, dc, given⟩, given.callee.trans (names_declared (reads.direct _ _) names made).2, List.mem_append_left _
     (List.mem_filter.2 ⟨mem, ?_⟩), .inl ⟨rfl, q, after, into⟩⟩
   have phase : e0.src.phase = 0 ∨ 20 ≤ e0.src.phase := by
     rw [listStage_eq] at stage
@@ -769,7 +780,9 @@ theorem placed_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
       rw [← acts, ← given, posEq] at givenBy
       obtain ⟨q, after, into⟩ := into
       exact ⟨whole, _, rowed, .inl ⟨dc, q, after, into, made, givenBy⟩⟩
-    · obtain ⟨_, given, _, _, y, as, aty, spawned⟩ := sited.2 before info (startEq.trans started)
+    · obtain ⟨_, given, _, _, y, as, aty, callee, spawned, judged⟩ := sited.2 before info (startEq.trans started)
+      rw [judgedName_direct (reads.direct _ _)] at judged
+      subst judged
       obtain rfl := rowCall_same one aty.call at_
       exact ⟨whole, _, rowed, .inr ⟨as, starts, given, aty, spawned⟩⟩
   · exact (stage_sole (rewritten_of_row rowed) at_ stage).elim
@@ -819,7 +832,7 @@ theorem placed_given (accepts : R.Accepts src) (reads : R.Reads src) {p : Source
     · exact ⟨n, .inr ext⟩
   obtain ⟨_, _, before, info, listed, ⟨dc, q, after, into, decl, given⟩ | ⟨_, starts, given, _, spawned⟩⟩ :=
     placed_makes accepts reads caller hf named stands kids res placed plain
-  · obtain ⟨plain, callee⟩ := names_declared names decl
+  · obtain ⟨plain, callee⟩ := names_declared (reads.direct _ _) names decl
     exact ⟨before, info, ⟨_, _, _, _, dc, given⟩, given.callee.trans callee, listed, .inl ⟨plain, q, after, into⟩⟩
   · obtain ⟨marked_, callee⟩ := names_started names spawned
     exact ⟨before, info, given, callee, listed, .inr ⟨marked_, starts⟩⟩
@@ -844,7 +857,7 @@ theorem owed_enters (reads : R.Reads src) {p : SourcePt} (caller : p.caller = no
   · obtain ⟨_, _, _, ⟨dc, q, after, into, made, given⟩ | ⟨_, starts, given, _, spawned⟩⟩ :=
       placed_listed reads caller hf named stands placed plain listed (by rw [SPt.of_plain caller]; exact named)
         (by rw [SPt.of_plain caller])
-    · obtain ⟨plain, callee⟩ := names_declared names made
+    · obtain ⟨plain, callee⟩ := names_declared (reads.direct _ _) names made
       exact ⟨by rw [given.callee, callee]; exact entered, ⟨_, _, _, _, dc, given⟩, .inl ⟨plain, q, after, into⟩⟩
     · obtain ⟨start, callee⟩ := names_started names spawned
       exact ⟨by rw [callee]; exact entered, given, .inr ⟨start, starts⟩⟩
@@ -859,7 +872,7 @@ theorem owed_enters (reads : R.Reads src) {p : SourcePt} (caller : p.caller = no
     rcases kind with ⟨into, _, acts, c, called, eq⟩ | ⟨_, started⟩
     · obtain ⟨e', dc, expr', made, given⟩ := call c called
       obtain rfl := Option.some.inj (expr.symm.trans expr')
-      obtain ⟨plain, callee⟩ := names_declared names made
+      obtain ⟨plain, callee⟩ := names_declared (reads.direct _ _) names made
       rw [← acts, ← eq] at given
       exact ⟨by rw [given.callee, callee]; exact entered, ⟨_, _, _, _, dc, given⟩, .inl ⟨plain, into⟩⟩
     · rw [none_] at started

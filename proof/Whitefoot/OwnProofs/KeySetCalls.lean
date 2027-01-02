@@ -76,7 +76,8 @@ theorem entry_missed (apart : entryKeysApart d.m.store d.b d.f.act)
 /-- A place under a location an event names misses each key set that a
 location judged apart from it selects. -/
 theorem dependency_missed {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
-    (events : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior) {p : RPlace Ty} (place : p ∈ e.places)
+    (events : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior) {p : RPlace Ty}
+    (plainPath : ∀ i ∈ p.steps.flatMap StepR.syms, i.keyed = false)
     {l : Loc Ty} (hl : l ∈ resolve (d.captures pre).input p) {y : Sel}
     (left : RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l y) {q : Place} (hq : q ∈ y.places)
     {z : Place} {r : Loc Ty} (selects : RowKeySets.Selects d.toRowContext.toInput G s z r)
@@ -84,13 +85,12 @@ theorem dependency_missed {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {pri
   obtain ⟨_, w, vals, reads⟩ := selects
   obtain ⟨facts, roots⟩ := d.comparisonAt cut
   have hp : pre <+: d.node.evs := ⟨_, events.symm⟩
-  have mem : e ∈ d.node.evs := by rw [events]; simp
   have factsAt : RowComparison.Facts d.R.tc d.context.proves w d.m.store s d.f.act :=
     ⟨facts.cells, facts.held, RowKeyEdits.answers_under d.toRowContext.toInput vals, fun _ _ _ _ ha hx hy =>
       RowComparison.compared (RowKeyEdits.comparisons_under d.toRowContext.toInput w s (StatesApart.at_boundary d.toRowContext.toInput cut)) ha
         (hx.comparedAt roots) (hy.comparedAt roots)⟩
   have plain := SelectorIdentities.resolved (RowKeyEdits.prefix_separate d.toRowRun hp)
-    (SelectorIdentities.headName_place (RowKeyEdits.node_named d.toRowRun e mem) place) _ hl
+    plainPath _ hl
   have beside := (RowComparison.compare factsAt (RowKeyEdits.selected_plain plain vals z left)
     (RowComparison.selected (RowKeyEdits.reads_selects (KeySets.reads_iff.mp reads)))).2.2 test
   exact (RowComparison.noPrefix beside).1 q hq z (List.mem_singleton_self _)
@@ -120,20 +120,10 @@ theorem argument_missed
   · cases look
   · have mem : e ∈ d.node.evs := by rw [events]; simp
     have hp : pre <+: d.node.evs := ⟨_, events.symm⟩
-    obtain ⟨_, _, _, _, _, _, recorded, compared, _⟩ := d.reached.1
-    have place : p ∈ e.places := by
-      have named := writes_of_rows recorded (List.mem_of_getElem? d.body) (List.mem_of_getElem? d.atNode) mem
-        called writes
-      cases e with
-      | call =>
-        obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp called
-        cases eq
-        exact List.mem_append_left _ named
-      | update =>
-        obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp called
-        cases eq
-        exact List.mem_append_left _ (List.mem_cons_of_mem _ named)
-      | _ => cases called
+    obtain ⟨_, _, _, _, _, _, _, compared, _⟩ := d.reached.1
+    obtain ⟨operand, place, _, syms⟩ := write_operand called writes
+    have plain := SelectorIdentities.headName_place (RowKeyEdits.node_named d.toRowRun e mem) place
+    rw [syms] at plain
     rw [hh] at valid
     obtain ⟨g, found, ok⟩ := StateLanding.found_valid valid
     have name : g.name = r := by simpa using List.find?_some found
@@ -164,7 +154,7 @@ theorem argument_missed
       rw [stEq] at dep
       have test := sets a passed k dep p
         (List.mem_append_left _ (List.mem_filterMap.mpr ⟨(i, .writes, p), writes, by simp⟩)) l hl'
-      exact dependency_missed events cut place hl left hq selects ((Bool.not_eq_true' _).mp test)
+      exact dependency_missed (p := p) events cut plain hl left hq selects ((Bool.not_eq_true' _).mp test)
   · exact absurd root (direct x)
 
 /-- A typed reference argument starts at no parameter of the body. -/

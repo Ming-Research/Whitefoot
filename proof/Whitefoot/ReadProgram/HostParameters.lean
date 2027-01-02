@@ -31,12 +31,13 @@ theorem host_parameters (ok : (reader g std).Accepts p) {caller : String} {off :
     (ref : ((reader g std).setting p).referent u = some v) :
     ∃ a, body.params[k]? = some (x,a,.ref) ∧ (reader g std).ownType p v = some a := by
   let r := project g p
-  obtain ⟨c,atName,host,_,eq,_,_,d,bd,_⟩ := host_lookup ok found kind
+  obtain ⟨c,atName,host,_,eq,_,_,d,bd,_,_,_,listed,_⟩ := host_lookup ok found kind
   let f : Fn Ty RelClause := { name := c.name, boundary := d, body := none, host := true }
   have mem : f ∈ r.calls.functions := by
     rw [(functions_read (calls_read ok)).1]
     apply List.mem_append_left
-    refine List.mem_filterMap.mpr ⟨c, List.mem_of_find?_eq_some atName, ?_⟩
+    apply List.mem_append_left
+    refine List.mem_filterMap.mpr ⟨c, listed, ?_⟩
     simp only [host, Bool.false_eq_true, ↓reduceIte, Built.hostFn,bd]
     rfl
   have nd := (function_match ok).mp (functions_agree ok)

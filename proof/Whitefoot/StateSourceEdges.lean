@@ -168,7 +168,8 @@ def startCall {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     Option (List (Act σ) × CallInfo σ) := do
   let (callee, args) ← startedCall? prm src caller e
   let decl ← sp.declared callee
-  let dc : DeclaredCall σ := { callee, decl, args, way := .body }
+  let dc : DeclaredCall σ := { callee := sp.judgedName caller e callee, decl := sp.judgedDecl caller e decl,
+                               args := sp.judgedArgs caller e args, way := .body }
   let (acts, info) ← callInfoOf rd fuel dc launch result site
   guard info.refs.isEmpty
   return (acts, info)
@@ -630,7 +631,7 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     | some p, some e =>
       match declaredCall? prm sp src f.name e, updatedBy? prm src f.name s with
       | some dc, some (param, place) =>
-        match updateActs rd fuel dc param place nm (nm0 "result") (nm0 "call") (nm "written") with
+        match updateActs rd fuel dc (dc.firstParam param) place nm (nm0 "result") (nm0 "call") (nm "written") with
         | some (acts, info, write) =>
           edge 0 resume acts (some { info, after := [write] }) []
         | none => []

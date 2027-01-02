@@ -148,7 +148,7 @@ theorem readApart_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit 
     {fa : Nat} {ws : List (RPlace T)} (called : e.callee = some (fa, ws)) (body : bodies[fa]? = some cb)
     {f : Fn T K} {v : BodyView T} {n : Nat} {o : OverlapAt T} {site : CallSite} {callee : Boundary T K}
     (view : viewAt prog states vm fn j = some (f, v, n, o)) (makes : (v.node n).callSite? = some site)
-    (calls : boundaryOf prog site.callee = some callee)
+    (calls : boundaryOf prog site.targetName = some callee)
     (appends : ∀ (a : CodePath) (ss : List RStep) l, ss.any RStep.isBelow = false →
       o.resolve { a with steps := a.steps ++ ss } = some l →
       ∃ l' ts, o.resolve a = some l' ∧ l = l'.extend ts ∧ ts.length = ss.length)
@@ -293,50 +293,15 @@ theorem call_view (va : ViewsAgree tc pr bodies prog states vm) {fn j : Nat} {b 
     (arg : argumentsAt tc bodies prog states vm fn (ctxAt tc (pr fn) b j) st e = true) {fa : Nat}
     {ws : List (RPlace T)} (called : e.callee = some (fa, ws)) (body : bodies[fa]? = some cb) :
     ∃ f v n o site callee, viewAt prog states vm fn j = some (f, v, n, o) ∧ (v.node n).callSite? = some site ∧
-      boundaryOf prog site.callee = some callee ∧ site.callee = vm.name fa ∧ cb.params = callee.bodyParams ∧
+      boundaryOf prog site.targetName = some callee ∧ site.targetName = vm.name fa ∧ cb.params = callee.bodyParams ∧
       (callee.params.map (·.name)).Nodup := by
   obtain ⟨args, hm, _⟩ := made_args called (ctxAt tc (pr fn) b j)
   obtain ⟨f, v, n, o, site, callee, ca, _⟩ := call_at arg hm
   have view : viewAt prog states vm fn j = some (f, v, n, o) := ca.view
   have makes := ca.makes
   have cl := clauses va.program
-  obtain ⟨hf, hv, number, _⟩ := viewAt_some view
-  have nodes := functionsAll_at cl.nodes hb hf
-  try dsimp only at nodes
-  rw [hv] at nodes
-  have one := List.all_eq_true.mp nodes j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hn).1)
-  try dsimp only at one
-  rw [hn] at one
-  have same := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp one e he)).1
-  rw [← number] at same
-  have name : site.callee = vm.name fa := by
-    cases e with
-    | call g xs ws' d tail =>
-      cases tail with
-      | true => simp [Ev.callee] at called
-      | false =>
-        simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at called
-        obtain ⟨rfl, rfl⟩ := called
-        cases at' : v.node n with
-        | call s dests =>
-          rw [at'] at same makes
-          obtain rfl : s = site := Option.some.inj makes
-          unfold sameNode at same
-          dsimp only at same
-          exact beq_iff_eq.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp same).1).1).2
-        | _ => rw [at'] at same; simp [sameNode] at same
-    | update p g xs ws' =>
-      simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at called
-      obtain ⟨rfl, rfl⟩ := called
-      cases at' : v.node n with
-      | call s dests =>
-        rw [at'] at same makes
-        obtain rfl : s = site := Option.some.inj makes
-        unfold sameNode at same
-        dsimp only at same
-        exact beq_iff_eq.mp (Bool.and_eq_true_iff.mp same).1
-      | _ => rw [at'] at same; simp [sameNode] at same
-    | _ => simp [Ev.callee] at called
+  have same := (same_node cl.nodes hb hn he view).1
+  have name := target_of_event same makes called
   have calls := ca.calls
   rw [name] at calls
   unfold boundaryOf at calls

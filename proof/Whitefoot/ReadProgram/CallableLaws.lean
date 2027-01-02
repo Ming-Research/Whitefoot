@@ -120,7 +120,7 @@ theorem callable {t : Tree} (mem : t ∈ (B).source.decls) (fn : t.prod = "fn_de
         c.params.map Prod.fst = d.header.params.map Modules.Param.name ∧
         c.results.map Prod.fst = d.header.results.map Modules.Param.name := by
   obtain ⟨i, hi, m, file, d, k, defn, tree, nm, hit⟩ := unitOf mem fn
-  simp only [builtOf, assembledOf] at defn hit tree nm hi
+  simp only [builtOf, assembledOf, Built.binding, calledOf] at defn hit tree nm hi
   obtain ⟨a, ha⟩ := Option.isSome_iff_exists.mp (made tree)
   have present : a ∈ (B).callables := by
     apply List.mem_filterMap.mpr
@@ -129,7 +129,7 @@ theorem callable {t : Tree} (mem : t ∈ (B).source.decls) (fn : t.prod = "fn_de
     rw [e, Option.bind_some]
     simp only [defn, Option.isSome_some, ↓reduceIte, hit]
     exact ha
-  cases h : (B).callable? (readFn t).name with
+  cases h : (B).callables.find? (·.name == (readFn t).name) with
   | none =>
     have e := List.find?_eq_none.mp h a present
     simp [(keyOf ha).1, nm] at e
@@ -144,7 +144,7 @@ theorem callable {t : Tree} (mem : t ∈ (B).source.decls) (fn : t.prod = "fn_de
     obtain ⟨rfl,rfl,rfl⟩ := dec
     simp only [defn, Option.isSome_some, ↓reduceIte, hit] at call
     obtain ⟨_, same, body, key, ps, rs⟩ := keyOf call
-    refine ⟨c, rfl, eq, same, body, m, file, d, k, ?_⟩
+    refine ⟨c, builtOf_own h, eq, same, body, m, file, d, k, ?_⟩
     rw [key]
     exact ⟨defn, tree, ps, rs⟩
 

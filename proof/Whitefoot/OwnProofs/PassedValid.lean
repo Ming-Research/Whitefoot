@@ -264,7 +264,7 @@ theorem call_begun {callers : List (Frame P)} {fn' j' : Nat} {store₀ : Store} 
     (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
     (called : e.callee = some (callee, writes)) (body : R.prog[callee]? = some b) :
     ∃ pos : Rising R (g₀.origin, (m₀.counts g₀.origin).acts),
-      Begun (calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b pos) m₁ store₀ args := by
+      Begun (calling R m₀ s st₀ g₀ callers store₀ resume args writes (node'.formalRow = none) callee b pos) m₁ store₀ args := by
   have run₀ := SharesKept.running_of made pending mode stack
   obtain ⟨b₁, pos, body', at₁⟩ := calling_at run₀ point row caller node last called made.goes after stack
   obtain rfl := Option.some.inj (body.symm.trans body')
@@ -294,9 +294,9 @@ theorem passed_valid {callers : List (Frame P)} {fn' j' : Nat} {store₀ store :
     (run : R.Running n s st f) (res : R.result n st f = .ok store evs ctl)
     (ours : f.act = (g₀.origin, (m₀.counts g₀.origin).acts))
     {x : String} {v : Held} {ts : List Place} (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
-    (targets : ∀ c, CallScope.CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes b c → ∀ q ∈ ts,
+    (targets : ∀ c, CallScope.CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes (node'.formalRow = none) b c → ∀ q ∈ ts,
       machineRel.properPrefix c q = false)
-    (support : ∀ c, CallScope.CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes b c → ∀ q ∈ v.support.places,
+    (support : ∀ c, CallScope.CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes (node'.formalRow = none) b c → ∀ q ∈ v.support.places,
       c.covers q = false) :
     (∃ i, lastBind (n.afterRow s store evs).trace
         (.binding (g₀.origin, (m₀.counts g₀.origin).acts) (entryName x)) = some (i, ts, v.support)) ∧

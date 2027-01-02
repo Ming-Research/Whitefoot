@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.ReadProgram.Functions
 public import Whitefoot.CallOperands
+public import Whitefoot.ViewsProof.Arguments
 
 /-! Accesses of a member, indexed by the ownership and call readers' common nodes. -/
 
@@ -146,6 +147,86 @@ def memberAccesses (r : CallReading) (ctx : MemberCtx) : Option (List (MemberAcc
 
 #print axioms evaluated
 #print axioms callPart_eq
+
+/-- Recover the two lookups from the very call occurrence that produced
+the node. Marking a start or a tail transfer preserves both names. -/
+theorem RecordBody.callNode_names {r : RecordBody} {ps : Points} {o : Outer}
+    {prog : Prog Ty RelClause} {I : ChapterInput} {flow : ReferenceFacts}
+    {pt : SourcePt} {i : Nat} {stmt : Modules.StmtW} {tree : Tree} {c : Modules.CallW}
+    {use : CallUse} {node : NodeView Ty}
+    (read : r.callNode ps o prog I flow pt i stmt tree c use = some node) :
+    ∃ site, node.callSite? = some site ∧
+      callTarget r.built o r.caller.inst c = some site.targetName ∧
+      site.callee = judgedBy r.built o r.caller.inst c site.targetName ∧
+      (boundaryOf prog site.callee).isSome = true := by
+  unfold RecordBody.callNode at read
+  obtain ⟨target, found, read⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨b, lookup, read⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨site, made, read⟩ := Option.bind_eq_some_iff.mp read
+  have name : site.callee = judgedBy r.built o r.caller.inst c target := by
+    unfold callAt at made
+    simp only [bind, Option.bind] at made
+    split at made
+    · cases made
+    split at made
+    · cases made
+    cases made
+    rfl
+  have names : ∀ starts : Bool,
+      let s := { (site.withTarget target) with starts := starts }
+      callTarget r.built o r.caller.inst c = some s.targetName ∧
+      s.callee = judgedBy r.built o r.caller.inst c s.targetName ∧
+      (boundaryOf prog s.callee).isSome = true := by
+    intro starts
+    change callTarget r.built o r.caller.inst c = some (site.withTarget target).targetName ∧
+      site.callee = judgedBy r.built o r.caller.inst c (site.withTarget target).targetName ∧
+      (boundaryOf prog site.callee).isSome = true
+    rw [CallSite.targetName_withTarget, name, lookup]
+    exact ⟨found, rfl, rfl⟩
+  obtain ⟨⟨tail, sole, direct⟩, _, read⟩ := Option.bind_eq_some_iff.mp read
+  cases tail with
+  | false =>
+    cases read
+    exact ⟨_, rfl, names ((spawnBinding? tree).isSome || (spawnStatement? tree).isSome)⟩
+  | true =>
+    obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.mp read
+    cases read
+    exact ⟨_, rfl, names ((spawnBinding? tree).isSome || (spawnStatement? tree).isSome)⟩
+
+/-- For the ordinary call or update at this node, the ownership index
+selects the implementation and its write declaration selects exactly
+the boundary read at the written call's site. -/
+theorem RecordBody.callNode_judgedBy {r : RecordBody} {ps : Points} {o : Outer}
+    {prog : Prog Ty RelClause} {I : ChapterInput} {flow : ReferenceFacts}
+    {pt : SourcePt} {i : Nat} {stmt : Modules.StmtW} {tree : Tree} {c : Modules.CallW}
+    {use : CallUse} {v : BodyView Ty} {n : Nat} {bs : OwnProgram Ty} {vm : ViewMap}
+    {fn actual : Nat} {e : Ev Ty} {ws : List (RPlace Ty)} {formal : Option Nat}
+    (read : r.callNode ps o prog I flow pt i stmt tree c use = some (v.node n))
+    (same : sameNode vm fn (v.node n) e = true)
+    (decl : sameWriteDeclaration bs vm formal (v.node n) e = true)
+    (called : e.callee = some (actual, ws)) :
+    callTarget r.built o r.caller.inst c = some (vm.name actual) ∧
+      vm.name (formal.getD actual) = judgedBy r.built o r.caller.inst c (vm.name actual) ∧
+      (boundaryOf prog (vm.name (formal.getD actual))).isSome = true := by
+  obtain ⟨site, atNode, found, name, lookup⟩ := callNode_names read
+  have target := ViewsProof.target_of_event same atNode called
+  have judged : site.callee = vm.name (formal.getD actual) := by
+    have check : (v.node n).callSite?.any (fun s =>
+        formal.getD actual < bs.length && s.callee == vm.name (formal.getD actual)) = true := by
+      cases e with
+      | call _ _ _ _ tail =>
+        cases tail <;> simp [Ev.callee] at called
+        obtain ⟨rfl, rfl⟩ := called
+        exact decl
+      | update =>
+        simp [Ev.callee] at called
+        obtain ⟨rfl, rfl⟩ := called
+        exact decl
+      | _ => simp [Ev.callee] at called
+    rw [atNode, Option.any_some] at check
+    exact eq_of_beq (Bool.and_eq_true_iff.mp check).2
+  rw [← target, ← judged]
+  exact ⟨found, name, lookup⟩
 
 /-- Recover the actual operand evaluations in parameter order, including
 the spelling of each value passed and the numbered key-set dependencies. -/

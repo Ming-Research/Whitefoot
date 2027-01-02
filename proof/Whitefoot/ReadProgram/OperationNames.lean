@@ -20,6 +20,17 @@ private theorem instanceNotOp (b : Parts) (i : Modules.Inst) : OpFamily.ofSpelli
     · simp [Ne.symm other]
   · simp [Ne.symm other]
 
+private theorem formalNotOp (x : FormalAt) : OpFamily.ofSpelling? x.name = none := by
+  have chars : ∀ a ∈ OpFamily.all, a.spelling.toList.head? ≠ some '@' := by decide +kernel
+  apply List.find?_eq_none.mpr
+  intro a ha
+  have other : a.spelling ≠ x.name := by
+    intro e
+    apply chars a ha
+    rw [e, x.name_chars]
+    rfl
+  simp [other]
+
 variable {g : Given} {p : SourceProgram}
 local notation "B" => (builtOf g p)
 local notation "O" => (outerOf B)
@@ -39,6 +50,28 @@ theorem source : ∀ f ∈ (B).source.fns, (Σ₀).rowOp f.name = none := by
     rw [(applicationOrigin h).2] at hc
     cases hc
 
+theorem formalRows (read : (O).unread = []) : (S).FormalRows := by
+  intro caller e name d found
+  unfold SourceStateParams.formalOf at found
+  split at found <;> try contradiction
+  unfold SourceStateParams.formalAt at found
+  obtain ⟨tok, _, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨key, lookup, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp found
+  have same : key = name := (Prod.mk.inj eq).1
+  subst key
+  change (O).formal? caller tok.start = some name at lookup
+  obtain ⟨c, located, eq⟩ := Option.map_eq_some_iff.mp lookup
+  have present := (formals_chained read (List.mem_of_find?_eq_some located)).1
+  change c.formal = name at eq
+  rw [eq] at present
+  change ((O).app? name).bind _ = none
+  cases app : (O).app? name with
+  | none => rfl
+  | some pair =>
+    rw [(applicationOrigin app).2] at present
+    cases present
+
 theorem declaredNotOp {x : String} {d : DeclaredFn Σ₀} (h : (S).declared x = some d) :
     OpFamily.ofSpelling? x = none := by
   change (match (B).callable? x with
@@ -47,10 +80,11 @@ theorem declaredNotOp {x : String} {d : DeclaredFn Σ₀} (h : (S).declared x = 
   split at h
   · rename_i c hc
     have eq : c.name = x := by simpa using List.find?_some hc
-    obtain ⟨i, _, got⟩ := List.mem_filterMap.mp (List.mem_of_find?_eq_some hc)
-    obtain ⟨⟨_,_,_⟩, _, call⟩ := Option.bind_eq_some_iff.mp got
-    rw [← eq, (keyOf call).1]
-    exact instanceNotOp _ _
+    rcases named_origin (List.mem_of_find?_eq_some hc) with ⟨i, _, _, _, _, _, _, call⟩ | ⟨y, formal⟩
+    · rw [← eq, (keyOf call).1]
+      exact instanceNotOp _ _
+    · rw [← eq, formal]
+      exact formalNotOp y
   · obtain ⟨⟨a,s⟩, ha, _⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨i, hi⟩ := (applicationOrigin ha).1
     rw [hi]
@@ -94,6 +128,20 @@ theorem supplied : ∀ (info : CallInfo Σ₀) (d : DeclaredFn Σ₀), (S).decla
   change tableOperation info.callee ts ws = .ok r at run
   simp [tableOperation, declaredNotOp declared] at run
 
+private theorem operationUndeclared {ck : List Tree} {row : String} {d : DeclaredFn Σ₀}
+    (op : resolveCall P (B).source (.node "call" ck) = .operation row)
+    (found : (S).declared row = some d) : False := by
+  unfold resolveCall at op
+  split at op
+  · rename_i node _
+    exact absurd (declaredNotOp found) (operationName (calleeHosts B O) (B).source
+      (calleePath (node.tokens.length * 4 + 8) node) row op)
+  · contradiction
+
+theorem operationsDirect : DescribeProof.OperationsDirect P S (B).source := by
+  intro _ _ _ _ _ op found
+  exact (operationUndeclared (g := g) (p := p) op found).elim
+
 theorem inPlace : ∀ f ∈ (B).source.fns, ∀ (pt : SourcePt) (stmt : Tree) (scope : List (String × String)) (fuel : Nat) (e : Tree)
       (dc : DeclaredCall Σ₀) (ck : List Tree),
     statementRead P (B).source f pt = some (stmt, scope, fuel) → (rowExprs stmt).head? = some e →
@@ -102,11 +150,7 @@ theorem inPlace : ∀ f ∈ (B).source.fns, ∀ (pt : SourcePt) (stmt : Tree) (s
       ∀ (ws : List Owned) (r : Owned), TypedAs Σ₀ (dc.decl.ctx.params.map (·.2)) ws →
         (P).operation dc.callee (callTargs ck) ws = .ok r → (Σ₀).typed r dc.decl.resultTy = true := by
   intro f _ pt stmt scope fuel e dc ck _ _ h ends _
-  obtain ⟨ks, _, op, found⟩ := declaredCall_operation h ends
-  unfold resolveCall at op
-  split at op
-  · rename_i node _
-    exact absurd (declaredNotOp found) (operationName (((B).callables.filter (!·.bodied)).map (·.name)) (B).source (calleePath (node.tokens.length * 4 + 8) node) dc.callee op)
-  · contradiction
+  obtain ⟨_, _, op, found⟩ := DescribeProof.declaredOperation (operationsDirect (g := g) (p := p)) h ends
+  exact (operationUndeclared (g := g) (p := p) op found).elim
 
 end Kernel.ReadProgram.Declarations

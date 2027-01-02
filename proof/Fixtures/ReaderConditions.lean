@@ -89,16 +89,26 @@ theorem listed_texts (src : Source) : ReaderTexts listedParams src where
     have given : (none : Option CallTarget) = some t := given
     cases given
   host := by
-    intro caller at_ t fn writes ends given
+    intro caller n t fn writes ends _ given
+    have given : instanceAt listedParams caller n = some t := given
+    unfold instanceAt at given
+    obtain ⟨_, _, given⟩ := Option.bind_eq_some_iff.mp given
     have given : (none : Option CallTarget) = some t := given
     cases given
 
+/-- A host function that waits and takes no reference. -/
+def startedHost : CallTarget :=
+  { name := "f", params := [], waits := true, copy := true, kind := .host "f" [] false }
+
 /-- A host function that waits and takes no reference is one WAIT-3 lets a
 call start, so no reader gives one. -/
-theorem started_host (src : Source) : ¬ ReaderTexts
+theorem started_host (src : Source) (caller : String) (n c : Tree) (t : Tok) (written : StartWritten src caller n)
+    (found : n.kids.find? (·.prod == "callee") = some c) (first : c.tokens.head? = some t) : ¬ ReaderTexts
     { listedParams with
-      target := fun _ _ => some { name := "f", params := [], waits := true, copy := true, kind := .host "f" [] false } }
-    src := fun h => h.host "" 0 _ "f" [] false rfl rfl rfl rfl
+      target := fun _ _ => some startedHost }
+    src := fun h => h.host caller n startedHost "f" [] false written
+      (by simp only [instanceAt, found, Option.bind_some, first]) rfl rfl
+      (by simp only [judgedReferences, formalCallee, found, Option.bind_some, first]; rfl)
 
 /-- The case's own parameters give a reason that is not listed. -/
 theorem unlisted_texts (src : Source) : ¬ ReaderTexts overlapCaseParams src := fun h =>

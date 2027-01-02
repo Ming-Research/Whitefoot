@@ -226,7 +226,7 @@ theorem tuple_call (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
     have given := read.given measure making
     obtain ⟨e, made, declared⟩ := making
     obtain rfl := rowCall_same one made (.tuple kind form call)
-    rcases declared_cases declared with ⟨g', as', d, is', dec, rfl⟩ | ⟨_, _, _, none_, _⟩ | ⟨_, _, _, _, none_, _⟩
+    rcases declared_direct (reads.direct _ _) declared with ⟨g', as', d, is', dec, rfl⟩ | ⟨_, _, _, none_, _⟩ | ⟨_, _, _, _, none_, _⟩
     · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (calls.symm.trans is'))
       obtain ⟨d', dec', _, _, type_⟩ := Given.contract ⟨_, _, _, _, _, given⟩
       rw [given.callee] at dec'

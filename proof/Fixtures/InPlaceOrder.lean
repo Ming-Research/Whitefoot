@@ -78,9 +78,11 @@ def compareAtCall (swap : Bool) : Option Comparison := do
 #eval InPlaceMoments.expect "comparison in declared order" (compareAtCall false)
   (some ⟨[], true, true, ["a", "b"], ["a", "b"], true, true, true, true⟩)
 
--- The existing formation checks look up each name separately.
+-- An operand stands for the parameter at its place, so a declaration that names
+-- them the other way round gives it the other name and changes nothing else. A
+-- call that writes its names out of that order is refused before [GRAM-8].
 #eval InPlaceMoments.expect "comparison with the declaration reversed" (compareAtCall true)
-  (some ⟨[], true, true, ["a", "b"], ["b", "a"], true, false, false, false⟩)
+  (some ⟨[], true, true, ["b", "a"], ["b", "a"], true, true, true, true⟩)
 
 /-- Inspect the operand list before and after pairing with the declaration.
 The spelling with positional operands has no argument names in the tree. -/

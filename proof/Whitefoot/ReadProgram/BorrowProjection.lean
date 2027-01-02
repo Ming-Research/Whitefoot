@@ -65,7 +65,8 @@ private theorem stored {bt : BodyTypes Ty} {f : SourceFn} {pos : SPos} {q : Tree
     | some c => some (c.result b.parts).2
     | none => (o.app? fn).bind fun (_, s) => s.fn.boundary.results.head?.map .owned
   have eq : (sp).exprTy f pos (placeExpr q) =
-      (bodyAt b f).bind fun types => expressionType p declared src types f pos (placeExpr q) := rfl
+      (bodyAt b f).bind fun types => expressionType p declared
+        (fun call => ((sp).formalAt f.name call).map (·.2.resultTy)) src types f pos (placeExpr q) := rfl
   rw [eq,body,Option.bind_some]
   cases q with
   | leaf => exact absurd (show "" = "place" from place) (by decide)

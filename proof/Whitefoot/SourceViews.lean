@@ -14,9 +14,10 @@ about one program judges and executes one reading of it. What a view needs of
 a part not built yet, a type's cells and its drop property (part L3), the
 kind of a handle and the releases of a body (parts L3 and L4), comes from
 a `SourceTyping`; what a name resolves to comes from the rows' own
-parameters (`RowParams.callee`). A repeatable function's body is read so too,
-its calls from the source and its writes of entries, releases and moves out of
-a box from typing.
+parameters (`RowParams.callee`). A call through a function formal is read by the
+formal's declaration (`RowParams.formal`), whatever function it runs [FN-5]. A
+repeatable function's body is read so too, its calls from the source and its
+writes of entries, releases and moves out of a box from typing.
 -/
 
 @[expose] public section
@@ -66,19 +67,23 @@ def isSpawnCall (n : Tree) : Bool := n.prod == "call" && hasLeaf n.kids "spawn"
 reads it: its callee's `waits` [WAIT-1] and reference parameters, as the
 function the callee resolves to declares them, or as the instance the call in
 the function `caller` names has them, and whether its result type
-has the drop property. A callee that resolves to neither does not wait. -/
+has the drop property. A callee that resolves to neither does not wait. A call
+through a formal has what the formal declares. -/
 def startingAt (prm : RowParams) (src : Source) (ty : SourceTyping) (caller location : String) (place : StartPlace)
     (n : Tree) : StartingCall :=
   match prm.callee src (callPath n) with
   | .function g =>
     match src.fn? g with
     | some gf =>
-      { location, place, calleeWaits := gf.waits, referenceParams := gf.refParams, resultDrops := ty.resultDrops g }
+      { location, place, calleeWaits := judgedWaits prm caller n gf.waits
+        referenceParams := judgedReferences prm caller n gf.refParams
+        resultDrops := ty.resultDrops (judgedCallee prm caller n g) }
     | none => { location, place, calleeWaits := false }
   | .external g =>
     match instanceAt prm caller n with
-    | some t => { location, place, calleeWaits := t.waits, referenceParams := t.referenceParams,
-                  resultDrops := ty.resultDrops g }
+    | some t => { location, place, calleeWaits := judgedWaits prm caller n t.waits
+                  referenceParams := judgedReferences prm caller n t.referenceParams
+                  resultDrops := ty.resultDrops (judgedCallee prm caller n g) }
     | none => { location, place, calleeWaits := false }
   | _ => { location, place, calleeWaits := false }
 
@@ -134,23 +139,29 @@ def guardWriteAt (c : Tree) (params : List String) (x : String) : String :=
   | some a => "through " ++ " ".intercalate (a.tokens.map (·.text))
   | none => "through an unresolved argument"
 
-/-- Resolve a guard call against its own declaration or linked instance.
-An unavailable boundary gives no evidence that the call only reads. -/
+/-- Resolve a guard call against its own declaration or linked instance, or,
+through a formal, against the formal's [FN-5]. An unavailable boundary gives no
+evidence that the call only reads. -/
 def guardCallWrite (prm : RowParams) (src : Source) (caller : String) (c : Tree) : Option String :=
   match prm.callee src (callPath c) with
   | .exchange => some "the exchange's places"
-  | .function name =>
-    match src.fnDecl? name with
-    | none => some s!"through an unresolved boundary of {name}"
-    | some d =>
-      ((rowEntries d).find? (·.writes)).map fun e => guardWriteAt c (readFn d).params e.param
-  | .external name =>
-    match (instanceAt prm caller c).bind (fun t => src.linked.lookup t.name) with
-    | none => some s!"through an unresolved boundary of {name}"
-    | some d =>
-      (d.effects.find? Prod.fst).map fun e => guardWriteAt c (d.params.map Prod.fst) e.2.1
-  | .unresolved why => some s!"through an unresolved call ({why})"
-  | _ => none
+  | called =>
+    match formalCallee prm caller c with
+    | some d => (d.row.find? Prod.fst).map fun e => guardWriteAt c d.params (d.params.getD e.2.1 "")
+    | none =>
+      match called with
+      | .function name =>
+        match src.fnDecl? name with
+        | none => some s!"through an unresolved boundary of {name}"
+        | some d =>
+          ((rowEntries d).find? (·.writes)).map fun e => guardWriteAt c (readFn d).params e.param
+      | .external name =>
+        match (instanceAt prm caller c).bind (fun t => src.linked.lookup t.name) with
+        | none => some s!"through an unresolved boundary of {name}"
+        | some d =>
+          (d.effects.find? Prod.fst).map fun e => guardWriteAt c (d.params.map Prod.fst) e.2.1
+      | .unresolved why => some s!"through an unresolved call ({why})"
+      | _ => none
 
 /-- Guard calls with a write effect and consuming moves [EXEC-3, SHARE-2]. -/
 def guardWritesOf (prm : RowParams) (src : Source) (caller : String) (s : Tree) : List String :=
@@ -164,10 +175,13 @@ def guardWritesOf (prm : RowParams) (src : Source) (caller : String) (s : Tree) 
 /-- The calls among `nodes`, in the function `caller`, whose callee's declared
 boundary is not repeatable [REP-1]: a function of the source, or an instance of
 one with no source body, that does not declare it, and a function that makes or
-ends an object or a handle. An operation, a construction and the exchange only
+ends an object or a handle. Through a formal, the formal's boundary says it. An operation, a construction and the exchange only
 compute or move values within storage that exists. -/
 def unrepeatableCalls (prm : RowParams) (src : Source) (caller : String) (nodes : List Tree) : List String :=
   (nodes.filter (·.prod == "call")).filterMap fun c =>
+    match formalCallee prm caller c with
+    | some d => if d.repeatable then none else some d.name
+    | none =>
     match prm.callee src (callPath c) with
     | .function g => if (src.fn? g).any (!·.repeatable) then some g else none
     | .external g => if (instanceAt prm caller c).any (!·.repeatable) then some g else none
@@ -181,7 +195,7 @@ the handles it names, each with its kind and its state's settles-once cell,
 from typing, and whether the guard or a statement of the block names its
 binding, or none where it names no handle, which SHARE-2 refuses; the calls in its
 guard and block whose callee is a function of the source, or an instance of
-one with no source body, that declares
+one with no source body, or the formal the call goes through, that declares
 `waits`; whether its block holds another atomic statement; what its guard
 writes (`guardWritesOf`); and the calls in its guard whose callee is not
 repeatable (`unrepeatableCalls`). Each written ordinal
@@ -203,8 +217,11 @@ def atomicStmtAt (prm : RowParams) (src : Source) (ty : SourceTyping) (f : Sourc
       let calls := (guard ++ inner).filter (·.prod == "call")
       let waiting := calls.filterMap fun c =>
         match prm.callee src (callPath c) with
-        | .function g => if (src.fn? g).any (·.waits) then some g else none
-        | .external g => if (instanceAt prm f.name c).any (·.waits) then some g else none
+        | .function g =>
+          if judgedWaits prm f.name c ((src.fn? g).any (·.waits)) then some (judgedCallee prm f.name c g) else none
+        | .external g =>
+          if judgedWaits prm f.name c ((instanceAt prm f.name c).any (·.waits)) then some (judgedCallee prm f.name c g)
+          else none
         | _ => none
       let named := fun (x : String) => (guard.any fun n =>
           n.prod == "pbase" && (match n.kids with
@@ -231,7 +248,8 @@ def atomicStmtsOf (prm : RowParams) (src : Source) (ty : SourceTyping) : List At
 /-- The type arguments of shared objects a source writes, each as
 `shareTypes` reads it: the type arguments of each call whose callee makes a
 shared object or a further handle to one, as a state, and of each that makes
-a frozen object, as a value. -/
+a frozen object, as a value. Through a formal, what the call makes and its type
+arguments are those of the function bound to it. -/
 def shareCasesOf (prm : RowParams) (src : Source) (ty : SourceTyping) : List ShareCase :=
   src.fns.flatMap fun f =>
     f.positions.flatMap fun p =>
@@ -242,7 +260,7 @@ def shareCasesOf (prm : RowParams) (src : Source) (ty : SourceTyping) : List Sha
           if n.prod != "call" then none
           else
             let location := s!"{f.name} {p}: {"::".intercalate (callPath n)}"
-            let instances := (callTargs n.kids).map ty.typeOf
+            let instances := (((formalCallee prm f.name n).map (·.typeArgs)).getD (callTargs n.kids)).map ty.typeOf
             let op : Option ObjectOp := match prm.callee src (callPath n) with
               | .object op => some op
               | .external _ => (instanceAt prm f.name n).bind (·.object)

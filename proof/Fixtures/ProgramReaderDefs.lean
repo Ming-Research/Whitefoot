@@ -30,7 +30,8 @@ def checksWith (a : Reader) (p : SourceProgram) (modules : Modules.Verdict) : Bo
     headersPass c (a.derives p) && (callRejections c (a.derives p)).isEmpty &&
     (stateRejections (a.stateParams p) (a.source p) c (a.derives p)).isEmpty &&
     (sourceRejections (a.params p) (a.source p) (a.typing p)).isEmpty &&
-    (a.certified p).all fun l => ((a.judges p).certificate l).isNone
+    ((a.certified p).all fun l => ((a.judges p).certificate l).isNone) &&
+    (bindingRejections (a.derives p) (a.bindings p)).isEmpty
 
 def checksPass (a : Reader) (p : SourceProgram) : Bool :=
   checksWith a p (moduleVerdict a p)
@@ -64,10 +65,10 @@ def functionChecks (a : Reader) (p : SourceProgram) : Bool :=
 theorem accepts {a : Reader} {p : SourceProgram} (pass : checksPass a p = true) : a.Accepts p := by
   letI := a.bodyTypes p
   simp only [checksPass, checksWith, Bool.and_eq_true, List.isEmpty_iff] at pass
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨read, invariants⟩, binds⟩, records⟩, mods⟩, own⟩, calls⟩, flow⟩, missing⟩,
-    formed⟩, steps⟩, headers⟩, req⟩, states⟩, contexts⟩, certs⟩ := pass
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨read, invariants⟩, binds⟩, records⟩, mods⟩, own⟩, calls⟩, flow⟩, missing⟩,
+    formed⟩, steps⟩, headers⟩, req⟩, states⟩, contexts⟩, certs⟩, bindings⟩ := pass
   refine ⟨read, invariants, binds, ?_, eq_accept mods, own, ?_, ⟨flow, missing, formed, steps⟩,
-    headersAccepted headers, req, states, contexts, ?_⟩
+    headersAccepted headers, req, states, contexts, ?_, bindings⟩
   · intro r h
     have hr := List.all_eq_true.mp records r h
     unfold record at hr

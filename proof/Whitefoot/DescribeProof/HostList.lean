@@ -174,7 +174,7 @@ theorem host_list_delivery {R : Reader} {w : Witness R} {permits : HostPermits} 
     (SourceNames.posInfo_plain (h.contexts.names.source _ here.mem) pos) staged item
   have ran := row.row
   rw [actual] at ran
-  rcases ListCalls.delivery_row (pt := g.point) (pi := pi) item listedAt declared g.readAct with
+  rcases ListCalls.delivery_row (pt := g.point) (pi := pi) item listedAt (h.reads.direct _ _) declared g.readAct with
     ⟨_, _, body⟩ | other
   · rw [body] at ran
     exact False.elim (own_execRow_finishes (Q := fun x =>

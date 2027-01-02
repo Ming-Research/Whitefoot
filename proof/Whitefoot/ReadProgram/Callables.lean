@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.Boundary
 public import Whitefoot.CellTypes
+public import Whitefoot.Prelude.Supplied
 public import Whitefoot.ReadProgram.Constants
 public import Whitefoot.StateReading
 public import Whitefoot.StateRows
@@ -146,6 +147,9 @@ structure Callable where
   site : Site
   /-- Whether the source holds its body. -/
   bodied : Bool
+  /-- Whether it is a function formal at an instance, whose definition is the
+  function bound to it. -/
+  formal : Bool := false
   params : List (String × MT)
   results : List (String × MT)
   waits : Bool
@@ -153,6 +157,11 @@ structure Callable where
   row : List RowEntry
   tree : Option Tree
   unread : List Unread
+
+/-- Whether the build supplies the definition. A function formal has no body in
+the source, but each actual bound to it owes what a function of the source owes
+at its exits, its type invariants among them [REL-3, FN-4]. -/
+def Callable.supplied (c : Callable) : Bool := !c.bodied && !c.formal
 
 /-- The declaration a call names: its definition, or, where no record defines
 it, its interface's. -/
@@ -182,25 +191,32 @@ def callableAt (b : Parts) (i : Inst) (m : ModId) (f : FileId) (d : DeclView) (b
 
 /-! ## Contracts -/
 
-/-- The name a caller's state holds several results under, and the type that
-holds them (`packResults`). A space stands in no written name and in no
-instance's. -/
-def listName (fn : String) : String := fn ++ " results"
+/-- The name of the value and of the type that hold `n` results, where there are
+several (`packResults`). No written name has a parenthesis. -/
+def listName (n : Nat) : String := String.ofList ('(' :: List.replicate n ',')
 
-def listId (b : Parts) (fn : String) : DeclId := .program ⟨b.raw.ownRoot, []⟩ (listName fn)
+def listId (b : Parts) (n : Nat) : DeclId := .program ⟨b.raw.ownRoot, []⟩ (listName n)
 
-/-- The struct of each function of several results, a field for each [FN-1]. -/
-def listDecls (b : Parts) (cs : List Callable) : List (DeclId × Decl) :=
-  cs.filterMap fun c =>
-    if c.results.length == 1 then none else
-      some (listId b c.name, { fields := c.results.filterMap fun (name, t) => (MT.ownedTy? t).map fun ty => { name, ty } })
+/-- The struct that holds `n` results: a field for each, of the type the struct
+takes at its ordinal. Two functions whose results have the same types give one
+type, whatever they name them, as FN-4 relates them. -/
+def listDecl (n : Nat) : Decl where
+  tparams := List.replicate n .none
+  fields := (List.range n).map fun i => { name := toString i, ty := .param i }
+
+/-- The structs of the lists of some lengths [FN-1]. -/
+def listDecls (b : Parts) (ns : List Nat) : List (DeclId × Decl) :=
+  ns.filterMap fun n => if n == 1 then none else some (listId b n, listDecl n)
+
+/-- The types of a function's results, each owned. -/
+def Callable.listed (c : Callable) : List Ty := c.results.filterMap fun x => MT.ownedTy? x.2
 
 /-- What a call of a function gives as one value: its name in the contract and
 its type. -/
 def Callable.result (b : Parts) (c : Callable) : String × MT :=
   match c.results with
   | [r] => r
-  | _ => (listName c.name, .owned (.named (listId b c.name) [] [] []))
+  | rs => (listName rs.length, .owned (.named (listId b rs.length) c.listed [] []))
 
 /-- The block a declaration writes, an empty one where it writes none. -/
 def writtenBlock (tree : Tree) : Option ContractBlock :=
@@ -217,7 +233,7 @@ def Callable.contract (b : Parts) (σ : RelSetting) (toTy : MT → Option σ.Ty)
   let bare := block.contract (c.params.map (·.1)) result
   let fields : List (String × Term) := match c.results with
     | [_] => []
-    | rs => rs.map fun (x : String × MT) => (x.1, Term.field (.name result) x.1)
+    | rs => ((rs.map (·.1)).zip (slotNames (rs.map (·.1)))).map fun (x, slot) => (x, Term.field (.name result) slot)
   let whole : Contract := { bare with
     ensures := bare.ensures.map fun (e : Ensures) => { e with body := e.body.substMany fields } }
   return whole.measures σ params (toTy ty)
@@ -253,7 +269,7 @@ def Callable.boundary (σ : RelSetting) (toTy : MT → Option σ.Ty) (constants 
                    let routed := (e.route.map (Route.names σ one)).getD []
                    { e with body := (e.body.expand block.defines).measures σ (namesTy σ (routed ++ typed)) } }
   let closed := ((c.params.filter fun x => !x.2.isRef).map (·.1)) ++ constants
-  return { params, results, row := c.row.map (·.entry), waits := c.waits, repeatable := c.repeatable, supplied := !c.bodied,
+  return { params, results, row := c.row.map (·.entry), waits := c.waits, repeatable := c.repeatable, supplied := c.supplied,
            requires := block.requires.map (RelClause.ofRequires block closed),
            ensures := block.ensures.map (RelClause.ofEnsures block closed (c.results.map (·.1))) }
 
@@ -261,7 +277,9 @@ def Callable.boundary (σ : RelSetting) (toTy : MT → Option σ.Ty) (constants 
 
 /-- The program as the readers below take it: its parts, its declarations each
 with the tree the source holds, that source, its constants and its functions.
-`spread` numbers its offsets. -/
+`spread` numbers its offsets. `passed` holds the function formals and the
+functions that are bound to one and that no body calls, and `supplied` the
+functions of the prelude that are bound to one (`builtOf`). -/
 structure Built where
   parts : Parts
   spread : Spread
@@ -269,8 +287,11 @@ structure Built where
   source : Source
   constants : List ConstEntry
   callables : List Callable
+  passed : List Callable := []
+  supplied : List (Prelude.Application × Prelude.Specialization) := []
 
-def assembledOf (g : Given) (src : SourceProgram) : Built :=
+/-- The program without what only its bindings name. -/
+def calledOf (g : Given) (src : SourceProgram) : Built :=
   let parts := partsOf g src
   let spread := spreadOf src (unitsOf parts)
   let units := builtUnits spread (unitsOf parts)
@@ -280,14 +301,26 @@ def assembledOf (g : Given) (src : SourceProgram) : Built :=
     callableAt parts i m f d bodied tree
   { parts, spread, units, source := assemble (units.filterMap (·.2)), constants := constantsOf parts, callables }
 
-theorem assembled_source (g : Given) (src : SourceProgram) : (assembledOf g src).source = sourceOf g src := rfl
+/-- Every function a name may find, the program's own first. -/
+def Built.named (b : Built) : List Callable := b.callables ++ b.passed
+
+/-- The numbers of results a function or a member of an interface has. -/
+def Built.listLengths (b : Built) : List Nat :=
+  b.named.map (·.results.length) ++ b.parts.raw.records.flatMap fun (_, r) =>
+    r.decls.flatMap fun d => d.members.map (·.sig.results.length)
 
 /-- The declarations a type may name, with the lists of results. -/
-def Built.inv (b : Built) : Inventory := ⟨b.parts.inv.decls ++ listDecls b.parts b.callables⟩
+def Built.inv (b : Built) : Inventory := ⟨b.parts.inv.decls ++ listDecls b.parts b.listLengths⟩
 
-def Built.callable? (b : Built) (fn : String) : Option Callable := b.callables.find? (·.name == fn)
+def Built.callable? (b : Built) (fn : String) : Option Callable := b.named.find? (·.name == fn)
+
+theorem Built.own_lookup {b : Built} {n : String} {c : Callable}
+    (h : b.callables.find? (·.name == n) = some c) : b.callable? n = some c := by
+  unfold Built.callable? Built.named
+  rw [List.find?_append, h]
+  rfl
 
 /-- What the signatures and contracts leave unread. -/
-def Built.unreadCallables (b : Built) : List Unread := b.callables.flatMap fun c => c.unread ++ c.unreadContract
+def Built.unreadCallables (b : Built) : List Unread := b.named.flatMap fun c => c.unread ++ c.unreadContract
 
 end Kernel.ReadProgram

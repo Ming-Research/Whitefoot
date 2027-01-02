@@ -10,11 +10,9 @@ public import Whitefoot.StampedRow
 call, by a place the call's written paths select in the store its calling
 row leaves. The call binds each reference parameter's entry binding to the
 reference its argument's place selects there (`argsMatch`,
-`entryArgsMatch`), and records as its written paths its callee's `writes`
-entries substituted with those places (`writesFromRows`). A row path's steps
-read no store, type cell or symbol (`rowReach`), so the places a `writes`
-entry selects from the callee's entry binding are the places the substituted
-path selects in the caller's store (`call_selects`), and so in the machine
+`entryArgsMatch`). It records the declaration's substituted writes
+(`writesFromRows`). Each callee write is covered by a recorded path
+at the same argument position (`call_selects`), including in the machine
 the call step leaves (`entry_places_selected`). Where every place a frame's
 `writes` entries select lies under a place selected at the call, the frame's
 step writes to a binding of another activation only under such a place
@@ -318,16 +316,101 @@ theorem substRow_mem {cb : Body Ty} {args : List (Arg Ty)} {off i : Nat} {p : RP
   simp only [ha, hp]
   exact List.mem_map.mpr ⟨r, List.mem_filter.mpr ⟨hr, by simp [hx]⟩, rfl⟩
 
-/-- A call records each substituted `writes` entry of its callee's row
-among its written paths (`writesFromRows`). -/
+omit [DecidableEq Ty] in
+private theorem subst_origin {cb : Body Ty} {args : List (Arg Ty)} {off i : Nat} {p : RPlace Ty}
+    (mem : (i, .writes, p) ∈ substRow cb args off) :
+    ∃ a path, args[i]? = some (.ref a) ∧ p = RowPath.subst path a := by
+  unfold substRow at mem
+  obtain ⟨j, _, hit⟩ := List.mem_flatMap.mp mem
+  split at hit
+  · obtain ⟨r, _, eq⟩ := List.mem_map.mp hit
+    have pos : j = i := congrArg Prod.fst eq
+    subst i
+    refine ⟨_, r.path, ?_, (congrArg (fun t => t.2.2) eq).symm⟩
+    assumption
+  · cases hit
+
+omit [DecidableEq Ty] in
+theorem write_operand {prog : OwnProgram Ty} {e : Ev Ty} {ws : List (RPlace Ty)}
+    {sub : List (Nat × RowCat × RPlace Ty)} {i : Nat} {p : RPlace Ty}
+    (called : e.calledRow prog = some (sub, ws)) (mem : (i, .writes, p) ∈ sub) :
+    ∃ a ∈ e.places, a.root = p.root ∧ a.steps.flatMap StepR.syms = p.steps.flatMap StepR.syms := by
+  have origin : ∃ a ∈ e.places, ∃ r : RowPath, p = r.subst a := by
+    cases e with
+    | call =>
+      obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp called
+      cases eq
+      obtain ⟨a, r, ha, hp⟩ := subst_origin mem
+      exact ⟨a, List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, List.mem_of_getElem? ha, rfl⟩), r, hp⟩
+    | update =>
+      obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp called
+      cases eq
+      obtain ⟨a, r, ha, hp⟩ := subst_origin mem
+      exact ⟨a, List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, List.mem_of_getElem? ha, rfl⟩), r, hp⟩
+    | _ => cases called
+  obtain ⟨a, ha, r, rfl⟩ := origin
+  have none : ∀ xs : List RowStep, (xs.map (RowStep.toStepR (Ty := Ty))).flatMap StepR.syms = [] := by
+    intro xs
+    induction xs with
+    | nil => rfl
+    | cons x xs ih =>
+      rw [List.map_cons, List.flatMap_cons, ih]
+      cases x <;> rfl
+  exact ⟨a, ha, rfl, by simp only [RowPath.subst, RPlace.extend, List.flatMap_append, none, List.append_nil]⟩
+
+omit [DecidableEq Ty] in
+private theorem steps_prefix {xs ys : List RowStep}
+    (pre : xs.map (RowStep.toStepR (Ty := Ty)) <+: ys.map RowStep.toStepR) : xs <+: ys := by
+  induction xs generalizing ys with
+  | nil => exact List.nil_prefix
+  | cons x xs ih =>
+    cases ys with
+    | nil => simp at pre
+    | cons y ys =>
+      obtain ⟨eq, rest⟩ := List.cons_prefix_cons.mp pre
+      refine List.cons_prefix_cons.mpr ⟨?_, ih rest⟩
+      cases x <;> cases y <;> simp [RowStep.toStepR] at eq ⊢ <;> exact eq
+
+/-- The recorded write has the same argument number as the implementation
+write, even when two arguments happen to designate the same place. At a direct
+call it is that write. -/
 theorem writes_of_rows {prog : OwnProgram Ty} (hw : writesFromRows prog = true) {b : Body Ty}
     {node : Node Ty} {e : Ev Ty} (hb : b ∈ prog) (hn : node ∈ b.nodes) (he : e ∈ node.evs)
     {sub : List (Nat × RowCat × RPlace Ty)} {ws : List (RPlace Ty)} (hc : e.calledRow prog = some (sub, ws))
-    {i : Nat} {p : RPlace Ty} (hp : (i, .writes, p) ∈ sub) : p ∈ ws := by
+    {i : Nat} {p : RPlace Ty} (hp : (i, .writes, p) ∈ sub) :
+    ∃ row q, e.declaredEffects prog node.formalRow = some row ∧ (i, .writes, q) ∈ row ∧
+      q ∈ ws ∧ q.root = p.root ∧ q.steps <+: p.steps ∧ (node.formalRow = none → q = p) := by
   have h := List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp hw b hb) node hn) e he
-  simp only [hc, Bool.and_eq_true] at h
-  exact List.contains_iff_mem.mp
-    (List.all_eq_true.mp h.2 p (List.mem_filterMap.mpr ⟨(i, .writes, p), hp, by simp⟩))
+  rw [hc] at h
+  obtain ⟨row, found, ok⟩ := (Option.any_eq_true _ _).mp h
+  obtain ⟨both, cover⟩ := Bool.and_eq_true_iff.mp ok
+  have listed : ∀ q, (i, .writes, q) ∈ row → q ∈ ws := fun q mem =>
+    List.contains_iff_mem.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp both).2 q
+      (List.mem_filterMap.mpr ⟨(i, .writes, q), mem, by simp⟩))
+  by_cases direct : node.formalRow = none
+  · have same : row = sub := by
+      rw [direct] at found
+      exact Option.some.inj (found.symm.trans (Ev.declared_direct hc))
+    have mem : (i, .writes, p) ∈ row := same ▸ hp
+    exact ⟨row, p, found, mem, listed p mem, rfl, List.prefix_rfl, fun _ => rfl⟩
+  unfold writesCoveredBy at cover
+  have hit := List.all_eq_true.mp cover (i, .writes, p) hp
+  simp only [bne_self_eq_false, Bool.false_or] at hit
+  obtain ⟨⟨j, cat, q⟩, mem, fits⟩ := List.any_eq_true.mp hit
+  simp only [Bool.and_eq_true, beq_iff_eq, List.isPrefixOf_iff_prefix] at fits
+  obtain ⟨⟨⟨ij, written⟩, root⟩, pre⟩ := fits
+  subst j cat
+  exact ⟨row, q, found, mem, listed q mem, root, pre, fun none_ => (direct none_).elim⟩
+
+omit [DecidableEq Ty] in
+theorem shared_operand {args : List (Arg Ty)} {off i : Nat} {p q : RPlace Ty}
+    {r : RowPath} {d : Body Ty} (arg : args[i]? = some (.ref p))
+    (mem : (i, .writes, q) ∈ substRow d args off)
+    (pre : q.steps <+: (r.subst p).steps) :
+    ∃ t : RowPath, q = t.subst p ∧ t.steps <+: r.steps := by
+  obtain ⟨a, t, atArg, rfl⟩ := subst_origin mem
+  cases Option.some.inj (atArg.symm.trans arg)
+  exact ⟨t, rfl, steps_prefix (Ty := Ty) ((List.prefix_append_right_inj p.steps).mp pre)⟩
 
 /-- A realized call or update enters its callee's entry node and binds its
 callee's names (`controlMatches`). -/
@@ -555,11 +638,8 @@ theorem call_writes {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st₀
     rw [hw] at hi
     exact ⟨h, p, sel, sub, i, hm, hsel, hfo, hcr, hi, harg, ⟨as, off, n, t, passed⟩, loc⟩
 
-/-- At a realized call or update, each `writes` entry of the callee selects,
-from the value the call binds to its parameter's entry binding, exactly what
-one of the call's written paths selects in the store the calling row leaves,
-under the caller's valuation: the call's substituted path, whose index
-positions are those of its argument's place, evaluated at the call [EFF-5]. -/
+/-- Each implementation write lies below the recorded path for the
+same operand. The paths are equal at a direct call. -/
 theorem call_selects {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P}
     {fn' j' : Nat} {store₀ : Store} {evs₀ : List RowEvent} {entry resume : P}
     {args : List (String × Held)} {dests : List Place} {b' : Body Ty} {node' : Node Ty} {e : Ev Ty}
@@ -574,16 +654,35 @@ theorem call_selects {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st�
     ∃ cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧ args.map Prod.fst = cb.boundNames ∧
       (args.map Prod.fst).Nodup ∧
       ∀ r ∈ cb.row, r.cat = .writes → ∃ h w, (entryName r.path.param, h) ∈ args ∧ w ∈ writes ∧
-        concretize R.tc (R.val m₀ g₀) store₀ g₀.act w = rowReach r.path.steps h.sel? := by
+        ∃ steps, steps <+: r.path.steps ∧
+          concretize R.tc (R.val m₀ g₀) store₀ g₀.act w = rowReach steps h.sel? ∧
+          (node'.formalRow = none → steps = r.path.steps) := by
   obtain ⟨cb, hcb, hentry, hnames, hnd, _, _, all⟩ := call_writes hreal hrun hnode hres hb hn hlast hcallee
   obtain ⟨_, _, _, _, _, _, hwrites, _⟩ := hreal
   refine ⟨cb, hcb, hentry, hnames, hnd, fun r hr hw => ?_⟩
-  obtain ⟨h, p, sel, sub, i, hm, hsel, hfo, hcr, hi, _⟩ := all r hr hw
-  refine ⟨h, r.path.subst p, hm,
+  obtain ⟨h, p, sel, _, _, hm, hsel, hfo, _, _, _, ⟨as, off, n, _, passed, arg, param⟩, _⟩ := all r hr hw
+  have sub : e.calledRow R.prog = some (substRow cb as off, writes) := by
+    rcases passed with ⟨f, ws, dest, tail, rfl, rfl, body⟩ | ⟨q, f, ws, rfl, rfl, body⟩
+    · cases tail <;> simp [Ev.callee] at hcallee
+      simp [Ev.calledRow, body, hcallee.2]
+    · simp [Ev.callee] at hcallee
+      simp [Ev.calledRow, body, hcallee.2]
+  have hi := substRow_mem arg param hr rfl
+  rw [hw] at hi
+  obtain ⟨row, q, found, mem, written, _, pre, same⟩ :=
     writes_of_rows hwrites (List.mem_of_getElem? hb) (List.mem_of_getElem? hn)
-      (Ev.mem_of_getLast? hlast) hcr hi, ?_⟩
-  rw [concretize_subst, hsel]
-  exact congrArg (rowReach r.path.steps) (concretize_of_resolveFormation hfo)
+      (Ev.mem_of_getLast? hlast) sub hi
+  have decl : ∃ d, substRow d as off = row := by
+    rcases passed with ⟨f, ws, dest, tail, rfl, rfl, body⟩ | ⟨a, f, ws, rfl, rfl, body⟩ <;>
+      obtain ⟨d, _, eq⟩ := Option.map_eq_some_iff.mp found <;> exact ⟨d, eq⟩
+  obtain ⟨d, rfl⟩ := decl
+  obtain ⟨t, rfl, below⟩ := shared_operand (r := r.path) arg mem pre
+  refine ⟨h, t.subst p, hm, written, t.steps, below, ?_, fun direct => below.eq_of_length ?_⟩
+  · rw [concretize_subst, hsel]
+    exact congrArg (rowReach t.steps) (concretize_of_resolveFormation hfo)
+  · have size := congrArg (fun x : RPlace Ty => x.steps.length) (same direct)
+    simp only [RowPath.subst, RPlace.extend, List.length_append, List.length_map] at size
+    omega
 
 omit [DecidableEq Ty] in
 /-- Where a call binds its callee's names and pairs its entry copies
@@ -881,10 +980,28 @@ theorem call_machine {R : SeqRun C P Ty} {m₀ m₁ : Machine P} {s : StrandId} 
   · show m''.strands = _
     exact (Strands.call_strands hac).trans (congrArg (fun x => Strands.setL x _) hstrands)
 
-/-- The places each `writes` entry of the callee selects in the machine the
-call step leaves are the places one of the call's written paths selects in
-the store the calling row leaves, under the caller's valuation, whatever the
-callee's valuation: the item's lemma for `CallAliasing`. -/
+private theorem ovPlaces_map (s : Option Sel) : ovPlaces s = (s.map Sel.places).getD [] := by
+  cases s <;> rfl
+
+/-- A prefix of the written row path selects a cover of each stored place.
+This uses the storage projection, which omits captured lengths. -/
+theorem heldRowPlaces_prefix {a b : RowPath} {v : Option Held} {q : Place}
+    (pre : a.steps <+: b.steps) (mem : q ∈ heldRowPlaces b v) :
+    ∃ y ∈ heldRowPlaces a v, y.covers q = true := by
+  obtain ⟨rest, eq⟩ := pre
+  unfold heldRowPlaces at mem ⊢
+  rw [← eq, rowSels, List.foldl_append] at mem
+  have inside : q ∈ ovPlaces (rowSels rest (rowSels a.steps (v.bind Held.sel?))) := by
+    rw [ovPlaces_map]
+    exact mem
+  obtain ⟨y, hy, covers⟩ := rowSels_below inside
+  refine ⟨y, ?_, covers⟩
+  rw [ovPlaces_map] at hy
+  exact hy
+
+/-- A recorded path selects a cover of each place the callee can write
+at entry. A captured range length has no stored place. At a direct call the
+two select the same places, whatever the callee's valuation. -/
 theorem entry_places_selected {R : SeqRun C P Ty} {m₀ m₁ : Machine P} {s : StrandId} {st₀ : Strand P}
     {g₀ : Frame P} {fn' j' : Nat} {store₀ : Store} {evs₀ : List RowEvent} {entry resume : P}
     {args : List (String × Held)} {dests : List Place} {b' : Body Ty} {node' : Node Ty} {e : Ev Ty}
@@ -901,19 +1018,32 @@ theorem entry_places_selected {R : SeqRun C P Ty} {m₀ m₁ : Machine P} {s : S
       R.prog[callee]? = some cb ∧ args.map Prod.fst = cb.boundNames ∧
       m₁.store = bindArgs store₀ f₁.act args ∧
       f₁.act = (g₀.origin, (m₀.counts g₀.origin).acts) ∧ m₁.strands = Strands.setL m₀.strands st₁ ∧
-      ∀ r ∈ cb.row, r.cat = .writes → ∃ w ∈ writes, ∀ val : Valuation,
-        selPlaces R.tc val m₁.store f₁.act r.path.place = selPlaces R.tc (R.val m₀ g₀) store₀ g₀.act w := by
+      ∀ r ∈ cb.row, r.cat = .writes → ∃ w ∈ writes,
+        (∀ q ∈ heldRowPlaces r.path (m₁.store.root? (.binding f₁.act (entryName r.path.param))),
+          ∃ y ∈ selPlaces R.tc (R.val m₀ g₀) store₀ g₀.act w, y.covers q = true) ∧
+        (node'.formalRow = none → ∀ val : Valuation,
+          selPlaces R.tc val m₁.store f₁.act r.path.place = selPlaces R.tc (R.val m₀ g₀) store₀ g₀.act w) := by
   obtain ⟨cb, hcb, hentry, names, hnd, hsel⟩ := call_selects hreal hrun hnode hres hb hn hlast hcallee
   obtain ⟨st₁, f₁, hs₁, hf₁, hlen, hpt, hstore, fresh, stacks⟩ := call_machine hrun hres hstep
   refine ⟨st₁, f₁, cb, hs₁, hf₁, hlen, by rw [hpt]; exact hentry, hcb, names, hstore, fresh, stacks, ?_⟩
   intro r hr hw
-  obtain ⟨h, w, hm, hw', hc⟩ := hsel r hr hw
-  refine ⟨w, hw', fun val => ?_⟩
-  have he : concretize R.tc val m₁.store f₁.act r.path.place =
-      concretize R.tc (R.val m₀ g₀) store₀ g₀.act w := by
-    rw [concretize_entry, hstore, bindArgs_root hnd hm, hc, Option.bind_some]
+  obtain ⟨h, w, hm, hw', steps, ⟨rest, eq⟩, hc, same⟩ := hsel r hr hw
+  refine ⟨w, hw', fun q hq => ?_, fun direct val => ?_⟩
+  rotate_left
+  · have reached : concretize R.tc val m₁.store f₁.act r.path.place =
+        concretize R.tc (R.val m₀ g₀) store₀ g₀.act w := by
+      rw [concretize_entry, hstore, bindArgs_root hnd hm, hc, same direct, Option.bind_some]
+    unfold selPlaces
+    rw [reached]
+  rw [hstore, bindArgs_root hnd hm] at hq
+  obtain ⟨y, hy, covers⟩ := heldRowPlaces_prefix (a := ⟨r.path.param, steps⟩) ⟨rest, eq⟩ hq
+  refine ⟨y, ?_, covers⟩
   unfold selPlaces
-  rw [he]
+  rw [hc]
+  have reach := rowReach_places hy
+  change y ∈ ovPlaces (rowReach steps h.sel?) at reach
+  rw [ovPlaces_map] at reach
+  exact reach
 
 /-- Where every place a `writes` entry of a running frame's row selects lies
 under one of `writes`'s places in `store₀`, every write the frame's step

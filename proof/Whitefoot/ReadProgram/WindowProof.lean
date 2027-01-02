@@ -145,6 +145,19 @@ private theorem made {b : Parts} {cx : TCtx} {i : Modules.Inst} {pt : Nat} {c : 
   cases h
   exact ⟨⟨_, rfl, rfl⟩, z, hz, rfl⟩
 
+private theorem boundTo {b : Built} {x : FnTy} {a : Prelude.Application} {s : Prelude.Specialization}
+    (h : boundCallee b x = some (some (.inl (a, s)))) : FromPrelude b.parts a s := by
+  unfold boundCallee at h
+  split at h
+  · cases h
+  split at h
+  · obtain ⟨_, supplied, eq⟩ := Option.map_eq_some_iff.1 h
+    cases eq
+    exact suppliedAt_origin supplied
+  · split at h
+    · cases h
+    · split at h <;> cases h
+
 private theorem inUnit {b : Built} {u : Piece} {tree : Option Tree} {call : OuterCall}
     {a : Prelude.Application} {s : Prelude.Specialization}
     (h : .inl call ∈ unitCalls b u tree) (named : call.called = .inl (a, s)) :
@@ -167,7 +180,15 @@ private theorem inUnit {b : Built} {u : Piece} {tree : Option Tree} {call : Oute
     · contradiction
     split at got <;> cases got
     contradiction
-  all_goals cases got
+  all_goals first
+    | cases got
+    | (split at got
+       · cases got
+       · rename_i k hk
+         cases got
+         obtain ⟨_, _, bound⟩ := Option.bind_eq_some_iff.1 hk
+         exact boundTo (bound.trans (congrArg (fun z => some (some z)) named))
+       · cases got)
 
 private theorem kept (xs : List (Prelude.Application × Prelude.Specialization))
     (z : Prelude.Application × Prelude.Specialization) :
@@ -195,9 +216,14 @@ theorem listedOrigin {b : Built} {a : Prelude.Application} {s : Prelude.Speciali
     cases named
     exact inUnit hu e
 
-private theorem origin {b : Built} {fn : String} {a : Prelude.Application} {s : Prelude.Specialization}
-    (found : (outerOf b).app? fn = some (a, s)) : FromPrelude b.parts a s :=
-  listedOrigin (List.mem_of_find?_eq_some found)
+private theorem origin {g : Given} {src : SourceProgram} {fn : String} {a : Prelude.Application}
+    {s : Prelude.Specialization} (found : (outerOf (builtOf g src)).app? fn = some (a, s)) :
+    FromPrelude (partsOf g src) a s := by
+  rcases List.mem_append.mp (List.mem_of_find?_eq_some found) with mem | bound
+  case inr =>
+    rw [outerOf_bound] at bound
+    exact supplied_origin bound
+  exact listedOrigin mem
 
 private theorem apart {g : Given} {src : SourceProgram} {i : Modules.Inst} {n : String}
     (pre : i.fn = .prel n) :
@@ -205,11 +231,9 @@ private theorem apart {g : Given} {src : SourceProgram} {i : Modules.Inst} {n : 
   cases h : (builtOf g src).callable? ((partsOf g src).name i) with
   | none => rfl
   | some c =>
-    have mem := List.mem_of_find?_eq_some h
     have name : c.name = (partsOf g src).name i := by simpa using List.find?_some h
-    simp only [builtOf, assembledOf] at mem
-    obtain ⟨j, _, got⟩ := List.mem_filterMap.mp mem
-    obtain ⟨⟨_, _, _⟩, decl, read⟩ := Option.bind_eq_some_iff.mp got
+    rcases named_origin (List.mem_of_find?_eq_some h) with ⟨j, _, _, _, _, _, decl, read⟩ | ⟨x, formal⟩
+    case inr => exact absurd (formal.symm.trans name) (x.name_apart _ i)
     unfold callableAt at read
     split at read
     · cases read
@@ -282,18 +306,16 @@ private theorem empty (I : ChapterInput) (name : String)
     cases stored
     rfl
 
-/-- Every operation selected by the program reader uses the reference
-indices and writes of its own record. Construction results have no windows. -/
-theorem chapterInput_records (g : Given) (src : SourceProgram) (prm : RowParams) :
-    let b := builtOf g src
-    RecordRows (chapterInput b (outerOf b) prm).chapterSetting := by
-  intro b fn name h
-  let o := outerOf b
+private theorem records_of (b : Built) (o : Outer) (prm : RowParams)
+    (apps : ∀ {fn a s}, o.app? fn = some (a, s) → FromPrelude b.parts a s)
+    (outside : ∀ {i : Modules.Inst} {n : String}, i.fn = .prel n → b.callable? (b.parts.name i) = none) :
+    RecordRows (chapterInput b o prm).chapterSetting := by
+  intro fn name h
   change (o.app? fn).bind (fun (a, s) => operationOf b.relationInput.cells a s) = some name at h
   obtain ⟨⟨a, s⟩, found, op⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨⟨i, pre, idEq⟩, z, hz, boundary⟩ := origin found
+  obtain ⟨⟨i, pre, idEq⟩, z, hz, boundary⟩ := apps found
   have exactName : a.id = fn := by simpa using List.find?_some found
-  have noSource : b.callable? fn = none := by rw [← exactName, idEq]; exact apart pre
+  have noSource : b.callable? fn = none := by rw [← exactName, idEq]; exact outside pre
   dsimp only at op
   unfold operationOf at op
   split at op
@@ -322,6 +344,13 @@ theorem chapterInput_records (g : Given) (src : SourceProgram) (prm : RowParams)
     subst name
     apply Or.inr
     exact empty (chapterInput b o prm) a.id (by rw [idEq]; exact distinct b.parts i)
+
+/-- Every operation selected by the program reader uses the reference
+indices and writes of its own record. Construction results have no windows. -/
+theorem chapterInput_records (g : Given) (src : SourceProgram) (prm : RowParams) :
+    let b := builtOf g src
+    RecordRows (chapterInput b (outerOf b) prm).chapterSetting :=
+  records_of (builtOf g src) (outerOf (builtOf g src)) prm (fun found => origin found) fun pre => apart pre
 
 theorem chapterInput_windows (g : Given) (src : SourceProgram) (prm : RowParams) :
     let b := builtOf g src

@@ -111,6 +111,6 @@ theorem TypesRead.objects (b : Built) (o : Outer) (sel : Selected) (I : ChapterI
   rename_i target
   unfold resolveCall at target
   split at target <;> try contradiction
-  exact False.elim (noObject ((b.callables.filter (fun c : Callable => !c.bodied)).map Callable.name) b.source _ _ target)
+  exact False.elim (noObject (calleeHosts b o) b.source _ _ target)
 
 end Kernel.ReadProgram.Laws

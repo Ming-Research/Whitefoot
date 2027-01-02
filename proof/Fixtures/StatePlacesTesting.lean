@@ -363,7 +363,7 @@ def missingOutcomeResult : List String :=
 
 #eval FirstCaseCorners.expectNone "an altered reading" <|
   unrefused "fields in the opposite order" (problemsAs fun d => { d with structs := d.structs.map fun (n, fs) => (n, fs.reverse) })
-    ["field .right", "field .left", "field .len", "construction Pair", "destructuring", "list first", "list second"] ++
+    ["field .right", "field .left", "field .len", "construction Pair", "destructuring", "list 0", "list 1"] ++
   unrefused "variants in the opposite order" (problemsAs fun d => { d with enums := d.enums.map fun (n, vs) => (n, vs.reverse) })
     ["construction Taken", "construction Ok", "arm Missing", "arm Taken", "propagation"] ++
   unrefused "payload fields in the opposite order"

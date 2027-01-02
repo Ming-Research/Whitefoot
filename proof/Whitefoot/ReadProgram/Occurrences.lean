@@ -40,7 +40,7 @@ def bodyInputs (b : Built) (o : Outer) (prm : RowParams) (I : ChapterInput) :
   let parts := b.parts
   let sigs ← (functionsOf b o (fun _ => none)).mapM fun f => do
     if let some d := b.source.fnDecl? f.name then
-      let c ← b.callable? f.name
+      let c ← b.callables.find? (·.name == f.name)
       let sig ← ReadBodies.signatureOf parts.given.modules parts.given.types parts.raw I c.inst d
       return (f.name, sig)
     let row ← f.boundary.row.mapM (externalRow I f)
@@ -50,6 +50,7 @@ def bodyInputs (b : Built) (o : Outer) (prm : RowParams) (I : ChapterInput) :
     return (f.name, sig)
   return { prm, src := b.source, tc := I.cells, types := b.types, sigs
            atomicModules := b.atomicModules
+           formal := o.formal?
            windowRow := fun n => (o.app? n).any fun (a, s) => (windowRow? a s).isSome }
 
 structure Points where

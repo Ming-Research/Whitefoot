@@ -102,7 +102,7 @@ def reachedGo (read : BodyPt → Except Unread (List (Draft Ty))) :
 /-- The first node of a point as a reading that starts from `m` gives it. -/
 def readPoint (inp : Inputs Ty) (f : SourceFn) (types : BodyTypes Ty) (p : BodyPt) (m : Made Ty) :
     Except Unread (Made Ty) := do
-  let (_, m') ← (pointNodes inp f types p.1 p.2).run { m with evs := [], done := [] }
+  let (_, m') ← (pointNodes inp f types p.1 p.2).run { m with evs := [], done := [], formalRow := none }
   return m'
 
 /-! ## What relations read -/
@@ -208,7 +208,7 @@ def number (applies : Ev Ty → Bool) (f : SourceFn) (sig : Body Ty) (pts : Draf
       | .invariant q => return readsAfter f d.evs q places
       | .header _ => return []).mapError (p, ·)
     nodes := nodes ++ [{ evs := d.evs, succ := edges.filter (j < ·), back := backs.head?, counted := d.counted,
-                         reads := ins.flatten.map (fun place => { place }) ++ outs.flatten }]
+                         formalRow := d.formalRow, reads := ins.flatten.map (fun place => { place }) ++ outs.flatten }]
   let body : Body Ty := { sig with
     locals := m.locals, consts := m.consts, syms := m.syms, offsets := m.offsets, nodes
     rowCalls := (nodes.zipIdx.filter fun (n, _) => n.evs.any applies).map (·.2) }
@@ -241,7 +241,7 @@ def ReadBody.returnsAtOnce (b : ReadBody Ty) (pts : List (BodyPt × List (Draft 
   let out : List (BodyPt × List (Draft Ty × Bool)) := pts.map fun (p, ds) =>
     let n := (b.points.lookup p).getD 0
     (p, ds.zipIdx.map fun ((d, i) : Draft Ty × Nat) => match done.lookup (n + i) with
-      | some evs => (({ evs } : Draft Ty), true)
+      | some evs => (({ evs, formalRow := d.formalRow } : Draft Ty), true)
       | none => (d, false))
   let gone : List BodyPt := out.filterMap fun (p, ds) => if ds.any (·.2) then some (p.1, 4) else none
   (out.filter fun x => !gone.contains x.1).map fun (p, ds) => (p, ds.map (·.1))

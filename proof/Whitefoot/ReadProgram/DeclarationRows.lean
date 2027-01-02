@@ -40,7 +40,7 @@ theorem declaration_rows (ok : (reader g std).Accepts p)
   unfold CallTarget.referenceParams referencesOf
   cases kind : t.kind with
   | supplied =>
-    obtain ⟨a,s,app,miss,_,params,applied⟩ := supplied_lookup ok found kind
+    obtain ⟨a,s,app,miss,_,params,_,applied⟩ := supplied_lookup ok found kind
     rw [(rows g std p t.name).1,rowRegions,miss,app] at mem
     obtain ⟨e,he,h⟩ := List.mem_filterMap.mp mem
     obtain ⟨_,_,rfl⟩ := Option.map_eq_some_iff.mp h
@@ -51,7 +51,7 @@ theorem declaration_rows (ok : (reader g std).Accepts p)
       ⟨List.mem_map.mpr ⟨q,hq,rfl⟩,(Bool.and_eq_true_iff.mp valid).2⟩,
         eq_of_beq (Bool.and_eq_true_iff.mp valid).1⟩
   | host fn writes ends =>
-    obtain ⟨c,atName,_,_,_,_,_,d,bd,params,_,hw⟩ := host_lookup ok found kind
+    obtain ⟨c,atName,_,_,_,_,_,d,bd,params,_,hw,_⟩ := host_lookup ok found kind
     have names := List.mem_map_of_mem (f := Prod.fst) mem
     rw [← host_writes ok found kind,hw,(boundary_parameters bd).2.2.1] at names
     change declarationOf? r.built r.outer r.input.chapterSetting some t.name = _ at read
@@ -117,7 +117,7 @@ theorem declaration_params (ok : (reader g std).Accepts p)
     | none => (r.outer.app? t.name).bind fun (a,s) => suppliedOf r.input.chapterSetting some a s) = some d at decl
   cases kind : t.kind with
   | supplied =>
-    obtain ⟨a,s,app,miss,_,params,applied⟩ := supplied_lookup ok found kind
+    obtain ⟨a,s,app,miss,_,params,_,applied⟩ := supplied_lookup ok found kind
     rw [miss,app] at decl
     rw [params,List.map_map]
     exact supplied_names (I := r.input) applied decl

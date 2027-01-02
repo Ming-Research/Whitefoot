@@ -99,12 +99,16 @@ theorem Reason.marked (w : Reason prm src f pos) {m : SoloMember} (inside : m.re
   · refine ⟨_, node _ own, ?_⟩
     change (n.prod == "atomic_stmt" || (n.prod == "call" && (hasLeaf n.kids "spawn" ||
       match resolveCall prm src n with
-      | .function g => (src.fn? g).any (·.waits)
-      | .external _ => (instanceAt prm f.name n).all (·.waits)
+      | .function g => judgedWaits prm f.name n ((src.fn? g).any (·.waits))
+      | .external _ => judgedWaits prm f.name n ((instanceAt prm f.name n).all (·.waits))
       | _ => false))) = true
     unfold callWaits at wait
-    cases target : resolveCall prm src n <;> simp [kind, target] at wait ⊢
-    all_goals first | exact wait | (cases h : instanceAt prm f.name n <;> simp [h] at wait ⊢ <;> assumption)
+    cases target : resolveCall prm src n <;> simp [kind, target, judgedWaits] at wait ⊢
+    all_goals first
+      | exact wait
+      | exact wait.imp id Or.inl
+      | (cases h : instanceAt prm f.name n <;> simp [h] at wait ⊢ <;>
+          first | assumption | exact wait.imp id Or.inl)
 
 end WaitCalls
 end Kernel

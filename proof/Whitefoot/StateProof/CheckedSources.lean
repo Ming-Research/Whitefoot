@@ -1123,11 +1123,11 @@ theorem agreement_after {σ : StateSetting} {t out : State σ} {m : ReadMap} {u 
 
 /-- The valuation of the ordinary return batch also realizes the checked
 bindings. The names of the actual inputs remain in the ordinary map. -/
-theorem batch_realized {σ : StateSetting} (laws : StateLaws σ) {st s t : State σ}
+theorem batch_realized {comparison : Prop} {σ : StateSetting} (laws : StateLaws σ) {st s t : State σ}
     {a a' : ArrivalAt σ} {info : CallInfo σ} {v w : SValuation}
     {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
     {m : ReadMap} {bs : List Binding}
-    (formed : info.formedIn st = true) (returned : CallReturned σ st info v a a' params result)
+    (formed : info.formedIn st = true) (returned : ReturnWith comparison σ st info v a a' params result)
     (args : ReturnArgs σ st info v params) (res : ResultEntry σ info result)
     (batch : CallReads.ReturnBatch st info a a' v w params result s m)
     (selected : ∀ u ∈ info.returnClauses.flatMap (fun p => p.1.readUses), ∀ b, u.selection = some b →
@@ -1245,11 +1245,11 @@ open StateProof
 
 /-- Add both groups of return clauses under the valuation of the
 original batch. Retain the checked observations for measure typing. -/
-theorem batch_posts {σ : StateSetting} (means : ReadMapMeans) (laws : StateLaws σ) {st s t : State σ}
+theorem batch_posts {comparison : Prop} {σ : StateSetting} (means : ReadMapMeans) (laws : StateLaws σ) {st s t : State σ}
     {a a' : ArrivalAt σ} {info : CallInfo σ} {v w : SValuation}
     {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
     {m : ReadMap} {bs : List Binding}
-    (formed : info.formedIn st = true) (returned : CallReturned σ st info v a a' params result)
+    (formed : info.formedIn st = true) (returned : ReturnWith comparison σ st info v a a' params result)
     (args : ReturnArgs σ st info v params) (res : ResultEntry σ info result)
     (postconditions : PostconditionsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))
     (invariants : InvariantsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))

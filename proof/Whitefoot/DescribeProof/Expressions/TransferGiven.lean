@@ -79,17 +79,30 @@ private theorem transfer_modes {σ : StateSetting} {prm : RowParams} {source : S
       exact eq
     · cases eq
   intro b hb
-  obtain ⟨mode, mem, kind⟩ := (passed_modes passed).2 b hb
-  obtain ⟨x, _, is⟩ := List.mem_map.1 mem
-  have eq : (if fn.rangeParams.contains x then PassMode.rangeRef else
-      if fn.refParams.contains x then .ref else .owned) = mode := (Prod.mk.inj is).2
-  have name : x = b.1 := (Prod.mk.inj is).1
-  rw [kind, ← eq, name]
-  cases h : fn.rangeParams.contains b.1 with
-  | true =>
-    rw [List.contains_iff_mem.mpr (range _ (List.contains_iff_mem.mp h))]
-    rfl
-  | false => cases fn.refParams.contains b.1 <;> rfl
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hb
+  obtain ⟨names, modes, _⟩ := passed_modes passed
+  have atName := congrArg (fun xs : List String => xs[i]?) names
+  have atMode := congrArg (fun xs : List Bool => xs[i]?) modes
+  simp only [List.getElem?_map, hi, Option.map_some] at atName atMode
+  cases get : fn.modes[i]? with
+  | none => rw [get] at atName; cases atName
+  | some pair =>
+    obtain ⟨y, mode⟩ := pair
+    rw [get, Option.map_some] at atName atMode
+    have mem := List.mem_of_getElem? get
+    have kind : b.2.targets.isSome = (mode != .owned) := Option.some.inj atMode
+    have key : b.1 = y := Option.some.inj atName
+    subst y
+    obtain ⟨x, _, is⟩ := List.mem_map.1 mem
+    have eq : (if fn.rangeParams.contains x then PassMode.rangeRef else
+        if fn.refParams.contains x then .ref else .owned) = mode := (Prod.mk.inj is).2
+    have name : x = b.1 := (Prod.mk.inj is).1
+    rw [kind, ← eq, name]
+    cases h : fn.rangeParams.contains b.1 with
+    | true =>
+      rw [List.contains_iff_mem.mpr (range _ (List.contains_iff_mem.mp h))]
+      rfl
+    | false => cases fn.refParams.contains b.1 <;> rfl
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}

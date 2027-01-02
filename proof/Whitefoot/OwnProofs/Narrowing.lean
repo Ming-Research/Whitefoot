@@ -350,7 +350,7 @@ theorem tail_under_structural (d : RowWhole C P Ty) {sa : AState Ty} {eargs : Li
   have one := List.all_eq_true.mp cover (i, .writes, p) written
   have write : (RowCat.writes != .writes) = false := by decide
   simp only [write, parts, Bool.not_true, Bool.false_or] at one
-  exact List.all_eq_true.mp one
+  exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp one).1
 
 /-- What the activation a self-tail transfer begins may write lies under what
 the replaced one may [FN-10]. -/

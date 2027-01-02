@@ -63,40 +63,6 @@ section Arguments
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {caller : String} {e s : Tree}
   {dc : DeclaredCall σ}
 
-/-- A call of a function of the source is of no instance. -/
-theorem instance_alone {x : SourceFn × List (String × Tree)} (h : callOf prm src e = some x) :
-    instanceOf? prm src caller none e = none := by
-  unfold callOf at h
-  split at h
-  · rename_i ck kids
-    split at h
-    · cases h
-    · split at h
-      · rename_i name resolved
-        unfold instanceOf?
-        simp only [kids, resolved, ite_self]
-      · cases h
-  · cases h
-
-theorem source_args {g : SourceFn} {as : List (String × Tree)} (h : declaredCall? prm sp src caller e = some dc)
-    (call : callOf prm src e = some (g, as)) : dc.args = as := by
-  unfold declaredCall? at h
-  simp only [call] at h
-  obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 h
-  subst eq
-  rfl
-
-theorem instance_args {t : CallTarget} {as : List Tree} (h : declaredCall? prm sp src caller e = some dc)
-    (found : instanceOf? prm src caller none e = some (t, as)) : dc.args = (t.params.map (·.1)).zip as := by
-  cases call : callOf prm src e with
-  | some x => cases (instance_alone call).symm.trans found
-  | none =>
-    unfold declaredCall? at h
-    simp only [call, found] at h
-    obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 h
-    subst eq
-    rfl
-
 /-- The arguments of an operation the row applies are the call's own. -/
 theorem operation_args {ck : List Tree} {row : String} (h : declaredCall? prm sp src caller e = some dc)
     (call : callOf prm src e = none) (found : instanceOf? prm src caller none e = none)
@@ -109,16 +75,22 @@ theorem operation_args {ck : List Tree} {row : String} (h : declaredCall? prm sp
   · obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 h
     subst eq
     intro x mem
-    obtain ⟨⟨⟨n, a⟩, q⟩, inZip, rfl⟩ := List.mem_map.1 mem
-    exact List.mem_map.2 ⟨(n, a), (List.of_mem_zip inZip).1, rfl⟩
+    obtain ⟨y, there, same⟩ := judgedArgs_from mem
+    obtain ⟨⟨⟨n, a⟩, q⟩, inZip, rfl⟩ := List.mem_map.1 there
+    exact List.mem_map.2 ⟨(n, a), (List.of_mem_zip inZip).1, same⟩
 
 theorem args_call {c : Taking SourcePt} (h : declaredCall? c.prm sp c.src caller e = some dc)
     (has : ∃ x ∈ dc.args, c.Atom x.2) : CallTakes c caller e := by
   refine ⟨fun g as call => ?_, fun t as found => ?_, fun ck row call found kids resolved => ?_⟩
-  · rwa [source_args h call] at has
-  · rw [instance_args h found] at has
-    obtain ⟨⟨n, a⟩, mem, atom⟩ := has
-    exact ⟨a, (List.of_mem_zip mem).2, atom⟩
+  · rw [declared_source_args h call] at has
+    obtain ⟨x, mem, atom⟩ := has
+    obtain ⟨y, there, same⟩ := judgedArgs_from mem
+    exact ⟨y, there, same ▸ atom⟩
+  · rw [declared_instance_args h found] at has
+    obtain ⟨x, mem, atom⟩ := has
+    obtain ⟨⟨n, a⟩, there, same⟩ := judgedArgs_from mem
+    have same : a = x.2 := same
+    exact ⟨a, (List.of_mem_zip there).2, same ▸ atom⟩
   · obtain ⟨x, mem, atom⟩ := has
     exact ⟨x.2, operation_args h call found kids resolved x mem, atom⟩
 
@@ -185,9 +157,10 @@ theorem called_takes {c : Taking SourcePt} {caller : String} {s : Tree} {rd : Ac
           cases params : u.target.params with
           | nil => rfl
           | cons p ps => simp [updatedBy?, source, is, params] at none_
-        rw [instance_args declared found, empty] at has
+        rw [declared_instance_args declared found, empty] at has
         obtain ⟨_, mem, _⟩ := has
-        cases mem
+        obtain ⟨_, there, _⟩ := judgedArgs_from mem
+        cases there
   · have has := update_take walks given cons
     refine ⟨fun e' at' none_ => ?_, fun _ u is => ?_, fun _ u is => ?_⟩
     · simp [updatedBy?, none_ kind] at updated
@@ -196,17 +169,20 @@ theorem called_takes {c : Taking SourcePt} {caller : String} {s : Tree} {rd : Ac
       simp only [updatedBy?, is, Option.some.injEq, Prod.mk.injEq] at updated
       obtain ⟨rfl, rfl⟩ := updated
       refine has.imp id fun ⟨x, mem, other, atom⟩ => ?_
-      rw [source_args declared call] at mem
+      obtain ⟨p, rest, eq, others⟩ := judgedArgs_cons (sp := sp) (caller := caller) (e := e) u.param a u.rest
+      have args := (declared_source_args declared call).trans eq
+      rw [args] at mem
       rcases List.mem_cons.1 mem with rfl | mem
-      · exact absurd rfl other
-      · exact ⟨x, mem, atom⟩
+      · exact absurd (by unfold DeclaredCall.firstParam; rw [args]; rfl) other
+      · obtain ⟨y, there, same⟩ := others x mem
+        exact ⟨y, there, same ▸ atom⟩
     · obtain ⟨e', a, expr, found⟩ := target_parts is
       obtain rfl := rowCall_same one stands (.assigned kind expr)
       cases source : updateOf c.prm c.src s with
       | some u' =>
         obtain ⟨e'', _, expr', call⟩ := update_parts source
         obtain rfl := Option.some.inj (expr.symm.trans expr')
-        cases (instance_alone call).symm.trans found
+        cases (callOf_instance call).symm.trans found
       | none =>
         cases params : u.target.params with
         | nil => simp [updatedBy?, source, is, params] at updated
@@ -215,11 +191,16 @@ theorem called_takes {c : Taking SourcePt} {caller : String} {s : Tree} {rd : Ac
             Option.some.injEq, Prod.mk.injEq] at updated
           obtain ⟨rfl, rfl⟩ := updated
           refine has.imp id fun ⟨x, mem, other, atom⟩ => ?_
-          rw [instance_args declared found, params, List.map_cons, List.zip_cons_cons] at mem
+          obtain ⟨q, rest, eq, others⟩ := judgedArgs_cons (sp := sp) (caller := caller) (e := e) p.1 a
+            ((ps.map (·.1)).zip u.rest)
+          have args := declared_instance_args declared found
+          rw [params, List.map_cons, List.zip_cons_cons, eq] at args
+          rw [args] at mem
           rcases List.mem_cons.1 mem with rfl | mem
-          · exact absurd rfl other
-          · obtain ⟨n, b⟩ := x
-            exact ⟨b, (List.of_mem_zip mem).2, atom⟩
+          · exact absurd (by unfold DeclaredCall.firstParam; rw [args]; rfl) other
+          · obtain ⟨⟨n, b⟩, there, same⟩ := others x mem
+            have same : b = x.2 := same
+            exact ⟨b, (List.of_mem_zip there).2, same ▸ atom⟩
 
 /-- A return whose expression is a self-tail transfer makes no call that goes on
 with the statement. -/

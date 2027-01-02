@@ -1645,9 +1645,9 @@ For a clause that selects an element of a passed range this asks that the
 range have no more elements than its length's type counts, so that the value
 the state names for the length exists. In an execution that begins at the
 program's start it is `RangesCounted`. -/
-def EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
+def EntryWith (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) (check : List ComparedPart → Bool) : Prop :=
   sig.formed = true ∧ a.entry = a.store ∧
-  comparedApart σ sig a.entry (entryFrame σ sig a).roots = true ∧
+  (comparisonParts σ sig a.entry (entryFrame σ sig a).roots).any check = true ∧
   (∀ x ty isRef, (x, ty, isRef) ∈ sig.params → ∃ p h, a.place x = some p ∧ a.store.get? p = some h ∧
     typedHeld σ h ty = true ∧
     (isRef = false → ∃ w, h = .owned w) ∧
@@ -1658,6 +1658,16 @@ def EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Pr
   (∀ s ∈ sig.contract.requires, Holds σ.toRelSetting (entryFrame σ sig a) s) ∧
   InvariantsAtEntry σ sig a ∧
   ∀ u ∈ entryUses σ sig, u.available σ (entryFrame σ sig a)
+
+/-- A function entry uses the separation check of `comparedApart`. -/
+abbrev EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
+  EntryWith σ sig a fun refs => ComparedPart.separated (refs ++ [])
+
+/-- REL-6 reads a binding on the formal's parameters. Each observation must
+be typed. FN-4 compares paths only at the caller, where the row may cover
+two indexed accesses of a later signature with a single whole-array write. -/
+abbrev BindingArrival (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
+  EntryWith σ sig a fun _ => true
 
 /-- Physical sources for the names of a batch of clauses. The
 activation-entry leg, when requested, uses its entry version. The
@@ -2011,9 +2021,9 @@ gives at the versions' operands what it gives at the store's (`rowAgrees`). The 
 frame reads the store before the call as its entry store, where the state's
 frame reads the activation's, so the two hold the same constants: no step of
 an execution changes one (`reaches_keeps_constants`). -/
-def CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation)
+def ReturnWith (comparison : Prop) (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation)
     (a a' : ArrivalAt σ) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) : Prop :=
-  a.sameBut a' ∧ callCompared σ st info v a.store params = true ∧
+  a.sameBut a' ∧ comparison ∧
   (∀ p, (∀ w ∈ callWrites σ info st.canon, ∀ t ∈ st.targetsOf st.nodes.length w.1,
       t.selected v (evalAll σ v st) = true →
       ∀ qs, rowPlaces σ st v a.store w.1 t w.2 = some qs → ∀ q ∈ qs, ¬ q.overlaps p) →
@@ -2029,6 +2039,17 @@ def CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : S
   CallReadSources σ st info v (returnFrame σ params result a.store a'.store a'.history) ∧
   StoreTyped σ st a' ∧ ConstantsKept σ.toRelSetting a.entry a.store ∧
   rowExecuted σ info.callee params result a.store a'.store = true ∧ rowAgrees σ st info v a a' params = true
+
+/-- The call in the program owes the comparison of the declaration it uses. -/
+abbrev CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation)
+    (a a' : ArrivalAt σ) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) : Prop :=
+  ReturnWith (callCompared σ st info v a.store params = true) σ st info v a a' params result
+
+/-- The call used to judge a binding has the same frame and write obligations.
+FN-4 compares no pair at the binding itself. -/
+abbrev BindingReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation)
+    (a a' : ArrivalAt σ) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) : Prop :=
+  ReturnWith True σ st info v a a' params result
 
 /-- The roots of a callee's exit frame are the call's arguments: each
 parameter passed by value holds its argument's value before the call, and

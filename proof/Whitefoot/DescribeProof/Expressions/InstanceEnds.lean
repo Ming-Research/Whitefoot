@@ -126,17 +126,50 @@ private theorem selected_binding {ρ : RelSetting} {params : List (RootEntry ρ)
         rw [miss]
         simpa [selectedBy, head, same] using ih tail more there
 
-/-- Both the owned subsequence and the host's written places are in
-declaration order. A range contributes its targets in capture order. -/
-theorem host_delivery {ρ : RelSetting} {params : List (RootEntry ρ)}
+/-- Parameter names change at a binding. The storage, type and value
+identified by each position stay the same. -/
+def targetParams {ρ : RelSetting} (params : List (RootEntry ρ)) (names : List String) : List (RootEntry ρ) :=
+  (params.zip names).map fun (p, n) => { p with name := n }
+
+theorem targetParams_same {ρ : RelSetting} (params : List (RootEntry ρ)) :
+    targetParams params (params.map (·.name)) = params := by
+  induction params with
+  | nil => rfl
+  | cons p ps ih => exact congrArg (p :: ·) ih
+
+theorem targetParams_order {ρ : RelSetting} {params : List (RootEntry ρ)} {names : List String}
+    (size : params.length = names.length) :
+    (targetParams params names).map (·.name) = names ∧
+    (targetParams params names).map (fun e => (e.root, e.ty, e.held)) =
+      params.map (fun e => (e.root, e.ty, e.held)) := by
+  induction params generalizing names with
+  | nil => cases names <;> first | exact ⟨rfl, rfl⟩ | cases size
+  | cons p ps ih =>
+    cases names with
+    | nil => cases size
+    | cons n ns =>
+      obtain ⟨keys, values⟩ := ih (names := ns) (Nat.succ.inj size)
+      exact ⟨congrArg (n :: ·) keys, congrArg ((p.root, p.ty, p.held) :: ·) values⟩
+
+/-- The host receives the owned subsequence of the formal's arguments.
+Only the actual's row selects places, by its own names [FN-4, FN-5].
+A range contributes its targets in capture order. -/
+theorem host_delivery_by_position {ρ : RelSetting} {params : List (RootEntry ρ)}
     {args : List (String × Held)} {t : CallTarget}
-    (names : params.map (·.name) = args.map (·.1)) (once : (params.map (·.name)).Nodup)
-    (passed : ∀ e ∈ params, (e.name, e.held) ∈ args)
+    (held : params.map (·.held) = args.map (·.2))
     (order : args.map (·.1) = t.params.map (·.1))
     (writes : List (String × RowRegion)) (rows : ∀ w ∈ writes, w.1 ∈ t.referenceParams) :
     HostValuesAgree params (hostValues args) ∧
-      hostPlaces t args (writes.map (·.1)) = writes.flatMap (fun w => selectedBy params w.1) := by
-  have held := ordered_values names once passed
+      hostPlaces t args (writes.map (·.1)) =
+        writes.flatMap (fun w => selectedBy (targetParams params (t.params.map (·.1))) w.1) := by
+  have size : params.length = (t.params.map (·.1)).length := by
+    rw [← order, List.length_map]
+    simpa only [List.length_map] using congrArg List.length held
+  obtain ⟨names, entries⟩ := targetParams_order size
+  have same : (targetParams params (t.params.map (·.1))).map (·.held) = args.map (·.2) := by
+    have values := congrArg (List.map (fun p : Root × ρ.Ty × Held => p.2.2)) entries
+    simp only [List.map_map, Function.comp_def] at values
+    exact values.trans held
   constructor
   · unfold HostValuesAgree hostValues
     rw [← held, List.filterMap_map]
@@ -149,7 +182,61 @@ theorem host_delivery {ρ : RelSetting} {params : List (RootEntry ρ)}
         obtain ⟨p, hp, eq⟩ := List.mem_map.1 (rows w List.mem_cons_self)
         exact List.mem_map.2 ⟨p, (List.mem_filter.1 hp).1, eq⟩
       unfold hostPlaces boundArgs
-      rw [List.map_cons, List.flatMap_cons, List.flatMap_cons, selected_binding _ _ names held mem]
+      rw [List.map_cons, List.flatMap_cons, List.flatMap_cons,
+        selected_binding _ _ (names.trans order.symm) same mem]
       exact congrArg (_ ++ ·) (ih fun y hy => rows y (List.mem_cons_of_mem _ hy))
+
+/-- Replacing the names after a complete argument walk preserves the
+operands and gives every target parameter a binding. -/
+theorem delivered_args {ρ : RelSetting} {params : List (RootEntry ρ)}
+    {args : List (String × Held)} {target : List String}
+    (names : params.map (·.name) = args.map (·.1)) (once : (params.map (·.name)).Nodup)
+    (passed : ∀ e ∈ params, (e.name, e.held) ∈ args) (size : target.length = params.length) :
+    let actual := target.zip (args.map Prod.snd)
+    params.map (·.held) = actual.map Prod.snd ∧ actual.map Prod.fst = target ∧
+      ∀ e ∈ targetParams params target, (e.name, e.held) ∈ actual := by
+  have held := ordered_values names once passed
+  dsimp only
+  rw [← held]
+  have count : target.length = (params.map (·.held)).length := by rw [List.length_map, size]
+  refine ⟨(List.map_snd_zip (Nat.le_of_eq count.symm)).symm, List.map_fst_zip (Nat.le_of_eq count), ?_⟩
+  intro e member
+  obtain ⟨⟨p, n⟩, pair, rfl⟩ := List.mem_map.1 member
+  obtain ⟨i, atPair⟩ := List.mem_iff_getElem?.1 pair
+  obtain ⟨hp, hn⟩ := List.getElem?_zip_eq_some.1 atPair
+  change (n, p.held) ∈ target.zip (params.map (·.held))
+  have value : (params.map (·.held))[i]? = some p.held := by rw [List.getElem?_map, hp]; rfl
+  exact List.mem_of_getElem? (List.getElem?_zip_eq_some.2 ⟨hn, value⟩)
+
+theorem host_delivery_at {ρ : RelSetting} {params : List (RootEntry ρ)}
+    {args : List (String × Held)} {t : CallTarget}
+    (names : params.map (·.name) = args.map (·.1)) (once : (params.map (·.name)).Nodup)
+    (passed : ∀ e ∈ params, (e.name, e.held) ∈ args)
+    (arity : t.params.length = params.length)
+    (writes : List (String × RowRegion)) (rows : ∀ w ∈ writes, w.1 ∈ t.referenceParams) :
+    let keys := t.params.map Prod.fst
+    let actual := keys.zip (args.map Prod.snd)
+    HostValuesAgree params (hostValues actual) ∧
+      hostPlaces t actual (writes.map (·.1)) =
+        writes.flatMap (fun w => selectedBy (targetParams params keys) w.1) := by
+  obtain ⟨held, keys, _⟩ := delivered_args names once passed (target := t.params.map (·.1))
+    (by rw [List.length_map, arity])
+  exact host_delivery_by_position (t := t) held keys writes rows
+
+/-- For a direct call the parameter list already has the target's names. -/
+theorem host_delivery {ρ : RelSetting} {params : List (RootEntry ρ)}
+    {args : List (String × Held)} {t : CallTarget}
+    (names : params.map (·.name) = args.map (·.1)) (once : (params.map (·.name)).Nodup)
+    (passed : ∀ e ∈ params, (e.name, e.held) ∈ args)
+    (order : args.map (·.1) = t.params.map (·.1))
+    (writes : List (String × RowRegion)) (rows : ∀ w ∈ writes, w.1 ∈ t.referenceParams) :
+    HostValuesAgree params (hostValues args) ∧
+      hostPlaces t args (writes.map (·.1)) = writes.flatMap (fun w => selectedBy params w.1) := by
+  have arity : t.params.length = params.length := by
+    simpa only [List.length_map] using congrArg List.length (names.trans order).symm
+  have delivery := host_delivery_at (t := t) names once passed arity writes rows
+  dsimp only at delivery
+  rw [← order, zip_parts, ← names, targetParams_same] at delivery
+  exact delivery
 
 end Kernel.DescribeProof.CallTaken

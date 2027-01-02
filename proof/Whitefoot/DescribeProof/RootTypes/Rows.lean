@@ -62,9 +62,17 @@ theorem named_fn {src : Source} {name : String} {g : SourceFn} (h : src.fn? name
   unfold Source.fn? at h
   exact eq_of_beq (by have is := List.find?_some h; exact is)
 
+/-- The declaration a call is read by is the one it is judged by. -/
+theorem calledDecl_of {caller : String} {e : Tree} {ck : List Tree} {d : DeclaredFn σ} (kids : e.kids = [.node "call" ck])
+    (found : namedDecl prm sp src caller (.node "call" ck) = some d) :
+    calledDecl prm sp src caller (.node "call" ck) = some (sp.judgedDecl caller e d) := by
+  unfold calledDecl SourceStateParams.judgedDecl SourceStateParams.formalOf
+  rw [found, kids]
+  rfl
+
 theorem callOf_decl {caller : String} {e : Tree} {g : SourceFn} {as : List (String × Tree)}
     (h : callOf prm src e = some (g, as)) :
-    ∃ ck, e.kids = [.node "call" ck] ∧ calledDecl prm sp src caller (.node "call" ck) = sp.declared g.name := by
+    ∃ ck, e.kids = [.node "call" ck] ∧ namedDecl prm sp src caller (.node "call" ck) = sp.declared g.name := by
   unfold callOf at h
   split at h
   · next ck hk =>
@@ -75,7 +83,7 @@ theorem callOf_decl {caller : String} {e : Tree} {g : SourceFn} {as : List (Stri
         obtain ⟨g', found, e'⟩ := Option.map_eq_some_iff.1 h
         cases e'
         refine ⟨ck, hk, ?_⟩
-        unfold calledDecl
+        unfold namedDecl
         rw [res, named_fn found]
       · cases h
   · cases h
@@ -86,16 +94,16 @@ theorem declared_decl {caller : String} {e : Tree} {dc : DeclaredCall σ}
   rcases declared_cases h with ⟨g, as, d, called, found, rfl⟩ | ⟨t, as, d, _, inst, found, rfl⟩ |
     ⟨ck, row, d, _, _, _, hk, _, res, found, rfl⟩
   · obtain ⟨ck, hk, same⟩ := callOf_decl (sp := sp) (caller := caller) called
-    exact ⟨ck, hk, same.trans found⟩
+    exact ⟨ck, hk, calledDecl_of hk (same.trans found)⟩
   · obtain ⟨ck, n, hk, _, res, at_⟩ := instance_shape inst
-    refine ⟨ck, hk, ?_⟩
-    unfold calledDecl
+    refine ⟨ck, hk, calledDecl_of hk ?_⟩
+    unfold namedDecl
     rw [res]
     show (instanceAt prm caller (.node "call" ck)).bind _ = _
     rw [at_]
     exact found
-  · refine ⟨ck, hk, ?_⟩
-    unfold calledDecl
+  · refine ⟨ck, hk, calledDecl_of hk ?_⟩
+    unfold namedDecl
     rw [res]
     exact found
 
@@ -160,15 +168,15 @@ theorem start_decl {caller : String} {fuel : Nat} {e : Tree} {nm : String → St
       · next name res =>
         obtain ⟨g', fn, e'⟩ := Option.map_eq_some_iff.1 spawns
         cases e'
-        refine ⟨ck, d, hk, ?_, r2⟩
-        unfold calledDecl
+        refine ⟨ck, _, hk, calledDecl_of hk ?_, r2⟩
+        unfold namedDecl
         rw [res, ← named_fn fn]
         exact found
       · cases spawns
     · cases spawns
   · obtain ⟨ck, n, hk, _, res, at_⟩ := startInstance_shape inst
-    refine ⟨ck, d, hk, ?_, r2⟩
-    unfold calledDecl
+    refine ⟨ck, _, hk, calledDecl_of hk ?_, r2⟩
+    unfold namedDecl
     rw [res]
     show (instanceAt prm caller (.node "call" ck)).bind _ = _
     rw [at_]

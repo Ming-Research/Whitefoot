@@ -904,7 +904,7 @@ private def asked : String := FirstCaseCorners.textOf (mainOf ["  let n = 0_u8;"
   "  if std::probe::below(value: 2_u8, by: 1_u8) {", "    set n = n +wrap 1_u8;", "  } else {",
   "    set n = n +wrap 2_u8;", "  }", exits "n"])
 
-private def pairOwn : List (String × Decl) := [("pair results", record [("boxed", boxed u8), ("plain", u8)])]
+private def pairOwn : List (String × Decl) := [("pair results", record [("0", boxed u8), ("1", u8)])]
 private def boxNews (n : Nat) : List Pick := List.replicate n ("box_new", [u8], [])
 
 def forms : List Prog := [
@@ -934,7 +934,7 @@ def forms : List Prog := [
   { what := "a started close", text := startedClose, picks := closePicks, env := ends 0 5
     tys := owned ["h"] (shared u8) ++ owned ["r"] (optional u8) ++ owned ["n", "v"] u8 },
   { what := "a list with a call after a start", text := listAfterStart, env := ends 0 25
-    own := [("pair results", record [("first", u8), ("second", u8)])], tys := owned ["x", "b", "a", "c", "t", "s"] u8 },
+    own := [("pair results", record [("0", u8), ("1", u8)])], tys := owned ["x", "b", "a", "c", "t", "s"] u8 },
   { what := "discarded results in a loop", text := inLoop, picks := boxNews 2 ++ [("shared_new", [u8], [])], env := ends 0 6
     tys := owned ["sum"] u8 ++ owned ["i"] u64 ++ owned ["b"] (boxed u8) },
   { what := "a discarded close", text := nestedClose "", picks := nestedPicks, env := ends 0 4

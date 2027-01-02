@@ -148,10 +148,13 @@ theorem rowReads_measure {prm : RowParams} {sp : SourceStateParams σ} {src : So
 /-! ## The edges of a statement -/
 
 /-- The start of a call stands at its statement as `RowStart` lists it, where
-no other form of a binding statement takes the statement. -/
-def Starting (prm : RowParams) (src : Source) (caller : String) (s : Tree) (callee : String) : Prop :=
+no other form of a binding statement takes the statement. `judged` is the name
+the call is judged by. -/
+def Starting (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String) (s : Tree) (judged : String) :
+    Prop :=
   (s.prod = "let_stmt" → valueForm? s = none ∧ propagated? s = none ∧ (formOf s).any (·.2 == "tuple") = false) ∧
-    ∃ e as, RowStart s e ∧ startedCall? prm src caller e = some (callee, as)
+    ∃ e as, RowStart s e ∧ ∃ callee, startedCall? prm src caller e = some (callee, as) ∧
+      judged = sp.judgedName caller e callee
 
 /-- The declared function's call `dc` is one an expression makes where the first
 row of the statement `s` evaluates it. -/
@@ -167,7 +170,7 @@ def ReadBy (prm : RowParams) (src : Source) (caller : String) (rd : ActReads σ)
   (s.prod = "set_stmt" → updatedBy? prm src caller s = none) ∧
       (∃ nm result site, callInfoOf rd fuel dc nm result site = some (acts, info)) ∨
     ∃ u nm result site ver write, s.prod = "set_stmt" ∧ updatedBy? prm src caller s = some u ∧
-      updateActs rd fuel dc u.1 u.2 nm result site ver = some (acts, info, write) ∧
+      updateActs rd fuel dc (dc.firstParam u.1) u.2 nm result site ver = some (acts, info, write) ∧
       ∀ x y : String, nm s!"argument {x}" = nm s!"argument {y}" → x = y
 
 theorem ReadBy.given {prm : RowParams} {src : Source} {caller : String} {sp : SourceStateParams σ} {rd : ActReads σ} {fuel : Nat}
@@ -200,7 +203,7 @@ def Sited (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller :
   ∀ acts info, ed.start = some (acts, info) → phase = 0 ∧ Given sp acts info ∧
     (∃ e launch result site, RowStart s e ∧
       startCall prm sp src caller rd fuel e launch result site = some (acts, info)) ∧
-    Starting prm src caller s info.callee
+    Starting prm sp src caller s info.callee
 
 /-- A transfer is evaluated at the initial statement row or after the
 join. It contributes an exit and has no physical continuation. After the
@@ -456,7 +459,7 @@ theorem make_update {u : String × Tree} {nm : String → String} {result site v
     {acts : List (Act σ)} {info : CallInfo σ} {write : Act σ} (kind : (testKind? s).getD s.prod = "set_stmt")
     (expr : s.kids.find? (·.prod == "expr") = some e) (h : declaredCall? prm sp src caller e = some dc)
     (is : updatedBy? prm src caller s = some u)
-    (given : updateActs rd fuel dc u.1 u.2 nm result site ver = some (acts, info, write))
+    (given : updateActs rd fuel dc (dc.firstParam u.1) u.2 nm result site ver = some (acts, info, write))
     (names : ∀ x y : String, nm s!"argument {x}" = nm s!"argument {y}" → x = y) :
     ∃ dc, Making prm sp src caller s dc ∧ ReadBy prm src caller rd fuel s dc acts info :=
   ⟨dc, ⟨e, call_assigned kind expr, h⟩, .inr ⟨u, nm, result, site, ver, write,
@@ -514,9 +517,10 @@ theorem started_sited {s e : Tree} {phase : Nat} {launch : String → String}
   simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at made
   obtain ⟨⟨callee, as⟩, call, d, declared, ⟨_, _⟩, given, _, _, eq⟩ := made
   cases eq
-  have made := given_of (dc := { callee, decl := d, args := as, way := .body }) measure declared given
+  have made := given_of (dc := ⟨sp.judgedName caller e callee, sp.judgedDecl caller e d, sp.judgedArgs caller e as, .body⟩)
+    measure (judged_declared declared) given
   refine ⟨zero, ⟨_, _, _, _, _, made⟩, ⟨e, launch, result, site, at_, whole⟩, form,
-    e, as, at_, call.trans ?_⟩
+    e, as, at_, callee, call, ?_⟩
   unfold callInfoOf callInfoBy at given
   obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 given
   cases eq

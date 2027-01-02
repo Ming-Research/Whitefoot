@@ -44,8 +44,9 @@ theorem derived (laws : StateLaws σ) {derives : State σ → Obligation → Boo
     (cover : CoversUnder σ st a v) (kept : EntryKept σ sig st a v) (fold : StoresFold a)
     (stand : ∀ x, (σ.constant x).isSome = true →
       (a.entry.get? ⟨.constant x, []⟩).isSome = true ∧ (a.store.get? ⟨.constant x, []⟩).isSome = true)
-    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting} {act : ActId}
-    (frame : ExitReturnFrame σ sig st r a v params result) (atEntry : ParametersAtEntry act params)
+    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting} {own : String → Root}
+    (frame : ExitReturnFrame σ sig st r a v params result)
+    (atEntry : ∀ e ∈ params, (∀ w, e.held ≠ .owned w) → e.root = own e.name)
     (ty : result.ty = info.resultTy) (value : ∃ w, result.held = .owned w)
     (values : ∀ e ∈ params, σ.referent e.ty = none → ∃ w, e.held = .owned w)
     (there : ∀ e ∈ params, info.readsThrough e.name → (σ.referent e.ty).isSome = true →
@@ -60,7 +61,7 @@ theorem derived (laws : StateLaws σ) {derives : State σ → Obligation → Boo
       ∀ t ∈ o.rootReads, ∀ x early, t.throughParameter? = some (x, early) → x ∈ sig.params.map (·.1) →
       (∀ i rt, exitRoute sig.contract o = some (i, rt) → ∀ b ∈ rt.binds, b.bound ≠ x) →
       info.readsThrough x → ∀ p held, a.place x = some p → a.entry.get? p = some held → (∀ w, held ≠ .owned w) →
-        σ.refValid a.history (.binding act (entryName x)) = true ∧
+        σ.refValid a.history (own x) = true ∧
           ∀ q formed, held = .ref q formed → ((if early then a.entry else a.store).get? q).isSome = true) :
     PostconditionsAtReturn σ info (returnFrame σ params result a.entry a.store a.history) ∧
       InvariantsAtReturn σ info (returnFrame σ params result a.entry a.store a.history) := by

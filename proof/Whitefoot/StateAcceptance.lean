@@ -116,7 +116,8 @@ Read the sites from each statement's own syntax, independently of the
 edges that argument evaluation can project. A call of a function has to be
 listed even when its declaration could not be read, and so has one of a
 library or host function, by the name of the instance the call names, or as
-written where it names none.
+written where it names none. One through a function formal is listed by the
+formal, as the call is judged (`judgedCall`).
 Operations executed directly by the rows owe a check here only if their
 declaration has requirements or type invariants at its boundary.
 Match each occurrence once by caller, position and resolved callee: a
@@ -134,11 +135,12 @@ def missingCalls (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (c
           if call.prod != "call" then none
           else
             match resolveCall prm src call with
-            | .function g => some (p, g)
+            | .function g => some (p, sp.judgedCall f.name call g)
             | .operation row =>
               if (sp.declared row).any (fun d => !d.contract.requires.isEmpty ||
                   !(invariantPositions σ.toRelSetting d.ctx).isEmpty) then some (p, row) else none
-            | .external g => some (p, ((instanceAt prm f.name call).map (·.name)).getD g)
+            | .external g =>
+              some (p, sp.judgedCall f.name call (((instanceAt prm f.name call).map (·.name)).getD g))
             | .unresolved why => some (p, why)
             | _ => none
   c.owedCalls.foldl (fun (pending : List (SPt × String)) (p, _, info) =>

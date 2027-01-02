@@ -4839,9 +4839,18 @@ open RelSubst in
 /-- A binding judged as one call refines (`FormalBindingRefines`): each state
 describes every frame its call has, so what is derived there holds in it. -/
 theorem formalBindingRefines : FormalBindingRefines := by
-  intro σ D before after formal actual unwritten hD hcall hexit hbefore hafter g hg
-  refine ⟨fun r hr => ?_, fun f hf e he hv => ?_⟩
-  · have hr' : r.substMany (actual.params.zip (formal.params.map Term.name)) ∈
+  intro σ D before after typed params formal actual carried needed granted promised unwritten hD hcall hexit hbefore
+    hafter g hg
+  refine ⟨fun r hr => ?_, fun f hf => ⟨fun e he hv => ?_, fun s hs => ?_⟩⟩
+  · rcases List.mem_append.1 hr with hr | hr
+    case inr =>
+      obtain ⟨i, hi⟩ := mem_zipIdx needed 0 r hr
+      have hmem : Obligation.holds .typeInvariant i
+          (r.substMany (actual.params.zip (formal.params.map Term.name))) none ∈
+          (bindingOwed formal actual needed promised).1 :=
+        List.mem_append_right _ (List.mem_map.2 ⟨(r, i), hi, rfl⟩)
+      exact hD before _ g (hcall _ hmem) (hbefore g hg)
+    have hr' : r.substMany (actual.params.zip (formal.params.map Term.name)) ∈
         actual.requires.map (·.substMany (actual.params.zip (formal.params.map Term.name))) :=
       List.mem_map.2 ⟨r, hr, rfl⟩
     obtain ⟨i, hi⟩ := mem_zipIdx _ 0 _ hr'
@@ -4849,13 +4858,19 @@ theorem formalBindingRefines : FormalBindingRefines := by
         (r.substMany (actual.params.zip (formal.params.map Term.name))) none ∈
         owedAtCall actual (formal.params.map Term.name) :=
       List.mem_map.2 ⟨(r.substMany (actual.params.zip (formal.params.map Term.name)), i), hi, rfl⟩
-    exact hD before _ g (hcall _ hmem) (hbefore g hg)
+    exact hD before _ g (hcall _ (List.mem_append_left _ hmem)) (hbefore g hg)
   · obtain ⟨i, hi⟩ := mem_zipIdx formal.ensures 0 e he
     have hmem : ((e.atResult formal.result).2,
-        owedFrom .postcondition i [(e.atResult formal.result).1]) ∈ (bindingOwed formal actual).2 :=
-      List.mem_map.2 ⟨(e, i), hi, rfl⟩
+        owedFrom .postcondition i [(e.atResult formal.result).1]) ∈ (bindingOwed formal actual needed promised).2 :=
+      List.mem_append_left _ (List.mem_map.2 ⟨(e, i), hi, rfl⟩)
     exact owed_point D (after (e.atResult formal.result).2) .postcondition f hD
       (hafter _ g f hg hf hv) i [(e.atResult formal.result).1] (hexit _ hmem) _
       (List.mem_singleton.2 rfl)
+  · obtain ⟨i, hi⟩ := mem_zipIdx promised 0 s hs
+    have hmem : ((none : Option String), [Obligation.holds .typeInvariant i s none]) ∈
+        (bindingOwed formal actual needed promised).2 :=
+      List.mem_append_right _ (List.mem_map.2 ⟨(s, i), hi, rfl⟩)
+    exact hD (after none) _ f (hexit _ hmem _ (List.mem_singleton.2 rfl))
+      (hafter none g f hg hf fun _ h => nomatch h)
 
 end Kernel

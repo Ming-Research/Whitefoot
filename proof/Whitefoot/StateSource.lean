@@ -53,7 +53,13 @@ names that the rows carry out as an operation [CALL-6] (L6, L13); the type of
 a literal's value, of an expression at a position, of a reference to a value
 of a type, and of the state of the object a handle of a type names [SHARE-1]
 (L3); each loop's header invariants, each invariant statement and each counted
-loop's separation certificate, their measures read (L7); and what OP-17 judges of an operation (L5). -/
+loop's separation certificate, their measures read (L7); and what OP-17 judges of an operation (L5).
+
+`formal` gives, for a call in a function that passes through one of its function
+formals, the name of the formal's declaration, by the offset of the callee's
+first token as `RowParams.target` has it. The caller is judged by that
+declaration, while the function that runs is the one the instance binds [FN-4,
+REL-6]. A call of a function by its own name has none. -/
 structure SourceStateParams (σ : StateSetting) where
   entry : SourceFn → Option (EntrySig σ)
   declared : String → Option (DeclaredFn σ)
@@ -67,6 +73,7 @@ structure SourceStateParams (σ : StateSetting) where
   /-- What the operation table says of a row's act in the state before it, by
   the act's row and operands. Acceptance refuses an act it does not read. -/
   rowReading : State σ → String → List String → Option RowReading
+  formal : String → Nat → Option String := fun _ _ => none
 
 /-! ## Rows by their names -/
 
@@ -718,32 +725,105 @@ def DeclaredCall.applies {σ : StateSetting} (dc : DeclaredCall σ) : Option Str
   | .inPlace key => some key
   | _ => none
 
+/-- The name of a call's first argument, `param` where it has none. -/
+def DeclaredCall.firstParam {σ : StateSetting} (dc : DeclaredCall σ) (param : String) : String :=
+  (dc.args.head?.map (·.1)).getD param
+
 /-- Whether the row that makes the call ends with it, so that a later row takes
 the result: every call but one carried out where it stands (`callsFunction`). -/
 def DeclaredCall.endsRow {σ : StateSetting} (dc : DeclaredCall σ) : Bool :=
   dc.applies.isNone
 
+/-- The function formal a call node of the function `caller` goes through, with
+its declaration. -/
+def SourceStateParams.formalAt {σ : StateSetting} (sp : SourceStateParams σ) (caller : String) (call : Tree) :
+    Option (String × DeclaredFn σ) :=
+  ((call.kids.find? (·.prod == "callee")).bind fun c => c.tokens.head?).bind fun t =>
+    (sp.formal caller t.start).bind fun name => (sp.declared name).map fun d => (name, d)
+
+/-- The function formal the call an expression is goes through. -/
+def SourceStateParams.formalOf {σ : StateSetting} (sp : SourceStateParams σ) (caller : String) (e : Tree) :
+    Option (String × DeclaredFn σ) :=
+  match e.kids with
+  | [call] => sp.formalAt caller call
+  | _ => none
+
+/-- A formal has no operation-table row, even when it binds a supplied function. -/
+def SourceStateParams.FormalRows {σ : StateSetting} (sp : SourceStateParams σ) : Prop :=
+  ∀ caller e name d, sp.formalOf caller e = some (name, d) → σ.rowOp name = none
+
+/-- The name a call is judged by: its formal's, or else the function's own. -/
+def SourceStateParams.judgedName {σ : StateSetting} (sp : SourceStateParams σ) (caller : String) (e : Tree)
+    (name : String) : String :=
+  ((sp.formalOf caller e).map (·.1)).getD name
+
+theorem SourceStateParams.FormalRows.target {σ : StateSetting} {sp : SourceStateParams σ}
+    (rows : sp.FormalRows) {caller : String} {e : Tree} {name target : String}
+    (judged : name = sp.judgedName caller e target) (op : σ.rowOp name ≠ none) : name = target := by
+  unfold SourceStateParams.judgedName at judged
+  cases found : sp.formalOf caller e with
+  | none => rw [found] at judged; exact judged
+  | some pair =>
+    obtain ⟨formal, d⟩ := pair
+    rw [found] at judged
+    have same : name = formal := judged
+    exact (op (same.symm ▸ rows caller e formal d found)).elim
+
+/-- The name a call node of the function `caller` is judged by, `name` being that
+of the function it names. -/
+def SourceStateParams.judgedCall {σ : StateSetting} (sp : SourceStateParams σ) (caller : String) (call : Tree)
+    (name : String) : String :=
+  ((sp.formalAt caller call).map (·.1)).getD name
+
+/-- The declaration a call is judged by. -/
+def SourceStateParams.judgedDecl {σ : StateSetting} (sp : SourceStateParams σ) (caller : String) (e : Tree)
+    (d : DeclaredFn σ) : DeclaredFn σ :=
+  ((sp.formalOf caller e).map (·.2)).getD d
+
+/-- The arguments under other names, in their order. An argument with no name
+left to take keeps its own. -/
+def namedByOrdinal : List String → List (String × Tree) → List (String × Tree)
+  | n :: ns, (_, a) :: as => (n, a) :: namedByOrdinal ns as
+  | _, as => as
+
+/-- The named arguments a call is judged with: a formal's parameters name them by
+their ordinal, as the formal and the function bound to it may name theirs
+differently [FN-4]. -/
+def SourceStateParams.judgedArgs {σ : StateSetting} (sp : SourceStateParams σ) (caller : String) (e : Tree)
+    (args : List (String × Tree)) : List (String × Tree) :=
+  match sp.formalOf caller e with
+  | some (_, d) => namedByOrdinal (d.ctx.params.map (·.1)) args
+  | none => args
+
 /-- The declared function an expression of the function `caller` calls without a
 marker, with its named arguments: a function of the source, the instance of a
 library or host function, whose arguments stand for its parameters in order, or a
 function a declaration names that the rows carry out where the call stands
-[CALL-6]. A call whose instance or whose declaration is not known is none. -/
+[CALL-6]. A call whose instance or whose declaration is not known is none.
+
+A call through a function formal is judged by the formal: its name, its
+declaration and the names of its parameters. Only `way` says what runs. -/
 def declaredCall? {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
     (caller : String) (e : Tree) : Option (DeclaredCall σ) :=
   match callOf prm src e, instanceOf? prm src caller none e with
   | some (g, as), _ =>
-    (sp.declared g.name).map fun d => ({ callee := g.name, decl := d, args := as, way := .body } : DeclaredCall σ)
+    (sp.declared g.name).map fun d =>
+      ({ callee := sp.judgedName caller e g.name, decl := sp.judgedDecl caller e d, args := sp.judgedArgs caller e as,
+         way := .body } : DeclaredCall σ)
   | none, some (t, as) =>
     (sp.declared t.name).map fun d =>
-      ({ callee := t.name, decl := d, args := (t.params.map (·.1)).zip as, way := .target t } : DeclaredCall σ)
+      ({ callee := sp.judgedName caller e t.name, decl := sp.judgedDecl caller e d,
+         args := sp.judgedArgs caller e ((t.params.map (·.1)).zip as), way := .target t } : DeclaredCall σ)
   | none, none =>
     match e.kids with
     | [.node "call" ck] =>
       if hasLeaf ck "musttail" || hasLeaf ck "spawn" then none
       else
         let inPlace := fun (name : String) (d : DeclaredFn σ) =>
-          ({ callee := name, decl := d, way := .inPlace (rowKeyOf name (callTargs ck)),
-             args := ((callArgs ck).zip d.params).map fun ((n, a), p) => (n.getD p, a) } : DeclaredCall σ)
+          ({ callee := sp.judgedName caller e name, decl := sp.judgedDecl caller e d,
+             way := .inPlace (rowKeyOf name (callTargs ck)),
+             args := sp.judgedArgs caller e
+               (((callArgs ck).zip d.params).map fun ((_, a), p) => (p, a)) } : DeclaredCall σ)
         match resolveCall prm src (.node "call" ck) with
         | .operation row => (sp.declared row).map (inPlace row)
         | _ => none
@@ -763,8 +843,9 @@ def declaredTail? {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams 
   else none
 
 /-- The names of the results of a call that a result list is bound from [FN-1]: as
-the source declares them, or as the declaration of a library or host function
-gives them. -/
+the source gives them, or as the declaration of a library or host function does.
+Through a function formal they are the same, since FN-4 gives the function that
+runs as many results (`slotNames`). -/
 def listResults {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String)
     (e : Tree) : Option (List String) :=
   match callOf prm src e with

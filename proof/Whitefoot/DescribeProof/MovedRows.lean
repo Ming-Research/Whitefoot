@@ -1141,7 +1141,9 @@ theorem declared_moves {σ : StateSetting} {sp : SourceStateParams σ} {e : Tree
   · refine ⟨fun g' as' call' => ?_, fun t ts inst => ?_⟩
     · rw [call] at call'
       cases call'
-      exact moves
+      obtain ⟨x, mem, moves⟩ := moves
+      obtain ⟨y, there, same⟩ := judgedArgs_from mem
+      exact ⟨y, there, same ▸ moves⟩
     · rw [call_or_instance inst] at call
       cases call
   · refine ⟨fun g' as' call' => ?_, fun t' ts inst' => ?_⟩
@@ -1149,8 +1151,10 @@ theorem declared_moves {σ : StateSetting} {sp : SourceStateParams σ} {e : Tree
       cases call'
     · rw [inst] at inst'
       cases inst'
-      obtain ⟨⟨n, a⟩, mem, moves⟩ := moves
-      exact ⟨a, (List.of_mem_zip mem).2, moves⟩
+      obtain ⟨x, mem, moves⟩ := moves
+      obtain ⟨⟨n, a⟩, there, same⟩ := judgedArgs_from mem
+      have same : a = x.2 := same
+      exact ⟨a, (List.of_mem_zip there).2, same ▸ moves⟩
   · refine ⟨fun g as call => ?_, fun t ts inst => ?_⟩
     · rw [none_] at call
       cases call
@@ -1258,7 +1262,8 @@ theorem updated_first {σ : StateSetting} {sp : SourceStateParams σ} {dc : Decl
     rcases declared_cases h with ⟨g, as, d, call', _, rfl⟩ | ⟨_, _, _, none_, _⟩ | ⟨_, _, _, _, none_, _⟩
     · rw [call] at call'
       cases call'
-      exact ⟨_, List.mem_cons_self, _, at_⟩
+      obtain ⟨p, rest, eq, _⟩ := judgedArgs_cons (sp := sp) (caller := caller) (e := e) u.param a u.rest
+      exact ⟨(p, a), by rw [eq]; exact List.mem_cons_self, _, at_⟩
     · rw [call] at none_
       cases none_
     · rw [call] at none_
@@ -1275,7 +1280,10 @@ theorem updated_first {σ : StateSetting} {sp : SourceStateParams σ} {dc : Decl
       cases call'
       cases params : u.target.params with
       | nil => rw [params] at first; cases first
-      | cons q ps => exact ⟨(q.1, a), by simp, _, at_⟩
+      | cons q ps =>
+        obtain ⟨p, rest, eq, _⟩ := judgedArgs_cons (sp := sp) (caller := caller) (e := e) q.1 a
+          ((ps.map (·.1)).zip u.rest)
+        exact ⟨(p, a), by rw [List.map_cons, List.zip_cons_cons, eq]; exact List.mem_cons_self, _, at_⟩
     · rw [call] at none_
       cases none_
 

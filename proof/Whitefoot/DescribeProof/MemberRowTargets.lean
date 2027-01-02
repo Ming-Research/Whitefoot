@@ -236,10 +236,9 @@ theorem callee_forms {caller : ActId}
           | cons t' rest =>
             rw [kids] at head
             cases head
-            have tidy := (SourceNames.posInfo_plain (SourceNames.fnOf fns fn) info).stmt
             exact call_forms here.free
               (KnownReferents.call_args ((here.whole (statementMove_none moves _ _ _)).alone (eq_of_beq kind) t rest kids) at_)
-              (SourceNames.call_open fns at_ (SourceNames.single (SourceNames.first tidy kids))) fun _ no => nomatch no
+              (SourceNames.call_open fns at_) fun _ no => nomatch no
         · exact .outside _
     · exact .outside _
 

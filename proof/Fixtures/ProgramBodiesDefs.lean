@@ -134,11 +134,11 @@ def selectionFound (a : Reader) (p : SourceProgram) (caller : String) (off : Nat
 def selectsHost (p : SourceProgram) :=
   (project (inputs p none 64) p).outer.calls.any fun c => selectionFound (R p) p c.caller c.offset
 
-theorem hostConflict {p : SourceProgram} (hit : selectsHost p = true) : ¬ DeclarationsAgree (R p) p := by
+theorem selectionConflict {a : Reader} {p : SourceProgram} {caller : String} {off : Nat}
+    (h : selectionFound a p caller off = true) : ¬ DeclarationsAgree a p := by
   intro agree
-  obtain ⟨c,_,h⟩ := List.any_eq_true.mp hit
   unfold selectionFound at h
-  cases target : ((R p).params p).target c.caller c.offset with
+  cases target : (a.params p).target caller off with
   | none => rw [target] at h; contradiction
   | some t =>
     obtain ⟨s,ty,ws,d,decl,_,same⟩ := agree _ _ _ target
@@ -153,5 +153,9 @@ theorem hostConflict {p : SourceProgram} (hit : selectsHost p = true) : ¬ Decla
       obtain ⟨u,hu,yes⟩ := List.any_eq_true.mp used
       rw [(same.host _ _ _ kind).2.2.2.2 e he u hu] at yes
       exact Bool.false_ne_true yes
+
+theorem hostConflict {p : SourceProgram} (hit : selectsHost p = true) : ¬ DeclarationsAgree (R p) p := by
+  obtain ⟨_,_,h⟩ := List.any_eq_true.mp hit
+  exact selectionConflict h
 
 end ProgramReader

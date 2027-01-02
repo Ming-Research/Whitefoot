@@ -83,7 +83,7 @@ theorem callable_names (ok : (reader g std).Accepts p) {c : Callable}
     (c.params.map Prod.fst).Nodup := by
   obtain ⟨u,pass,_⟩ := composition ok
   rw [(parallelSource (projected ok).1).1] at mem
-  unfold builtOf assembledOf at mem
+  unfold builtOf assembledOf Built.binding calledOf at mem
   obtain ⟨i,inside,read⟩ := List.mem_filterMap.mp mem
   obtain ⟨⟨m,f,d⟩,get,found⟩ := Option.bind_eq_some_iff.mp read
   obtain ⟨home,decl⟩ := declaration_mem (instance_declared pass inside) get
@@ -94,8 +94,8 @@ theorem host_names (ok : (reader g std).Accepts p) {caller : String} {off : Nat}
     (found : ((reader g std).params p).target caller off = some t)
     {fn : String} {writes : List String} {ends : Bool} (kind : t.kind = .host fn writes ends) :
     (t.params.map Prod.fst).Nodup := by
-  obtain ⟨c,atName,_,_,_,_,_,bd,h,params,_⟩ := host_lookup ok found kind
-  have unique := callable_names ok (List.mem_of_find?_eq_some atName)
+  obtain ⟨c,atName,_,_,_,_,_,bd,h,params,_,_,listed,_⟩ := host_lookup ok found kind
+  have unique := callable_names ok listed
   rw [(boundary_parameters h).1,List.map_map] at unique
   rw [params,List.map_map]
   exact unique

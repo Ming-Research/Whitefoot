@@ -66,7 +66,8 @@ theorem listed_instance_operands {fn : SourceFn} {pi : PosInfo} {es : List Tree}
     {why : String} (ran : execRow strand.reach
       (withAtoms (R.params src) (R.source src) f.readAct names fuel args k) m.store [] = .stuck why)
     (owner : stuckOwner why = some .operations) :
-    dc.args.map (·.2) = args ∧ dc.args.map (·.1) = target.params.map (·.1) ∧
+    dc.args.map (·.2) = args ∧
+    dc.args = (R.stateParams src).judgedArgs f.point.fn e ((target.params.map (·.1)).zip args) ∧
     Kernel.ArgumentSite R src m s f strand names fuel (dc.args.map (·.2)) k m.store [] := by
   have selected : InstanceExpression (R.params src) (R.source src) f.point pi none e := by
     unfold InstanceExpression

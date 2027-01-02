@@ -712,8 +712,8 @@ theorem analyze (m : Option Mode) (w : Where) {ks : List Tree}
     let n := Tree.node "fn_decl" ks
     (m = none → (stream m n).head? = some (.punct,"(")) →
     (stream m n).head? = some (.punct,"(") ∧
-    fields w n = ((Kernel.readFn n).params,(Kernel.readFn n).results) ∧
-    marks (stream m n) "" = (Kernel.readFn n).params.map some ++ none :: (Kernel.readFn n).results.map some := by
+    fields w n = ((Kernel.readFn n).params,writtenResultNames n) ∧
+    marks (stream m n) "" = (Kernel.readFn n).params.map some ++ none :: (writtenResultNames n).map some := by
   obtain ⟨a,b,gs,l,ps,rt,arr,rs,es,tail,rfl,ha,hb,hg,hl,hp,hr,har,hs,he,ht⟩ := openFn h
   intro n start
   have gp := nos hg (q := "param_list") (by decide) (by decide)

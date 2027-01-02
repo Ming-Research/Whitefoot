@@ -62,8 +62,23 @@ chapter 9's realization (`Realize.lean`).
 
 namespace Kernel
 
+/-- The names under which a call gives the results of a function that writes
+them as `names`: one result its own, and each of several its ordinal. A list is
+bound by position [FN-1], and the results of a function and of a formal it is
+bound to correspond by position [FN-4], so the written names of a list stay in
+its function's contract. No written name is a numeral. -/
+def slotNames : List String → List String
+  | [r] => [r]
+  | rs => (List.range rs.length).map toString
+
+theorem slotNames_length (rs : List String) : (slotNames rs).length = rs.length := by
+  unfold slotNames
+  split
+  · rfl
+  · rw [List.length_map, List.length_range]
+
 /-- A function of a source: its name, its parameters' names in order, its
-results' names and the statements of its body; whether it declares `waits`
+results' names as a call gives them (`slotNames`) and the statements of its body; whether it declares `waits`
 [WAIT-1]; its reference parameters, those written with `&`; and those among
 them of either range-reference kind [TYPE-8]. -/
 structure SourceFn where
@@ -88,7 +103,9 @@ def SourceFn.modes (f : SourceFn) : List (String × PassMode) :=
 
 /-- The selected declaration, keyed by the same instance name as the
 machine target. The operation table uses the original name. A region
-keeps its category even when a parameter is both read and written. -/
+keeps its category even when a parameter is both read and written. A `formal`
+is the declaration of a function formal that a call goes through: it says what
+the call is judged by, and another entry what it runs [FN-5]. -/
 structure LinkedDecl where
   params : List (String × PassMode × Ty)
   results : List Ty
@@ -100,6 +117,7 @@ structure LinkedDecl where
   consts : List String := []
   /-- The type and const arguments of a supplied application. -/
   actuals : Option (List Ty × List CArg) := none
+  formal : Bool := false
 
 /-- A source read from its derivation tree: its aliases, each a name and the
 path it stands for; its functions; each enum with its variants and their
@@ -129,6 +147,10 @@ def writesRange (p : Tree) : Bool :=
   hasLeaf p.kids "&" &&
     (hasLeaf p.kids "[" || ((p.kids.find? (·.prod == "type")).bind fun t => t.tokens.head?).any (fun t => t.text == "Run" || t.text == "Entries"))
 
+/-- The names a `fn_decl` node gives its results, in order. -/
+def writtenResultNames (n : Tree) : List String :=
+  (n.kids.filter (·.prod == "result_binding")).filterMap fun r => (firstLeaf? r.kids).map (·.text)
+
 /-- The function a `fn_decl` node declares. -/
 def readFn (n : Tree) : SourceFn :=
   let kids := n.kids
@@ -143,11 +165,9 @@ def readFn (n : Tree) : SourceFn :=
     if hasLeaf p.kids "&" then (firstLeaf? p.kids).map (·.text) else none
   let rangeParams : List String := paramNodes.filterMap fun p =>
     if writesRange p then (firstLeaf? p.kids).map (·.text) else none
-  let results := (kids.filter (·.prod == "result_binding")).filterMap fun r =>
-    (firstLeaf? r.kids).map (·.text)
   let resultTypes := (kids.filter (·.prod == "result_binding")).map fun r =>
     String.join (((r.kids.dropWhile fun k => !k.isLeafOf ":").drop 1).flatMap fun k => k.tokens.map (·.text))
-  { name, params, results, body := ((bracedBlocks kids).headD []).filter (·.prod == "stmt"),
+  { name, params, results := slotNames (writtenResultNames n), body := ((bracedBlocks kids).headD []).filter (·.prod == "stmt"),
     waits := hasLeaf kids "waits", refParams, rangeParams, resultTypes,
     repeatable := hasLeaf kids "repeatable" }
 
@@ -434,9 +454,27 @@ structure ReadProgram.BoundaryGraph where
   edges : List (BNode × List BNode)
   words : List Bool
 
+/-- What the caller of a function formal sees of it [FN-5]: its name; whether it
+declares `waits`; its reference parameters; and its row, each entry with
+whether it writes, the ordinal of its parameter and what it selects there. -/
+structure FormalDecl where
+  name : String
+  params : List String := []
+  waits : Bool := false
+  repeatable : Bool := false
+  references : List String := []
+  row : List (Bool × Nat × RowRegion) := []
+  /-- The type arguments of the library function the call runs, as a call of it
+  writes them: a call through a formal writes none. -/
+  typeArgs : List String := []
+
 /-- What the later parts give the rows. -/
 structure RowParams where
   boundaries : Option ReadProgram.BoundaryGraph := none
+  /-- The function formal a call written in a function of a name goes through, by
+  the offset of its callee. The judgments of a call read it, and no row does:
+  `callee` and `target` say what runs. -/
+  formal : String → Nat → Option FormalDecl := fun _ _ => none
   concrete : String → Bool := fun _ => false
   /-- Part L5, the operation table [OP-17]: the result of a row, named by its
   spelling or by the row a callee resolves to, at the type arguments a call
@@ -1477,6 +1515,26 @@ its callee's first token. -/
 def instanceAt (prm : RowParams) (caller : String) (call : Tree) : Option CallTarget :=
   ((call.kids.find? (·.prod == "callee")).bind fun c => c.tokens.head?).bind fun t => prm.target caller t.start
 
+/-- The function formal a call node in the function `caller` goes through. -/
+def formalCallee (prm : RowParams) (caller : String) (call : Tree) : Option FormalDecl :=
+  ((call.kids.find? (·.prod == "callee")).bind fun c => c.tokens.head?).bind fun t => prm.formal caller t.start
+
+/-- Whether the function a call is judged by waits, `own` telling it of the
+function that runs. A formal waits wherever the function bound to it does
+[FN-4]. -/
+def judgedWaits (prm : RowParams) (caller : String) (call : Tree) (own : Bool) : Bool :=
+  own || (formalCallee prm caller call).any (·.waits)
+
+/-- The reference parameters of the function a call is judged by, `own` being
+those of the function that runs. -/
+def judgedReferences (prm : RowParams) (caller : String) (call : Tree) (own : List String) : List String :=
+  ((formalCallee prm caller call).map (·.references)).getD own
+
+/-- The name of the function a call is judged by, `own` being that of the
+function that runs. -/
+def judgedCallee (prm : RowParams) (caller : String) (call : Tree) (own : String) : String :=
+  ((formalCallee prm caller call).map (·.name)).getD own
+
 /-- Write values to places in order, then go on. -/
 def writeAll {Q : Type} : List (Place × Held) → Row Q → Row Q
   | [], next => next
@@ -1905,7 +1963,10 @@ def withExprs {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope :
   | e :: rest, k => withExpr prm src act scope fuel e fun h => withExprs prm src act scope fuel rest fun hs => k (h :: hs)
 
 /-- The function an expression calls, with its named arguments, when it is a
-call without a marker whose callee resolves to a function of the source. -/
+call without a marker whose callee resolves to a function of the source. The
+arguments stand in the declared order [GRAM-8], so each has the name of the
+parameter of its ordinal: a call through a function formal writes the formal's
+names, and the function bound to it may have others [FN-4]. -/
 def callOf (prm : RowParams) (src : Source) (e : Tree) : Option (SourceFn × List (String × Tree)) :=
   match e.kids with
   | [.node "call" ck] =>
@@ -1915,7 +1976,7 @@ def callOf (prm : RowParams) (src : Source) (e : Tree) : Option (SourceFn × Lis
       | .function name =>
         (src.fn? name).map fun g =>
           let args := callArgs ck
-          (g, (args.zip g.params).map fun ((n, a), p) => (n.getD p, a))
+          (g, (args.zip g.params).map fun ((_, a), p) => (p, a))
       | _ => none
   | _ => none
 
@@ -1976,7 +2037,7 @@ def spawnOf (prm : RowParams) (src : Source) (e : Tree) : Option (SourceFn × Li
     | .function name =>
       (src.fn? name).map fun g =>
         let args := callArgs ck
-        (g, (args.zip g.params).map fun ((n, a), p) => (n.getD p, a))
+        (g, (args.zip g.params).map fun ((_, a), p) => (p, a))
     | _ => none
   | none => none
 

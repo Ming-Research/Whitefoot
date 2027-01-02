@@ -133,7 +133,7 @@ theorem started_given (H : Known w permits src env start received m prior) (read
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
     (evaluates : c.evaluatesArguments = true) :
     ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
-  obtain ⟨name, as, decl, is, _, none_, read⟩ := start_read read
+  obtain ⟨name, as, decl, is, _, none_, read⟩ := start_read (H.base.reads.direct _ _) read
   have row : (∃ ck, e.kids = [.node "call" ck] ∧ ∀ n ∈ as.map (·.2), n ∈ (callArgs ck).map (·.2)) ∧
       CallShape.Leads (Evaluates R src strand.reach rd f.readAct as Started)
         (Code.rowAt (R.code src) f.point f.act) := by

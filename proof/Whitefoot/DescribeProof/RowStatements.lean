@@ -676,40 +676,7 @@ private theorem update_entered (lib : Supplies mk prm Y) {caller : String} {u : 
     · cases h
   · cases h
 
-private theorem foundOf {n k : Tree} {q : Tree → Bool} (is : n.kids.find? q = some k) (h : n.Clean) : k.Clean :=
-  SourceNames.found h is
-
-/-- The expressions a statement's row evaluates have open names, as the
-statement has. -/
-private structure Neat (s : Tree) : Prop where
-  expr : ∀ e, s.kids.find? (·.prod == "expr") = some e → e.Clean
-  exprs : ∀ e ∈ s.kids.filter (·.prod == "expr"), e.Clean
-  alone : ∀ c l, s.kids = c :: l → (Tree.node "expr" [c]).Clean
-  tuple : ∀ c, s.kids.find? (·.prod == "call") = some c → (Tree.node "expr" [c]).Clean
-  value : ∀ v e, valueForm? s = some v → v.kids.find? (·.prod == "expr") = some e → e.Clean
-  right : ∀ r e, s.kids.find? (·.prod == "ordinary_let_rhs") = some r ∨
-    s.kids.find? (·.prod == "propagate_let_rhs") = some r → r.kids.find? (·.prod == "expr") = some e → e.Clean
-
-private theorem neat_of (h : s.Clean) : Neat s where
-  expr _ is := foundOf is h
-  exprs _ mem := SourceNames.kid h (List.mem_filter.mp mem).1
-  alone _ _ is := SourceNames.single (SourceNames.first h is)
-  tuple _ is := SourceNames.single (foundOf is h)
-  value _ _ form is := foundOf is (SourceNames.value h form)
-  right _ _ side is := side.elim (fun r => foundOf is (foundOf r h)) fun r => foundOf is (foundOf r h)
-
 private theorem displaced_unopened : namesOpened displacedName = false := by decide +kernel
-
-/-- Close that an expression a statement's row reads has open names. -/
-local macro "tree_clean " neat:term : tactic => `(tactic|
-  first
-    | exact Neat.expr $neat _ (by assumption)
-    | exact Neat.right $neat _ _ (.inl (by assumption)) (by assumption)
-    | exact Neat.right $neat _ _ (.inr (by assumption)) (by assumption)
-    | exact Neat.value $neat _ _ (by assumption) (by assumption)
-    | exact Neat.tuple $neat _ (by assumption)
-    | exact Neat.alone $neat _ _ (by assumption)
-    | exact Neat.exprs $neat _ (one_of (by assumption)))
 
 /-- Close that a place a statement's row writes has no opened state's name. -/
 local macro "place_unopened" : tactic => `(tactic|
@@ -759,7 +726,7 @@ local macro "value_only" : tactic => `(tactic|
 set_option maxHeartbeats 2000000 in
 theorem stmt_forms {f : SourceFn} {pt : SourcePt} {pi : PosInfo} (lib : Supplies mk prm Y) (puts : Puts W act R)
     (sets : TargetPuts W act R pi.scope pi.stmt)
-    (fns : SourceNames.Fns src) (own : FnNames f) (clean : pi.stmt.Clean) (free : ScopeFree pi.scope)
+    (fns : SourceNames.Fns src) (own : FnNames f) (free : ScopeFree pi.scope)
     (fits : Fits (AtomOk prm src pi.scope (R act)) pi.stmt) :
     Forms Y R W (stmtRow mk prm src posInfo pt act f pi) := by
   have pick : ∀ {c : Prop} [Decidable c] {a b : Row P}, Forms Y R W a → Forms Y R W b →
@@ -768,7 +735,6 @@ theorem stmt_forms {f : SourceFn} {pt : SourcePt} {pi : PosInfo} (lib : Supplies
     split
     · exact ha
     · exact hb
-  have neat := neat_of clean
   simp only [stmtRow, routeReturn]
   refine pick edge_forms ?_
   -- As in `SourceCopies.lean`, each alternative first matches the row's head
@@ -788,11 +754,11 @@ theorem stmt_forms {f : SourceFn} {pt : SourcePt} {pi : PosInfo} (lib : Supplies
          | split)
     | (with_reducible refine call_forms free ?_ ?_ ?_
        · exact called (by assumption) (by args_fit fits)
-       · exact SourceNames.call_open fns (by assumption) (by tree_clean neat)
+       · exact SourceNames.call_open fns (by assumption)
        · places_unopened)
     | (with_reducible refine update_forms free ?_ ?_
        · exact updated (by assumption) fun _ is => Fits.expr fits _ is (tested (by assumption) (by decide))
-       · exact SourceNames.update_open fns clean (by assumption))
+       · exact SourceNames.update_open fns (by assumption))
     | (with_reducible refine targetUpdate_forms free ?_ ?_
        · exact update_entered lib (by assumption)
        · exact updatedAt (by assumption) fun _ is => Fits.expr fits _ is (tested (by assumption) (by decide)))
@@ -852,7 +818,7 @@ theorem stmt_forms {f : SourceFn} {pt : SourcePt} {pi : PosInfo} (lib : Supplies
     | (with_reducible refine .any ?_; intro _)
     | (with_reducible refine args_forms free ?_ ?_ ?_
        · exact spawned (by assumption) (by args_fit fits)
-       · exact fun a ha => (SourceNames.spawn_open fns (by assumption) (by tree_clean neat) a ha).bound
+       · exact fun a ha => (SourceNames.spawn_open fns (by assumption) a ha).bound
        intro _ _ _)
     | (with_reducible refine handles_forms free ?_; intro _)
     | (with_reducible refine place_forms free ?_ ?_
@@ -891,7 +857,7 @@ theorem hold_forms {pt : SourcePt} {pi : PosInfo} {m : PartMove} (puts : Puts W 
           (ih fun e he => ok e (List.mem_cons_of_mem _ he))
 
 private theorem value_forms {pt : SourcePt} {next : P} {e : Tree} {i : Nat} (lib : Supplies mk prm Y)
-    (puts : Puts W act R) (fns : SourceNames.Fns src) (clean : e.Clean) (free : ScopeFree scope)
+    (puts : Puts W act R) (fns : SourceNames.Fns src) (free : ScopeFree scope)
     (ok : Args (AtomOk prm src scope (R act)) e) :
     Forms Y R W (match callOf prm src e with
       | some (g, as) => callRow mk prm src act scope fuel g as [listSlot act i] (some next)
@@ -905,7 +871,7 @@ private theorem value_forms {pt : SourcePt} {next : P} {e : Tree} {i : Nat} (lib
           | none => withExpr prm src act scope fuel e fun h => .write (listSlot act i) h (.finish (.goto next))) := by
   repeat' first
     | exact .outside _
-    | exact call_forms free (called (by assumption) ok) (SourceNames.call_open fns (by assumption) clean)
+    | exact call_forms free (called (by assumption) ok) (SourceNames.call_open fns (by assumption))
         (one_dest (slot_unopened i))
     | exact target_forms free (instance_entered lib (by assumption)) (placed (by assumption) ok) (slot_unopened i)
     | exact atom_any free fun _ => apply_forms (slot_unopened i)
@@ -923,29 +889,21 @@ structure Listed (prm : RowParams) (src : Source) (N : String → Prop) (pt : So
     ScopeFree ((listedItem pi.scope i e).names pt.pos m ++ pi.scope) ∧
       Args (AtomOk prm src ((listedItem pi.scope i e).names pt.pos m ++ pi.scope) N) ((rowExprs m.stmt).headD e)
 
-/-- The expression a part move leaves of one of a result list. -/
-private theorem moved_clean (h : s.Clean) (he : e.Clean) : ((rowExprs s).headD e).Clean := by
-  cases eq : rowExprs s with
-  | nil => exact he
-  | cons x xs => exact SourceNames.rowExprs_clean h x (by rw [eq]; exact List.mem_cons_self)
-
 theorem list_forms {pt : SourcePt} {pi : PosInfo} {es : List Tree} {i : Nat} {second : Bool}
-    (lib : Supplies mk prm Y) (puts : Puts W act R) (fns : SourceNames.Fns src) (clean : ∀ e ∈ es, e.Clean)
-    (plain : ScopePlain pi.scope) (free : ScopeFree pi.scope) (ok : ∀ e ∈ es, Listed prm src (R act) pt pi e) :
+    (lib : Supplies mk prm Y) (puts : Puts W act R) (fns : SourceNames.Fns src)
+    (free : ScopeFree pi.scope) (ok : ∀ e ∈ es, Listed prm src (R act) pt pi e) :
     Forms Y R W (listRow mk prm src pt act pi es i second) := by
   unfold listRow
   split
   · exact .outside _
   · rename_i e found
     have one := ok e (List.mem_of_getElem? found)
-    have tidy := clean e (List.mem_of_getElem? found)
     dsimp only
     split
-    · exact value_forms lib puts fns tidy free one.whole
+    · exact value_forms lib puts fns free one.whole
     · rename_i m moves
       split
-      · have rest := (SourceNames.partMove_plain plain (SourceNames.single tidy) moves).1
-        exact value_forms lib puts fns (moved_clean rest tidy) (one.second i m moves).1 (one.second i m moves).2
+      · exact value_forms lib puts fns (one.second i m moves).1 (one.second i m moves).2
       · refine hold_forms puts free ?_ _
         intro a ha
         obtain ⟨x, hx, eq⟩ := PartMove.original_mem (m := m) (index := some i) ha
@@ -994,18 +952,16 @@ theorem source_forms {pt : SourcePt} {f : SourceFn} (lib : Supplies mk prm Y) (f
       have fits := ok caller fn pi info
       have sets := sets fn pi info
       have own := SourceNames.fnOf fns fn
-      have tidy := SourceNames.posInfo_plain own info
       cases stage : listStage? prm src pt.fn pi.stmt pt.phase with
       | some listed =>
         obtain ⟨es, i, second⟩ := listed
         simp only [sourceRowWith, caller, fn, info, stage]
-        exact list_forms lib puts fns (SourceCopies.listStage_clean tidy.stmt stage) tidy.scope fits.free
-          (fits.listed _ _ _ _ stage)
+        exact list_forms lib puts fns fits.free (fits.listed _ _ _ _ stage)
       | none =>
         cases moves : statementMove? prm src pt.fn pi.scope pi.stmt with
         | none =>
           simp only [sourceRowWith, caller, fn, info, stage, moves]
-          exact stmt_forms lib puts (sets.1 moves) fns own tidy.stmt fits.free (fits.whole moves)
+          exact stmt_forms lib puts (sets.1 moves) fns own fits.free (fits.whole moves)
         | some m =>
           by_cases start : pt.phase = 0
           · simp only [sourceRowWith, caller, fn, info, stage, moves, ite_eq_left start]
@@ -1014,7 +970,6 @@ theorem source_forms {pt : SourcePt} {f : SourceFn} (lib : Supplies mk prm Y) (f
               (pt := { pt with phase := if pt.phase = afterPartMove then 0 else pt.phase })
               (pi := { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }) lib puts
               (sets.2 m moves) fns own
-              (SourceNames.partMove_plain tidy.scope tidy.stmt (statementMove_some moves)).1
               (fits.second m moves).1 (fits.second m moves).2
             simp only [sourceRowWith, caller, fn, info, stage, moves, ite_eq_right start]
             simpa only [caller] using row

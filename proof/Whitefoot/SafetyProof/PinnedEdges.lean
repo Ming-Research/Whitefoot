@@ -375,7 +375,7 @@ theorem Alike.returned {info : CallInfo σ} {a b : ArrivalAt σ} {params : List 
     intro f
     unfold CallReadSources ReturnReadSource ReturnSelectionSource
     simp only [h.source]
-  unfold CallReturned at back ⊢
+  unfold CallReturned ReturnWith at back ⊢
   simp only [h.compared, h.selected, h.same, h.rowPlaces, h.callPlaces, shown, reads, h.agrees]
   exact back
 

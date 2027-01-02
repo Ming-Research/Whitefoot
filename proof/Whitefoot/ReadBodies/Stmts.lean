@@ -25,8 +25,8 @@ variable {Ty : Type}
 /-- The node in progress is complete, and goes on at `next`. -/
 def finish (next : List Next) (counted : Option String := none) (direct : Option (List (Ev Ty)) := none) :
     Rd Ty Unit := modify fun m =>
-  { m with done := m.done ++ [{ evs := m.evs, next, counted, direct }],
-           evs := [] }
+  { m with done := m.done ++ [{ evs := m.evs, next, counted, formalRow := m.formalRow, direct }],
+           evs := [], formalRow := none }
 
 /-- Why a point has no edge. -/
 def noEdge : Unread := .form whyNormalExit
@@ -123,6 +123,18 @@ def calleeOf (at_ : At Ty) (name : String) : Rd Ty (Nat × Body Ty) := do
   let (_, b) ← need at_.inp.sigs[i]? (.callee name)
   return (i, b)
 
+/-- The signature whose row says what the call an expression is writes: that of
+the formal it goes through, or else `own`, the callee's [FN-5]. -/
+def judgedOf (at_ : At Ty) (e : Tree) (own : Body Ty) : Rd Ty (Body Ty) := do
+  let offset := ((e.kids.head?.bind fun c => c.kids.find? (·.prod == "callee")).bind fun c =>
+    c.tokens.head?).map (·.start)
+  match offset.bind (at_.inp.formal at_.f.name) with
+  | some name =>
+    let (i, formal) ← calleeOf at_ name
+    modify fun m => { m with formalRow := some i }
+    return formal
+  | none => return own
+
 /-- A read or atomic update implies its spelling. Where the operand was
 written otherwise, keep its actual use for chapter 7 to judge [OWN-16].
 A destructuring with no destinations applies useLeaf without binding a name. -/
@@ -166,11 +178,13 @@ def readyAll (at_ : At Ty) (values : List (Src Ty × Ty)) : Rd Ty (List (Src Ty)
     if i == 0 && !used.isEmpty then .op t used
     else if s.leaves.all (fun | .lit _ => true | .use .. => false) then s else .op t []
 
-/-- A call at the end of the node, its results written to `dests`. -/
-def call (at_ : At Ty) (name : String) (as : List Tree) (dests : List String) (tail : Bool := false) : Rd Ty Unit := do
+/-- The call `e` of the function `name` at the end of the node, its results
+written to `dests`. -/
+def call (at_ : At Ty) (e : Tree) (name : String) (as : List Tree) (dests : List String) (tail : Bool := false) :
+    Rd Ty Unit := do
   let (i, cb) ← calleeOf at_ name
   let args ← callArguments at_ as
-  emit (.call i args (writesOf cb args 0) dests tail)
+  emit (.call i args (writesOf (← judgedOf at_ e cb) args 0) dests tail)
 
 /-- What a call position holds: a call of a function of the source or of an
 instance with no source body, or an object operation. -/
@@ -211,8 +225,8 @@ tells whether the operation has ended its step; a plain expression has not
 been read. -/
 def intoBinding (at_ : At Ty) (e : Tree) (x : String) : Rd Ty Bool := do
   match positionOf at_ e with
-  | .source g as => call at_ g.name as [x]; return true
-  | .instance_ t as => call at_ t.name as [x]; return true
+  | .source g as => call at_ e g.name as [x]; return true
+  | .instance_ t as => call at_ e t.name as [x]; return true
   | .object op as => makeObject at_ op as x; return true
   | .plain => return false
 
@@ -429,8 +443,8 @@ def returned (at_ : At Ty) (v : Value Ty) : Rd Ty (Option (Src Ty)) :=
 
 /-- A guaranteed self-tail transfer (`tailRow`): the call and the end of every
 scope are one node, which has no successor [FN-10]. -/
-def tailCall (at_ : At Ty) (as : List Tree) : Rd Ty Unit := do
-  call at_ at_.f.name as [] (tail := true)
+def tailCall (at_ : At Ty) (e : Tree) (as : List Tree) : Rd Ty Unit := do
+  call at_ e at_.f.name as [] (tail := true)
   emit (ends (pointScopeBy at_.inp.info at_.f at_.pos at_.phase))
   finish []
 
@@ -478,16 +492,16 @@ def store (at_ : At Ty) (v : Value Ty) (taken : List String := []) : Rd Ty Unit 
 located. -/
 def assigned (at_ : At Ty) (e : Tree) : Rd Ty Unit := do store at_ (← valueOf at_ e)
 
-/-- An in-place update [OP-12]: the target is located and its value taken, then
-the other arguments are evaluated. -/
-def update (at_ : At Ty) (name : String) (place : Tree) (moves : Bool) (rest : List Tree) : Rd Ty Unit := do
+/-- An in-place update by the call `e` [OP-12]: the target is located and its
+value taken, then the other arguments are evaluated. -/
+def update (at_ : At Ty) (e : Tree) (name : String) (place : Tree) (moves : Bool) (rest : List Tree) : Rd Ty Unit := do
   let (i, cb) ← calleeOf at_ name
   let p ← placeOf at_ (fuelOf place) place
   let (t, _) ← at_.placeTy place (place.kids.length - 1)
   let sp : Spell := if moves then .move else .bare
   checkUse at_ p t sp
   let args ← callArguments at_ rest
-  emit (.update p i args (writesOf cb args 1))
+  emit (.update p i args (writesOf (← judgedOf at_ e cb) args 1))
   resume at_ at_.next
 
 /-! ## Starts and atomic statements -/
@@ -580,7 +594,7 @@ def letNodes (at_ : At Ty) : Rd Ty Unit := do
     | .source g as =>
       if at_.phase == 0 then
         xs.forM fun x => do let _ ← declareSource at_ at_.pos x
-        call at_ g.name as (xs.map name)
+        call at_ e g.name as (xs.map name)
         resume at_ at_.next
       else go at_ at_.next
     | .instance_ t as =>
@@ -588,7 +602,7 @@ def letNodes (at_ : At Ty) : Rd Ty Unit := do
       let r ← need cb.results.head? (.form "a result list of no result")
       if at_.phase == 0 then
         declare at_.result r .own
-        call at_ t.name as [at_.result]
+        call at_ e t.name as [at_.result]
         goAt at_.pos 1
       else
         xs.forM fun x => do let _ ← declareSource at_ at_.pos x
@@ -757,8 +771,14 @@ def stmtNodes (at_ : At Ty) : Rd Ty Unit := do
     arms at_ taken (.operand l) t
   | "set_stmt", ph =>
     match updateOf at_.inp.prm at_.inp.src s, targetUpdateOf? at_.inp.prm at_.inp.src at_.f.name s with
-    | some u, _ => if ph == 0 then update at_ u.fn.name u.place u.moves (u.rest.map (·.2)) else go at_ at_.next
-    | none, some u => if ph == 0 then update at_ u.target.name u.place u.moves u.rest else go at_ at_.next
+    | some u, _ =>
+      if ph == 0 then
+        update at_ (← need expr? (.form "an update of no call")) u.fn.name u.place u.moves (u.rest.map (·.2))
+      else go at_ at_.next
+    | none, some u =>
+      if ph == 0 then
+        update at_ (← need expr? (.form "an update of no call")) u.target.name u.place u.moves u.rest
+      else go at_ at_.next
     | none, none =>
       if ph == 0 then
         let e ← need expr? (.form "an assignment with no right side")
@@ -792,10 +812,10 @@ def stmtNodes (at_ : At Ty) : Rd Ty Unit := do
           let (_, cb) ← calleeOf at_ g.name
           let xs := (List.range g.results.length).map fun i => hiddenName s!"result{i}" at_.pos
           (xs.zip cb.results).forM fun (x, t) => declare x t .own
-          call at_ g.name as xs
+          call at_ e g.name as xs
           goAt at_.pos discardPhase
         | none =>
-          call at_ g.name as []
+          call at_ e g.name as []
           resume at_ at_.next
       | .plain =>
         match ← valueOf at_ e with
@@ -818,7 +838,7 @@ def stmtNodes (at_ : At Ty) : Rd Ty Unit := do
           else if ph == 0 && startsWhole at_.f.body then
             emit .join
             goAt at_.pos 16
-          else tailCall at_ as
+          else tailCall at_ e as
         | none => evalThen at_ e do
           match ← returned at_ (← valueOf at_ e) with
           | some v => returnWith at_ [v]

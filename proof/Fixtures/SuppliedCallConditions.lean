@@ -181,7 +181,7 @@ private def listing (what first second : String) (code : Int := 34) : Prog :=
     text := FirstCaseCorners.textOf (smallDecl ++ ["fn pair(b: u8) -> (first: u8, second: u8) pure {",
         s!"  return {first}, {second};", "}", ""] ++
       mainOf ["  let (a, c) = pair(b: 4_u8);", "  let t = a *wrap 10_u8;", "  let s = t +wrap c;", exits "s"])
-    own := [("pair results", record [("first", u8), ("second", u8)])], tys := owned ["x", "b", "a", "c", "t", "s"] u8 }
+    own := [("pair results", record [("0", u8), ("1", u8)])], tys := owned ["x", "b", "a", "c", "t", "s"] u8 }
 
 #eval report "calls in a result list" [
   listing "a call and a value" "small(x: 3_u8)" "b", listing "two calls of one function" "small(x: 3_u8)" "small(x: 4_u8)"]

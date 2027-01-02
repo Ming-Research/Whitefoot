@@ -120,7 +120,7 @@ def declaredOf (b : Built) (o : Outer) (σ : StateSetting) (toTy : MT → Option
   let resultTy ← toTy (c.result b.parts).2
   return { params := contract.params, contract, resultTy
            ctx := { params, written := (rowRegions b o .writes c.name).map (·.1), consts := b.constantNames
-                    results := [(contract.result, resultTy)], supplied := !c.bodied } }
+                    results := [(contract.result, resultTy)], supplied := c.supplied } }
 
 /-- What the entry of a function of the program is given [STATE-6]. -/
 def signatureOf (b : Built) (o : Outer) (σ : StateSetting) (toTy : MT → Option σ.Ty) (c : Callable) :
@@ -169,8 +169,9 @@ def placeType (bt : BodyTypes Ty) (body : List Tree) (pos : SPos) (p : Tree) : O
 
 /-- The type of an expression the acts ask for. Some are no node of the tree:
 the read of a place, the borrow of a run's first steps and the call of a list
-of results are asked as expressions of their own (`typedTrees`). -/
-def expressionType (prm : RowParams) (declared : String → Option MT) (src : Source) (bt : BodyTypes Ty) (f : SourceFn)
+of results are asked as expressions of their own (`typedTrees`). `through` gives
+the result of a call that goes through a formal, which the formal declares. -/
+def expressionType (prm : RowParams) (declared : String → Option MT) (through : Tree → Option MT) (src : Source) (bt : BodyTypes Ty) (f : SourceFn)
     (pos : SPos) (e : Tree) : Option MT :=
   let written := (bt.expr pos e).map modeOf
   match e.kids with
@@ -194,8 +195,9 @@ def expressionType (prm : RowParams) (declared : String → Option MT) (src : So
   | [.node "atom" ak] => (bt.atom pos (.node "atom" ak)).map modeOf
   | [.node "call" ck] =>
     match resolveCall prm src (.node "call" ck) with
-    | .function g => declared g
-    | .external _ => (instanceAt prm f.name (.node "call" ck)).bind fun g => declared g.name
+    | .function g => (through (.node "call" ck)).orElse fun _ => declared g
+    | .external _ => (through (.node "call" ck)).orElse fun _ =>
+        (instanceAt prm f.name (.node "call" ck)).bind fun g => declared g.name
     | .exchange => some (.owned .unit)
     | _ => written
   | _ => written
@@ -214,14 +216,15 @@ def stateParams (b : Built) (o : Outer) (prm : RowParams) (I : ChapterInput) : S
     match b.callable? fn with
     | some c => some (c.result b.parts).2
     | none => (o.app? fn).bind fun (_, s) => s.fn.boundary.results.head?.map .owned
-  let plain : SourceStateParams σ :=
+  let asked : SourceStateParams σ :=
     { entry := fun f => (b.callable? f.name).bind (signatureOf b o σ own)
       declared := fun fn =>
         match b.callable? fn with
         | some c => declaredOf b o σ own c
         | none => (o.app? fn).bind fun (a, s) => suppliedOf σ own a s
       litTy := literalType
-      exprTy := fun f pos e => ((types.lookup f.name).bind (·.get)).bind fun bt => expressionType prm resultOf src bt f pos e
+      exprTy := fun _ _ _ => none
+      formal := o.formal?
       refOf := referenceTo
       stateOf := sharedState
       headerInvariants := fun _ _ => []
@@ -229,6 +232,10 @@ def stateParams (b : Built) (o : Outer) (prm : RowParams) (I : ChapterInput) : S
       separation := fun _ _ => none
       rowReading := fun st r args => (readOccurrence MT.ownedTy? st r args).map fun occ =>
         .occurrence I.inv [] (withIntervals st args occ) }
+  let plain : SourceStateParams σ :=
+    { asked with
+      exprTy := fun f pos e => ((types.lookup f.name).bind (·.get)).bind fun bt =>
+        expressionType prm resultOf (fun call => (asked.formalAt f.name call).map (·.2.resultTy)) src bt f pos e }
   let bound := src.fns.map fun f => (f.name, Thunk.mk fun _ => bindingTypes src prm plain f)
   -- `scopeNameTy`, over the bindings of each function found once
   let nameTy (f : SourceFn) (scope : List (String × String)) (x : String) : Option σ.Ty :=

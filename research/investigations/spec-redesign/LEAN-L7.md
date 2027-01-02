@@ -179,12 +179,17 @@ comment of the definition that makes it.
   actual on the formal's parameters, and at the exit each of the formal's
   postconditions, after the definedness of its reads, where its route's
   variant is held, each routed field read through the result
-  (`Ensures.atResult`). The theorem asks that the state before the call
-  assume no more than the formal's requirements, and the state after it no
-  more than those, the actual's postconditions where their routes hold, and
-  that the reads the actual's row leaves unwritten are unchanged. It covers
-  neither the row of a prelude record nor which reads the row leaves
-  unwritten, which parts L5 and L6 give.
+  (`Ensures.atResult`). Beside the written clauses it owes the type invariants
+  of the actual's parameters before the call, and those of the formal's
+  results and written referents after it [REL-3]. The theorem asks that the
+  state before the call assume no more than the formal's entry: its parameters
+  with values of their types, its requirements and its parameters' type
+  invariants. The state after it may add the actual's postconditions where
+  their routes hold, the type invariants the call gives, and that the reads
+  the actual's row leaves unwritten are unchanged. The theorem covers neither
+  the row of a prelude record nor which reads the row leaves unwritten. The
+  judgment of a program's bindings takes both from the states of part L8:
+  `BindingJudgment.lean`, [S5-PREMISES/2267.md](S5-PREMISES/2267.md).
 - **An error exit is an exit whose returned value holds the error variant**
   (`ExitInfo.propagated`), which is how REL-6's route of the error variant
   is selected there, by the same rule as any routed postcondition.

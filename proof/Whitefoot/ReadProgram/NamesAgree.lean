@@ -78,7 +78,10 @@ theorem point_keys {b : Built} {o : Outer} {ss : List SourceSite} {ps : Points}
 private theorem same_keys (b : Built) (o : Outer) (views : String → Option (BodyView Ty)) :
     (functionsOf b o views).map Fn.name = (functionsOf b o (fun _ => none)).map Fn.name := by
   unfold functionsOf
-  rw [List.map_append, List.map_append, List.map_filterMap, List.map_filterMap]
+  simp only [List.map_append]
+  apply congrArg (· ++ _)
+  apply congrArg (· ++ _)
+  rw [List.map_filterMap, List.map_filterMap]
   congr 2
   funext c
   cases hc : c.bodied <;> simp [Function.comp_def]

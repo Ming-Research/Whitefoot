@@ -90,7 +90,7 @@ private theorem inventoryWithResults (pr : Modules.Params) (l3 : L3Params) (p : 
 
 theorem programInventory (g : Given) (p : SourceProgram) : L3.ProgramInventory (builtOf g p).inv := by
   apply inventoryWithResults g.modules g.types (ReadRecords.readProgram p)
-    (listDecls (partsOf g p) (builtOf g p).callables)
+    (listDecls (partsOf g p) (builtOf g p).listLengths)
   intro e he
   obtain ⟨c, _, ok⟩ := List.mem_filterMap.mp he
   split at ok <;> cases ok
@@ -361,11 +361,31 @@ theorem hostLink_actuals {b : Built} {o : Outer} {n : String} {d : LinkedDecl}
   cases linked
   rfl
 
+/-- A formal is no operation of the window table. -/
+theorem formalLink_record {b : Built} {o : Outer} {σ : StateSetting} {toTy : MT → Option σ.Ty} {c : Callable}
+    {d : LinkedDecl} (link : formalLink b o σ toTy c = some d) : windowRecord d = true := by
+  unfold formalLink at link
+  obtain ⟨_, _, link⟩ := Option.bind_eq_some_iff.mp link
+  obtain ⟨_, _, link⟩ := Option.bind_eq_some_iff.mp link
+  obtain ⟨_, _, link⟩ := Option.bind_eq_some_iff.mp link
+  cases link
+  rfl
+
+theorem formalLink_actuals {b : Built} {o : Outer} {σ : StateSetting} {toTy : MT → Option σ.Ty} {c : Callable}
+    {d : LinkedDecl} (link : formalLink b o σ toTy c = some d) : d.actuals = none := by
+  unfold formalLink at link
+  obtain ⟨_, _, link⟩ := Option.bind_eq_some_iff.mp link
+  obtain ⟨_, _, link⟩ := Option.bind_eq_some_iff.mp link
+  obtain ⟨_, _, link⟩ := Option.bind_eq_some_iff.mp link
+  cases link
+  rfl
+
 /-- Every declaration that the reader links carries its own record. -/
 theorem linked_windows (g : Given) (p : SourceProgram) : windowsRead (builtOf g p).source = true := by
   apply List.all_eq_true.mpr
   rintro ⟨n, d⟩ mem
-  rcases List.mem_append.mp mem with supplied | host
+  rcases List.mem_append.mp mem with outside | formal
+  rcases List.mem_append.mp outside with supplied | host
   · obtain ⟨a, listed, row⟩ := List.mem_filterMap.mp supplied
     obtain ⟨d', link, eq⟩ := Option.map_eq_some_iff.mp row
     cases eq
@@ -375,6 +395,14 @@ theorem linked_windows (g : Given) (p : SourceProgram) : windowsRead (builtOf g 
     cases eq
     refine Bool.and_eq_true_iff.mpr ⟨hostLink_record link, ?_⟩
     simp [applicationNamed, hostLink_actuals link]
+  · unfold formalLinks at formal
+    split at formal
+    · cases formal
+    · obtain ⟨c, _, row⟩ := List.mem_filterMap.mp formal
+      obtain ⟨d', link, eq⟩ := Option.map_eq_some_iff.mp row
+      cases eq
+      refine Bool.and_eq_true_iff.mpr ⟨formalLink_record link, ?_⟩
+      simp [applicationNamed, formalLink_actuals link]
 
 theorem sourceRecords (g : Given) (p : SourceProgram) :
     RecordRows (siteStateSetting (builtOf g p).source) :=

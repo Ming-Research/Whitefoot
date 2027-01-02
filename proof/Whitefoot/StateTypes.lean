@@ -95,7 +95,7 @@ def signatureEquations (sp : SourceStateParams σ) (typeAt : Tree → Option σ.
     else
       match writtenResults decl with
       | [(_, n)] => [(typeAt n, declared)]
-      | rs => rs.map fun (r, n) => (typeAt n, fieldTyOf declared r))
+      | rs => ((slotNames (rs.map (·.1))).zip rs).map fun (r, _, n) => (typeAt n, fieldTyOf declared r))
 
 /-! ## A function's bindings and expressions -/
 
@@ -396,12 +396,18 @@ def valueOperands (prm : RowParams) (src : Source) (e : Tree) : List Tree :=
 /-- The function a call in the function `caller` names, as a call reads it: of
 the source, one a declaration names, or the instance of a library or host
 function. -/
-def calledDecl (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String) (call : Tree) :
+def namedDecl (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String) (call : Tree) :
     Option (DeclaredFn σ) :=
   match resolveCall prm src call with
   | .function g | .operation g => sp.declared g
   | .external _ => (instanceAt prm caller call).bind fun t => sp.declared t.name
   | _ => none
+
+/-- The declaration a call in the function `caller` is read by: its formal's
+where it goes through one, and else that of the function it names. -/
+def calledDecl (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String) (call : Tree) :
+    Option (DeclaredFn σ) :=
+  (namedDecl prm sp src caller call).map fun d => ((sp.formalAt caller call).map (·.2)).getD d
 
 /-- The type the source fixes of an expression at a position, `rootTy` giving
 each binding's and `pageTy` a page's: a comparison, domain query or truth row gives `Bool`.
@@ -524,8 +530,7 @@ def conditionOf (pos : SPos) (s : Tree) : Option (SPos × Tree) :=
 
 /-- Where a value is passed on, the type of where it goes, and its own: a
 returned value's the declared result, or the field of its result [REL-6];
-an argument's the parameter's, by its name, or by its place where the callee is a
-library or host function [CALL-6]; an assigned value's its target's
+an argument's the parameter's of its ordinal [GRAM-8, CALL-6]; an assigned value's its target's
 [TYPE-5]; a counted loop's endpoints' that of the 1 its update adds
 [GRAM-13]; and a condition's `Bool` (`conditionOf`). A type of where it goes that is none asks nothing: of an undeclared
 function's result, which acceptance refuses at the function's end
@@ -556,11 +561,7 @@ def passedEquations (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
     match e.kids with
     | [.node "call" ck] =>
       match calledDecl prm sp src f.name (.node "call" ck) with
-      | some d => ((callArgs ck).zip d.params).map fun ((n, a), p) =>
-          let x := match resolveCall prm src (.node "call" ck) with
-            | .external _ => p
-            | _ => n.getD p
-          (d.ctx.params.lookup x, operandTy sp f pos a)
+      | some d => ((callArgs ck).zip d.params).map fun ((_, a), p) => (d.ctx.params.lookup p, operandTy sp f pos a)
       | none => []
     | _ => []
 

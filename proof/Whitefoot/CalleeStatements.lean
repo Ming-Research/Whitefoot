@@ -295,6 +295,19 @@ theorem linkedRow_told (entry : Bool) (n : Tree) :
     | none => exact Told.unplaced rfl rfl
     | some q => exact access_told one through p _ _ q false false
 
+theorem formalRow_told (entry : Bool) (n : Tree) :
+    Told N r (c.bare.formalRow p entry n) (c.formalRow p entry n) := by
+  unfold MemberCtx.formalRow
+  have refers : c.bare.referredPlaces p entry = c.referredPlaces p entry := rfl
+  have select : c.bare.selectedRegion = c.selectedRegion := rfl
+  have own : c.bare.ownEntries n = c.ownEntries n := rfl
+  have formal : formalCallee c.bare.prm c.bare.f.name n = formalCallee c.prm c.f.name n := rfl
+  rw [refers, select, own, formal]
+  refine Told.flatMap fun e _ => Told.map fun target => ?_
+  cases target with
+  | none => exact Told.unplaced rfl rfl
+  | some q => exact access_told one through p _ _ q false false
+
 theorem calleeRow_told (entry : Bool) (name : String) (args : List (String × Tree)) :
     Told N r (c.bare.calleeRow p entry name args) (c.calleeRow p entry name args) := by
   unfold MemberCtx.calleeRow
@@ -459,7 +472,7 @@ theorem treeAccesses_told : ∀ (fuel : Nat) (entry : Bool) (t : Tree),
         | true => exact absurd ⟨fs, z, x, y, a, among, arg, on⟩ pass
       have all' : c.bare.evaluatedKids p kids = kids :=
         evaluatedKids_all c.bare p fun _ _ _ _ _ a _ => bare_passes c p a
-      refine Told.append (Told.append ?_ ?_) ?_
+      refine Told.append (Told.append ?_ (Told.append ?_ (formalRow_told one through p entry _))) ?_
       · cases calleeClass? (resolveCall c.prm c.src (.node prod kids)) with
         | none => exact Told.unresolved
         | some cls => exact Told.kindsAt fun u => Told.kind u

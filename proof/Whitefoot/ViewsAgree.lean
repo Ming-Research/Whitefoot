@@ -92,7 +92,7 @@ def accessesApart [DecidableEq T] (callee : Boundary T K) (o : OverlapAt T) (sit
 def wholeCallOk [DecidableEq T] (callee : Boundary T K) (o : OverlapAt T) (site : CallSite) : Bool :=
   accessesApart callee.wholeRefs o site
 
-/-- Whether `ok` holds of every call of a program, given the callee's
+/-- Whether `ok` holds of every call of a program, given the execution target's
 boundary, the answers at the node with the function's row (`withRow`), the
 paths the node writes and the call. -/
 def callsAll [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K) (states : String → Nat → OverlapAt T)
@@ -104,7 +104,7 @@ def callsAll [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K) (st
       match (b.node i).callSite? with
       | none => true
       | some site =>
-        match boundaryOf prog site.callee with
+        match boundaryOf prog site.targetName with
         | none => true
         | some callee => ok callee ((states f.name i).withRow f.boundary) (b.written i) site
 
@@ -378,17 +378,17 @@ one where that writes none. A failure exit returns one value [ERR-3]. -/
 def sameNode (fn : Nat) (n : NodeView T) : Ev T → Bool
   | .call f _ _ ds tail =>
     match n with
-    | .call site dests => !tail && site.callee == vm.name f && !site.starts && dests == ds.length
+    | .call site dests => !tail && site.targetName == vm.name f && !site.starts && dests == ds.length
     | .tail site facts =>
-      tail && site.callee == vm.name f && (!facts.directSelf || site.callee == vm.name fn) && ds.isEmpty
+      tail && site.targetName == vm.name f && (!facts.directSelf || site.targetName == vm.name fn) && ds.isEmpty
     | _ => false
   | .update _ f _ _ =>
     match n with
-    | .call site _ => site.callee == vm.name f && !site.starts
+    | .call site _ => site.targetName == vm.name f && !site.starts
     | _ => false
   | .start f _ dest =>
     match n with
-    | .call site dests => site.callee == vm.name f && site.starts && dests == dest.toList.length
+    | .call site dests => site.targetName == vm.name f && site.starts && dests == dest.toList.length
     | _ => false
   | .ret ss _ =>
     match n with
@@ -402,6 +402,15 @@ def Ev.callee? : Ev T → Option Nat
   | .call f .. | .update _ f .. | .start f .. => some f
   | _ => none
 
+/-- Match the declaration that supplies the ownership write list to
+the one used for EFF-5. Starts have no such list. -/
+def sameWriteDeclaration (formal : Option Nat) (n : NodeView T) : Ev T → Bool
+  | .call f .. | .update _ f .. =>
+    (n.callSite?).any fun site =>
+      let k := formal.getD f
+      k < bodies.length && site.callee == vm.name k
+  | _ => true
+
 /-- Each event stands at the node it is one of (`sameNode`), and its callee is
 a function of the program. -/
 def nodesAgree : Bool :=
@@ -411,7 +420,8 @@ def nodesAgree : Bool :=
     | some v => (List.range b.nodes.length).all fun j =>
       match b.nodes[j]? with
       | some node => node.evs.all fun e =>
-          sameNode vm k (v.node (vm.node k j)) e && e.callee?.all (· < bodies.length)
+          sameNode vm k (v.node (vm.node k j)) e && e.callee?.all (· < bodies.length) &&
+            sameWriteDeclaration bodies vm node.formalRow (v.node (vm.node k j)) e
       | none => true
 
 /-- Whether an access chapter 7 reads at a location is one chapter 9's node
@@ -488,8 +498,16 @@ def formationsAt (fn : Nat) (c : Ctx T) (st : AState T) (e : Ev T) : Bool :=
 def formationsAgree : Bool :=
   programEvsAll tc pr bodies fun fn _ c st e => formationsAt prog states vm fn c st e
 
+/-- The event substitutes the implementation's row. Each resulting access
+must be covered by the declaration at the same operand [FN-4, FN-5]. -/
+def rowAtSite (prog : Prog T K) (site : CallSite) (actual : Boundary T K) : Bool :=
+  match boundaryOf prog site.callee with
+  | none => false
+  | some formal => (actual.substRow site.args).all fun e =>
+      (formal.substRow site.args).any (StateProof.SuppliedComparison.covers e)
+
 /-- The call an event makes has chapter 9's arguments, key sets and
-substituted row, over paths that resolve step by step to locations OWN-7
+substituted implementation row, covered by the caller's declaration, over paths that resolve step by step to locations OWN-7
 judges alike in either order (`Loc.plain`). -/
 def argumentsAt (fn : Nat) (c : Ctx T) (st : AState T) (e : Ev T) : Bool :=
   match e.madeCall c with
@@ -501,10 +519,10 @@ def argumentsAt (fn : Nat) (c : Ctx T) (st : AState T) (e : Ev T) : Bool :=
       match (v.node n).callSite? with
       | none => false
       | some site =>
-        match boundaryOf prog site.callee with
+        match boundaryOf prog site.targetName with
         | none => false
         | some callee =>
-          args.length == site.args.length &&
+          rowAtSite prog site callee && args.length == site.args.length &&
             ((List.range args.length).all fun i =>
               match args[i]?, site.args[i]? with
               | some a, some b => o.sameArg st a b && o.sameOffsets c.body st a b
@@ -556,13 +574,16 @@ def writtenPlaces (bodies : OwnProgram T) (c : Ctx T) (st : AState T) (e : Ev T)
     | .update p .. | .pop p _ => [(p, Kernel.resolve st p)]
     | _ => []
 
-/-- Whether each written place with parts resolves to locations whose known
-prefixes all have parts: what holds a place with parts has parts, and a
-location has the type of the path it resolves [TYPE-12, REF-1]. -/
+/-- A written place with parts has parts at each known prefix of its
+resolved locations and, at a call through a function formal, at each recorded
+prefix of the substituted write in the caller [TYPE-12, REF-1]. -/
 def writtenStructural (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) : Bool :=
   programEvsAll tc pr bodies fun _ b c st e =>
-    (writtenPlaces bodies c st e).all fun (p, ls) => !b.structural tc p || ls.all fun l =>
-      (List.range (l.known.steps.length + 1)).all fun k => b.structural tc (l.known.take k)
+    ((writtenPlaces bodies c st e).all fun (p, ls) => !b.structural tc p || ls.all fun l =>
+      (List.range (l.known.steps.length + 1)).all fun k => b.structural tc (l.known.take k)) &&
+    match e.calledRow bodies with
+    | some (sub, ws) => sub.all fun (_, k, p) => k != .writes || (!c.throughFormal || b.structuralPrefixes tc ws p)
+    | none => true
 
 /-- Whether a location is outside every named constant. -/
 def Loc.notConstant (l : Loc T) : Bool :=

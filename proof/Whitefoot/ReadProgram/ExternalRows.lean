@@ -103,17 +103,19 @@ private theorem external_header {b : Built} {o : Outer} {ss : List SourceSite} {
 private theorem within_functions {b : Built} {o : Outer} {f : Fn Ty RelClause}
     (mem : f ∈ functionsOf b o (fun _ => none)) (v : String → Option (BodyView Ty)) :
     ∃ g ∈ functionsOf b o v, g.name = f.name ∧ g.boundary = f.boundary := by
-  rcases List.mem_append.mp mem with own | ext
+  rcases List.mem_append.mp mem with real | formal
+  case inr => exact ⟨f,List.mem_append_right _ formal,rfl,rfl⟩
+  rcases List.mem_append.mp real with own | ext
   · obtain ⟨c,hc,h⟩ := List.mem_filterMap.mp own
     unfold Built.hostFn at h
     split at h <;> obtain ⟨d,eq,rfl⟩ := Option.map_eq_some_iff.mp h
     · refine ⟨{name := c.name, boundary := d, body := v c.name},
-        List.mem_append_left _ (List.mem_filterMap.mpr ⟨c,hc,?_⟩),rfl,rfl⟩
+        List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.mpr ⟨c,hc,?_⟩)),rfl,rfl⟩
       simp [*]
     · refine ⟨{name := c.name, boundary := d, body := none, host := true},
-        List.mem_append_left _ (List.mem_filterMap.mpr ⟨c,hc,?_⟩),rfl,rfl⟩
+        List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.mpr ⟨c,hc,?_⟩)),rfl,rfl⟩
       simp [Built.hostFn, *]
-  · exact ⟨f,List.mem_append_right _ ext,rfl,rfl⟩
+  · exact ⟨f,List.mem_append_left _ (List.mem_append_right _ ext),rfl,rfl⟩
 
 private theorem present_of_decl (ok : (reader g std).Accepts p)
     {n : String} {d : Tree} (decl : (project g p).built.source.fnDecl? n = some d) :

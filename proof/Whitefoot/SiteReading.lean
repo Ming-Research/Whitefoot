@@ -561,6 +561,33 @@ def linkedRow (p : SPos) (entry : Bool) (n : Tree) : List (FootAccess SitePlace)
         | none => { use := u, place := none }
     effects ++ c.dependencyReads p entry refs args
 
+/-- The entries of the row of the function a call runs, as a formal's are given:
+those with a place of their own. -/
+def ownEntries (n : Tree) : List (Bool × Nat × RowRegion) :=
+  match resolveCall c.prm c.src n with
+  | .function name =>
+    match c.src.fn? name, c.src.fnDecl? name with
+    | some g, some d => (rowEntries d).filterMap fun e =>
+      if e.below then none else (g.params.findIdx? (· == e.param)).map (e.writes, ·, { path := [] })
+    | _, _ => []
+  | .external _ =>
+    match c.linkedAt? n with
+    | some d => d.effects.filterMap fun (writes, x, r) => (d.params.findIdx? (·.1 == x)).map (writes, ·, r)
+    | none => []
+  | _ => []
+
+/-- What the row of the formal a call goes through adds to that of the function
+it runs: the function bound to a formal reaches no more [FN-4], so the two
+together are the formal's [FN-5, EFF-5]. -/
+def formalRow (p : SPos) (entry : Bool) (n : Tree) : List (FootAccess SitePlace) :=
+  ((((formalCallee c.prm c.f.name n).map (·.row)).getD []).filter fun e => !(c.ownEntries n).contains e).flatMap
+    fun (writes, k, r) =>
+      let u : Use := if writes then .write else .read
+      let targets := (((callArgs n.kids)[k]?).map fun a => c.referredPlaces p entry a.2).getD [none]
+      (targets.map fun t => t.bind (c.selectedRegion r)).map fun
+        | some q => c.access p u q
+        | none => { use := u, place := none }
+
 /-- The write of each binding the statement at a position declares. -/
 def declares (p : SPos) (k : AccessKind) : List (FootAccess SitePlace) :=
   match declaredBy c.f p with
@@ -592,7 +619,8 @@ access of the whole owner [WIN-3], which this file does not resolve. An
 assignment's own access is of its target, and a binding statement's of what it
 declares (`declares`). A call takes the row its callee's class selects and,
 when it calls a function, that function's effect row at its
-actuals [EFF-5] and the reads of the key sets its reference arguments depend on
+actuals [EFF-5], what the row of a formal it goes through adds (`formalRow`) and
+the reads of the key sets its reference arguments depend on
 (`dependencyReads`). A missing declaration gives a write with no place. Any other node
 takes its own row's accesses, which have no place (`unplaced`), and its
 children's; a node whose row gives no footprint gives a write with no place. `fuel` bounds the depth.
@@ -637,6 +665,7 @@ def treeAccesses (p : SPos) : Nat → Bool → Tree → List (FootAccess SitePla
           | none => [unresolvedWrite]
         | .external _ => c.linkedRow p entry n
         | _ => []
+      let row := row ++ c.formalRow p entry n
       let evaluated := match callee with
         | .function _ => c.evaluatedKids p kids
         | _ => kids
@@ -1193,8 +1222,8 @@ def waits : Bool :=
   c.nodes.any (fun (_, n) =>
     n.prod == "atomic_stmt" || (n.prod == "call" && (hasLeaf n.kids "spawn" ||
       match resolveCall c.prm c.src n with
-      | .function g => (c.src.fn? g).any (·.waits)
-      | .external _ => (instanceAt c.prm c.f.name n).all (·.waits)
+      | .function g => judgedWaits c.prm c.f.name n ((c.src.fn? g).any (·.waits))
+      | .external _ => judgedWaits c.prm c.f.name n ((instanceAt c.prm c.f.name n).all (·.waits))
       | _ => false))) ||
     (fnPositions c.f).any fun q =>
       match (stmtAt c.f.body q).bind spawnBinding? with
@@ -1273,14 +1302,15 @@ def standaloneBoundaries : List BNode :=
       | .operation _ | .construction _ _ => []
       | _ => [.type 0]
 
-/-- Resolved callables in statement order. Operations and constructors
-have no declared call boundary. -/
+/-- Resolved callables in statement order, a call through a formal giving the
+formal. Operations and constructors have no declared call boundary. -/
 def boundaryNames : List String :=
   (c.nodes.filterMap fun (_, n) =>
     if n.prod != "call" then none else
       match resolveCall c.prm c.src n with
-      | .function g => some g
-      | .external _ => some ((instanceAt c.prm c.f.name n).map (·.name) |>.getD "")
+      | .function g => some (judgedCallee c.prm c.f.name n g)
+      | .external _ =>
+        some (judgedCallee c.prm c.f.name n ((instanceAt c.prm c.f.name n).map (·.name) |>.getD ""))
       | .operation _ | .construction _ _ => none
       | _ => some "").eraseDups
 

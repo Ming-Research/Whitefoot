@@ -281,7 +281,7 @@ def HostSelections (caller callee : List RowEntry) {R : Reader} (w : Witness R) 
       (∀ other ∈ paths, ∀ place, (R.nodeStates src fn i).resolve other = some place →
         argLocHolds (R.cells src) (w.callVal m g) store g.act place ts u.base = true →
           HostSelectedWrite caller callee m.store g.act x u place.root) ∧
-      ∀ actual, boundaryOf (R.functions src) site.callee = some actual →
+      ∀ actual, boundaryOf (R.functions src) site.targetName = some actual →
         actual.params.findIdx? (·.name == x) = some k →
         (x, []) ∈ actual.entriesOf .writes → BareWrite callee x
 
@@ -356,7 +356,7 @@ theorem HostSelections.written {R : Reader} {w : Witness R} {src : SourceProgram
     (passed : HostPassed (R.setting src) sig args writes params targets)
     (formed : sig.formed = true) (unique : (params.map (·.name)).Nodup)
     (whole : ∀ w ∈ (R.setting src).rowWrites sig.fn, w.2 = { path := [] })
-    {actual : Boundary R.BodyTy R.Clause} (lookup : boundaryOf (R.functions src) site.callee = some actual)
+    {actual : Boundary R.BodyTy R.Clause} (lookup : boundaryOf (R.functions src) site.targetName = some actual)
     (names : sig.params.map (·.1) = actual.params.map (·.name))
     (regions : actual.regionsRead (R.setting src) sig.fn = true) :
     ∀ e ∈ params, e.held.targets.isSome = true → ∀ region,
@@ -432,7 +432,8 @@ theorem host_node {R : Reader} {w : Witness R} {permits : HostPermits}
     (order : ∀ last hs, r.node.evs.getLast? = some last →
       hostPassed r.context (r.R.val r.m r.f) r.store r.f.act last args = some hs → HostReferencesAt params hs) :
     ∃ fn i f b site, AtNode (R.functions src) (w.realization src) r.f.point fn i f b ∧
-      (b.node i).callSite? = some site ∧ HostSelections r.b.row hc.cb.row w src r.m r.f r.store fn i site sig params := by
+      (b.node i).callSite? = some site ∧ site.targetName = w.views.name hc.f ∧
+      HostSelections r.b.row hc.cb.row w src r.m r.f r.store fn i site sig params := by
   letI := R.bodyTypes src
   have all : argumentsAgree r.R.tc r.R.pr r.R.prog (R.functions src) (R.nodeStates src) w.views = true := by
     rw [run]
@@ -444,9 +445,14 @@ theorem host_node {R : Reader} {w : Witness R} {permits : HostPermits}
   obtain ⟨lookup, body, num, state⟩ := ViewsProof.viewAt_some view.view
   have point := r.point
   rw [run] at point
-  refine ⟨w.views.name r.fn, i, f, b, site, ⟨?_, lookup, body⟩, view.makes, ?_⟩
+  refine ⟨w.views.name r.fn, i, f, b, site, ⟨?_, lookup, body⟩, view.makes, ?_, ?_⟩
   · rw [num]
     exact h.runs.site _ _ _ point
+  · have caller := r.body
+    rw [run] at caller
+    have same := (ViewsProof.same_node (ViewsProof.clauses h.ownership.views.agree.program).nodes
+      caller r.atNode (Ev.mem_of_getLast? hc.last) view.view).1
+    exact ViewsProof.target_of_event same view.makes hc.callee
   intro k x ty rty u param refers at_ ref
   obtain ⟨t, slot, _⟩ := declared k x ty rty param refers
   obtain ⟨j, p, pos, used, typed, selected, _⟩ := host_reference_at r hc ctl order slot at_ ref
@@ -590,7 +596,7 @@ theorem host_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
     exact uniform_arguments agree.formed (by rw [ctx]; exact agree.types) good initial
       ordered
       ⟨⟨u, hu, cover, otherRet⟩, owned, places⟩ otherRet
-  obtain ⟨fn, i, f, b, site, node, call, paths⟩ := host_node h r rfl hc (host := host) (args := args)
+  obtain ⟨fn, i, f, b, site, node, call, target, paths⟩ := host_node h r rfl hc (host := host) (args := args)
     (waits := waits) (next := next) rfl declared order
   obtain ⟨_, _, _, _, dc, own, byCall⟩ := InPlaceCalls.continuation_scoped h.reads at_.into five
   have given : CallEdges.Given (R.stateParams src) before info := ⟨_, _, _, _, dc, byCall⟩
@@ -605,9 +611,13 @@ theorem host_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
   have whole : ∀ entry ∈ (R.setting src).rowWrites sig.fn, entry.2 = { path := [] } := by
     rw [agree.name]
     exact (agree.host host names false kind).2.2.2.1
+  have indexedName : info.callee = w.views.name hc.f :=
+    h.callees.calls g.point r.fn r.j r.b r.node hc.e hc.f hc.ws r.point r.body r.atNode hc.last hc.callee
+      q before info after at_.into
+  have execution : site.targetName = t.name := target.trans (indexedName.symm.trans callee)
   have writtenAt := paths.written (idx := r.fn) (j := r.j) (body := r.b) r.point r.body rfl
     passed agree.formed (List.nodup_cons.mp ret.2.1).2 whole
-    (actual := actual) (by rw [name]; exact lookup) regions.views.params regions.views.regions
+    (actual := actual) (by rw [execution]; exact lookup) regions.views.params regions.views.regions
   have sites : HostWriteSites w src made g store events (.host host args waits dest writes next) sig params :=
     ⟨r, dest, writes, hc, rfl, rfl, rfl, rfl, rfl, r.point, r.body, hc.body, declared,
       ordered params initial, fn, i, f, b, site, node, call,

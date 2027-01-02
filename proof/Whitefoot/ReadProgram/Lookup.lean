@@ -19,8 +19,7 @@ private theorem total {A B : Type} (f : A → B) (xs : List A) :
 
 theorem applied_result {b : Built} {a : Prelude.Application} {s : Prelude.Specialization}
     (applied : Applied b a s) : ∃ t, s.fn.boundary.results = [t] := by
-  obtain ⟨_,_,_,_,_,read⟩ := applied
-  obtain ⟨raw,found,rfl⟩ := (application_name read).2.2
+  obtain ⟨raw,found,rfl⟩ := applied.2
   unfold Prelude.specializationOf at found
   obtain ⟨_,_,found⟩ := Option.bind_eq_some_iff.mp found
   unfold Prelude.Function.instantiate Prelude.Function.instantiateIn at found
@@ -66,7 +65,7 @@ theorem state_declared (ok : (reader g std).Accepts p)
     | none => (r.outer.app? t.name).bind fun (a,s) => suppliedOf r.input.chapterSetting some a s) = some d
   cases kind : t.kind with
   | supplied =>
-    obtain ⟨a,s,app,miss,_,_,applied⟩ := supplied_lookup ok found kind
+    obtain ⟨a,s,app,miss,_,_,_,applied⟩ := supplied_lookup ok found kind
     rw [miss,app]
     exact supplied_declared applied r.input
   | host =>
@@ -89,10 +88,10 @@ theorem supplied_declaration (ok : (reader g std).Accepts p)
     {entry : SourcePt} (kind : t.kind = .supplied entry) :
     ∃ sig ty written, (reader g std).declaration p t.name = some (sig,ty,written) := by
   let r := project g p
-  obtain ⟨a,s,app,miss,_,_,applied⟩ := supplied_lookup ok found kind
+  obtain ⟨a,s,app,miss,_,_,listed,applied⟩ := supplied_lookup ok found kind
   have mem : s.fn ∈ r.calls.functions := by
     rw [(functions_read (calls_read ok)).1]
-    exact List.mem_append_right _ (List.mem_map.mpr ⟨(a,s),List.mem_of_find?_eq_some app,rfl⟩)
+    exact List.mem_append_left _ (List.mem_append_right _ (List.mem_map.mpr ⟨(a,s),listed,rfl⟩))
   obtain ⟨ts,hw⟩ := written_read r.built (external_row ok mem (applied_body applied))
     (fun x _ => all_referents _ x)
   obtain ⟨d,decl⟩ := supplied_declared applied r.input
@@ -149,12 +148,13 @@ theorem host_declaration (ok : (reader g std).Accepts p)
     (unique : (t.params.map Prod.fst).Nodup) :
     ∃ sig ty written, (reader g std).declaration p t.name = some (sig,ty,written) := by
   let r := project g p
-  obtain ⟨c,atName,host,_,_,_,_,bd,h,params,_⟩ := host_lookup ok found kind
+  obtain ⟨c,atName,host,_,_,_,_,bd,h,params,_,_,listed,supplied⟩ := host_lookup ok found kind
   let f : Fn Ty RelClause := { name := c.name, boundary := bd, body := none, host := true }
   have mem : f ∈ r.calls.functions := by
     rw [(functions_read (calls_read ok)).1]
     apply List.mem_append_left
-    refine List.mem_filterMap.mpr ⟨c,List.mem_of_find?_eq_some atName,?_⟩
+    apply List.mem_append_left
+    refine List.mem_filterMap.mpr ⟨c,listed,?_⟩
     simp only [host,Bool.false_eq_true,↓reduceIte,Built.hostFn,h]
     rfl
   rw [params,List.map_map] at unique
@@ -166,8 +166,8 @@ theorem host_declaration (ok : (reader g std).Accepts p)
   unfold declarationOf? signatureOf
   rw [atName]
   dsimp only
-  rw [host]
-  simp only [Bool.false_eq_true,↓reduceIte,bind,Option.bind]
+  rw [supplied]
+  simp only [Bool.not_true,Bool.false_eq_true,↓reduceIte,bind,Option.bind]
   erw [decl,hw]
   dsimp only [pure]
   erw [total MT.owned ts]

@@ -211,6 +211,9 @@ structure Node (Ty : Type) where
   back : Option Nat := none
   counted : Option String := none
   reads : List (ClauseRead Ty) := []
+  /-- Index of the formal whose row supplies a call's recorded writes [FN-5].
+  The event itself names the function entered. -/
+  formalRow : Option Nat := none
 
 /-- What an entry of an effect row declares of its path [EFF-1]. -/
 inductive RowCat where

@@ -61,6 +61,9 @@ structure Inputs (Ty : Type) where
   /-- Whether an instance with no source body applies a window row itself
   (`Body.rowCalls`). -/
   windowRow : String → Bool := fun _ => false
+  /-- The function formal a call of a function goes through, by the offset of its
+  callee: the call writes what the formal's row says [FN-5]. -/
+  formal : String → Nat → Option String := fun _ _ => none
   info : PosLookup := posInfo
 
 /-- Whether an event applies a window row itself: a call or an atomic update
@@ -100,6 +103,7 @@ structure Draft (Ty : Type) where
   evs : List (Ev Ty) := []
   next : List Next := []
   counted : Option String := none
+  formalRow : Option Nat := none
   direct : Option (List (Ev Ty)) := none
 
 /-- What a reading has made: the events of the node in progress, the finished
@@ -110,6 +114,7 @@ structure Made (Ty : Type) where
   edgesOnly : Bool := false
   evs : List (Ev Ty) := []
   done : List (Draft Ty) := []
+  formalRow : Option Nat := none
   offsets : Array (Option (RPlace Ty × Spell)) := #[]
   /-- The binding each captured offset is read from, where it is one. -/
   syms : List (Sym × String) := []

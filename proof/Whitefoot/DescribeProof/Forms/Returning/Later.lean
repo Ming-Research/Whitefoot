@@ -42,9 +42,11 @@ theorem results_present {σ : StateSetting} {source : Source} {prm : RowParams} 
   rw [DeliveryProof.rhs_of (n := "result_binding") (e := .seq [.term .ident, .term (.fixed ":"), .ref "rtype"])
     (by decide +kernel) found] at inner
   obtain ⟨tok, rest, rfl, _⟩ := ReadRecords.seq_term inner
-  apply List.ne_nil_of_mem (a := tok.text)
-  apply List.mem_filterMap.2
-  exact ⟨_, List.mem_filter.2 ⟨inside, beq_iff_eq.2 rfl⟩, rfl⟩
+  have written : tok.text ∈ writtenResultNames (.node "fn_decl" ks) :=
+    List.mem_filterMap.2 ⟨_, List.mem_filter.2 ⟨inside, beq_iff_eq.2 rfl⟩, rfl⟩
+  intro none_
+  have empty := (slotNames_length (writtenResultNames (.node "fn_decl" ks))).symm.trans (congrArg List.length none_)
+  exact List.ne_nil_of_mem written (List.eq_nil_of_length_eq_zero empty)
 
 variable {R : Reader} {src : SourceProgram} {fn : SourceFn} {s0 : Tree} {pt : SourcePt}
 

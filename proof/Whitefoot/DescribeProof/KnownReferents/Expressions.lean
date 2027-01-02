@@ -136,7 +136,7 @@ theorem target_walks (I : Inputs F rd A) (path : PathInput F rd A false p)
 def Arguments (A : Tree → Prop) (args : List (String × Tree)) : Prop := ∀ x ∈ args, A x.2
 
 theorem paired_args (ok : Args A e) (hk : e.kids = [.node "call" ck]) (params : List String) :
-    Arguments A (((callArgs ck).zip params).map fun ((n, a), p) => (n.getD p, a)) := by
+    Arguments A (((callArgs ck).zip params).map fun ((_, a), p) => (p, a)) := by
   intro x hx
   obtain ⟨⟨⟨n, a⟩, p⟩, hm, rfl⟩ := List.mem_map.1 hx
   exact args_call ok hk _ (List.mem_map.2 ⟨(n, a), (List.of_mem_zip hm).1, rfl⟩)
@@ -177,6 +177,12 @@ theorem target_args (ok : Args A e) {caller : String} {mark : Option String} {t 
   obtain ⟨ck, hk, rfl⟩ := instance_args h
   exact fun _ mem => args_call ok hk _ (List.of_mem_zip mem).2
 
+/-- Judging a call by a formal leaves it the same atoms. -/
+theorem judged_args {caller : String} {args : List (String × Tree)} (all : Arguments A args) :
+    Arguments A (sp.judgedArgs caller e args) := fun _ mem =>
+  have ⟨y, there, same⟩ := judgedArgs_from mem
+  same ▸ all y there
+
 theorem declared_args (ok : Args A e) {caller : String}
     (decl : declaredCall? prm sp src caller e = some dc) : Arguments A dc.args := by
   unfold declaredCall? at decl
@@ -185,14 +191,14 @@ theorem declared_args (ok : Args A e) {caller : String}
     obtain ⟨g, as⟩ := pair
     simp only [called] at decl
     obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 decl
-    exact call_args ok called
+    exact judged_args (call_args ok called)
   | none =>
     cases inst : instanceOf? prm src caller none e with
     | some pair =>
       obtain ⟨t, ts⟩ := pair
       simp only [called, inst] at decl
       obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 decl
-      exact target_args ok inst
+      exact judged_args (target_args ok inst)
     | none =>
       simp only [called, inst] at decl
       split at decl
@@ -201,7 +207,7 @@ theorem declared_args (ok : Args A e) {caller : String}
         · cases decl
         · split at decl
           · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 decl
-            exact paired_args ok hk _
+            exact judged_args (paired_args ok hk _)
           · cases decl
       · cases decl
 
@@ -249,7 +255,7 @@ theorem start_walks {caller : String} (I : Inputs F rd A) (ok : Args A e)
   obtain ⟨⟨_, _⟩, made, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨_, h⟩ := RootTypes.guarded h
   cases h
-  refine call_walks I ?_ made
+  refine call_walks I (judged_args ?_) made
   rcases started_cases called with ⟨_, spawned, _⟩ | ⟨_, _, _, inst, _, rfl⟩
   · clear called
     have called := spawned

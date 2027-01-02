@@ -1005,16 +1005,6 @@ private theorem partWrites {s : Tree} (h : s.Clean) {pos : SPos} {v : Owned} {fi
     · cases e
   · cases hb
 
-private theorem foundOf {n k : Tree} {q : Tree → Bool} (e : n.kids.find? q = some k) (h : n.Clean) : k.Clean :=
-  found h e
-
-private theorem firstOf {n k : Tree} {r : List Tree} (e : n.kids = k :: r) (h : n.Clean) : k.Clean := first h e
-
-private theorem filteredOf {n k : Tree} {q : Tree → Bool} {r : List Tree} (e : n.kids.filter q = k :: r)
-    (h : n.Clean) : k.Clean := filtered h e
-
-private theorem valueOf {s v : Tree} (e : valueForm? s = some v) (h : s.Clean) : v.Clean := value h e
-
 /-- What an atomic statement writes: a reference to a state in each of its
 bindings. -/
 private theorem stateWrites {s : Tree} (h : s.Clean) {act : ActId} {pos : SPos} {os : List ObjId} :
@@ -1036,17 +1026,6 @@ costly: each condition is first tried without unfolding. -/
 
 /-- Try a tactic without unfolding, then with it. -/
 local macro "lightly " t:tactic : tactic => `(tactic| first | with_reducible $t:tactic | $t:tactic)
-
-/-- Close that a tree a statement's row reads is clean. -/
-local macro "tree_clean" : tactic => `(tactic|
-  lightly first
-    | assumption
-    | exact single (firstOf (by assumption) (by assumption))
-    | exact single (foundOf (by assumption) (by assumption))
-    | exact foundOf (by assumption) (by assumption)
-    | exact foundOf (by assumption) (foundOf (by assumption) (by assumption))
-    | exact foundOf (by assumption) (valueOf (by assumption) (by assumption))
-    | exact filteredOf (by assumption) (by assumption))
 
 /-- Close that a name a statement's row writes is no copy's and no temporary's. -/
 local macro "name_plain" : tactic => `(tactic|
@@ -1157,10 +1136,10 @@ private theorem stmtRow_plain (rd : ReaderNames prm src) (hf : FnNames f) {pt : 
        · names_plain
        · owed_plain)
     | (with_reducible refine plain_callRow hs ?_ ?_
-       · exact call fns (by lightly assumption) (by tree_clean)
+       · exact call fns (by lightly assumption)
        · dests_plain)
     | (with_reducible refine plain_updateRow hs ?_
-       exact update fns hc (by lightly assumption))
+       exact update fns (by lightly assumption))
     | with_reducible exact plain_tailRow rd hf hs
     | (with_reducible refine plain_targetRow hs ?_ ?_
        · target_plain rd
@@ -1205,7 +1184,7 @@ private theorem stmtRow_plain (rd : ReaderNames prm src) (hf : FnNames f) {pt : 
        · place_plain
        intro _ _)
     | (with_reducible refine plain_withArgs hs ?_ ?_
-       · exact spawn fns (by lightly assumption) (by tree_clean)
+       · exact spawn fns (by lightly assumption)
        intro _ _)
     | (with_reducible refine plain_withHandles hs ?_; intro _)
     | (with_reducible refine plain_withPlace hs ?_; intro _ _ _)
@@ -1260,12 +1239,6 @@ theorem listStage_clean {s : Tree} {ph i : Nat} {es : List Tree} {second : Bool}
       · cases e; exact clean
       · cases e
 
-/-- The expression a part move leaves of one of a result list. -/
-private theorem movedList {s e : Tree} (h : s.Clean) (he : e.Clean) : ((rowExprs s).headD e).Clean := by
-  cases eq : rowExprs s with
-  | nil => exact he
-  | cons x xs => exact rowExprs_clean h x (by rw [eq]; exact List.mem_cons_self)
-
 set_option maxHeartbeats 1000000 in
 private theorem listRow_plain (rd : ReaderNames prm src) {pt : SourcePt} {pi : PosInfo} {es : List Tree}
     {i : Nat} {second : Bool} (hs : ScopePlain pi.scope) (clean : ∀ x ∈ es, x.Clean) :
@@ -1277,12 +1250,11 @@ private theorem listRow_plain (rd : ReaderNames prm src) {pt : SourcePt} {pi : P
     dsimp only [listedItem]
     cases moves : partMove? pi.scope (.node "return_stmt" [e]) with
     | none =>
-      have ce := clean e (List.mem_of_getElem? found)
       dsimp only
       repeat' first
         | exact .outside _
         | (with_reducible refine plain_callRow hs ?_ (oneDest listSlot_plain)
-           exact call rd.source (by assumption) ce)
+           exact call rd.source (by assumption))
         | (with_reducible refine plain_targetRow hs ?_ listSlot_plain
            exact instance_names rd (by assumption))
         | exact plain_apply (by assumption) listSlot_plain
@@ -1291,14 +1263,14 @@ private theorem listRow_plain (rd : ReaderNames prm src) {pt : SourcePt} {pi : P
         | (refine plain_withExpr hs ?_; intro _ _)
         | split
     | some m =>
-      obtain ⟨moved, held, ended⟩ := partMove_plain hs (single (clean e (List.mem_of_getElem? found))) moves
+      obtain ⟨_, held, ended⟩ := partMove_plain hs (single (clean e (List.mem_of_getElem? found))) moves
       have inner := (listedNames (listedItem pi.scope i e) held pt.pos).append hs
       simp only [listedItem, moves] at inner
       dsimp only [ListedItem.evaluated]
       repeat' first
         | exact .outside _
         | (with_reducible refine plain_callRow inner ?_ (oneDest listSlot_plain)
-           exact call rd.source (by assumption) (movedList moved (clean e (List.mem_of_getElem? found))))
+           exact call rd.source (by assumption))
         | (with_reducible refine plain_targetRow inner ?_ listSlot_plain
            exact instance_names rd (by assumption))
         | exact holdRow_plain rd hs (listedSaving (listedItem pi.scope i e) held) ended _
@@ -1718,9 +1690,8 @@ private theorem memberCallRow_plain (rd : ReaderNames prm src) (pt : SourcePt) (
       · exact .outside _
       · split
         · rename_i called
-          obtain ⟨c, hc, called⟩ := Option.bind_eq_some_iff.mp called
-          have cc := kid hp.stmt (List.mem_of_mem_head? (Option.mem_def.mpr hc))
-          exact plain_callRow hp.scope (call rd.source called (single cc)) noDests
+          obtain ⟨_, _, called⟩ := Option.bind_eq_some_iff.mp called
+          exact plain_callRow hp.scope (call rd.source called) noDests
         · exact .outside _
     · exact .outside _
 

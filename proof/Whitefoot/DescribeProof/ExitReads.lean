@@ -215,10 +215,11 @@ private theorem rootHeld_of_read {c : Contract} {g : RelFrame σ.toRelSetting}
 or in that of its route's fields. A count can use the retained argument
 only when every selection of that version in this obligation is a count. -/
 theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {r : String} {a : ArrivalAt σ}
-    {v : SValuation} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting} {act : ActId}
-    {o : Obligation} (names : sig.contract.params = sig.params.map (·.1))
+    {v : SValuation} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    {own : String → Root} {o : Obligation} (names : sig.contract.params = sig.params.map (·.1))
     (nodup : (sig.contract.result :: sig.contract.params).Nodup)
-    (frame : ExitReturnFrame σ sig st r a v params result) (kept : ParametersAtEntry act params)
+    (frame : ExitReturnFrame σ sig st r a v params result)
+    (kept : ∀ e ∈ params, (∀ w, e.held ≠ .owned w) → e.root = own e.name)
     (named : ExitNamed σ sig.contract params a.entry a.store o)
     (route : ∀ i rt, exitRoute sig.contract o = some (i, rt) → RouteFits σ sig.contract result.ty rt)
     (valid : ∀ t ∈ o.rootReads, ∀ x atEntry, t.throughParameter? = some (x, atEntry) →
@@ -226,7 +227,7 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
       (o.onlyLengths x atEntry = true ∧
         (contractCount σ sig.contract (returnFrame σ params result a.entry a.store a.history) x).isSome = true) ∨
       ∀ p held, a.place x = some p → a.entry.get? p = some held → (∀ w, held ≠ .owned w) →
-        σ.refValid a.history (.binding act (entryName x)) = true ∧
+        σ.refValid a.history (own x) = true ∧
           ∀ q formed, held = .ref q formed → ((if atEntry then a.entry else a.store).get? q).isSome = true) :
     exitReads σ sig.contract (returnFrame σ params result a.entry a.store a.history) o = true := by
   obtain ⟨sorts, contents, _, resultName, _, _, resultTyped⟩ := frame

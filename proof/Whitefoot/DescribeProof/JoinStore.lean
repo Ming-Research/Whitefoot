@@ -71,7 +71,8 @@ The list of acts that computes its arguments is used only at the start. -/
 theorem declared {caller : String} {rd : ActReads σ} {fuel : Nat} {t : Tree} {launch : String → String} {result site : String}
     {acts : List (Act σ)} {info : CallInfo σ}
     (h : startCall prm sp source caller rd fuel t launch result site = some (acts, info)) :
-    StartDeclaration sp info ∧ info.refs = [] ∧ ∃ args, startedCall? prm source caller t = some (info.callee, args) := by
+    StartDeclaration sp info ∧ info.refs = [] ∧ ∃ target args,
+      startedCall? prm source caller t = some (target, args) ∧ info.callee = sp.judgedName caller t target := by
   unfold startCall at h
   obtain ⟨⟨g, args⟩, spawn, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨d, found, h⟩ := Option.bind_eq_some_iff.1 h
@@ -85,7 +86,7 @@ theorem declared {caller : String} {rd : ActReads σ} {fuel : Nat} {t : Tree} {l
   unfold callInfoOf callInfoBy at made
   obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 made
   cases eq
-  exact ⟨⟨d, found, rfl, rfl, rfl⟩, refs, args, spawn⟩
+  exact ⟨⟨_, judged_declared found, rfl, rfl, rfl⟩, refs, g, args, spawn, rfl⟩
 
 /-- The type at the join comes from formation there. A name can have a
 different canonical representative than it did at the start. -/
@@ -197,6 +198,7 @@ theorem entry_values {sig : EntrySig σ} {a : ArrivalAt σ} {params : List (Root
       simp only [List.filterMap_cons, place, held, Option.map_some, List.map_cons, rest]
 
 theorem joined_row (h : DescribePremises w permits src env entryStart received)
+    (rows : (R.stateParams src).FormalRows)
     {t : StrandId} {under : Strand SourcePt} {n atEnd : Machine SourcePt} {later : List (Machine SourcePt)}
     {k : Frame SourcePt} {rs : List Owned} {n0 : Machine SourcePt} {later0 : List (Machine SourcePt)}
     {g0 : Frame SourcePt} {args0 : List (String × Held)} {acts0 : List (Act (R.setting src))}
@@ -216,7 +218,8 @@ theorem joined_row (h : DescribePremises w permits src env entryStart received)
   · simp only [rowExecuted, noRow, Option.all_none]
   obtain ⟨fn, _, edge, mem, _, began⟩ := StartsPrecede.start_listed h.accepts h.reads h.laws start.given
   obtain ⟨_, _, _, _, _, _, _, read⟩ := (start_edge (live_at _ _ _ fn mem).1 began).read
-  obtain ⟨given, _, _, spawn⟩ := declared read
+  obtain ⟨given, _, targetName, _, spawn, judged⟩ := declared read
+  rw [← rows.target judged noRow] at spawn
   rcases started_cases spawn with ⟨f, source, callee⟩ | ⟨target, _, _, inst, callee, _⟩
   · unfold spawnOf at source
     split at source <;> try contradiction
@@ -292,7 +295,7 @@ theorem kept (h : DescribePremises w permits src env entryStart received) (cover
     (acts := []) rfl at_.state (traced_run at_.traced) at_.taken
   have executed : rowExecuted (R.setting src) info.callee params result a.store a.store = true := by
     rw [← callee]
-    exact joined_row h entries row.before child ends alone start created owned names passed rfl
+    exact joined_row h h.reads.formalRows entries row.before child ends alone start created owned names passed rfl
   refine ⟨params, {
     same := ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩
     given := fun v hv _ => args v hv

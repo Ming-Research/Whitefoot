@@ -31,7 +31,7 @@ def boundaryType (p : BoundaryParam Ty) : String × MT :=
 theorem boundary_parameters {b : Built} {c : Callable} {d : Boundary Ty RelClause}
     (read : b.boundary? c = some d) :
     c.params = d.params.map boundaryType ∧ c.results.map Prod.snd = d.results.map MT.owned ∧
-    d.row = c.row.map (·.entry) ∧ d.waits = c.waits ∧ d.supplied = !c.bodied := by
+    d.row = c.row.map (·.entry) ∧ d.waits = c.waits ∧ d.supplied = c.supplied := by
   unfold Built.boundary? Callable.boundary at read
   obtain ⟨ps, hp, tail⟩ := Option.bind_eq_some_iff.mp read
   obtain ⟨rs, hr, tail⟩ := Option.bind_eq_some_iff.mp tail

@@ -78,7 +78,7 @@ private theorem start_declared {rd : ActReads σ} {fuel : Nat} {caller : String}
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
   have h : some (acts', info') = some (acts, info) := h
   cases h
-  exact given_declared given declared
+  exact given_declared given (DescribeProof.judged_declared declared)
 
 /-! ## Lists of edges -/
 

@@ -2109,10 +2109,23 @@ def Body.structural (b : Body Ty) (tc : TypeCells Ty) (p : RPlace Ty) : Bool :=
 def Body.structuralRow (b : Body Ty) (tc : TypeCells Ty) : Body Ty :=
   { b with row := b.row.filter fun e => b.structural tc e.path.place }
 
+/-- Whether the node goes through a function formal, whose row gives its call's
+recorded writes [FN-5]. A direct call records the writes of the function it
+enters. -/
+def Ctx.throughFormal (c : Ctx Ty) : Bool :=
+  (c.body.nodes[c.node]?.bind fun node => node.formalRow).isSome
+
+/-- A primitive recorded path cannot contain a structural write [TYPE-12].
+Only prefixes in the caller's write list are used to invalidate references. -/
+def Body.structuralPrefixes (b : Body Ty) (tc : TypeCells Ty) (ws : List (RPlace Ty)) (p : RPlace Ty) : Bool :=
+  !b.structural tc p || ws.all fun w =>
+    !(w.root == p.root && w.steps.isPrefixOf p.steps) || b.structural tc w
+
 /-- Whether each structural written path of a program lies under a structural
 `writes` entry of the row, wherever it resolves: the place of a write or a
 consumption a node makes, a callee's substituted `writes` entry, an atomic
-update's target and the window of an end take. The take consumes the window's
+update's target and the window of an end take. At a call through a formal each
+recorded path above such an entry is structural too. The take consumes the window's
 last slot and writes its length, whose types can both be primitive, and it
 ends the references to the slot. A primitive has no parts [TYPE-12], so an entry at one
 covers no structural path of the source: the check excludes no accepted
@@ -2126,7 +2139,8 @@ def structuralWritesCovered (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty �
     (evAccesses oneRead c st 0 e).all (fun acc =>
       acc.kind == .read || (acc.place.map fun p => under p acc.locs).getD true) &&
     (match e.calledRow prog with
-     | some (sub, _) => sub.all fun (_, k, p) => k != .writes || under p (resolve st p)
+     | some (sub, ws) => sub.all fun (_, k, p) =>
+       k != .writes || (under p (resolve st p) && (!c.throughFormal || b.structuralPrefixes tc ws p))
      | none => true) &&
     (match e with
      | .update p .. | .pop p _ => under p (resolve st p)
@@ -2171,18 +2185,49 @@ def rowsCover (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog
        (Ev.guardAccesses oneRead c st (.atomicBegin x h g)).all (accessUnderRow c b.row)
      | _ => true)
 
-/-- Whether every call and atomic update records as its written paths
-exactly its callee's `writes` entries, substituted at the call [EFF-5]: the
-paths the callee may write through its arguments, which the call's judgment
-reads in place of the callee's body. It is a premise of `RealizesProgram`. No
-judgment of chapter 9 speaks of the paths chapter 7's view records, so it is a
-clause of `viewsAgree`, which the reading of a program proves (#762). -/
+/-- The row that supplies the event's write list. A formal and its
+implementation take the same operands in the same order [FN-5]. -/
+def Ev.declaredEffects (prog : OwnProgram Ty) (formal : Option Nat) : Ev Ty →
+    Option (List (Nat × RowCat × RPlace Ty))
+  | .call f args .. => (prog[formal.getD f]?).map fun cb => substRow cb args 0
+  | .update _ f args _ => (prog[formal.getD f]?).map fun cb => substRow cb args 1
+  | _ => none
+
+omit [DecidableEq Ty] in
+/-- At a direct call the declaration is the function entered. -/
+theorem Ev.declared_direct {prog : OwnProgram Ty} {e : Ev Ty} {sub : List (Nat × RowCat × RPlace Ty)}
+    {ws : List (RPlace Ty)} (called : e.calledRow prog = some (sub, ws)) :
+    e.declaredEffects prog none = some sub := by
+  cases e with
+  | call =>
+    obtain ⟨_, body, eq⟩ := Option.map_eq_some_iff.mp called
+    cases eq
+    simp only [Ev.declaredEffects, Option.getD_none, body, Option.map_some]
+  | update =>
+    obtain ⟨_, body, eq⟩ := Option.map_eq_some_iff.mp called
+    cases eq
+    simp only [Ev.declaredEffects, Option.getD_none, body, Option.map_some]
+  | _ => cases called
+
+def substitutedWrites (sub : List (Nat × RowCat × RPlace Ty)) : List (RPlace Ty) :=
+  sub.filterMap fun (_, k, p) => if k == .writes then some p else none
+
+/-- The argument position matters even if two operands select the same place.
+A write through the implementation can be narrower than its declaration. -/
+def writesCoveredBy (sub row : List (Nat × RowCat × RPlace Ty)) : Bool :=
+  sub.all fun (i, k, p) => k != .writes || row.any fun (j, cat, q) =>
+    i == j && cat == .writes && q.root == p.root && q.steps.isPrefixOf p.steps
+
+/-- Every recorded write comes from the declaration and all its writes
+are recorded. Every write the implementation performs must be accounted
+for as well. For a direct call these are the same row [EFF-5]. -/
 def writesFromRows (prog : OwnProgram Ty) : Bool :=
   prog.all fun b => b.nodes.all fun node => node.evs.all fun e =>
     match e.calledRow prog with
     | some (sub, ws) =>
-      let want := sub.filterMap fun (_, k, p) => if k == .writes then some p else none
-      ws.all (want.contains ·) && want.all (ws.contains ·)
+      ((e.declaredEffects prog node.formalRow).any fun row =>
+        let want := substitutedWrites row
+        (ws.all (want.contains ·) && want.all (ws.contains ·)) && writesCoveredBy sub row)
     | none => true
 
 /-- An update whose first argument copies its target compares that read

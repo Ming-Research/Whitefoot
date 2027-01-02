@@ -53,14 +53,14 @@ def RecordBody.boundaryCalls (r : RecordBody) (i : Nat) (stmt : Modules.StmtW) :
 
 /-- The call marker, the result list and the row that discards unused
 results determine how many bindings the call establishes. A call that is a
-member of a run ends with its return and establishes none. -/
+member of a run ends with its return and establishes none. `target` is the function it runs. -/
 def destinations (ps : Points) (pt : SourcePt) (stmt : Modules.StmtW)
-    (site : CallSite) : Nat :=
+    (site : CallSite) (target : String) : Nat :=
   match stmt.kind with
   | .letList xs _ => xs.length
   | .call _ =>
     if site.starts then 0 else
-    match ps.code.base.source.fn? site.callee with
+    match ps.code.base.source.fn? target with
     | some g =>
       if ReadBodies.callMember ps.code.sites pt then 0 else
       if (ps.code.base.params.discarded pt g).isSome then g.results.length else 0
@@ -72,15 +72,16 @@ def RecordBody.callNode (r : RecordBody) (ps : Points) (o : Outer)
     (pt : SourcePt) (i : Nat) (stmt : Modules.StmtW) (tree : Tree) (c : Modules.CallW)
     (use : CallUse) : Option (NodeView Ty) := do
   let target ← callTarget r.built o r.caller.inst c
-  let callee ← boundaryOf prog target
-  let site ← callAt I.cells (concreteInstance r.caller.inst) target callee c use.places.read use.places.value
+  let judged := judgedBy r.built o r.caller.inst c target
+  let callee ← boundaryOf prog judged
+  let site ← callAt I.cells (concreteInstance r.caller.inst) judged callee c use.places.read use.places.value
   let updates := (updateOf ps.code.base.params r.built.source tree.stmt).isSome ||
     (targetUpdateOf? ps.code.base.params r.built.source pt.fn tree.stmt).isSome
-  let site := { site with starts := (spawnBinding? tree).isSome || (spawnStatement? tree).isSome, updates }
+  let site := { (site.withTarget target) with starts := (spawnBinding? tree).isSome || (spawnStatement? tree).isSome, updates }
   let (tail, sole, direct) ← r.transferShape i c
   if tail then
     return .tail site (← tailAt I.cells I.partDepth flow.body use.state sole direct)
-  return .call site (destinations ps pt stmt site)
+  return .call site (destinations ps pt stmt site target)
 
 /-- The handle places are formed in the outer scope. Only the guard
 sees the new state roots. It has its own record but runs at the begin
@@ -441,7 +442,7 @@ def readChapters (g : Given) (src : SourceProgram) (sites : List SourceSite) : P
 private theorem sourceBoundary {ps : Points} {b : Built} {o : Outer} {I : ChapterInput}
     {inputs : InputAt} {prog : Prog Ty RelClause} {f : SourceFn}
     (ok : (readFunction ps b o I inputs prog f).isSome = true) :
-    ∃ c, b.callable? f.name = some c ∧ (Modules.definitionOf b.parts.raw c.inst.fn).isSome = true ∧
+    ∃ c, b.callables.find? (·.name == f.name) = some c ∧ (Modules.definitionOf b.parts.raw c.inst.fn).isSome = true ∧
       (b.boundary? c).isSome = true := by
   obtain ⟨_,read⟩ := Option.isSome_iff_exists.mp ok
   unfold readFunction at read
@@ -476,7 +477,7 @@ private theorem readingSome {tc b ps inputs name} {xs : List (ResultAt tc b ps i
 theorem sourceView {b : Built} {o : Outer} {sites : List SourceSite} {c : CallReading}
     (read : readCallsChecked b o sites = .ok c) {f : SourceFn} (mem : f ∈ b.source.fns) :
     (c.readings.lookup f.name).isSome = true ∧
-    ∃ h, b.callable? f.name = some h ∧ (Modules.definitionOf b.parts.raw h.inst.fn).isSome = true ∧
+    ∃ h, b.callables.find? (·.name == f.name) = some h ∧ (Modules.definitionOf b.parts.raw h.inst.fn).isSome = true ∧
       (b.boundary? h).isSome = true := by
   unfold readCallsChecked at read
   cases ps : readPointsChecked b o sites with

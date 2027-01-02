@@ -76,7 +76,7 @@ structure Incoming (w : Witness R) (src : SourceProgram) (env : Env) (start : En
   implementation : boundaryOf (R.functions src) t.name = some actual
   signature : boundaryOf (R.functions src) site.callee = some formal
   binding : letI := R.bodyTypes src
-            SuppliedBinding path t.name site actual formal
+            SuppliedBinding (((R.params src).formal g.point.fn offset).map (·.name)) t.name site actual formal
   operands : List Held
   resolver : String → OverlapAt R.BodyTy
   checked : letI := R.bodyTypes src
@@ -85,7 +85,7 @@ structure Incoming (w : Witness R) (src : SourceProgram) (env : Env) (start : En
             let atEvent := n.evs.dropLast.foldl (fun a ev => (evStep ctx a ev).1) initial
             suppliedAt (σ := R.setting src) (R.cells src) (R.bodies src) (R.functions src)
               (R.nodeStates src) w.views resolver k j (R.answers src k) atEvent site (R.params src)
-              g.point offset path (fun x => (R.declaration src x).map Prod.fst) f.point starts
+              g.point offset (fun x => (R.declaration src x).map Prod.fst) f.point starts
               operands args m.store f.act = true
 
 /-- The selected instance binds exactly the operand vector supplied to
@@ -107,12 +107,15 @@ theorem Incoming.installed (a : Incoming w src env start received m made earlier
     rw [a.bound.stored]
     exact bindArgs_lookup a.store f.act a.args a.bound.distinct mem
 
-/-- The event's writes are exact in both directions at a call or update. -/
+/-- A call or update records the declaration's writes and includes the
+writes of the implementation. -/
 theorem Incoming.writes (a : Incoming w src env start received m made earlier s f sig)
     (call : a.starts = false) :
-    ∃ sub ws, a.e.calledRow (R.bodies src) = some (sub, ws) ∧
-      let want := sub.filterMap fun (_, cat, p) => if cat == .writes then some p else none
-      ws.all (want.contains ·) = true ∧ want.all (ws.contains ·) = true := by
+    ∃ sub ws row, a.e.calledRow (R.bodies src) = some (sub, ws) ∧
+      a.e.declaredEffects (R.bodies src) a.n.formalRow = some row ∧
+      (ws.all ((substitutedWrites row).contains ·) = true ∧
+        (substitutedWrites row).all (ws.contains ·) = true) ∧
+      writesCoveredBy sub row = true := by
   letI := R.bodyTypes src
   have ok := a.checked
   simp only [suppliedAt, Bool.and_eq_true] at ok

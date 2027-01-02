@@ -474,7 +474,7 @@ theorem delivered {R : Reader} {src : SourceProgram} {env : Env} {start : EntryS
   have atPoint := declared
   rw [← here.named] at atPoint
   have ran := row.row
-  rcases delivery_row item listed atPoint g.readAct with ⟨_, _, body⟩ | ⟨_, trees, _, target, known, host⟩ | op
+  rcases delivery_row item listed (h.reads.direct _ _) atPoint g.readAct with ⟨_, _, body⟩ | ⟨_, trees, _, target, known, host⟩ | op
   · rw [shape, body] at ran
     exact False.elim (own_execRow_finishes (Q := fun x => c ≠ x) strand.reach
       (OwedRows.callRow_ends_at (fun _ _ _ _ _ _ => noBody _ _ _ _)) ran rfl)

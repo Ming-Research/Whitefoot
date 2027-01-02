@@ -30,16 +30,28 @@ def refusalDetail : Obligation → String
   | _ => "other obligation"
 
 /-- What the acceptance conditions refuse, each with the site it is written at.
-`change` alters the setting's inputs, for a control. -/
+`change` alters the setting's inputs, for a control. `handles` gives the rows'
+parameters what typing says of the handles an atomic statement names, which the
+reader leaves open. -/
 def refusalsOf (src : SourceProgram) (change : ChapterInput → ChapterInput := id)
-    (detail : Bool := false) : List (String × Option Modules.Site) :=
+    (detail : Bool := false) (handles : Option (RowParams → RowParams) := none) :
+    List (String × Option Modules.Site) :=
   let b := builtOf given src
   let o := outerOf b
   let sel := selectedOf b
-  match readPointsChecked b o [] with
+  let points : Except (List ReadBodies.UnreadForm) RowParams := match handles with
+    | none => (readPointsChecked b o []).map (·.code.base.params)
+    | some more =>
+      letI : DecidableEq Ty := Ty.decEq
+      let prm := more (rowInputs b o sel)
+      let inp := bodyInputs b o prm (chapterInput b o prm)
+      match inp.map fun inp => (ReadBodies.readBodies inp).map fun bodies => bodies.params inp.tc prm with
+      | some (.ok prm) => .ok prm
+      | some (.error us) => .error (us.map fun u => { fn := u.fn, site := none, form := u.why })
+      | none => .error [{ fn := "", site := none, form := .form "unread body signature" }]
+  match points with
   | .error us => us.map fun u => (s!"unread body {reprStr u.form}", u.site)
-  | .ok ps =>
-    let prm := ps.code.base.params
+  | .ok prm =>
     let I := change (chapterInput b o prm)
     let sp := stateParams b o prm I
     let c := srcCode prm sp b.source
@@ -272,9 +284,7 @@ def relying (through : Bool) : SourceProgram :=
       head ++ " -> result: unit pure {\n  let x = " ++ callee ++ "(n: n);\n  let y = need(n: x);\n  return unit;\n}\n\nfn main() -> result: unit pure {\n  let x = " ++
       call ++ "(n: 9_u64);\n  return unit;\n}\n")
 
--- the data has the actual's contract there, so the call has to be unread
-#eval judged "a postcondition only the actual states" (relying true)
-  [("unread " ++ reprStr ReadRecords.Form.boundCall, "op(n: n);")]
+#eval judged "a postcondition only the actual states" (relying true) [("requirement", "let y = need(n: x);")]
 #eval judged "the same caller with a direct call" (relying false) []
 
 def memberCaller : SourceProgram := bundle
@@ -291,8 +301,8 @@ def exactSite (src : SourceProgram) (snippet : String) : Option Modules.Site := 
   return ⟨Kernel.Modules.Fixtures.Forms.mainFile, before.length, before.length + snippet.length⟩
 
 #guard typingRefusals memberCaller == []
-#guard (unreadData given memberCaller).map (fun u => (u.form, some u.site)) ==
-  [(.boundCall, exactSite memberCaller "Stage::op(n: n)")]
+#eval judged "a postcondition only the actual states, through a member" memberCaller
+  [("requirement", "let y = need(n: x);")]
 #eval whole "direct call beside the bound member" (relying false)
 #eval whole "same variant through distinct aliases" variantAliases
 

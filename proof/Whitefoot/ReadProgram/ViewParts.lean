@@ -108,6 +108,7 @@ theorem source_function (ok : (reader g std).Accepts p) {name : String}
   have inside : fn ∈ r.calls.functions := by
     rw [(functions_read (calls_read ok)).1]
     apply List.mem_append_left
+    apply List.mem_append_left
     refine List.mem_filterMap.mpr ⟨c,member,?_⟩
     simp only [bodied,ite_true,boundary,Option.map_some,named,lookup,fn]
   have nd := (function_match ok).mp (functions_agree ok)
@@ -138,7 +139,12 @@ theorem present_body (ok : (reader g std).Accepts p) {i : Nat} {body : Body Ty} 
   have name : f.name = (project g p).mapping.name i := by simpa using List.find?_some fn
   have mem := List.mem_of_find?_eq_some fn
   rw [(functions_read (calls_read ok)).1] at mem
-  rcases List.mem_append.mp mem with own | app
+  rcases List.mem_append.mp mem with real | formal
+  case inr =>
+    obtain ⟨_, _, h⟩ := List.mem_filterMap.mp formal
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+    contradiction
+  rcases List.mem_append.mp real with own | app
   · obtain ⟨c,_,h⟩ := List.mem_filterMap.mp own
     unfold Built.hostFn at h
     split at h <;> obtain ⟨_,_,rfl⟩ := Option.map_eq_some_iff.mp h

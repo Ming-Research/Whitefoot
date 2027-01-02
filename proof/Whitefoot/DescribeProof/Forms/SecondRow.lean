@@ -387,7 +387,7 @@ theorem instance_start_call {caller : String} {t : CallTarget} {as : List Tree}
 theorem start_call {g : SourceFn} {as : List (String × Tree)} (spawn : spawnOf prm src e = some (g, as)) :
     ∃ ck name, e.kids = [.node "call" ck] ∧ hasLeaf ck "spawn" = true ∧
       resolveCall prm src (.node "call" ck) = .function name ∧ src.fn? name = some g ∧
-      as = ((callArgs ck).zip g.params).map fun ((n, a), p) => (n.getD p, a) := by
+      as = ((callArgs ck).zip g.params).map fun ((_, a), p) => (p, a) := by
   obtain ⟨ck, call⟩ := SourceStarts.spawnOf_marked spawn
   obtain ⟨kids, marked⟩ := SourceStarts.spawnCall_shape call
   unfold spawnOf at spawn
@@ -610,13 +610,13 @@ theorem start_restated {w : Witness R} {permits : HostPermits}
       have count : (callArgs ck').length = (callArgs ck).length := by
         have := congrArg List.length same.args
         simpa [argumentsOf] using this
-      show (((callArgs ck').zip g0.params).map fun ((n, a), p) => (n.getD p, a)).map (·.2) = argumentsOf ck'
+      show (((callArgs ck').zip g0.params).map fun ((_, a), p) => (p, a)).map (·.2) = argumentsOf ck'
       rw [List.map_map]
       have first : ((fun x : String × Tree => x.2) ∘
-            fun (x : (Option String × Tree) × String) => (x.1.1.getD x.2, x.1.2)) =
+            fun (x : (Option String × Tree) × String) => (x.2, x.1.2)) =
             (fun x : Option String × Tree => x.2) ∘ Prod.fst := rfl
       show List.map ((fun x : String × Tree => x.2) ∘ fun (x : (Option String × Tree) × String) =>
-          (x.1.1.getD x.2, x.1.2)) _ = _
+          (x.2, x.1.2)) _ = _
       rw [first, ← List.map_map, List.map_fst_zip (by omega)]
     · obtain ⟨⟨t, vals⟩, inst, eq⟩ := Option.map_eq_some_iff.1 spawn
       cases eq

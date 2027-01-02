@@ -84,7 +84,8 @@ structure CallAt (tc : TypeCells T) (bodies : OwnProgram T) (prog : Prog T K) (s
     (v : BodyView T) (n : Nat) (o : OverlapAt T) (site : CallSite) (callee : Boundary T K) : Prop where
   view : viewAt prog states vm fn j = some (f, v, n, o)
   makes : (v.node n).callSite? = some site
-  calls : boundaryOf prog site.callee = some callee
+  calls : boundaryOf prog site.targetName = some callee
+  covered : rowAtSite prog site callee = true
   count : args.length = site.args.length
   same : ∀ (i : Nat) (a : Arg T), args[i]? = some a → ∃ x, site.args[i]? = some x ∧ o.sameArg st a x = true
   selectors : o.sameSelectors st args site = true
@@ -112,14 +113,14 @@ theorem call_at {fn : Nat} {c : Ctx T} {st : AState T} {e : Ev T}
     | some site =>
       rw [hs] at h
       dsimp only at h
-      cases hc : boundaryOf prog site.callee with
+      cases hc : boundaryOf prog site.targetName with
       | none => rw [hc] at h; cases h
       | some callee =>
         rw [hc] at h
         dsimp only at h
         simp only [Bool.and_eq_true] at h
-        obtain ⟨⟨⟨⟨len, same⟩, sel⟩, paths⟩, eff⟩ := h
-        refine ⟨f, v, n, o, site, callee, ⟨hv, hs, hc, beq_iff_eq.mp len, ?_, sel, ?_, ?_⟩, ?_⟩
+        obtain ⟨⟨⟨⟨⟨covered, len⟩, same⟩, sel⟩, paths⟩, eff⟩ := h
+        refine ⟨f, v, n, o, site, callee, ⟨hv, hs, hc, covered, beq_iff_eq.mp len, ?_, sel, ?_, ?_⟩, ?_⟩
         · intro i a ha
           obtain ⟨hi, _⟩ := List.getElem?_eq_some_iff.mp ha
           have here := List.all_eq_true.mp same i (List.mem_range.mpr hi)
@@ -144,7 +145,7 @@ theorem call_at {fn : Nat} {c : Ctx T} {st : AState T} {e : Ev T}
 /-- The limit at one call. -/
 theorem coarse_at (h : coarseCallsOk prog states = true) {f : Fn T K} (hf : f ∈ prog) {v : BodyView T}
     (hv : f.body = some v) {n : Nat} (hn : n < v.nodes.length) {site : CallSite}
-    (hs : (v.node n).callSite? = some site) {callee : Boundary T K} (hc : boundaryOf prog site.callee = some callee) :
+    (hs : (v.node n).callSite? = some site) {callee : Boundary T K} (hc : boundaryOf prog site.targetName = some callee) :
     cutCallOk callee ((states f.name n).withRow f.boundary) (v.written n) site = true ∧
       wholeCallOk callee ((states f.name n).withRow f.boundary) site = true := by
   unfold coarseCallsOk callsAll at h
@@ -372,11 +373,13 @@ theorem from_refParam {l : Loc T} {r : String} (h : l.root = .refParam r) : l.fr
     rfl
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
-/-- Each event stands at the node it is one of. -/
+/-- The event and node agree on both the execution target and the
+declaration whose substituted writes the event records. -/
 theorem same_node (h : nodesAgree bodies prog vm = true) {fn j : Nat} {b : Body T} {node : Node T} {e : Ev T}
     (hb : bodies[fn]? = some b) (hn : b.nodes[j]? = some node) (he : e ∈ node.evs) {f : Fn T K} {v : BodyView T}
     {n : Nat} {o : OverlapAt T} (hv : viewAt prog states vm fn j = some (f, v, n, o)) :
-    sameNode vm fn (v.node n) e = true := by
+    sameNode vm fn (v.node n) e = true ∧
+      sameWriteDeclaration bodies vm node.formalRow (v.node n) e = true := by
   obtain ⟨hf, hbody, rfl, rfl⟩ := viewAt_some hv
   have one := functionsAll_at h hb hf
   try dsimp only at one
@@ -384,7 +387,43 @@ theorem same_node (h : nodesAgree bodies prog vm = true) {fn j : Nat} {b : Body 
   have two := List.all_eq_true.mp one j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hn).1)
   try dsimp only at two
   rw [hn] at two
-  exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp two e he)).1
+  obtain ⟨event, decl⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp two e he)
+  exact ⟨(Bool.and_eq_true_iff.mp event).1, decl⟩
+
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+/-- The index of an ordinary call or update names the implementation,
+including when the declaration used by the caller has another name. -/
+theorem target_of_event {fn fa n : Nat} {v : BodyView T} {site : CallSite}
+    {e : Ev T} {ws : List (RPlace T)}
+    (same : sameNode vm fn (v.node n) e = true) (makes : (v.node n).callSite? = some site)
+    (called : e.callee = some (fa, ws)) : site.targetName = vm.name fa := by
+  cases e with
+  | call g xs ws' d tail =>
+    cases tail with
+    | true => simp [Ev.callee] at called
+    | false =>
+      simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at called
+      obtain ⟨rfl, rfl⟩ := called
+      cases at' : v.node n with
+      | call s dests =>
+        rw [at'] at same makes
+        obtain rfl : s = site := Option.some.inj makes
+        unfold sameNode at same
+        dsimp only at same
+        exact beq_iff_eq.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp same).1).1).2
+      | _ => rw [at'] at same; simp [sameNode] at same
+  | update p g xs ws' =>
+    simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at called
+    obtain ⟨rfl, rfl⟩ := called
+    cases at' : v.node n with
+    | call s dests =>
+      rw [at'] at same makes
+      obtain rfl : s = site := Option.some.inj makes
+      unfold sameNode at same
+      dsimp only at same
+      exact beq_iff_eq.mp (Bool.and_eq_true_iff.mp same).1
+    | _ => rw [at'] at same; simp [sameNode] at same
+  | _ => simp [Ev.callee] at called
 
 /-- FN-10's judgment of chapter 9's view gives chapter 7's premise that a
 self-tail call's reference arguments name storage under the function's
@@ -403,7 +442,7 @@ theorem tailArgs_of_views (va : ViewsAgree tc pr bodies prog states vm) (accepts
     | true =>
       obtain ⟨f, v, n, o, site, callee, ca, _⟩ := call_at arg (g := g) (args := args) (off := 0) rfl
       have at' := node_at va hb hn ca.view
-      have node' := same_node cl.nodes hb hn he ca.view
+      have node' := (same_node cl.nodes hb hn he ca.view).1
       obtain ⟨facts, isTail⟩ : ∃ facts, v.node n = .tail site facts := by
         have hs := ca.makes
         cases hx : v.node n with

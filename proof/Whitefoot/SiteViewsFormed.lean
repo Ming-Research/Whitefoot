@@ -147,6 +147,14 @@ theorem linkedRow (h : Holds c K) (entry : Bool) (n : Tree) :
     | none => exact h.plain _ use rfl
     | some q => exact h.access p _ q false use
 
+theorem formalRow (h : Holds c K) (entry : Bool) (n : Tree) : EachAccess K (c.formalRow p entry n) := by
+  unfold MemberCtx.formalRow
+  refine flatMap fun e _ => map fun q => ?_
+  have use : (if e.1 = true then Use.write else Use.read).cell? = none := by split <;> rfl
+  cases q with
+  | none => exact h.plain _ use rfl
+  | some q => exact h.access p _ q false use
+
 theorem declares (h : Holds c K) (k : AccessKind) : EachAccess K (c.declares p k) := by
   unfold MemberCtx.declares
   split
@@ -197,6 +205,7 @@ theorem treeAccesses (h : Holds c K) : ∀ (fuel : Nat) (entry : Bool) (t : Tree
       | with_reducible exact borrowAccess p h _ _
       | with_reducible exact calleeRow p h _ _ _
       | with_reducible exact linkedRow p h _ _
+      | with_reducible exact formalRow p h _ _
       | with_reducible exact dependencyReads p h _ _ _
       | with_reducible exact declares p h _
       | with_reducible exact armWrites p h _

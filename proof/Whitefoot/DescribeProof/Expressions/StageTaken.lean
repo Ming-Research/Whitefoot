@@ -61,7 +61,7 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (matchHost : HostRefe
   obtain ⟨nm, result, site, args⟩ := call.args
   have declared := call.declared
   have made := CallEdges.given_of (CallEdges.rowReads_measure reading) (CallEdges.declared_of declared) args
-  rcases declared_cases declared with ⟨g, as, d, called, _, eq⟩ | ⟨t, ts, _, none_, inst, _, _⟩ |
+  rcases declared_direct (H.base.reads.direct _ _) declared with ⟨g, as, d, called, _, eq⟩ | ⟨t, ts, _, none_, inst, _, _⟩ |
       ⟨ck, op, d, as, none_, inst, kids, _, resolved, _, eq⟩
   · have callee : dc.callee = g.name := by rw [eq]
     have asEq : dc.args = as := by rw [eq]

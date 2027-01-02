@@ -267,10 +267,11 @@ def LaunchEnd (t : Store) (events : List RowEvent) (c : Control SourcePt) : Prop
     c = .start entry ((as.map (·.1)).zip hs) dest n walk
 
 theorem does_start (row : Evaluates R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
-    (argued : Argued rd fuel nm as ps)
-    (inside : ∀ z ∈ as, (∃ ak, z.2 = .node "atom" ak) ∧ (f.point.pos, written (atomExpr z.2)) ∈ typedExprs fn ∧
+    {judged : List (String × Tree)} (argued : Argued rd fuel nm judged ps)
+    (order : judged.map Prod.snd = as.map Prod.snd)
+    (inside : ∀ z ∈ judged, (∃ ak, z.2 = .node "atom" ak) ∧ (f.point.pos, written (atomExpr z.2)) ∈ typedExprs fn ∧
       RowOrigin R src f fn rd f.point.pos written (atomExpr z.2))
-    (unborrowed : ∀ z ∈ as, borrowedOutright (atomExpr z.2) = none)
+    (unborrowed : ∀ z ∈ judged, borrowedOutright (atomExpr z.2) = none)
     {a : ArrivalAt (R.setting src)} (along : Along R src m prior s f st0 inputs [] a held)
     (edge : OnEdge R src f st0 (argumentActs ps)) {k : List Held → Row SourcePt}
     (finish : LaunchFinish (as.map (·.1)) dest n k)
@@ -278,6 +279,7 @@ theorem does_start (row : Evaluates R src env entryStart m prior s f st0 strand 
       (withAtoms (R.params src) (R.source src) f.readAct rd.names fuel (as.map (·.2)) k) acc [] a) :
     Does strand.reach (LaunchEnd R src m prior s f st0 inputs as ps dest n) (R.SiteReached src)
       (withAtoms (R.params src) (R.source src) f.readAct rd.names fuel (as.map (·.2)) k) a.store acc := by
+  rw [← order] at stood ⊢
   refine does_args row argued inside unborrowed along edge stood fun hs b out acc along' _ stood' stand => ?_
   rw [List.nil_append] at along' stood' stand
   rcases finish hs with ⟨why, eq, ne⟩ | ⟨entry, walk, vs, eq, owned⟩
@@ -399,8 +401,16 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
         rw [actsFormed_append, Bool.and_eq_true] at all
         exact all.1
       obtain ⟨operands, held⟩ := start_restated h H open_ kids mem launches.starts spawn
-      have unborrowed : ∀ z ∈ as, borrowedOutright (atomExpr z.2) = none := by
-        refine argued.unborrowed h.laws (Extend.wellFormed_iff.1 H.wellFormed) formed (fun z mem => (operands z mem).1)
+      let judged := (R.stateParams src).judgedArgs fn.name e' as
+      have inside : ∀ z ∈ judged, (∃ ak, z.2 = .node "atom" ak) ∧
+          (f.point.pos, written (atomExpr z.2)) ∈ typedExprs fn ∧
+          RowOrigin R src f fn rd f.point.pos written (atomExpr z.2) := by
+        intro z hz
+        obtain ⟨y, hy, same⟩ := judgedArgs_from hz
+        rw [← same]
+        exact operands y hy
+      have unborrowed : ∀ z ∈ judged, borrowedOutright (atomExpr z.2) = none := by
+        refine argued.unborrowed h.laws (Extend.wellFormed_iff.1 H.wellFormed) formed (fun z mem => (inside z mem).1)
           fun p mem => ?_
         obtain ⟨st1, state1, args⟩ := StartsPrecede.start_formed h.accepts
           (H.started_listed h.accepts h.reads h.laws edge_ rfl rfl)
@@ -420,7 +430,7 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
       rw [open_.scope, open_.fuels] at shape
       have stood := begun.stood
       rw [shape] at stood
-      have does := does_start row argued operands unborrowed begun.along onEdge finish stood
+      have does := does_start row argued (as := as) (judgedArgs_operands _) inside unborrowed begun.along onEdge finish stood
       refine ⟨fun t events c ran _ => ?_, by rw [source, open_.row, ← H.own, shape]; exact does.2⟩
       have ran' := ran
       rw [source, open_.row, ← H.own, shape] at ran'
@@ -446,6 +456,7 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
       obtain ⟨taken, ends⟩ := started_taken h free ex H.ready H.at_ along places valid mine owned ran step
       have refs := refs_last (row_logged (h.runsAt free reach) H.ready H.at_ ran)
         (references_home H others h.laws along argued.eating formed)
+      rw [judgedArgs_direct (h.reads.direct _ _)] at argued
       have gives := start_gives h.laws h.accepts H.wellFormed argued along stand formed values
         (fun acts' info' given => start_only h H only rfl given) (fun mem => start_values made mem) H.at_ ran
       refine object_edge (made := argumentActs ps) (gone := gone)

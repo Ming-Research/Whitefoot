@@ -230,7 +230,7 @@ theorem noXorUnit {I : ChapterInput} {ws : List Owned} {t : MT}
 #guard (controls[4]?).any fun p => check p == ["calls"] && projections p == ["fixed"] &&
   rowSummary p == ["/checked:i8,u32→-"] && (admission p resultLookup).isEmpty
 #guard (controls.drop 5).map check == [[],["TYPE-6"],["TYPE-6"]]
-#guard (controls.drop 5).map probe == [[],["list","packing","passed","TYPE-6"],["list","TYPE-6"]]
+#guard (controls.drop 5).map probe == [[],["TYPE-6"],["TYPE-6"]]
 
 -- Real page selection before the slice. The last component of pageStepSeen
 -- witnesses failure of the ordinary reachTy demanded by prefixProbe.

@@ -68,7 +68,7 @@ private theorem first_callable (ok : (reader g std).Accepts p) {c : Callable}
     ∃ cs, (project g p).built.callables = c :: cs := by
   rw [(parallelSource (projected ok).1).1] at mem ⊢
   obtain ⟨first,tail,head,named⟩ := first_instance ok
-  unfold builtOf assembledOf at mem ⊢
+  unfold builtOf assembledOf Built.binding calledOf at mem ⊢
   dsimp only at mem ⊢
   obtain ⟨i,_,read⟩ := List.mem_filterMap.mp mem
   have eq : c.name = (partsOf g p).name i := by

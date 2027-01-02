@@ -24,7 +24,7 @@ theorem declaration {b : Built} {o : Outer} {prm : RowParams} {J : ChapterInput}
     {d : DeclaredFn J.chapterSetting} (decl : (stateParams b o prm J).declared f.name = some d) :
     d.ctx.params = c.params ∧ d.ctx.results.map Prod.snd = [d.resultTy] ∧
     d.ctx.written = (rowRegions b o .writes c.name).map Prod.fst ∧
-    d.ctx.supplied = (!c.bodied) ∧ d.ctx.exchange = false ∧ d.params = c.params.map Prod.fst ∧
+    d.ctx.supplied = c.supplied ∧ d.ctx.exchange = false ∧ d.params = c.params.map Prod.fst ∧
     ∃ s, (stateParams b o prm J).entry f = some s ∧ s.ctx = d.ctx ∧ s.contract = d.contract ∧
       s.ranges = (c.tree.map writtenRanges).getD [] ∧
       s.params.map (fun p => (p.1,p.2.1)) = c.params := by
@@ -135,7 +135,7 @@ theorem called : ∀ f ∈ (B).source.fns, ∀ d, (S).declared f.name = some d �
   obtain ⟨c, hc, name, _, body, _⟩ := callable ht fn
   obtain ⟨_, _, written, supplied, _⟩ := declaration (f := readFn t) hc hd
   rw [name] at written
-  rw [body] at supplied
+  have supplied : d.ctx.supplied = false := by simp [supplied, Callable.supplied, body]
   unfold invariantPositions
   rw [written, supplied]
   rfl

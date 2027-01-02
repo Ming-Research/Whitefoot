@@ -48,10 +48,14 @@ theorem callAnswer {fn : String} {d : DeclaredFn σ} (found : (sp).declared fn =
     change s.fn.boundary.results.head?.map MT.owned = some (.owned x)
     rw [results]; rfl
 
+/-- The result of a call that goes through a formal. -/
+def throughOf (f : SourceFn) (call : Tree) : Option MT :=
+  ((sp).formalAt f.name call).map (·.2.resultTy)
+
 theorem expressionAt {f : SourceFn} {bt : BodyTypes Ty}
     (body : bodyAt r.built f = some bt) (pos : SPos) (e : Tree) :
-    (sp).exprTy f pos e = expressionType p (answerOf r) src bt f pos e := by
-  change (bodyAt r.built f).bind (fun t => expressionType p (answerOf r) src t f pos e) = _
+    (sp).exprTy f pos e = expressionType p (answerOf r) (throughOf r f) src bt f pos e := by
+  change (bodyAt r.built f).bind (fun t => expressionType p (answerOf r) (throughOf r f) src t f pos e) = _
   rw [body]; rfl
 
 theorem literalAnswer {tok : Tok} {v : Owned} (h : literalValue tok = .ok v) :
@@ -151,7 +155,7 @@ def InfixRead (bt : BodyTypes Ty) (f : SourceFn) (pos : SPos) (e a op : Tree) : 
 /-- Type supplied by the actual atom lookup, including the synthetic
 prefixes which have no atom of their own in the original record. -/
 def atomAnswer (bt : BodyTypes Ty) (f : SourceFn) (pos : SPos) (ak : List Tree) :=
-  expressionType p (answerOf r) src bt f pos (.node "expr" [.node "atom" ak])
+  expressionType p (answerOf r) (throughOf r f) src bt f pos (.node "expr" [.node "atom" ak])
 
 inductive StorageAnswer (bt : BodyTypes Ty) (f : SourceFn) (pos : SPos) : List Tree → MT → Prop
   | move {tok q v} (read : bt.atom pos (.node "atom" [.leaf tok,q]) = some v) :
@@ -429,17 +433,26 @@ theorem SourceForms.localTypes {g : Given} {program : SourceProgram} (read : rea
   · rename_i ck shape
     rw [actual]
     simp only [expressionType,shape]
-    unfold calledDecl at eq
+    have answered (d : DeclaredFn σ) (named : Option MT) (h : named = some d.resultTy) :
+        (throughOf r f (.node "call" ck)).orElse (fun _ => named) =
+          some ((((sp).formalAt f.name (.node "call" ck)).map (·.2)).getD d).resultTy := by
+      unfold throughOf
+      cases (sp).formalAt f.name (.node "call" ck) with
+      | none => exact h
+      | some => rfl
+    unfold calledDecl namedDecl at eq
     cases status : resolveCall p src (.node "call" ck) <;> rw [status] at eq <;> try contradiction
     all_goals try dsimp only at eq
     all_goals first
       | (cases eq; exact ⟨rfl,rfl⟩)
       | (rw [noOpDecl r read status] at eq; cases eq)
-      | (obtain ⟨d,found,rfl⟩ := Option.map_eq_some_iff.mp eq
+      | (obtain ⟨_,called,rfl⟩ := Option.map_eq_some_iff.mp eq
+         obtain ⟨d,found,rfl⟩ := Option.map_eq_some_iff.mp called
          first
-         | exact ⟨rfl,callAnswer r found⟩
+         | exact ⟨rfl,answered d _ (callAnswer r found)⟩
          | (obtain ⟨a,target,decl⟩ := Option.bind_eq_some_iff.mp found
-            erw [target]; exact ⟨rfl,callAnswer r decl⟩))
+            refine ⟨rfl,answered d _ ?_⟩
+            erw [target]; exact callAnswer r decl))
   · rename_i tok shape
     split at eq <;> try contradiction
     rename_i v lit
@@ -457,7 +470,7 @@ theorem SourceForms.localTypes {g : Given} {program : SourceProgram} (read : rea
   · rename_i q nonleaf shape
     have atom := h.atoms x hx q shape nonleaf
     rw [actual]
-    have same : expressionType p (answerOf r) src bt f x.1 x.2 = atomAnswer r bt f x.1 [q] := by
+    have same : expressionType p (answerOf r) (throughOf r f) src bt f x.1 x.2 = atomAnswer r bt f x.1 [q] := by
       simp only [atomAnswer,expressionType,shape]
       cases q with
       | leaf => rfl

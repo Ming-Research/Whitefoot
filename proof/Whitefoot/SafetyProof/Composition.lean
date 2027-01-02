@@ -29,13 +29,14 @@ four statements it takes first are the parts' own, each stated for every
 code, so for the code that carries the start (`Started`). The next two give
 what chapter 7 gives only where no parallel group is launched. Of the arrivals
 it takes the edges that led to each (`ArrivalPaths`), and proves that the
-states cover them. -/
+states cover them. It is of programs in which no call goes through a function
+parameter (`Reader.CallsDirect`). -/
 def ChaptersGiveSafety : Prop :=
   OwnershipStepsProgress → CallStepsProgress → ChapterTwelveRaceFree →
   TypedRowsEnd → InOrderGroupsGiveFacts → OverlappedGroupsGiveFacts →
   ∀ (R : Reader) (src : SourceProgram) (permits : HostPermits) (env : Env)
     (start : EntryStart) (base : R.TrustedBase permits src env start),
-    R.Accepts src → (∃ w : Witness R, ChapterPremises w src env start base.entry.2.formed) →
+    R.Accepts src → R.CallsDirect src → (∃ w : Witness R, ChapterPremises w src env start base.entry.2.formed) →
     ArrivalPaths R src env start base.entry.2.formed →
     R.NeverStuckAt src env start ∧ R.FactsHoldAt src env start ∧ R.RaceFreeAt src env start
 
@@ -146,7 +147,7 @@ theorem arrivalsAsStatements {ms : List (Machine SourcePt)} (ex : Execution (R.s
     exact ready_start (R.started src start received) env ha
 
 theorem chaptersGiveSafety : ChaptersGiveSafety := by
-  intro owned progress races typedRows ordered overlapped R src permits env start base accepts ⟨w, h⟩ paths
+  intro owned progress races typedRows ordered overlapped R src permits env start base accepts direct ⟨w, h⟩ paths
   have plain : start.CallerPlain := by
     obtain ⟨_, _, typed, _⟩ := base.entry.2.typed
     exact typed.callerPlain
@@ -157,8 +158,8 @@ theorem chaptersGiveSafety : ChaptersGiveSafety := by
       LaunchedRunFacts w src env start base.entry.2.formed := fun some_ => by
     by_cases taken : ∃ m : Machine SourcePt, Reaches (R.started src start base.entry.2.formed) env
         (Machine.start (R.started src start base.entry.2.formed)) m ∧ MembersOverlapped m
-    · exact overlapped R src permits env start base w accepts h free some_ taken
-    · exact ordered R src permits env start base w accepts h free some_ fun m reach =>
+    · exact overlapped R src permits env start base w accepts direct h free some_ taken
+    · exact ordered R src permits env start base w accepts direct h free some_ fun m reach =>
         (memberKinds m).resolve_right fun over => taken ⟨m, reach, over⟩
   refine ⟨fun m reach s why => ?_, ?_, fun m reach => free m (reaches_started.mpr reach)⟩
   · have moves := stuckExcluded owned progress paths typedRows accepts choice base.supplied base.definitions h plain free launched m

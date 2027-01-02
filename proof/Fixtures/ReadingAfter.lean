@@ -27,20 +27,20 @@ def afters := [afterArm,afterSplit,afterDup,
 
 def repeatedNames := bundle "fn main() -> (a: u8, a: u64) pure {\n  return 1_u8, 2_u64;\n}\n"
 
--- Both result lookups use the first field. Use values of the two
--- *looked-up* types, even though the program itself returns a word second.
-def badPacked : Bool := Id.run do
+-- Each result of a list is looked up by its ordinal, so two of one name keep
+-- their own types.
+def packedByOrdinal : Bool := Id.run do
   let .ok r := readParallel given repeatedNames | return false
   let some f := r.built.source.fn? "main" | return false
   let some d := r.params.declared f.name | return false
   let σ := r.input.chapterSetting
   let u := MT.owned Ty.u8
   let w := Owned.int 8 false 1
-  return r.unread.isEmpty && f.results == ["a","a"] &&
-    (σ.field d.resultTy "a").map Prod.fst == some 0 &&
-    (show Option MT from fieldTyOf (σ := r.input.chapterSetting) (some d.resultTy) "a") == some u &&
-    σ.typed w u && !σ.typed (packResults [w,w]) d.resultTy
-#guard badPacked
+  return r.unread.isEmpty && f.results == ["0","1"] &&
+    (σ.field d.resultTy "1").map Prod.fst == some 1 &&
+    (show Option MT from fieldTyOf (σ := r.input.chapterSetting) (some d.resultTy) "0") == some u &&
+    σ.typed w u && σ.typed (packResults [w,Owned.int 64 false 2]) d.resultTy && !σ.typed (packResults [w,w]) d.resultTy
+#guard packedByOrdinal
 
 def missingBinding (src : SourceProgram) : Bool := Id.run do
   let .ok r := readParallel given src | return false

@@ -115,18 +115,20 @@ def signatureFields (p : SourceProgram) : Bool := Id.run do
   for f in r.built.source.fns do
     if f.results.length == 1 then continue
     let some c := r.built.callable? f.name | return false
-    if (r.built.parts.inv.find? (listId r.built.parts c.name)).isSome then return false
+    if (r.built.parts.inv.find? (listId r.built.parts c.results.length)).isSome then return false
     if !c.results.all (fun x => (MT.ownedTy? x.2).isSome) then return false
-    let some d := r.input.inv.find? (listId r.built.parts c.name) | return false
-    if f.results != c.results.map Prod.fst || f.results != (resultFields c).map Field.name then return false
-    if d.fields.map Field.name != f.results || !d.fields.all (fun a => (partMode (a.ty.subst [] [] [])).isSome)
+    let some d := r.input.inv.find? (listId r.built.parts c.results.length) | return false
+    if f.results != slotNames (c.results.map Prod.fst) || d.fields.map Field.name != f.results then return false
+    if d.fields.map (·.ty.subst c.listed [] []) != c.listed || !c.listed.all (fun t => (partMode t).isSome)
       then return false
     if f.results.eraseDups != f.results then return false
     seen := true
   return seen
 
 #guard signatureFields many
-#guard !signatureFields repeatedNames
+-- A list's fields are its ordinals, so two results of one name keep two fields.
+-- The modules' judgment refuses the program [TYPE-6].
+#guard signatureFields repeatedNames
 
 def projections (p : SourceProgram) : List String := Id.run do
   let .ok r := readParallel given p | return ["read"]

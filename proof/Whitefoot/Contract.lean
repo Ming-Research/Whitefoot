@@ -547,12 +547,14 @@ def rangesFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) :
 
 -- spec REL-3 8f704866abb8bb24
 -- spec REL-5 e5e1dbcf3664dd20
-/-- Condition 5 and conditions 1 and 2 on a range clause: one or two bound
-variables and at least one conclusion; each bound variable joins the roots,
+/-- Conditions 5, 1 and 2 on a range clause. The internal form of a carried
+invariant can have a payload guard and no bound variable [INV-2].
+`typeInvariantFailure` checks the lower bound on the written declaration.
+Each clause has a conclusion and each bound variable joins the roots,
 in scope in the ranges after its own, in the guards and in the conclusions;
 and no impossible conclusion. -/
 def rangeFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : List String) (c : RangeClause) : Option Failure :=
-  if c.binders.length == 0 || c.binders.length > 2 then
+  if (c.binders.isEmpty && (k != .typeInvariant || c.guards.isEmpty)) || c.binders.length > 2 then
     some (fail k 5 "a range clause with no bound variable, or with more than two")
   else if c.concl.isEmpty then some (fail k 5 "a range clause with no conclusion")
   else
@@ -671,7 +673,8 @@ def typeInvariantFailure (σ : RelSetting) (ctx : PlaceCtx σ) (all : List TypeI
       let inRanges := c.binders.any fun bd =>
         (bd.lo.reads ++ bd.hi.reads).any (·.root? == some b)
       if inRanges || (c.guards ++ c.concl).any (·.mentions b) then
-        statedFailure σ ctx .typeInvariant (.range c)
+        if c.binders.isEmpty then some (fail .typeInvariant 5 "a range clause with no bound variable")
+        else statedFailure σ ctx .typeInvariant (.range c)
       else some (fail .typeInvariant 4 "a type invariant that does not read its binder")
 
 -- spec REL-5 1953e2ff89a92889
@@ -920,11 +923,18 @@ definedness of each of its reads, then its instance [REL-4]. A postcondition
 reads its routed fields through the result (`Ensures.atResult`). What the two
 states hold is `EntersBinding`'s and `LeavesBinding`'s; the obligations are
 the same whatever the actual promises. The formal's requirements owe no
-definedness here: its declaration owes that (`owedAtEntry`). -/
-def bindingOwed (formal actual : Contract) : List Obligation × List (Option String × List Obligation) :=
-  (owedAtCall actual (formal.params.map Term.name),
-   formal.ensures.zipIdx.map fun (e, i) =>
-     ((e.atResult formal.result).2, owedFrom .postcondition i [(e.atResult formal.result).1]))
+definedness here: its declaration owes that (`owedAtEntry`). `needed` are the
+type invariants the actual's parameters carry, over them, and `promised` those
+the formal's results and written referents carry, over its own names [REL-3]:
+the binding owes each beside the written clauses of its side. -/
+def bindingOwed (formal actual : Contract) (needed promised : List Stated := []) :
+    List Obligation × List (Option String × List Obligation) :=
+  let args := formal.params.map Term.name
+  (owedAtCall actual args ++ needed.zipIdx.map fun (s, i) =>
+      Obligation.holds .typeInvariant i (s.substMany (actual.params.zip args)) none,
+   (formal.ensures.zipIdx.map fun (e, i) =>
+      ((e.atResult formal.result).2, owedFrom .postcondition i [(e.atResult formal.result).1])) ++
+     promised.zipIdx.map fun (s, i) => (none, [Obligation.holds .typeInvariant i s none]))
 
 /-- The local invariant's obligation at its point, with its certificate. -/
 def owedAtInvariant (inv : LocalInvariant) : List Obligation :=
