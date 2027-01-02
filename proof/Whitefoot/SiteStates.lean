@@ -859,24 +859,24 @@ private theorem payloadAsked_of {σ : StateSetting} {c : SrcCode σ} {derives : 
       | entry sig => cases inside
       | step e es | header e es d | invariant e es inv site =>
         cases List.mem_singleton.mp inside
-        exact .inl (List.any_eq_true.mpr ⟨(p, acts), List.mem_singleton.mpr rfl, asks⟩)
+        exact .inl (List.any_eq_true.mpr ⟨_, List.mem_singleton.mpr rfl, asks⟩)
       | join j fork ins =>
         obtain ⟨⟨e, es⟩, edge, same⟩ := List.mem_map.mp inside
         cases same
-        exact .inl (List.any_eq_true.mpr ⟨(p, acts), edge, asks⟩)
+        exact .inl (List.any_eq_true.mpr ⟨_, edge, asks⟩)
       | continuation e before info after =>
         rcases List.mem_cons.mp inside with same | inside
         · cases same
-          exact .inl (List.any_eq_true.mpr ⟨(p, acts), List.mem_singleton.mpr rfl, asks⟩)
+          exact .inl (List.any_eq_true.mpr ⟨_, List.mem_singleton.mpr rfl, asks⟩)
         · cases List.mem_singleton.mp inside
           exact .inr asks
     · obtain ⟨x, mem, inside⟩ := List.mem_flatMap.mp h
       obtain ⟨⟨e, es⟩, edge, same⟩ := List.mem_map.mp inside
       cases same
-      exact .inl (.inr (List.any_eq_true.mpr ⟨x, mem, List.any_eq_true.mpr ⟨(p, acts), edge, asks⟩⟩))
+      exact .inl (.inr (List.any_eq_true.mpr ⟨x, mem, List.any_eq_true.mpr ⟨_, edge, asks⟩⟩))
   · obtain ⟨⟨e, before, info⟩, mem, same⟩ := List.mem_map.mp h
     cases same
-    exact .inr (List.any_eq_true.mpr ⟨(p, acts, info), mem, asks⟩)
+    exact .inr (List.any_eq_true.mpr ⟨_, mem, asks⟩)
 
 private theorem payloadRejections_apart {σ : StateSetting} {c : SrcCode σ} {derives : State σ → Obligation → Bool}
     {mine : SPt → Bool} (no : payloadAsked c mine = false) :
@@ -914,7 +914,7 @@ def unprovedInAsked {I : ChapterInput} (m : SoloMember) (prm : RowParams) (src :
   | true => simp only [↓reduceIte]
   | false =>
     simp only [List.map_append, List.filter_append, payloadRejections_apart asked, Bool.false_eq_true, ↓reduceIte,
-      List.map_nil, List.filter_nil, List.append_nil]
+      List.append_nil]
 
 /-- What keeps a member's obligations from being proved on the code `c` of a
 source (`unprovedIn`). -/
