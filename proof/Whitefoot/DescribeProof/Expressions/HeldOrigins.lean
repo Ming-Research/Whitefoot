@@ -154,7 +154,7 @@ theorem call {σ : StateSetting} {rd : ActReads σ} (stands : stmtAt fn.body pt.
 
 private theorem second_phase {ph i : Nat} {es : List Tree}
     (stage : listStage? prm src fn.name s ph = some (es, i, true)) : ph = 21 + 2 * i := by
-  unfold listStage? at stage
+  rw [listStage_eq] at stage
   split at stage
   · dsimp only at stage
     split at stage
@@ -183,7 +183,7 @@ theorem staged {es : List Tree} {i : Nat} {e0 : Tree} (caller : pt.caller = none
   · rw [heldRows, stands]
     simp only [first]
     refine List.mem_filterMap.mpr ⟨i, List.mem_range.mpr (List.getElem?_eq_some_iff.mp there).1, ?_⟩
-    simp [there, moved]
+    simp [there, listedItem, moved, ListedItem.produces, ListedItem.resume] <;> omega
   · intro ph h
     cases h
     rw [SPt.of_plain caller]

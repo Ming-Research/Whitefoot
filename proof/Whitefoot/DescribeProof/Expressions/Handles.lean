@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.GuardSite
 public import Whitefoot.DescribeProof.Expressions.Taken
+public import Whitefoot.DescribeProof.Forms.AtomicPhases
 public import Whitefoot.DescribeProof.Expressions.HolderTrace
 
 /-!
@@ -315,10 +316,9 @@ theorem handles_of_reads (places : PlacesStep) (forms : ReferencesForm) (entries
     obtain ⟨stmt, here, same⟩ := Option.map_eq_some_iff.mp info
     have atomic : stmt.stmt.prod = "atomic_stmt" := by subst pi; exact kind
     have noMoves : heldMoves (R.params src) (R.source src) fn f.point.pos (SPt.of f.point).phase = [] := by
-      have ended : endedOwners (scopeAt fn f.point.pos) stmt.stmt = [] := by simp [endedOwners, rowExprs, atomic] <;> rfl
       have stage : listStage? (R.params src) (R.source src) fn.name stmt.stmt (SPt.of f.point).phase = none := by
-        rw [listStage?, atomic] <;> rfl
-      simp only [heldMoves, here, stage, partMove?, ended, Option.toList_none]
+        rw [listStage_eq, atomic] <;> rfl
+      simp only [heldMoves, here, stage, statementMove_none (Opening.whole_atomic atomic), Option.toList_none]
     unfold rowReads at reads
     rw [here] at reads
     dsimp only at reads

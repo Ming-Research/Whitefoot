@@ -72,11 +72,11 @@ def PointReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f :
     (rd' : ActReads σ) (e : Tree) : Prop :=
   ∃ s0, stmtAt f.body pt.pos = some s0 ∧
     ((∃ es i second e0, listStage? prm src f.name s0.stmt pt.phase = some (es, i, second) ∧ es[i]? = some e0 ∧
-        StageReads pt (scopeReads prm sp src f pt.pos) e0 second rd' e) ∨
+        StageReads pt i (scopeReads prm sp src f pt.pos) e0 second rd' e) ∨
       listStage? prm src f.name s0.stmt pt.phase = none ∧
-        (partMove? (scopeAt f pt.pos) s0.stmt = none ∧ pt.phase = 0 ∧
+        (statementMove? prm src f.name (scopeAt f pt.pos) s0.stmt = none ∧ pt.phase = 0 ∧
             StmtReads sp f pt.pos s0.stmt (scopeReads prm sp src f pt.pos) rd' e ∨
-          ∃ m, partMove? (scopeAt f pt.pos) s0.stmt = some m ∧ pt.phase = afterPartMove ∧
+          ∃ m, statementMove? prm src f.name (scopeAt f pt.pos) s0.stmt = some m ∧ pt.phase = afterPartMove ∧
             StmtReads sp f pt.pos m.stmt (heldReads m pt.pos (scopeReads prm sp src f pt.pos)) rd' e))
 
 theorem Laid.mono {E E' : List (Act σ) → Prop} (sub : ∀ xs, E xs → E' xs) {xs : List (Act σ)} (h : Laid E xs) :
@@ -678,37 +678,37 @@ theorem stmtEdges_blocks (prm : RowParams) (sp : SourceStateParams σ) (src : So
 
 theorem listEdges_blocks (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rd : ActReads σ)
     (fuel : Nat) (es : List Tree) (i : Nat) (second : Bool) :
-    Edges (Evaluates prm sp src fun rd' e => ∃ e0, es[i]? = some e0 ∧ StageReads pt rd e0 second rd' e)
+    Edges (Evaluates prm sp src fun rd' e => ∃ e0, es[i]? = some e0 ∧ StageReads pt i rd e0 second rd' e)
       (listEdges prm sp src f pt rd fuel es i second) := by
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ rd' e leaves, (∃ e0, es[i]? = some e0 ∧ StageReads pt rd e0 second rd' e) → RowFree leaves →
-      Edges (Evaluates prm sp src fun rd' e => ∃ e0, es[i]? = some e0 ∧ StageReads pt rd e0 second rd' e)
-        (value rd' e leaves) := by
-    intro rd' e leaves r h
+  have hValue : ∀ rd' e, (∃ e0, es[i]? = some e0 ∧ StageReads pt i rd e0 second rd' e) →
+      Edges (Evaluates prm sp src fun rd' e => ∃ e0, es[i]? = some e0 ∧ StageReads pt i rd e0 second rd' e)
+        (value rd' e) := by
+    intro rd' e r
     simp only [value]
     split
     · split
-      · exact mkEdge_blocks (.free (call_free (by assumption))) h
+      · exact mkEdge_blocks (.free (call_free (by assumption))) free_nil
       · exact edges_nil
     · split
-      · exact edges_map (fun _ => ⟨rfl, rfl⟩) (mkEdge_blocks (.free (rowFree_append (rowFree_append
-          (atom_rowFree (by assumption)) (rowFree_one rfl)) h)) trivial)
+      · exact edges_map (fun _ => ⟨rfl, rfl⟩) (mkEdge_blocks (.free (rowFree_append
+          (atom_rowFree (by assumption)) (rowFree_one rfl))) trivial)
       · exact edges_nil
     · exact edges_nil
     · split
-      · next made => exact mkEdge_blocks (.append (expr_laid made r) (.free h)) trivial
+      · next made => exact mkEdge_blocks (expr_laid made r) trivial
       · exact edges_nil
   clear_value value
   split
   · exact edges_nil
   · next e0 there =>
+    dsimp only [listedItem, ListedItem.resume]
     split
-    · next whole => exact hValue _ _ _ ⟨e0, there, .inl ⟨whole, rfl, rfl⟩⟩ free_nil
+    · next whole => exact hValue _ _ ⟨e0, there, .inl ⟨whole, rfl, rfl⟩⟩
     · next m moved =>
-      dsimp only
       split
-      · next two => exact hValue _ _ _ ⟨e0, there, .inr ⟨m, moved, two, rfl, rfl⟩⟩ (free_map fun _ _ => rfl)
+      · next two => exact hValue _ _ ⟨e0, there, .inr ⟨m, moved, two, rfl, rfl⟩⟩
       · split
         · exact mkEdge_blocks (.free (moved_free (by assumption))) trivial
         · exact edges_nil

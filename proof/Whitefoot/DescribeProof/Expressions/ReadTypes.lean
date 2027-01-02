@@ -235,14 +235,17 @@ theorem point_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
   obtain ⟨s0, hs, h⟩ := h
   have here : pt.pos ∈ fnPositions f := mem_bodyPositions hs
   have R := root_of (stmt_derived reads hf hs)
-  have second : ∀ m ∈ heldMoves prm src f pt.pos pt.phase, ∀ H : HeldRead prm sp src f pt.pos m, ∀ e,
+  have second : ∀ index, index = none ∨ index = saveIndex prm src f pt.pos pt.phase →
+      ∀ m ∈ heldMoves prm src f pt.pos pt.phase, ∀ H : HeldRead prm sp src f pt.pos m, ∀ e,
       (pt.pos, m.written e) ∈ typedExprs f →
       ∃ (q : SPos) (m' : PartMove) (B : String → Option σ.Ty), (q, m'.written e) ∈ typedExprs f ∧
-        WalkTypes prm sp src f q m' (heldReads m pt.pos (scopeReads prm sp src f pt.pos)) rootTy B ∧
+        WalkTypes prm sp src f q m' (savedReads m pt.pos index (scopeReads prm sp src f pt.pos)) rootTy B ∧
         ∀ st : State σ, WF st → Typed (Want prm sp src f pt.pos pt.phase) st →
-          Rooted (heldReads m pt.pos (scopeReads prm sp src f pt.pos)) B st :=
-    fun m hm H e mem => ⟨pt.pos, m, _, mem, (second_walks H).types,
-      fun _ w typed => second_rooted reads hf map here w typed hm H⟩
+          Rooted (savedReads m pt.pos index (scopeReads prm sp src f pt.pos)) B st :=
+    fun index key m hm H e mem => ⟨pt.pos, m, _, mem,
+      { (second_walks H).types (rootTy := rootTy) with names := ⟨index, fun _ => rfl⟩ },
+      fun _ w typed => rooted_names_at index (words reads hf) here (roots_typed reads hf map.toMapGiven w typed) H
+        (.inl hm) key (fun _ => rfl) rfl⟩
   have plain : ∀ e, (pt.pos, e) ∈ typedExprs f →
       ∃ (q : SPos) (m' : PartMove) (B : String → Option σ.Ty), (q, m'.written e) ∈ typedExprs f ∧
         WalkTypes prm sp src f q m' (scopeReads prm sp src f pt.pos) rootTy B ∧
@@ -266,7 +269,7 @@ theorem point_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
       have w : RootTypes.Written e0 := row_written R (by
         rw [SourceStarts.return_rows kind]
         exact List.mem_filter.2 ⟨child, prod⟩)
-      refine second m hm (held_read reads hf map here hm (parts ((stage_leaving hs stage).trans isLate) m hm)) _ ?_
+      refine second (some i) (.inr (save_index hs stage).symm) m hm (held_read reads hf map here hm (parts ((stage_leaving hs stage).trans isLate) m hm)) _ ?_
       rw [(moved_returned w moved).2]
       exact typed
   · rcases stmt_typed reads hf hs plain_back h with ⟨rfl, mem⟩ | ⟨is, rfl, test⟩
@@ -280,10 +283,11 @@ theorem point_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
       rw [unstaged_held hs stage, moves]
       exact List.mem_cons_self
     have H := held_read reads hf map here hm (parts (by rw [unstaged_leaving hs stage, phase]; rfl) m hm)
-    have back := second_back R H.atoms moves (second_apart R H.atoms moves h)
+    have whole := statementMove_some moves
+    have back := second_back R H.atoms whole (second_apart R H.atoms whole h)
     rcases stmt_typed reads hf hs back h with ⟨rfl, mem⟩ | ⟨is, _⟩
-    · exact second m hm H _ mem
-    · exact absurd is (partMove_not_atomic moves)
+    · exact second none (.inl rfl) m hm H _ mem
+    · exact absurd is (partMove_not_atomic whole)
 
 #print axioms point_typed
 

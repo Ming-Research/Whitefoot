@@ -56,7 +56,11 @@ theorem Here.set_read (h : Here R src m prior s f strand fn s0 st0 inputs) (read
       rw [SPt.of_plain h.caller] at held
       have held : pm ∈ heldMoves (R.params src) (R.source src) fn f.point.pos f.point.phase := held
       rw [unstaged_held h.stands (by rw [one]; exact unstaged_one)] at held
-      obtain ⟨p, e, S⟩ := set_second reads h.mem h.stands kind (Option.mem_toList.1 held)
+      obtain ⟨p, e, S⟩ := set_second reads h.mem h.stands kind (statementMove_some (Option.mem_toList.1 held))
+      have index : saveIndex (R.params src) (R.source src) fn f.point.pos (SPt.of f.point).phase = none := by
+        rw [SPt.of_plain h.caller]
+        simp [saveIndex, h.stands, one, unstaged_one]
+      rw [index]
       exact ⟨pm, p, e, S, fun _ => rfl⟩
   · rw [ite_eq_right (by simp [kind])] at mem
     cases mem
@@ -98,12 +102,11 @@ theorem Here.target_fits (h : Here R src m prior s f strand fn s0 st0 inputs) (a
     rw [unstaged_leaving h.stands stage, h.stands, Option.bind_some, stage, one]
     decide
   have rooted : Rooted rd (nameTy (R.stateParams src) fn f.point.pos pm rootTy) st0 := by
-    refine rooted_by (words reads h.mem) here (roots_typed reads h.mem map.toMapGiven wf typed) S.atoms
+    refine rooted_by none (words reads h.mem) here (roots_typed reads h.mem map.toMapGiven wf typed) S.atoms
       (fun _ free => nameTy_scope free) (fun x a held ver ty hv ht => ?_) S.names S.refers
     exfalso
     have want := typed _ ty (rootTyOf_some hv ht)
-    obtain ⟨i, at_⟩ := List.getElem?_of_mem (StateProof.mem_of_lookup _ held)
-    obtain ⟨m', hm, _⟩ := want.slot ⟨i, f.point.pos, by rw [← S.numbered i _ at_]⟩
+    obtain ⟨m', hm, _⟩ := RootTypes.Want.current reads h.mem S.numbered (StateProof.mem_of_lookup _ held) (index := none) (.inl rfl) want
     rw [noSlots] at hm
     cases hm
   have base := S.place_typed (prm := R.params src) (src := R.source src) fit

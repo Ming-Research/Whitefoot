@@ -32,7 +32,7 @@ place the activation was passed (`PassedIn`) that it attempts to read lies under
 cut of a path the body exhibits reaches in the store of the statement's point. `RowCoverHyp`
 says nothing of these reads, which no row makes. The setting is
 `GuardReadsDefined`'s, of an execution that launches no parallel group
-(`Realized.MemberFree`); #2253 owes the others. -/
+(`Realized.MemberFree`); #2482 owes the others. -/
 def GuardReadsCovered : Prop :=
   ∀ (C P T K : Type) [Code C P] [PointReading P] [DecidableEq T] [TypeSys T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
     (r : Realization T P) (vm : ViewMap) (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P)

@@ -33,12 +33,14 @@ local instance : DecidableEq Ty := Ty.decEq
 private def byte : Ty := .int 8 false
 private def handle : Ty := .prelude "Shared" [.u64]
 
-def retained (hidden : Bool) : EntryStart :=
-  let inner : StartObject := ⟨.shared, 1, .int 64 false 7, releaseWalk actual Ty.u64⟩
-  let outer : StartObject := if hidden then ⟨.frozen, 1, .handle ([], 0), releaseWalk actual handle⟩
-    else ⟨.frozen, 1, .int 64 false 7, releaseWalk actual Ty.u64⟩
+def retainedWith (tc : TypeCells Ty) (hidden : Bool) : EntryStart :=
+  let inner : StartObject := ⟨.shared, 1, .int 64 false 7, releaseWalk tc Ty.u64⟩
+  let outer : StartObject := if hidden then ⟨.frozen, 1, .handle ([], 0), releaseWalk tc handle⟩
+    else ⟨.frozen, 1, .int 64 false 7, releaseWalk tc Ty.u64⟩
   { caller := [("k", .handle ([], if hidden then 1 else 0))]
     objects := if hidden then [inner, outer] else [outer] }
+
+def retained (hidden : Bool) := retainedWith actual hidden
 
 /-- This observation depends only on what the machine holds. No change of
 the types assigned to the caller or the objects changes it. -/
@@ -48,13 +50,29 @@ theorem hidden_at_entry {C P : Type} [Code C P] (c : C) :
   have bad := safe (.frozen ([], 1)) (.owned (.handle ([], 0))) rfl ⟨([], 1), Or.inl rfl⟩
   exact Bool.false_ne_true bad.symm
 
+theorem scalarContents : HandleOrigin.FrozenContents (retained false) := by
+  intro i x get _ o mem
+  cases i with
+  | zero => cases get; cases mem
+  | succ => cases get
+
+theorem hiddenContents : ¬ HandleOrigin.FrozenContents (retained true) := by
+  intro safe
+  exact safe 1 _ rfl rfl ([], 0) List.mem_cons_self 0 _ rfl rfl rfl
+
+/-- The exclusion is independent of the declaration chosen for the
+caller, the entry's signature and the host's execution history. -/
+theorem hidden_not_trusted (R : Reader) (permits : HostPermits) (src : SourceProgram) (env : Env) :
+    ¬ R.TrustedBase permits src env (retained true) :=
+  fun base => hiddenContents base.frozen
+
 private def contents (i : Nat) := if i = 0 then Ty.u64 else handle
 
 /-- The body can be the actual nullary entry, regardless of its nodes.
 Only the shared state contributes a StatesMeet obligation. -/
 theorem hiddenStart (b : Body Ty) (params : b.params = [])
-    (meets : (Nat → Ty) → Prop) (ok : meets contents) :
-    StartFormed actual (some b) (retained true) meets where
+    (meets : (Nat → Ty) → Prop) (ok : meets contents) (constants : List (String × Ty × Owned) := []) :
+    StartFormed actual (some b) (retained true) meets constants where
   formed := formed_of_check (by decide +kernel)
   kept := by
     intro b' eq x t h mem
@@ -68,7 +86,7 @@ theorem hiddenStart (b : Body Ty) (params : b.params = [])
       | 1 => cases get; exact ⟨by decide +kernel, rfl⟩
       | _ + 2 => cases get
     · intro x v mem
-      simp only [retained, List.mem_singleton, Prod.mk.injEq] at mem
+      simp only [retained, retainedWith, List.mem_singleton, Prod.mk.injEq] at mem
       obtain ⟨rfl, rfl⟩ := mem
       exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
     · intro b' eq x t mem
@@ -144,7 +162,7 @@ example {C P : Type} [Code C P] (R : SeqRun C P Ty)
     (start : Code.entryStart (P := P) R.code = retained false)
     (declared : R.nodeOf.object 0 = some Ty.u64) :
     HandleTypes.startCreations R = [(([], 0), .frozen, Ty.u64)] := by
-  simp [HandleTypes.startCreations, EntryStart.creations, start, retained, declared]
+  simp [HandleTypes.startCreations, EntryStart.creations, start, retained, retainedWith, declared]
 
 /-- The same declaration admits the caller's frozen handle and refuses
 a shared handle or a different content type at this index. -/
@@ -237,6 +255,53 @@ namespace InitialObjects
 private def frozen := Ty.prelude "Frozen" [.u64]
 private def decision := Ty.prelude "DecisionState" []
 
+/-- A word handle names a word object. A host handle has an opaque
+representation. Neither is a handle to a shared object, although SHARE-1
+excludes both types from frozen contents. -/
+def retainedPart (word : Bool) : Ty :=
+  if word then .prelude "DecisionCell" [] else hosted "std::process::MemoryMeter"
+
+def partStart (tc : TypeCells Ty) (word : Bool) : EntryStart :=
+  let cell : StartObject := ⟨.word, 1, .agg false 0 .nil, releaseWalk tc decision⟩
+  let value := if word then Owned.handle ([], 1) else .agg false 0 .nil
+  let outer : StartObject := ⟨.frozen, 1, value, releaseWalk tc (retainedPart word)⟩
+  { caller := [("k", .handle ([], 0))]
+    objects := if word then [outer, cell] else [outer] }
+
+private def withPart := partStart actual
+
+theorem retainedPartTyped (word : Bool) :
+    let input := withPart word
+    let ct := fun _ : String => Ty.prelude "Frozen" [retainedPart word]
+    let ot := fun i : Nat => if i = 0 then retainedPart word else decision
+    input.Formed ∧ FrozenKept ({} : Body Ty) input ∧ StartTyped actual (some {}) [] input ct ot := by
+  apply checked_start
+  · cases word <;> decide +kernel
+  · intro i x get
+    match i with
+    | 0 | 1 => cases word <;> cases get <;> rfl
+    | _ + 2 => cases word <;> cases get
+
+theorem partContents (tc : TypeCells Ty) (word : Bool) : HandleOrigin.FrozenContents (partStart tc word) := by
+  intro i x get kind o mem j y eq found
+  match i with
+  | 0 =>
+    cases word with
+    | false => cases get; cases mem
+    | true =>
+      cases get
+      change o ∈ [(([], 1) : ObjId)] at mem
+      have id : (1 : Nat) = j := (Prod.mk.inj ((List.mem_singleton.mp mem).symm.trans eq)).2
+      cases id
+      cases found
+      intro shared
+      cases shared
+  | 1 => cases word <;> cases get <;> cases kind
+  | _ + 2 => cases word <;> cases get
+
+theorem retainedPartContents (word : Bool) : HandleOrigin.FrozenContents (withPart word) :=
+  partContents actual word
+
 private def nodes (P : Type) (ot : Nat → Ty) : NodeMap P Ty where
   node := fun _ => none
   caller := fun x => if x == "k" then some frozen else none
@@ -267,6 +332,54 @@ private theorem scalarWalk (i : Nat) (x : StartObject) (get : (retained false).o
   cases i with
   | zero => cases get; rfl
   | succ => cases get
+
+/-- With no shared root, StatesMeet adds no constraint to the joint
+typing. Use the actual body and constants, including unused constants. -/
+private theorem unsharedStart {input : EntryStart} {ct : String → Ty} {ot : Nat → Ty}
+    (formed : input.Formed) (typed : StartTyped actual (some {}) [] input ct ot)
+    (kinds : ∀ (i : Nat) (x : StartObject), input.objects[i]? = some x → x.kind ≠ .shared)
+    (b : Body Ty) (params : b.params = []) (constants : List (String × Ty × Owned))
+    {σ : StateSetting} (ownType : σ.Ty → Option Ty) (history : σ.History) (store : Store) :
+    StartFormed actual (some b) input (StatesMeet (σ := σ) ownType history store input) constants where
+  formed := formed
+  kept := by
+    intro other eq x t h mem
+    cases eq
+    simp [params] at mem
+  typed := by
+    refine ⟨ct, ot, ⟨typed.objects, typed.caller, ?_, ?_⟩, ?_⟩
+    · intro other eq x t mem
+      cases eq
+      simp [params] at mem
+    · intro other eq x t mem
+      cases eq
+      simp [params] at mem
+    · intro i x get shared
+      exact absurd shared (kinds i x get)
+
+/-- A retained scalar, a word handle and an opaque host handle all pass
+the startup typing and shared-state obligations of a nullary entry. -/
+theorem retainedStarts (b : Body Ty) (params : b.params = [])
+    (constants : List (String × Ty × Owned)) {σ : StateSetting}
+    (ownType : σ.Ty → Option Ty) (history : σ.History) (store : Store) :
+    let accepts := fun input => StartFormed actual (some b) input
+      (StatesMeet (σ := σ) ownType history store input) constants
+    accepts (retained false) ∧ ∀ word, accepts (withPart word) := by
+  constructor
+  · obtain ⟨formed, _, typed⟩ := checked_start scalarCheck scalarWalk
+    refine unsharedStart (σ := σ) formed typed ?_ b params constants ownType history store
+    intro i x get
+    cases i <;> cases get
+    decide
+  · intro word
+    obtain ⟨formed, _, typed⟩ := retainedPartTyped word
+    refine unsharedStart (σ := σ) formed typed ?_ b params constants ownType history store
+    intro i x get
+    match i with
+    | 0 | 1 => cases word <;> cases get <;> decide
+    | _ + 2 => cases word <;> cases get
+
+#print axioms retainedStarts
 
 theorem scalar {C P : Type} [Code C P] (c : C) :
     EntryObjects (P := P) (⟨c, retained false, (checked_start scalarCheck scalarWalk).1⟩ : Started C)
@@ -406,13 +519,14 @@ private def traceFrom {C P : Type} [Code C P] (c : C) (env : Env) (input : Entry
   (walk c env start 64 ⟨start, .refl _⟩).map Subtype.val
 
 private def nullary : SuppliedCallStates.Prog :=
-  { what := "leave the caller untouched"
-    text := FirstCaseCorners.textOf ["fn main() -> result: u64 pure {", "  return 0_u64;", "}"] }
+  { what := "leave the caller untouched", env := ends 0 0
+    text := FirstCaseCorners.textOf (mainOf [exits "0_u8"]) }
 
-example (b : Body Ty) (params : b.params = []) (h : nullary.setting.History) (store : Store) :
+private theorem hiddenFormed (b : Body Ty) (params : b.params = [])
+    (constants : List (String × Ty × Owned)) (h : nullary.setting.History) (store : Store) :
     StartFormed actual (some b) (retained true)
-      (StatesMeet (σ := nullary.setting) MT.ownedTy? h store (retained true)) := by
-  apply hiddenStart b params
+      (StatesMeet (σ := nullary.setting) MT.ownedTy? h store (retained true)) constants := by
+  apply hiddenStart b params (constants := constants)
   intro i x get kind ty eq
   match i with
   | 0 =>
@@ -430,6 +544,29 @@ example (b : Body Ty) (params : b.params = []) (h : nullary.setting.History) (st
   | 1 => cases get; cases kind
   | _ + 2 => cases get
 
+/-- Fix the nullary program and its constants. Each case uses its own
+initial store and trace. The same signature admits both storage typings,
+but the frozen content test distinguishes them. -/
+private theorem retainedPair (b : Body Ty) (params : b.params = [])
+    (constants : List (String × Ty × Owned)) (history : Bool → nullary.setting.History)
+    (store : Bool → Store) :
+    (∀ hidden, StartFormed actual (some b) (retained hidden)
+      (StatesMeet (σ := nullary.setting) MT.ownedTy? (history hidden) (store hidden) (retained hidden))
+      constants) ∧
+    (∀ hidden, HandleOrigin.FrozenContents (retained hidden) ↔ hidden = false) := by
+  constructor
+  · intro hidden
+    cases hidden
+    · exact (InitialObjects.retainedStarts b params constants (σ := nullary.setting)
+        MT.ownedTy? (history false) (store false)).1
+    · exact hiddenFormed b params constants (history true) (store true)
+  · intro hidden
+    cases hidden
+    · exact ⟨fun _ => rfl, fun _ => scalarContents⟩
+    · exact ⟨fun h => (hiddenContents h).elim, fun h => by cases h⟩
+
+#print axioms retainedPair
+
 private def sourceEntry (p : SuppliedCallStates.Prog) (l : Linked) (input : EntryStart)
     (m : Machine SourcePt) : Bool := Id.run do
   let some (ps, contract, _) := p.written l.src "main" | return false
@@ -440,17 +577,80 @@ private def sourceEntry (p : SuppliedCallStates.Prog) (l : Linked) (input : Entr
   return f.point == l.src.entryPt && SafetyControls.meetsChecked sig input.args a &&
     SafetyControls.writesChecked sig a
 
-private def inspectRetained (hidden : Bool) : Bool := Id.run do
+namespace SelectorSlot
+
+-- Address typing follows the element type even at an empty slot.
+-- Keep the reference target and the selector address fixed.
+private def slot := (lent "keys").below [Layout.slots, 0]
+private def arg := Held.ref (lent "x") [slot]
+private def body : Body Ty := { params := [("a", .u64, .ref)] }
+private def ct (x : String) : Ty :=
+  if x == "keys" then .prelude "Slots" [.prelude "KeySet"] else .u64
+
+private def input (occupied : Bool) : EntryStart :=
+  let key := Prelude.KeySet.owned { capacity := 4, bytes := 8, keys := [[1], []] }
+  let slots := if occupied then OwnFixture.storage 1 1 0 [some key]
+    else OwnFixture.storage 0 1 0 [none]
+  { args := [("a", arg), (entryName "a", arg)]
+    caller := [("x", OwnFixture.u 7), ("keys", slots)] }
+
+private def source : SuppliedCallStates.Prog :=
+  { what := "keep the selector fixed while changing slot occupancy"
+    text := FirstCaseCorners.textOf ["fn main(a: &u64) -> result: unit pure {", "  return unit;", "}"]
+    tys := [("a", .ref (.one .u64))] }
+
+-- A local reading of the contract and row for the reference function.
+#guard source.linked.any fun l => [false, true].all fun occupied =>
+  let s := input occupied
+  sourceEntry source l s (startWith (siteCodeOf ⟨l.src, l.prm⟩) s)
+
+theorem formed (occupied : Bool) : StartFormed actual (some body) (input occupied) := by
+  refine startFormed_of_check (callerTy := ct) (objectTy := fun _ => .unit)
+    (by cases occupied <;> decide +kernel) ?_
+  intro i obj get
+  cases i <;> cases get
+
+/-- Even after installing constants, neither the address nor comparison
+with the empty row distinguishes the two starts. The occupied slot does. -/
+theorem arrival (R : Reader) (src : SourceProgram) (occupied : Bool) :
+    let s := input occupied
+    let store := (R.startOf src s).store
+    entryKeysApart store body s.act ∧
+    ∀ x h, (x, h) ∈ s.args → ∀ q ∈ h.selectors, selectorBacked (store.get? q) = occupied := by
+  intro s store
+  constructor
+  · rintro q ⟨p, param, h, lookup, sel⟩
+    obtain rfl := List.mem_singleton.mp param
+    have eq : some arg = some h := lookup
+    obtain rfl := Option.some.inj eq
+    obtain rfl := List.mem_singleton.mp sel
+    exact ⟨rfl, by intro e mem; cases mem⟩
+  · intro x h mem q sel
+    have same : h = arg := by
+      rcases List.mem_cons.mp mem with eq | tail
+      · exact (Prod.mk.inj eq).2
+      · exact (Prod.mk.inj (List.mem_singleton.mp tail)).2
+    subst h
+    obtain rfl := List.mem_singleton.mp sel
+    cases occupied <;> rfl
+
+end SelectorSlot
+
+-- A linked execution checks the return and the unchanged storage.
+-- It does not by itself certify the creation of a retained object.
+private def inspectRetained (input : EntryStart) (index : Nat) (value : Owned) : Bool := Id.run do
   let some l := nullary.linked | return false
-  let input := retained hidden
   let ms := traceFrom (siteCodeOf ⟨l.src, l.prm⟩) nullary.env input
   let some m := ms.head? | return false
   let some last := ms.getLast? | return false
-  return sourceEntry nullary l input m && last.ended == some [.owned (OwnFixture.u 0)] &&
-    last.store.get? ⟨.frozen ([], if hidden then 1 else 0), []⟩ ==
-      some (.owned (if hidden then .handle ([], 0) else OwnFixture.u 7))
+  return sourceEntry nullary l input m && last.ended == some [.owned (Fixture.statusV 0)] &&
+    hostCalls last.trace.toList == [("std::process::exit_status", [codeV 0])] &&
+    last.store.get? ⟨.frozen ([], index), []⟩ == some (.owned value)
 
-#guard inspectRetained true && inspectRetained false
+#guard inspectRetained (retained true) 1 (.handle ([], 0))
+#guard inspectRetained (retained false) 0 (OwnFixture.u 7)
+#guard inspectRetained (InitialObjects.withPart true) 0 (.handle ([], 1))
+#guard inspectRetained (InitialObjects.withPart false) 0 (.agg false 0 .nil)
 
 -- Check the balance on the linked nullary execution. The initial creation
 -- contributes one handle, still held by the caller after the return.
@@ -462,7 +662,7 @@ private def scalarBalance : Bool := Id.run do
   let some last := ms.getLast? | return false
   let o : ObjId := ([], 0)
   return handlesGiven first.trace o == 1 && handlesEnded first.trace o == 0 &&
-    storeHandles first.store == [o] && last.ended == some [.owned (OwnFixture.u 0)] &&
+    storeHandles first.store == [o] && last.ended == some [.owned (Fixture.statusV 0)] &&
     handlesGiven last.trace o == 1 && handlesEnded last.trace o == 0 &&
     (stateHandles last.store).isEmpty && input.callerHandles last.store == [o] &&
     OwnFixture.endedOrKept last.trace last.store (last.objects.map Prod.fst) input
@@ -1249,6 +1449,13 @@ theorem pairStart (separate : Bool) (σ : StateSetting) (own : σ.Ty → Option 
 
 private def before : Store := { roots := (pair false).roots, acts := (pair false).acts }
 
+/-- The chapter 7 write covers the first slot precisely in the alias case.
+Changing the read's root leaves the write and the row unchanged. -/
+theorem pair_rows (separate : Bool) :
+    let s := pair separate
+    rowsApartHeld { roots := s.roots, acts := s.acts } pairBody s.act = separate := by
+  cases separate <;> decide +kernel
+
 /-- The contradiction uses the two resolved covers alone. In particular
 it does not choose the caller's paths, answers, or valuation. -/
 theorem no_call {K : Type} [TypeSys Ty] [ContractReads K] {b : Boundary Ty K}
@@ -1406,54 +1613,5 @@ theorem emptyConstant {R : Reader} {src : SourceProgram} {env : Env}
   obtain ⟨ct, ot, typed, _⟩ := trusted.entry.2.typed
   rw [first] at typed
   exact ⟨ct, ot, typed, typed.declared_range param arg, typed.constant_range param arg root⟩
-
-namespace SelectorSlot
-
--- Address typing follows the element type even at an empty slot.
--- Keep the reference target and the selector address fixed.
-private def slot := (lent "keys").below [Layout.slots, 0]
-private def arg := Held.ref (lent "x") [slot]
-private def body : Body Ty := { params := [("a", .u64, .ref)] }
-private def ct (x : String) : Ty :=
-  if x == "keys" then .prelude "Slots" [.prelude "KeySet"] else .u64
-
-private def input (occupied : Bool) : EntryStart :=
-  let key := Prelude.KeySet.owned { capacity := 4, bytes := 8, keys := [[1], []] }
-  let slots := if occupied then OwnFixture.storage 1 1 0 [some key]
-    else OwnFixture.storage 0 1 0 [none]
-  { args := [("a", arg), (entryName "a", arg)]
-    caller := [("x", OwnFixture.u 7), ("keys", slots)] }
-
-theorem formed (occupied : Bool) : StartFormed actual (some body) (input occupied) := by
-  refine startFormed_of_check (callerTy := ct) (objectTy := fun _ => .unit)
-    (by cases occupied <;> decide +kernel) ?_
-  intro i obj get
-  cases i <;> cases get
-
-/-- Even after installing constants, neither the address nor comparison
-with the empty row distinguishes the two starts. The occupied slot does. -/
-theorem arrival (R : Reader) (src : SourceProgram) (occupied : Bool) :
-    let s := input occupied
-    let store := (R.startOf src s).store
-    entryKeysApart store body s.act ∧
-    ∀ x h, (x, h) ∈ s.args → ∀ q ∈ h.selectors, selectorBacked (store.get? q) = occupied := by
-  intro s store
-  constructor
-  · rintro q ⟨p, param, h, lookup, sel⟩
-    obtain rfl := List.mem_singleton.mp param
-    have eq : some arg = some h := lookup
-    obtain rfl := Option.some.inj eq
-    obtain rfl := List.mem_singleton.mp sel
-    exact ⟨rfl, by intro e mem; cases mem⟩
-  · intro x h mem q sel
-    have same : h = arg := by
-      rcases List.mem_cons.mp mem with eq | tail
-      · exact (Prod.mk.inj eq).2
-      · exact (Prod.mk.inj (List.mem_singleton.mp tail)).2
-    subst h
-    obtain rfl := List.mem_singleton.mp sel
-    cases occupied <;> rfl
-
-end SelectorSlot
 
 end TrustedStarts

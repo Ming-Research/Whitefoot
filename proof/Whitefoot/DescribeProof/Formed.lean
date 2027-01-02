@@ -258,11 +258,11 @@ theorem entry_dead (prm : RowParams) (sp : SourceStateParams σ) (src : Source) 
         obtain ⟨_, found, _⟩ := first_before f.body 0 0 s0 this h
         rw [none'] at found
         cases found
-    have listed : listStage? prm src f.name s0.stmt 0 = none := by simp [listStage?, inv]
+    have listed : listStage? prm src f.name s0.stmt 0 = none := by simp [listStage_eq, inv]
     have moved : partMove? (scopeAt f [0]) s0.stmt = none := by
       simp [partMove?, endedOwners, rowExprs, inv]
     have kind : testKind? s0.stmt = none := by simp [testKind?, valueForm?, inv]
-    simp only [listed, moved]
+    simp only [listed, statementMove_none moved]
     simp [stmtEdges, leavePhase, kind, inv, next, mkEdge]
 
 /-! ## A function's edges -/

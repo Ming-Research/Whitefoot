@@ -634,20 +634,21 @@ private theorem begins_hold {pi : PosInfo} (hs : ScopeAt N act pi.scope) {pt : S
 /-- At a second row an operand may also read one of the held parts. -/
 theorem begins_list {pi : PosInfo} (hs : ScopeAt N act pi.scope) {pt : SourcePt} {es : List Tree} {i : Nat}
     {second : Bool} (held : second = true → ∀ e, es[i]? = some e → ∀ m,
-      partMove? pi.scope (.node "return_stmt" [e]) = some m → ScopeAt N act (m.names pt.pos ++ pi.scope)) :
+      partMove? pi.scope (.node "return_stmt" [e]) = some m → ScopeAt N act ((listedItem pi.scope i e).names pt.pos m ++ pi.scope)) :
     Begins N (listRow mk prm src pt act pi es i second) := by
   cases item : es[i]? with
   | none => simp only [listRow, item]; exact begins_outside _
   | some e =>
     cases moved : partMove? pi.scope (.node "return_stmt" [e])
-    case' none => simp only [listRow, item, moved]
+    case' none => simp only [listRow, item, listedItem, moved]
     case' some m =>
       cases second
       case false =>
-        simp only [listRow, item, moved, Bool.false_eq_true, ↓reduceIte]
+        simp only [listRow, item, listedItem, moved, Bool.false_eq_true, ↓reduceIte]
         exact begins_hold hs
       have extended := held rfl e item m moved
-      simp only [listRow, item, moved, ↓reduceIte]
+      simp only [listedItem, moved] at extended
+      simp only [listRow, item, listedItem, moved, ↓reduceIte]
     all_goals repeat' first
       | exact begins_outside _
       | with_reducible exact begins_call (by assumption)
@@ -775,7 +776,7 @@ end Statement
 
 private theorem stage_first {prm : RowParams} {src : Source} {caller : String} {s : Tree} {es : List Tree} {i : Nat}
     {second : Bool} (h : listStage? prm src caller s 0 = some (es, i, second)) : second = false := by
-  unfold listStage? at h
+  rw [listStage_eq] at h
   dsimp only at h
   repeat' split at h
   all_goals first
@@ -784,7 +785,7 @@ private theorem stage_first {prm : RowParams} {src : Source} {caller : String} {
 
 private theorem stage_none {prm : RowParams} {src : Source} {caller : String} {s : Tree} {phase : Nat}
     (some_ : phase ≠ 0) (early : phase < 20) : listStage? prm src caller s phase = none := by
-  unfold listStage?
+  rw [listStage_eq]
   dsimp only
   repeat' split
   all_goals first
@@ -809,7 +810,7 @@ theorem phase_begins {prm : RowParams} {src : Source} {pt : SourcePt} (plain : p
     | some pi =>
       have stage : listStage? prm src pt.fn pi.stmt pt.phase = none := stage_none (by omega) (by omega)
       have fine : pt.phase = 5 ∨ pt.phase = 6 ∨ pt.phase = 7 ∨ pt.phase = 12 := by omega
-      cases moves : partMove? pi.scope pi.stmt with
+      cases moves : statementMove? prm src pt.fn pi.scope pi.stmt with
       | none =>
         simp only [sourceRowWith, plain, hf, hi, stage, moves]
         exact joins_begins fine
@@ -876,7 +877,7 @@ theorem fresh_begins {prm : RowParams} {src : Source} (names : ∀ f ∈ src.fns
           rw [stage_first stage]
           exact begins_list scope (by intro eq; cases eq)
         | none =>
-          cases moves : partMove? pi.scope pi.stmt with
+          cases moves : statementMove? prm src pt.fn pi.scope pi.stmt with
           | none =>
             simp only [sourceRowWith, plain, hf, hi, stage, moves]
             exact stmt_begins (.inl zero) scope counter
@@ -904,7 +905,7 @@ theorem fresh_begins {prm : RowParams} {src : Source} (names : ∀ f ∈ src.fns
           · exact .inr ⟨.inr (.inr ⟨h, is⟩), bare _ is (.inr rfl)⟩
         rcases two with ends | ⟨evaluates, moves⟩
         · exact phase_begins (prm := prm) (src := src) plain (by omega) act
-        · simp only [sourceRowWith, plain, hf, hi, stage, moves]
+        · simp only [sourceRowWith, plain, hf, hi, stage, statementMove_none moves]
           exact stmt_begins evaluates scope counter
 
 /-- Neither does the row at a point of its own that a statement goes to on its
@@ -945,7 +946,7 @@ theorem later_begins {prm : RowParams} {src : Source} {pt : SourcePt} (plain : p
         have : leavePhase 0 = 20 := rfl
         have : afterPartMove = 11 := rfl
         omega
-      cases moves : partMove? pi.scope pi.stmt with
+      cases moves : statementMove? prm src pt.fn pi.scope pi.stmt with
       | none =>
         simp only [sourceRowWith, plain, hf, hi, none_, moves]
         exact stmt pt rfl _ _
@@ -959,7 +960,7 @@ row before has released. What an earlier row holds has an open name. -/
 theorem second_begins {prm : RowParams} {src : Source} (names : SourceNames.Fns src) {pt : SourcePt}
     (plain : pt.caller = none)
     (next : ∀ f pi, src.fn? pt.fn = some f → posInfo f pt.pos = some pi →
-      (pt.phase = afterPartMove ∧ ∃ m, partMove? pi.scope pi.stmt = some m) ∨
+      (pt.phase = afterPartMove ∧ ∃ m, statementMove? prm src pt.fn pi.scope pi.stmt = some m) ∨
         (pt.phase = 1 ∧ pi.stmt.prod = "expr_stmt" ∧
           ∀ m, partMove? pi.scope pi.stmt = some m → m.stmt.prod = "expr_stmt")) (act : ActId) :
     Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) (sourceRowOf prm src posInfo pt act) := by
@@ -1003,7 +1004,7 @@ theorem second_begins {prm : RowParams} {src : Source} (names : SourceNames.Fns 
       have phases : pt.phase = 11 ∨ pt.phase = 1 := fine.imp (·.1) (·.1)
       have zero : pt.phase ≠ 0 := by omega
       have stage : listStage? prm src pt.fn pi.stmt pt.phase = none := stage_none zero (by omega)
-      cases moves : partMove? pi.scope pi.stmt with
+      cases moves : statementMove? prm src pt.fn pi.scope pi.stmt with
       | none =>
         rcases fine with ⟨_, m, some_⟩ | ⟨one, kind, _⟩
         · rw [moves] at some_
@@ -1011,13 +1012,13 @@ theorem second_begins {prm : RowParams} {src : Source} (names : SourceNames.Fns 
         · simp only [sourceRowWith, plain, hf, hi, stage, moves]
           exact stmt_begins (.inr (.inl ⟨one, .inr kind⟩)) (apart scopes) (counter clean)
       | some m =>
-        obtain ⟨cleaned, held, _⟩ := SourceNames.partMove_plain scopes clean moves
+        obtain ⟨cleaned, held, _⟩ := SourceNames.partMove_plain scopes clean (statementMove_some moves)
         simp only [sourceRowWith, plain, hf, hi, stage, moves, ite_eq_right zero]
         have evaluates : Evaluates (if pt.phase = afterPartMove then 0 else pt.phase)
             { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope } := by
           rcases fine with ⟨second, _⟩ | ⟨one, _, kind⟩
           · exact .inl (ite_eq_left second)
-          · refine .inr (.inl ⟨(ite_eq_right ?_).trans one, .inr (kind m moves)⟩)
+          · refine .inr (.inl ⟨(ite_eq_right ?_).trans one, .inr (kind m (statementMove_some moves))⟩)
             rw [one]
             decide
         exact stmt_begins evaluates (apart ((SourceNames.heldNames held pt.pos).append scopes)) (counter cleaned)
@@ -1067,12 +1068,12 @@ theorem listed_begins {prm : RowParams} {src : Source} {pt : SourcePt} {f : Sour
   unfold sourceRowOf
   rcases phase with final | ⟨xs, i, stage⟩
   · have stage : listStage? prm src pt.fn pi.stmt pt.phase = none := stage_none (by omega) (by omega)
-    cases moves : partMove? pi.scope pi.stmt with
+    cases moves : statementMove? prm src pt.fn pi.scope pi.stmt with
     | none =>
       simp only [sourceRowWith, plain, found, info, stage, moves]
       exact list_end kind final
     | some m =>
-      have carried : SourceStarts.Carries pi.scope pi.stmt m.stmt := .inr ⟨m, moves, rfl⟩
+      have carried : SourceStarts.Carries pi.scope pi.stmt m.stmt := .inr ⟨m, statementMove_some moves, rfl⟩
       simp only [sourceRowWith, plain, found, info, stage, moves, ite_eq_right (show pt.phase ≠ 0 by omega),
         ite_eq_right (show pt.phase ≠ afterPartMove by unfold afterPartMove; omega)]
       exact list_end (carried.prod.trans kind) final

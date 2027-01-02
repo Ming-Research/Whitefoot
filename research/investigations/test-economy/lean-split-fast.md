@@ -710,3 +710,56 @@ time that one does, so dividing does not make the shortage worse. One machine
 took 65 to 76 minutes for such builds, eight took 18 to 31. A wait of a minute or
 two is far less than that difference, so the wait that leaves a build to one
 machine is now 300 s.
+
+## The last job starts with the parts (2027-01-01)
+
+Once the last part of a divided check had ended, the job that joins them took
+142 s, the median of 30 checks, to get its machine, install Lean and restore the
+kept build before it joined anything (each step's `started_at` and `completed_at` from GitHub). It now starts with the parts and waits for them.
+
+One rebuild of some 3,159 modules ended 219 s after its last part (run
+53214593411), against 385 s for the same rebuild before. The price is one machine
+that waits, 754 s in that run, and the requests of the wait: one listing every 30
+seconds, some 25 in that run, and 2,400 an hour should twenty such checks wait at
+once.
+
+## No limit on the jobs held (2027-01-02)
+
+The 400 fast checks from 22:38 UTC of 2027-01-01 to 00:29 UTC, from each job's times
+at GitHub: no job waited more than 80 s for its machine, and the median wait was 2
+to 3 s in every ten minutes. In that time the limit of 300 jobs left three large
+checks on one machine, which counted 300 to 311 jobs of the workflow as held (runs
+53217360954, 53219121029 and 53219117170). At 00:28 they had run 51, 34 and 34
+minutes and none had ended.
+
+Each limit before, 72, 81, 84, 96 and 300, was raised for the same reason.
+What is left are the check's own wait of 300 s, which shows a real shortage, and
+the 1,500 requests kept for the joining. Dividing costs more machine time than one
+machine does (`lean-machine-costs.md`), and checks that start together do not see
+each other's parts: some 27 large ones at once would fill 500 machines, make other
+jobs queue and take up to 3,200 requests an hour for their waits. That is accepted,
+since in those two hours at most 311 jobs were held. The listing of every other
+unfinished run, 32 requests in one trial, is gone.
+
+## Eight machines where they are short (2027-01-02)
+
+At 01:13 UTC, 16 minutes after the limit on held jobs was gone, GitHub ran 176 jobs of
+the two repositories and 81 waited, up to 304 s; of the running ones 125 were parts of
+fast checks. The jobs made from 01:00 to 01:10 waited 121 s in the median, those of the
+hour before 3 s. So GitHub gives about 176 machines at once, near the 172 of
+2026-12-31, and the hour before was close to it: 178 ran at 00:51. About 35 of the
+jobs were of three trials sent at 00:59.
+
+A wait of its own first job tells a check that machines are short, without asking for
+any other run. From 15 s on it takes eight machines: one rebuild compiled in 1,074 s on
+eight and 718 s on sixteen (`lean-machine-speeds.md`), which is 8,592 s of machines
+against 11,488 s. 15 s is above the 3 s that a job waits while machines are free.
+
+## Three machines instead of one (2027-01-02)
+
+In the rush after 01:00 UTC four large checks were left to one machine each, because
+`proof-start` had waited over 300 s: 325 s in run 53227579017 and 307 s in run
+53228032249, and runs 53227489501 and 53228017755 of the same minutes. At 02:10 they
+had run 50 to 61 minutes without an end. Three machines take about 30% less machine time
+than eight (`lean-machine-costs.md`), though still more than one. How much sooner than one
+they end was not measured.

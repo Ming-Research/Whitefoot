@@ -283,7 +283,7 @@ theorem plainRaw {c : SiteCode} {pt : SourcePt} {w : MemberAt}
         · rename_i m moved
           split
           · exact DescribeProof.holdRow_scope fun _ => True.intro
-          · refine statement _ _ _ _ _ _ ?_ (quiet (.inr ⟨m, moved, rfl⟩))
+          · refine statement _ _ _ _ _ _ ?_ (quiet (.inr ⟨m, statementMove_some moved, rfl⟩))
             change (if p.phase = afterPartMove then 0 else p.phase) ≠ 4 ∧
               (if p.phase = afterPartMove then 0 else p.phase) ≠ 9
             split

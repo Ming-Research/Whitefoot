@@ -1,3 +1,4 @@
+import Whitefoot.ReadProgram.Reader
 import Fixtures.ReadPrograms
 import Whitefoot.ReadProgram.Constants
 import Whitefoot.ReadProgram.Source
@@ -20,6 +21,30 @@ open Kernel.ReadRecords (instanceName)
 /-- The parameters, the function `run` of the root module being the entry a
 module program's build selects. -/
 def given : Given := { modules := fixtureParams, types := l3Fixture, fuel := 64, entry := some (.decl ⟨[], []⟩ "run") }
+
+open Kernel.Modules Kernel.Modules.Fixtures in
+/-- Local reader probes use the machine to exercise arbitrary function
+signatures. Check their process rejection separately so it cannot mask
+a failure in module checking or in a concrete instance of the body. -/
+def localComposition (src : SourceProgram) : Modules.Verdict :=
+  let raw := ReadRecords.readProgram src
+  let p := typedProgram given src
+  match boundUnit p with
+  | .input why => .input why
+  | .reject r => .reject r
+  | .ok u =>
+    match (namedEntries p).findSome? (entryFunctionFailure p) with
+    | some r => .reject r
+    | none =>
+      composeEntries fixtureParams given.fuel (selectFor raw)
+        (chapter6Judgments fixtureParams l3Fixture)
+        (perFunction (chapter6InstanceCheck fixtureParams l3Fixture))
+        fixtureSupplied p u (namedEntries p)
+
+def refusedProcess (src : SourceProgram) : Bool :=
+  match Modules.Fixtures.runProbe (ReadRecords.readProgram src) with
+  | .reject r => r.rule == "PROG-3"
+  | _ => false
 
 /-- A bundle of one record. -/
 def bundle (text : String) : SourceProgram := inputOf (.bundle [mainFile]) [[]] [(mainFile, text)]
@@ -269,29 +294,145 @@ def uncalled : SourceProgram := bundle
 #guard formsOf (bundle "fn main() -> result: unit pure {\n  let x = absent();\n  return unit;\n}\n") == [.unresolvedCallee]
 #guard ((unreadSource { given with fuel := 1 } constants).map (·.form)).contains .unfinishedWalk
 
+/-! ## The process signature before selecting a body -/
+
+namespace Process
+
+open Kernel.Modules
+open Kernel.Modules.Fixtures (bundleProgram runProbe)
+open Kernel.Modules.Fixtures.Forms (file recordOf)
+
+def program (text : String) := bundleProgram file (recordOf text)
+
+def reports (text : String) := (signatureReports given (program text)).map fun (stage, r) =>
+  (stage, r.rule, r.site.start, r.site.stop)
+
+def statusBody := " -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n"
+def generic := "fn main<T: drop>()" ++ statusBody
+def nullary := "fn main()" ++ statusBody
+
+#guard reports generic == [(.signatureClosure, "PROG-3", 3, 7)]
+#guard reports "fn main() -> status: unit pure {\n  return unit;\n}\n" == [(.signatureClosure, "PROG-3", 3, 7)]
+#guard reports nullary == []
+#guard match runProbe (program generic) with
+  | .reject r => r.rule == "PROG-3" && r.site == ⟨file, 3, 7⟩
+  | _ => false
+#guard match runProbe (program nullary) with
+  | .accept => true
+  | _ => false
+
+#guard reports "fn helper() -> result: unit pure { return unit; }" == []
+#guard reports ("fn main(x: u8)" ++ statusBody) == [(.signatureClosure, "PROG-3", 3, 7)]
+#guard reports "fn main() -> (a: u8, b: u8) pure { return 1_u8, 2_u8; }" ==
+  [(.signatureClosure, "PROG-3", 3, 7)]
+#guard reports "alias Status = std::process::ExitStatus; fn main() -> s: Status pure { return std::process::exit_status(code: 0_u8); }" == []
+
+end Process
+
 /-! ## The entry the build selects [PROG-3, MOD-9] -/
 
-/-- A graph with two entries, and a third function that none names. -/
-def entries : SourceProgram :=
-  inputOf (.graph []) [[]]
-    [(([], "modules.wfg"), "pkg: [];\n\nentry one = pkg::first;\nentry two = pkg::second;\n"),
-     (([], "module.wfm"), "public fn first() -> result: unit pure doc \"One.\";\n\npublic fn second() -> result: unit pure doc \"Two.\";\n"),
+open Kernel.Modules.Reader (stdDir)
+
+/-- Two named entries, a private alternative and an unselected generic.
+The process function has an interface and no source body. -/
+def entryGraph (secondResult : String) (extra : String := "") (aliases : String := "") : SourceProgram :=
+  inputOf (.graph []) [[], stdDir, stdDir ++ ["process"]]
+    [(([], "modules.wfg"), "pkg: [std::process];\n\nentry one = pkg::first;\n\nentry two = pkg::second;\n"),
+     ((stdDir, "modules.wfg"), "pkg::process: [];\n"),
+     ((stdDir ++ ["process"], "module.wfm"),
+      "public opaque nocopy struct ExitStatus {\n}\n\npublic struct Inputs {\n  drivers: u64;\n}\n\npublic fn exit_status(code: u8) -> result: ExitStatus pure doc \"Reports code.\";\n"),
+     (([], "module.wfm"),
+      aliases ++ "public fn first() -> result: std::process::ExitStatus pure doc \"One.\";\n\npublic fn second() -> result: " ++
+      secondResult ++ " pure doc \"Two.\";\n"),
      (([], "main.wf"),
-      "fn first() -> result: unit pure {\n  return unit;\n}\n\nfn second() -> result: unit pure {\n  let x = 2_u8;\n  return unit;\n}\n\nfn third() -> result: unit pure {\n  let x = 3_u8;\n  return unit;\n}\n\nfn keep<T: copy>(x: T) -> result: T pure {\n  return x;\n}\n")]
+      "fn first() -> result: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n\n" ++
+      "fn second() -> result: std::process::ExitStatus pure {\n  let x = 2_u8;\n  return std::process::exit_status(code: x);\n}\n\n" ++
+      "fn third() -> result: std::process::ExitStatus pure {\n  let x = 3_u8;\n  return std::process::exit_status(code: x);\n}\n\n" ++
+      "fn keep<T: copy>(x: T) -> result: T pure {\n  return x;\n}\n" ++ extra)]
+
+def entries := entryGraph "std::process::ExitStatus"
+
+/-- These probes judge only the private declaration's signature. -/
+def privateReports (params : String) :=
+  let src := { entries with records := entries.records.map fun record =>
+    if record.1 == mainFile then
+      (mainFile, .source, ("fn run(" ++ params ++ ")" ++ Process.statusBody).toUTF8.toList.map (·.toNat))
+    else record }
+  (signatureReports given (ReadRecords.readProgram src)).map (·.2.rule)
+
+#guard privateReports "invocation: std::process::Inputs" == []
+#guard privateReports "invocation: &std::process::Inputs" == ["PROG-3"]
+#guard privateReports "a: std::process::Inputs, b: std::process::Inputs" == ["PROG-3"]
 
 def selecting (name : String) : Given := { given with entry := some (.decl ⟨[], []⟩ name) }
+
+-- The same typed records are judged with and without the private selection.
+open Kernel.Modules Kernel.Modules.Fixtures in
+def graphVerdict (src : SourceProgram) (selected : Option DeclRef) : Modules.Verdict :=
+  let p := typedProgram given src
+  check fixtureParams given.fuel (selectFor p) (chapter6Judgments fixtureParams l3Fixture)
+    (perFunction (chapter6InstanceCheck fixtureParams l3Fixture)) fixtureSupplied p selected
+
+def privateVerdict (selected : Option Modules.DeclRef) : Modules.Verdict :=
+  graphVerdict (entryGraph "std::process::ExitStatus"
+    "\nfn main() -> result: unit pure {\n  return unit;\n}\n") selected
+
+#guard privateVerdict none == .accept
+#guard privateVerdict (selecting "first").entry == .accept
+#guard match privateVerdict (selecting "main").entry with
+  | .reject r => r.rule == "PROG-3" && r.site.file == mainFile && r.site.stop == r.site.start + 4
+  | _ => false
+
+-- Use the full module judgment so that MOD-15 also compares the
+-- interface alias with the qualified spelling in the definition.
+def aliasedEntry := entryGraph "Status" "" "alias Status = std::process::ExitStatus;\n\n"
+
+#guard graphVerdict aliasedEntry (selecting "second").entry == .accept
+#guard graphVerdict entries (selecting "third").entry == .accept
+#guard match graphVerdict (entryGraph "unit") (selecting "first").entry with
+  | .reject r => r.rule == "PROG-3" && r.site.file == ([], "module.wfm")
+  | _ => false
+
+def privateInputs := entryGraph "std::process::ExitStatus"
+  ("\nfn main(invocation: std::process::Inputs)" ++ Process.statusBody)
+
+#guard graphVerdict privateInputs (selecting "main").entry == .accept
+#guard graphVerdict (entryGraph "std::process::ExitStatus" ("\n" ++ Process.generic))
+  (selecting "first").entry == .accept
+
+-- A private homonym has the right short name and field, but a
+-- different declaration. Only selecting the function makes it an entry.
+def homonymEntry := entryGraph "std::process::ExitStatus"
+  ("\nstruct Inputs {\n  drivers: u64;\n}\n\nfn main(invocation: Inputs)" ++ Process.statusBody)
+
+#guard graphVerdict homonymEntry (selecting "first").entry == .accept
+#guard match graphVerdict homonymEntry (selecting "main").entry with
+  | .reject r => r.rule == "PROG-3" && r.site.file == mainFile
+  | _ => false
 
 def mainText (g : Given) (src : SourceProgram) : Option (List String) :=
   ((sourceOf g src).decls.find? fun d => d.prod == "fn_decl" && (readFn d).name == "main").map texts
 
--- each entry gives a source that starts at it, a function the graph does not name included
-#guard ["first", "second", "third"].all fun f => unreadSource (selecting f) entries == []
-#guard mainText (selecting "first") entries == some
-  ["fn", "main", "(", ")", "->", "result", ":", "unit", "pure", "{", "return", "unit", ";", "}"]
-#guard [("second", "2_u8"), ("third", "3_u8")].all fun (f, x) => mainText (selecting f) entries == some
-  ["fn", "main", "(", ")", "->", "result", ":", "unit", "pure", "{", "let", "x", "=", x, ";", "return", "unit", ";", "}"]
+def expectedMain (localValue : Option String) : List String :=
+  let exit := instanceName ⟨.decl ⟨stdDir, ["process"]⟩ "exit_status", [], []⟩
+  ["fn", "main", "(", ")", "->", "result", ":", nominalName (.host "std::process::ExitStatus"), "pure", "{"] ++
+  (match localValue with | none => [] | some x => ["let", "x", "=", x, ";"]) ++
+  ["return", exit, "(", "code", ":", if localValue.isSome then "x" else "0_u8", ")", ";", "}"]
+
 #guard ["first", "second", "third"].all fun f =>
-  (sourceOf (selecting f) entries).fns.length == 3 && (unitInstances (selecting f) entries).length == 3
+  signatureReports (selecting f) (ReadRecords.readProgram entries) == [] && unreadSource (selecting f) entries == []
+#guard mainText (selecting "first") entries == some (expectedMain none)
+#guard mainText (selecting "second") aliasedEntry == some (expectedMain (some "2_u8"))
+#guard [("second", "2_u8"), ("third", "3_u8")].all fun (f, x) =>
+  mainText (selecting f) entries == some (expectedMain (some x))
+#guard ["first", "second", "third"].all fun f =>
+  (sourceOf (selecting f) entries).fns.length == 3 && (unitInstances (selecting f) entries).length == 4
+
+-- A different named entry still participates when the build selects first.
+#guard (signatureReports (selecting "first") (ReadRecords.readProgram (entryGraph "unit"))).map
+  (fun r => (r.1, r.2.rule)) == [(.signatureClosure, "PROG-3")]
+#guard (signatureReports (selecting "keep") (ReadRecords.readProgram entries)).map
+  (fun r => (r.1, r.2.rule)) == [(.signatureClosure, "PROG-3")]
 -- a generic function, one of no body and none at all start nothing
 #guard [selecting "keep", selecting "absent", { given with entry := none }].all fun g =>
   ((unreadSource g entries).map (·.form)) == [.unselectedEntry]
@@ -393,3 +534,52 @@ open ReadProgram ReadProgram.Fixtures
 def guarded := bundle "fn main(s: &Segments<u64>, i: u64) -> result: unit reads(s) {\n  if i < s^.len {\n    let r = &s^[i];\n  }\n  return unit;\n}\n"
 
 end Kernel.Review2427
+
+namespace Kernel.ReadProgram.Fixtures
+
+def privateGraph := entryGraph "std::process::ExitStatus"
+  "\nfn main() -> result: unit pure {\n  return unit;\n}\n"
+
+def moduleVerdict (a : Reader) (src : SourceProgram) : Modules.Verdict :=
+  Modules.check a.moduleParams (a.fuel src) a.select a.judgments a.instances a.suppliedDecl
+    (a.modules src) a.selectedEntry
+
+def readerVerdict (src : SourceProgram) (name : String) : Modules.Verdict :=
+  moduleVerdict (reader (selecting name) src.stdRoot) src
+
+-- Omitting just the build selection loses the private signature failure.
+#guard moduleVerdict { reader (selecting "main") privateGraph.stdRoot with selectedEntry := none }
+  privateGraph == .accept
+#guard readerVerdict privateInputs "main" == .accept
+#guard readerVerdict privateGraph "first" == .accept
+#guard readerVerdict privateGraph "third" == .accept
+#guard match readerVerdict privateGraph "main" with
+  | .reject r => r.rule == "PROG-3" && r.site.file == Kernel.Modules.Fixtures.Forms.mainFile &&
+      r.site.stop == r.site.start + 4
+  | _ => false
+#guard match readerVerdict (entryGraph "unit") "first" with
+  | .reject r => r.rule == "PROG-3" && r.site.file == ([], "module.wfm")
+  | _ => false
+
+/-! A wrong entry beside a second fault [DIAG-4]. `entryGraph "unit"` already
+has one of interface correspondence: the definition of `second` differs. -/
+
+def rejectedBy (src : SourceProgram) (rule : String) : Bool :=
+  match readerVerdict src "first" with
+  | .reject r => r.rule == rule
+  | _ => false
+
+-- A fault of the semantic stage is reported only beside fitting entries.
+def layoutFault := "\nstruct Loop {\n  next: Loop;\n}\n"
+#guard rejectedBy (entryGraph "std::process::ExitStatus" layoutFault) "TYPE-2"
+#guard rejectedBy (entryGraph "unit" layoutFault) "PROG-3"
+
+-- MOD-14 is of the same stage, so the first of the two in the source is
+-- reported: the private name at byte 54 and the entry at byte 180, then the
+-- entry first.
+def hidden := "struct Hidden {\n  value: u8;\n}\n\n"
+def leak := "public fn leak(value: Hidden) -> result: unit"
+#guard rejectedBy (entryGraph "unit" "" (hidden ++ leak ++ " pure doc \"Leaks.\";\n\n")) "MOD-14"
+#guard rejectedBy (entryGraph ("unit pure doc \"Two.\";\n\n" ++ leak) "" hidden) "PROG-3"
+
+end Kernel.ReadProgram.Fixtures

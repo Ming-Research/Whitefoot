@@ -519,7 +519,7 @@ theorem sourceRow_joins {c : Control Q} (five : pt.phase = 5)
     · exact absurd ran (quiet _)
     · rename_i pi _
       have stage : listStage? prm src pt.fn pi.stmt pt.phase = none := by
-        unfold listStage?
+        rw [listStage_eq]
         dsimp only
         repeat' first
           | with_reducible rfl

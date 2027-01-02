@@ -257,8 +257,9 @@ theorem symEdges_shut {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0)
     (shut : ∀ (pt' : SourcePt) (rd' : ActReads σ) (fuel' : Nat), pt'.phase = 0 →
       Shut (stmtEdges prm sp src f pt' s rd' fuel')) : Shut (symEdgesOf prm sp src f pt) := by
   intro e he
+  have ordinary := ordinary_at_row stands stage rowed (List.ne_nil_of_mem he)
   unfold symEdgesOf at he
-  simp only [stands, stage] at he
+  simp only [stands, stage, statementMove?, ordinary, Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at he
   rcases rowed with ⟨zero, whole, rfl⟩ | ⟨eleven, m, moved, rfl⟩
   · simp only [whole] at he
     exact shut _ _ _ zero e he

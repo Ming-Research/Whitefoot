@@ -105,10 +105,11 @@ theorem reading_scope (reads : StateReading source prm sp bound) (hf : fn ∈ so
         have all := held_reads (body_derived reads hf) hs hm
         have atoms : HeldAtoms mv.held := fun x hx => ⟨(all x hx).1, (all x hx).2.1⟩
         refine ⟨mv, atoms, rfl, fun x r word scope => ?_⟩
-        have scope : (mv.names pt.pos ++ scopeAt fn pt.pos).lookup x = some r := scope
+        have scope : (mv.savedNames pt.pos (saveIndex prm source fn pt.pos (SPt.of pt).phase) ++
+          scopeAt fn pt.pos).lookup x = some r := scope
         rw [lookup_append] at scope
-        unfold PartMove.names at scope
-        rw [lookup_names, not_held atoms word] at scope
+        unfold PartMove.savedNames at scope
+        rw [lookup_saved_names, not_held atoms word] at scope
         have scope : (scopeAt fn pt.pos).lookup x = some r := scope
         exact ⟨scope, scope_root here scope⟩
       · split at listed

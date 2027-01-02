@@ -100,7 +100,7 @@ theorem retainedScalar (b : Body Ty) (params : b.params = [])
       | zero => cases get; exact ⟨by decide +kernel, rfl⟩
       | succ => cases get
     · intro x v mem
-      simp only [retained, List.mem_singleton, Prod.mk.injEq] at mem
+      simp only [retained, retainedWith, List.mem_singleton, Prod.mk.injEq] at mem
       obtain ⟨rfl, rfl⟩ := mem
       exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
     · intro b' eq x t mem

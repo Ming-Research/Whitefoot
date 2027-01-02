@@ -5,7 +5,7 @@ open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ProgramReader
 
 def verdict (p : SourceProgram) :=
   let a := R p
-  match Modules.check a.moduleParams (a.fuel p) a.select a.judgments a.instances a.suppliedDecl (a.modules p) with
+  match functionVerdict a p with
   | .accept => "ok"
   | .reject r => r.rule ++ " " ++ String.intercalate " " r.payload
   | _ => "unfinished"
@@ -85,20 +85,20 @@ def compareScope (p : SourceProgram) :=
 
 #guard [true,false].all fun b =>
   let p := generic b
-  checksPass (R p) p && p.records.all record && verdict p == "ok"
+  functionChecks (R p) p && p.records.all record && verdict p == "ok"
 #guard ["u8","i32","f32","Bool"].map concreteCarries == [some 1,some 1,some 0,some 0]
 #guard ask == some (true,0,2,(false,false,none),true,false,some 2)
 #guard [true,false].all fun w =>
   let p := field "writes(pair)" w
-  (R p).readable p && verdict p == "ok" && checksPass (R p) p
+  (R p).readable p && verdict p == "ok" && functionChecks (R p) p
 #guard why (scaled "n times (x <= y)") == ([(true,"no fold",false)], [(true,"ok",true)])
-#guard [false,true].map (fun m => let p := twoScopes m; checksPass (R p) p) == [true,false]
-#guard [indexBinding "k" "h" "k",indexBinding "k" "h" "h"].map (fun p => checksPass (R p) p) == [true,false]
+#guard [false,true].map (fun m => let p := twoScopes m; functionChecks (R p) p) == [true,false]
+#guard [indexBinding "k" "h" "k",indexBinding "k" "h" "h"].map (fun p => functionChecks (R p) p) == [true,false]
 #guard [timeCall clockFace, timeCall (clockFace ++ "\n")].map (fun p => (R p).readable p) == [true,false]
 #guard let p := reference
        let a := R p
        letI := a.bodyTypes p
-       checksPass a p && SafetyControls.entryChecked a p ReferenceStart.start &&
+       functionChecks a p && SafetyControls.entryChecked a p ReferenceStart.start &&
          !ReferenceStart.check (ReferenceStart.view p) (a.started p ReferenceStart.start ReferenceStart.formed) (a.functions p)
 
 end Review2173.Mend
@@ -111,7 +111,7 @@ open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ProgramReader
 #guard (compareScope (stepOnly "seven < 7_u64")).2 ==
   ([(false,"formation",false)],[(false,"not derived",false)])
 #guard ["u64","f64","Bool"].map (fun t =>
-  [false,true].map fun b => let p := inactive t b; (checksPass (R p) p, (R p).readable p)) ==
+  [false,true].map fun b => let p := inactive t b; (functionChecks (R p) p, (R p).readable p)) ==
   [[(true,true),(true,true)],[(true,true),(true,true)],[(true,true),(true,true)]]
 #guard ["low(a)","low(a, a)","gone(a)","low(a);\n    use (1_u64 < 0_u64)","low(a);\n    use low(a)"].map
   (fun x => (certTest (usingFact x)).1) == [true,false,false,false,false]
@@ -140,12 +140,12 @@ open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ProgramReader
 
 #guard [true,false].map (fun w =>
   ["writes(pair.left)", "writes(pair)", "writes(pair.right)", "reads(pair.left)", "reads(pair)"].map
-    fun row => let p := field row w; checksPass (R p) p) ==
+    fun row => let p := field row w; functionChecks (R p) p) ==
   [[true,true,false,false,false],[true,true,false,true,true]]
 #guard ["","n times (x <= y)","x times (x <= y)"].map (fun step =>
-  let p := scaled step; checksPass (R p) p) == [true,true,false]
+  let p := scaled step; functionChecks (R p) p) == [true,true,false]
 #guard ["","7_u64 == 7_u64","seven == 7_u64","seven < 7_u64"].map
   (fun x => (certTest (stepOnly x)).1) == [true,true,true,false]
-#guard checksPass (R twoFiles) twoFiles
+#guard functionChecks (R twoFiles) twoFiles
 
 end Review2173.Mend

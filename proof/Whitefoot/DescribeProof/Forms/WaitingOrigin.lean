@@ -54,8 +54,8 @@ theorem waiting_origin (h : DescribePremises w permits src env start received)
   have phase : f.point.phase = 0 ∨ f.point.phase = 7 ∨ f.point.phase = 8 ∨ f.point.phase = 11 :=
     arrived.1 fn H.fn_ atomic
   have stage : listStage? (R.params src) (R.source src) f.point.fn tree.stmt f.point.phase = none := by
-    simp [listStage?, kind]
-  simp only [sourceRowOf, sourceRowWith, H.caller, H.fn_, info, stmt, stage, Opening.whole_atomic kind] at row
+    simp [listStage_eq, kind]
+  simp only [sourceRowOf, sourceRowWith, H.caller, H.fn_, info, stmt, stage, statementMove_none (Opening.whole_atomic kind)] at row
   rcases phase with first | done | jump | moved
   · exact first
   · simp only [stmtRow, done, early7, stmt, kind, ↓reduceIte, execRow] at row

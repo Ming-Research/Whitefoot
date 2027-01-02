@@ -212,9 +212,9 @@ theorem reading_root (reads : StateReading source prm sp bound) (hf : fn ∈ sou
     · rcases List.mem_append.1 listed with listed | listed
       · obtain ⟨mv, _, is⟩ := List.mem_map.1 listed
         cases is
-        have mem : (x, r) ∈ mv.names pt.pos ++ scopeAt fn pt.pos := mem
+        have mem : (x, r) ∈ mv.savedNames pt.pos (saveIndex prm source fn pt.pos (SPt.of pt).phase) ++ scopeAt fn pt.pos := mem
         rcases List.mem_append.1 mem with held | mem
-        · unfold PartMove.names at held
+        · unfold PartMove.savedNames at held
           obtain ⟨⟨y, _⟩, _, is⟩ := List.mem_map.1 held
           cases is
           exact .inr ⟨_, _, rfl⟩

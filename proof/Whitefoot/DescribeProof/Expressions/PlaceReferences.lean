@@ -34,6 +34,55 @@ section Carrying
 
 variable {σ : StateSetting}
 
+/-- A starting spot survives an operand prefix unless it came from a
+binding that disappeared or ceased to be valid. Even in that case retain
+the original holder, selected target and typed place for finding another
+path. The ordinary root may have a new version of the same type. -/
+theorem spot_or_ended {S T : State σ} {a b : ArrivalAt σ} {v w : SValuation} {act : ActId}
+    (after : AfterTaken act S T a.store b.store v w)
+    (before : CoversUnder σ S a v) (now : CoversUnder σ T b w)
+    {root ver : String} {base : σ.Ty} (version : S.rootVer root = some ver) (type : S.tyOf ver = some base)
+    {u : Place × σ.Ty} (spot : u ∈ rootSpots σ S v a root) :
+    u ∈ rootSpots σ T w b root ∨
+      ∃ r k h ty t, (r, k) ∈ S.roots ∧ contentIn (evalAll σ v S) k = some h ∧
+        (S.tyOf k).bind σ.referent = some ty ∧
+        (S.targetsOf S.nodes.length k).filter (RefTarget.selected v (evalAll σ v S)) = [t] ∧
+        t.root = root ∧ S.placesKnown k = true ∧ u ∈ h.typedPlaces ty ∧
+        (a.place r).any (fun p => σ.refValid a.history p.root) = true ∧
+        ¬ ((r, k) ∈ T.roots ∧ (b.place r).any (fun p => σ.refValid b.history p.root) = true) := by
+  have carried := after.carried
+  have places : b.place = a.place := now.2.1.symm.trans (carried.place.trans before.2.1)
+  unfold rootSpots at spot ⊢
+  dsimp only at spot ⊢
+  rcases List.mem_append.mp spot with ordinary | held
+  · obtain ⟨k, current, typed⟩ := after.typed root ver base version type
+    have formal : T.formal? root = S.formal? root := by
+      rw [Iterations.formal?_known carried.after, Iterations.formal?_known carried.before, carried.known]
+    left
+    apply List.mem_append_left
+    rw [formal, places, current, Option.bind_some, typed]
+    rw [version, Option.bind_some, type] at ordinary
+    exact ordinary
+  obtain ⟨⟨r, k⟩, mem, at_⟩ := List.mem_flatMap.mp held
+  dsimp only at at_
+  split at at_ <;> try contradiction
+  next h ty t content typed one =>
+    split at at_ <;> try contradiction
+    next guard =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at guard
+      obtain ⟨⟨valid, known⟩, same⟩ := guard
+      by_cases stays : (r, k) ∈ T.roots ∧ (b.place r).any (fun p => σ.refValid b.history p.root) = true
+      · left
+        apply List.mem_append_right
+        refine List.mem_flatMap.mpr ⟨(r, k), stays.1, ?_⟩
+        have has_ := has_of_isVer (wf_rootVer carried.before (r, k) mem)
+        have canon : S.has (S.canon k) = true := by rw [canon_of_has carried.before has_]; exact has_
+        dsimp only
+        rw [carried.content has_, carried.type has_, filter_carried carried (.inl has_) canon,
+          HeldReferences.known_in carried.before carried.after carried.adds.nodes has_, content, typed, one]
+        simp [stays.2, known, same, at_]
+      · exact .inr ⟨r, k, h, ty, t, mem, content, typed, one, same, known, at_, valid, stays⟩
+
 /-- What a place selected after some acts of operands was selected as before them. -/
 theorem selected_back {act : ActId} {S T : State σ} {a b : Store} {v w : SValuation} (A : AfterTaken act S T a b v w)
     {front : SPath} (known : ∀ y ∈ SPath.subscripts front, ∃ ty, S.tyOf (S.canon y) = some ty) {ty : σ.Ty} {h : Held}
@@ -105,6 +154,53 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {written : Tree → Tree} {p : Tree} {at_ : PlaceAt} {ref : String} {after later : List (Act (R.setting src))}
   {st : State (R.setting src)} {c : ArrivalAt (R.setting src)} {out : SValuation → Prop} {v : SValuation} {h : Held}
   {refTy ty : (R.setting src).Ty}
+
+/-- A missing starting spot requires both an ended holder and a consumption
+in the actual intervening operands. In the other case the original spot
+itself supplies the link, even when the two valuations differ. -/
+theorem GivenCut.link_or_move (given : OperandPremises env start received m prior s f K fn rd q written)
+    {between : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {mid : SValuation → Prop}
+    (cut : GivenCut R src m prior s f fn rd q written p at_ ref (between ++ after) later st a mid)
+    (taken : ActsTaken (R.setting src) st between a c mid out)
+    {w : SValuation} (before : CoversUnder (R.setting src) st a v) (holds : out w)
+    (now : CoversUnder (R.setting src) (st.applyAll between) c w)
+    (carried : AfterTaken f.readAct st (st.applyAll between) a.store c.store v w)
+    {root ver : String} {base : (R.setting src).Ty}
+    (version : st.rootVer root = some ver) (type : st.tyOf ver = some base)
+    {u : Place × (R.setting src).Ty} (spot : u ∈ rootSpots (R.setting src) st v a root) :
+    (∃ y ∈ rootSpots (R.setting src) (st.applyAll between) w c root,
+      LedFrom (R.setting src) c.store y.1 y.2 u.1 u.2) ∨
+    ((∃ x moved name, List.lookup x rd.names = some moved ∧ Act.write moved [] .consumed name ∈ between) ∧
+      ∃ r k h ty t, (r, k) ∈ st.roots ∧ contentIn (evalAll (R.setting src) v st) k = some h ∧
+        (st.tyOf k).bind (R.setting src).referent = some ty ∧
+        (st.targetsOf st.nodes.length k).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] ∧
+        t.root = root ∧ st.placesKnown k = true ∧ u ∈ h.typedPlaces ty ∧
+        (a.place r).any (fun p => (R.setting src).refValid a.history p.root) = true ∧
+        ¬ ((r, k) ∈ (st.applyAll between).roots ∧
+          (c.place r).any (fun p => (R.setting src).refValid c.history p.root) = true)) := by
+  rcases spot_or_ended carried before now version type spot with kept | ended
+  · exact .inl ⟨u, kept, HeldReferences.ledFrom_self _ _ _⟩
+  refine .inr ⟨?_, ended⟩
+  refine Classical.byContradiction fun absent => ?_
+  have safe : ∀ step ∈ between, step.mayEnd = false := by
+    intro step mem
+    obtain ⟨still, leaves | ⟨x, moved, name, lookup, rfl⟩⟩ :=
+      cut.cut.stands.empties step (List.mem_append_left _ mem)
+    · have quiet := quiet_of still leaves
+      cases step <;> first | rfl | cases quiet
+    · exact False.elim (absent ⟨x, moved, name, lookup, mem⟩)
+  obtain ⟨name, fuel, init, act, found, _⟩ := cut.last
+  have args : Formed.ArgumentActs between := fun step mem =>
+    (Formed.argument_walks rd fuel).place name p _ found step
+      (List.mem_append_right _ (List.mem_append_left _ mem))
+  obtain ⟨same, still⟩ := unended_arrival taken args safe ⟨w, holds⟩
+  obtain ⟨_, _, prem⟩ := given.premises
+  have edge := cut.cut.stands.edge
+  rw [List.append_assoc between] at edge
+  obtain ⟨wf, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
+  obtain ⟨_, _, _, quiet⟩ := later_of_acts prem.laws taken wf (RootTypes.formed_append formed).1 still w holds now
+  obtain ⟨r, k, _, _, _, mem, _, _, _, _, _, _, valid, lost⟩ := ended
+  exact lost ⟨by rw [quiet.quiet.roots]; exact mem, by rw [same]; exact valid⟩
 
 /-- What a cut has of a reference with the content `h`, whose referent has the type `ty`. -/
 structure RefKnown (σ : StateSetting) (st : State σ) (c : ArrivalAt σ) (v : SValuation) (ref : String) (h : Held)

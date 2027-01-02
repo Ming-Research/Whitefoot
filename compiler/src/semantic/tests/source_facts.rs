@@ -1936,7 +1936,7 @@ fn a_transfer_endpoint_bound_enters_the_observing_arm_only() {
     // payload is an unrelated required size and gains nothing [STATE-2].
     let source = br#"const table: Array<u8, 4> =[0_u8, 0_u8, 0_u8, 0_u8];
 
-fn main(text: &std::text::HostString, destination: &[u8]) -> result: unit reads(text), writes(destination) contract {
+fn work(text: &std::text::HostString, destination: &[u8]) -> result: unit reads(text), writes(destination) contract {
   requires 3_u64 <= destination^.len;
 } {
   match std::text::host_copy_bytes(value: text, destination: destination, start: 0_u64, end: 3_u64) {
@@ -1955,7 +1955,7 @@ fn main(text: &std::text::HostString, destination: &[u8]) -> result: unit reads(
 }
 "#;
     assert_eq!(
-        judgment(source, "main")
+        judgment(source, "work")
             .operations
             .into_iter()
             .filter(|outcome| outcome.owed == Owed::Record(RecordKind::Bounds))
@@ -1972,7 +1972,7 @@ fn a_host_copy_utf8_success_endpoint_is_bounded_by_end() {
     // the byte-preserving copy producer: copied <= 3 < table.len.
     let source = br#"const table: Array<u8, 4> =[0_u8, 0_u8, 0_u8, 0_u8];
 
-fn main(text: &std::text::HostString, destination: &[u8]) -> result: unit reads(text), writes(destination) contract {
+fn work(text: &std::text::HostString, destination: &[u8]) -> result: unit reads(text), writes(destination) contract {
   requires 3_u64 <= destination^.len;
 } {
   match std::text::host_copy_utf8(value: text, destination: destination, start: 0_u64, end: 3_u64) {
@@ -1986,7 +1986,7 @@ fn main(text: &std::text::HostString, destination: &[u8]) -> result: unit reads(
 }
 "#;
     assert_eq!(
-        judgment(source, "main")
+        judgment(source, "work")
             .operations
             .into_iter()
             .filter(|outcome| outcome.owed == Owed::Record(RecordKind::Bounds))
@@ -2070,7 +2070,7 @@ fn a_read_at_endpoint_is_observed_on_its_own_outcome_variant() {
     // PRE-1 read_at uses Result and an ordinary selected ensures.
     let source = br#"const table: Array<u8, 4> =[0_u8, 0_u8, 0_u8, 0_u8];
 
-fn main(factory: &std::io::HandleFactory, file: &std::fs::ReadFile, destination: &[u8]) -> result: unit writes(factory), writes(file), writes(destination) waits contract {
+fn work(factory: &std::io::HandleFactory, file: &std::fs::ReadFile, destination: &[u8]) -> result: unit writes(factory), writes(file), writes(destination) waits contract {
   requires 3_u64 <= destination^.len;
 } {
   match std::fs::read_at(factory: factory, file: file, destination: destination, file_offset: 0_u64, start: 0_u64, end: 3_u64) {
@@ -2084,7 +2084,7 @@ fn main(factory: &std::io::HandleFactory, file: &std::fs::ReadFile, destination:
 }
 "#;
     assert_eq!(
-        judgment(source, "main")
+        judgment(source, "work")
             .operations
             .into_iter()
             .filter(|outcome| outcome.owed == Owed::Record(RecordKind::Bounds))

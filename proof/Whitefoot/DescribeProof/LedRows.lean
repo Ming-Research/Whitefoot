@@ -60,8 +60,10 @@ theorem sym_sources (reads : StateReading src prm sp consts) (laws : StateLaws �
         have mem : m ∈ heldMoves prm src f pt.pos pt.phase := by
           rw [RootTypes.unstaged_held hs stage, moves]
           exact List.mem_cons_self
+        have moves := statementMove_some moves
         have source := KnownReferents.row_second reads hf hs moves mem
         have inputs := held_sources reads hf (pt := pt) hs mem
+        rw [save_index hs stage] at inputs
         split
         · split
           · next made =>

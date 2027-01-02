@@ -51,12 +51,15 @@ variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T
 
 /-- Invocation creates its values without reading a source place. There
 are no caller paths to resolve or assumptions to use for disjointness. -/
-def processCall (name : String) (b : Boundary T K) (cells : TypeCells T) : EntryCall T where
-  site := { callee := name, args := selfArgs b }
+def invocationCall (name : String) (args : List CallArg) (cells : TypeCells T) : EntryCall T where
+  site := { callee := name, args }
   state := ⟨cells, fun _ => false, fun _ => none, []⟩
   val := fun _ => 0
   act := ([], 0)
   passed := fun x => ⟨.binding x, []⟩
+
+def processCall (name : String) (b : Boundary T K) (cells : TypeCells T) : EntryCall T :=
+  invocationCall name (selfArgs b) cells
 
 private theorem processStore (args : ∀ x h, (x, h) ∈ (Code.entryStart (P := P) c).args →
     h.targets = none) (a : ActId) :
@@ -144,7 +147,7 @@ theorem process_at {name : String} {j : Nat} {f : Fn T K} {b : BodyView T}
     cells := rfl
     rooted := fun _ _ h => by cases h
     steps := fun _ _ _ _ _ _ _ mem => by simp [covers] at mem }
-  · simp only [eff5Check, processCall, callAccesses, Boundary.substRow, row,
+  · simp only [eff5Check, processCall, invocationCall, callAccesses, Boundary.substRow, row,
       List.flatMap_nil, List.nil_append, values, footprint, processFootprint owned]
     rfl
   · intro x paths eq
@@ -165,7 +168,7 @@ theorem process_made {name : String} {j : Nat} {f : Fn T K} {b : BodyView T}
     (row : f.boundary.row = [])
     (args : ∀ x h, (x, h) ∈ (Code.entryStart (P := P) c).args → h.targets = none) :
     EntryCallMade c prog r (processCall name f.boundary (r.states name j).tc) := by
-  intro other g view index atNode
+  intro other g view j₂ atNode
   obtain ⟨same, point⟩ := Prod.mk.inj (Option.some.inj (atNode.site.symm.trans node.site))
   subst other j
   have fnEq := Option.some.inj (atNode.fn.symm.trans node.fn)
@@ -268,14 +271,10 @@ variable {runs : Bool}
 
 /-- The premises of the path, row and range conclusions at turn `n`, from the
 arrivals of the sequence up to it, and the call judgments of its earlier turns. -/
-theorem given_of (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c env ms n) (ordered : NoneTaken (ms n))
-    (before : ∀ q, q < n → CallsAt prog c r J R env e tc pr nodeOf val ms q runs)
-    (A : IncomingCalls prog c r J R env e ms n runs) : Given prog c r J R env e ms n := by
-  have upto : ∀ q, q ≤ n → IncomingCalls prog c r J R env e ms q runs := by
-    intro q le
-    rcases Nat.lt_or_eq_of_le le with lt | rfl
-    · exact (before q lt).arrival.toSeparationInputs
-    · exact A
+theorem givenPaths (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c env ms n) (ordered : NoneTaken (ms n))
+    (upto : ∀ q, q ≤ n → IncomingCalls prog c r J R env e ms q runs)
+    (judged : ∀ j, j < n → CallsJudgedTrulyAt c env prog r (ms j)) : Given prog c r J R env e ms n := by
+  have A := upto n (Nat.le_refl _)
   exact {
     laid := B.laid
     consts := B.consts
@@ -296,8 +295,17 @@ theorem given_of (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c e
     nodes := fun q le =>
       let here := upto q le
       ⟨here.positions, missOpened here.states, here.opened⟩
-    answers := fun q lt => (before q lt).judged
+    answers := judged
     names := .own }
+
+theorem given_of (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c env ms n) (ordered : NoneTaken (ms n))
+    (before : ∀ q, q < n → CallsAt prog c r J R env e tc pr nodeOf val ms q runs)
+    (A : IncomingCalls prog c r J R env e ms n runs) : Given prog c r J R env e ms n := by
+  refine givenPaths (runs := runs) B run ordered ?_ (fun j lt => (before j lt).judged)
+  intro q le
+  rcases Nat.lt_or_eq_of_le le with lt | rfl
+  · exact (before q lt).arrival.toSeparationInputs
+  · exact A
 
 /-- Separation precedes the destination's state answers. Only earlier
 judgments are available when constructing this stage. -/

@@ -160,7 +160,7 @@ theorem slot_absent (premises : DescribePremises w permits src env start receive
   have named := (RootTypes.roots_named R src premises.accepts premises.reads premises.laws here.mem).1
     f.point here.named here.caller st0 here.state r.1 ver found
   rw [same] at named
-  rcases named with bind | ⟨y, eq⟩ | ⟨_, _, _, eq⟩ | ⟨_, _, _, _, eq⟩
+  rcases named with bind | ⟨y, eq⟩ | ⟨_, _, _, eq⟩ | ⟨_, _, _, _, _, eq, _⟩
   · rcases RootTypes.binding_root premises.reads here.mem bind with param | ⟨_, _, eq, _⟩
     · refine RootTypes.param_char premises.reads here.mem param (c := '#') (by decide) ?_
       rw [chars]

@@ -13,7 +13,7 @@ open Kernel.Modules.Fixtures.Forms (inputOf mainFile libFile)
 each call's accesses are those of the interface's row. -/
 #guard ["other","clock"].map (fun s => (readingOf (twoReadings s)).toOption.map callMembers) ==
   [some (1,[],[([0],2)],[(false,0),(false,0)]), some (1,[],[],[(false,0),(false,0)])]
-#guard ["other","clock"].all fun s => checksPass (R (twoReadings s)) (twoReadings s)
+#guard ["other","clock"].all fun s => functionChecks (R (twoReadings s)) (twoReadings s)
 /- A source that loses the declaration has an unread call, no call without
 accesses. -/
 #guard

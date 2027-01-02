@@ -5,7 +5,7 @@ struct Decimal<const capacity: u64> {
   point: i64;
   truncated: Bool;
   invariant count_ceiling(decimal): decimal.count <= capacity;
-  invariant(decimal): forall below_ten(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8;
+  invariant(decimal): forall below_ten(k in 0_u64..decimal.digits.len): decimal.digits[k] <= 9_u8;
 }
 
 fn decimal_new<const capacity: u64>() -> result: Decimal<capacity> pure contract {

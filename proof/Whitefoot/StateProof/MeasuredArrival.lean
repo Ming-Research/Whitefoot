@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.MeasurePrefixes
 public import Whitefoot.DescribeProof.MeasureReturns
+public import Whitefoot.DescribeProof.SelectedVersions
 public import Whitefoot.DescribeProof.VersionsKept
 public import Whitefoot.StateProof.CarriedMeasures
 public import Whitefoot.StateProof.MeasuredState
@@ -19,23 +20,6 @@ open Extend ReferentVersions
 
 variable {σ : StateSetting} {s t : State σ} {a b : ArrivalAt σ} {v w : SValuation}
   {prior out : SValuation → Prop} {acts : List (Act σ)}
-
-/-- A selected single formal is tracked by the writes of the activation or
-by the roots followed on this prefix. Ranges supply their elements separately. -/
-def TracksSelection (row : List RowEntry) (alive : String → Prop) (s : State σ) (x : String) : Prop :=
-  ∀ r d, PointValues.SelectsRoot s x r → s.formal? r = some d → d.mode.isSome = false → Tracked row alive r d
-
-theorem selected_of_tracked {row : List RowEntry} {alive : String → Prop} {x : String}
-    (laws : StateLaws σ) (cover : CoversUnder σ s a v)
-    (values : AtFormals s v (ValueAt σ row alive a.store)) (tracked : TracksSelection row alive s x) :
-    PointValues.SelectedBases s v x := by
-  intro r d ver ty chosen formal single root type
-  have base := raw_bases laws cover values r (by
-    intro other found
-    obtain rfl := Option.some.inj (formal.symm.trans found)
-    exact tracked r _ chosen formal single) ver ty root type
-  rw [Iterations.projection_mode formal, single] at base
-  exact base
 
 namespace Measured
 

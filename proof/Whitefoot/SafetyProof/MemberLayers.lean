@@ -684,12 +684,12 @@ private theorem counterName {σ : StateSetting} {prm : RowParams} {sp : SourceSt
   unfold symEdgesOf at he
   dsimp only at he
   rw [stands] at he
-  have moved : partMove? (scopeAt fn pos) s0.stmt = none := by
-    simp [partMove?, endedOwners, rowExprs, prod]
+  have moved : statementMove? prm src fn.name (scopeAt fn pos) s0.stmt = none :=
+    statementMove_none (by simp [partMove?, endedOwners, rowExprs, prod]) prm src fn.name
   have test : testKind? s0.stmt = none := by
     simp [testKind?, valueForm?, prod]
   have listed : listStage? prm src fn.name s0.stmt 0 = none := by
-    simp [listStage?, prod]
+    simp [listStage?, stagedList?, prod]
   simp only [listed, moved] at he
   simp only [stmtEdges, early0, test, prod, Option.getD_none, ↓reduceIte] at he
   split at he
@@ -929,10 +929,10 @@ theorem counterRows {σ τ : StateSetting} (prm : RowParams) (left : SourceState
       b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome ∧ b.passed = a.passed := by
   obtain ⟨name, pos, ph, caller⟩ := pt
   dsimp only at atRow phase
-  have moved : partMove? (scopeAt fn pos) s.stmt = none := by
-    simp [partMove?, endedOwners, rowExprs, kind]
+  have moved : statementMove? prm src fn.name (scopeAt fn pos) s.stmt = none :=
+    statementMove_none (by simp [partMove?, endedOwners, rowExprs, kind]) prm src fn.name
   have test : testKind? s.stmt = none := by simp [testKind?, valueForm?, kind]
-  have listed : listStage? prm src fn.name s.stmt ph = none := by simp [listStage?, kind]
+  have listed : listStage? prm src fn.name s.stmt ph = none := by simp [listStage?, stagedList?, kind]
   simp only [symEdgesOf, atRow, listed, moved] at mem ⊢
   rcases phase with rfl | rfl
   · have early : (leavePhase 0 ≤ 2) = False := eq_false (by decide)
@@ -962,10 +962,10 @@ theorem controlRows {σ τ : StateSetting} (prm : RowParams) (left : SourceState
       b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome ∧ b.passed = a.passed := by
   obtain ⟨name, pos, ph, caller⟩ := pt
   dsimp only at atRow control
-  have quiet : partMove? (scopeAt fn pos) s.stmt = none ∧ testKind? s.stmt = none ∧
+  have quiet : statementMove? prm src fn.name (scopeAt fn pos) s.stmt = none ∧ testKind? s.stmt = none ∧
       listStage? prm src fn.name s.stmt ph = none := by
     rcases control with ⟨kind, _⟩ | ⟨kind | kind, _⟩ | ⟨kind, _⟩ <;>
-      simp [partMove?, endedOwners, rowExprs, testKind?, valueForm?, listStage?, kind]
+      simp [statementMove?, partMove?, endedOwners, rowExprs, testKind?, valueForm?, listStage?, stagedList?, kind]
   have early : (leavePhase 0 ≤ ph) = False := by
     rcases control with ⟨_, rfl | rfl⟩ | ⟨_, rfl | rfl⟩ | ⟨_, rfl⟩ <;> exact eq_false (by decide)
   simp only [symEdgesOf, atRow, quiet.1, quiet.2.2] at mem ⊢
@@ -1029,10 +1029,10 @@ private theorem countedStart {σ : StateSetting} (prm : RowParams) (sp : SourceS
   obtain ⟨name, pos, ph, caller⟩ := pt
   dsimp only at atRow phase
   subst ph
-  have moved : partMove? (scopeAt fn pos) s.stmt = none := by
-    simp [partMove?, endedOwners, rowExprs, kind]
+  have moved : statementMove? prm src fn.name (scopeAt fn pos) s.stmt = none :=
+    statementMove_none (by simp [partMove?, endedOwners, rowExprs, kind]) prm src fn.name
   have test : testKind? s.stmt = none := by simp [testKind?, valueForm?, kind]
-  have listed : listStage? prm src fn.name s.stmt 0 = none := by simp [listStage?, kind]
+  have listed : listStage? prm src fn.name s.stmt 0 = none := by simp [listStage?, stagedList?, kind]
   simp only [symEdgesOf, atRow, listed, moved] at mem
   simp only [stmtEdges, early0, test, kind, Option.getD_none, ↓reduceIte] at mem
   repeat' split at mem

@@ -1,6 +1,6 @@
 struct Row<const n: u64> {
   cells: Array<u64, n>;
-  invariant(it): forall low(k in 0_u64..n): it^.cells[k] <= n;
+  invariant(it): forall low(k in 0_u64..n): it.cells[k] <= n;
 }
 
 fn form() -> result: unit pure {
@@ -11,6 +11,6 @@ fn form() -> result: unit pure {
   return unit;
 }
 
-fn main() -> code: i32 pure {
+fn test() -> code: i32 pure {
   return 0_i32;
 }

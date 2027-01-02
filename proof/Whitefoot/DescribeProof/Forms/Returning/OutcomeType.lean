@@ -48,7 +48,7 @@ private theorem propagation_back {pos : SPos}
   | some pm =>
     rw [rowStmt_some move]
     have root := root_of (stmt_derived reads hf hs)
-    have mem : pm ∈ heldMoves (R.params src) (R.source src) fn pos 1 := by simp [heldMoves, hs, listStage?, kind, move]
+    have mem : pm ∈ heldMoves (R.params src) (R.source src) fn pos 1 := by simp [heldMoves, hs, listStage_eq, statementMove?, stagedList?, kind, move]
     have held := held_reads (body_derived reads hf) hs mem
     obtain ⟨e, he, a, ha, moved⟩ := partMove_moves move
     have apart : ∀ k ∈ s0.stmt.kids, k.prod ≠ "place" := by

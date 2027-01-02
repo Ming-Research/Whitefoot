@@ -54,10 +54,13 @@ state still has every node that the state which entered the loop had. -/
 def StaysInside (inside kept : List (Visit σ)) (t : State σ) : Prop :=
   ∀ V ∈ kept, V ∈ inside ∧ ∀ n ∈ V.enter.nodes, n ∈ t.nodes
 
-def HeaderTracks (row : List RowEntry) (alive : String → Prop) (derive : State σ → Obligation → Bool)
-    (enter : State σ) (h : HeaderInfo) : Prop :=
+/-- The versions the header's clauses select have their types, at the valuation
+`v` of the edge that reached it. -/
+def HeaderSelections (row : List RowEntry) (alive : String → Prop) (derive : State σ → Obligation → Bool)
+    (enter : State σ) (h : HeaderInfo) (v : SValuation) : Prop :=
   let t := headerValues σ derive enter h
-  ClauseSelections t (HeaderInvariants.clauseNames h) (h.stated.flatMap Stated.readUses) (TracksSelection row alive t)
+  ClauseSelections t (HeaderInvariants.clauseNames h) (h.stated.flatMap Stated.readUses)
+    (HeaderSelection row alive enter t h v)
 
 /-- What the store and the clauses give on entering a loop. -/
 structure LoopEntered (row : List RowEntry) (alive : String → Prop) (derive : State σ → Obligation → Bool) (enter : State σ)
@@ -70,7 +73,7 @@ structure LoopEntered (row : List RowEntry) (alive : String → Prop) (derive : 
     ReadSources σ (baseBatchState enter h) u a (h.stated.flatMap Stated.readUses)
   available : ReadsAvailable σ (headerValues σ derive enter h) a h.stated (FromHeader enter enter h a out)
   cuts : ∀ u, out u → CoversUnder σ enter a u → HeaderCuts row alive enter enter h nexts a u ∧
-    HeaderTracks row alive derive enter h
+    HeaderSelections row alive derive enter h u
 
 /-- What a further iteration, whose last state is `s`, keeps of the arrival
 `prev` at the header before it. -/
@@ -87,7 +90,22 @@ structure LoopRepeated (row : List RowEntry) (alive : String → Prop) (derive :
     ReadSources σ (nextBatchState s h) u a (h.stated.flatMap Stated.readUses)
   available : ReadsAvailable σ (headerValues σ derive enter h) a h.stated (FromHeader enter s h a out)
   cuts : ∀ u, out u → CoversUnder σ s a u → HeaderCuts row alive enter s h nexts a u ∧
-    HeaderTracks row alive derive enter h
+    HeaderSelections row alive derive enter h u
+
+/-- The result `result`, with the callee's parameters and its history, is one the
+return of a call admits: every covered argument valuation compares it with the
+store the call left, and the acts after the call were taken from it. Another
+result may be admitted too. -/
+structure ReturnAdmits (st : State σ) (info : CallInfo σ) (after : List (Act σ)) (args : SValuation → Prop)
+    (a1 a2 : ArrivalAt σ) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting)
+    (view : σ.History) : Prop where
+  call : ∀ v, args v → CoversUnder σ st a1 v →
+    CallReturned σ st info v a1 { a2 with history := view } params result ∧ ReturnArgs σ st info v params
+  entry : ResultEntry σ info result
+  posts : PostconditionsAtReturn σ info (returnFrame σ params result a1.store a2.store view)
+  invs : InvariantsAtReturn σ info (returnFrame σ params result a1.store a2.store view)
+  rest : ∃ b out, ActsTaken σ (callContinuation σ st info) after a2 b (FromCall st info a1 a2 result.held args) out ∧
+    ∃ z, out z
 
 /-- The edges an activation took to an arrival at a point, with the loops it
 is inside there. An edge may leave loops. Only a header's edge adds one, and a
@@ -120,8 +138,9 @@ inductive StatePath (c : SrcCode σ) (derive : State σ → Obligation → Bool)
       (s.applyAll acts).bindingsApart (Stated.rel inv.rel).names = true →
       ReadsAvailable σ (s.applyAll acts) mid [.rel inv.rel] out →
       ReadsHeld σ (s.applyAll acts) mid ((s.applyAll acts).readsFor [.rel inv.rel]) →
-      ClauseSelections (s.applyAll acts) (Stated.rel inv.rel).names (Stated.rel inv.rel).readUses
-        (TracksSelection row alive (s.applyAll acts)) →
+      (∀ u, out u → CoversUnder σ (s.applyAll acts) mid u →
+        ClauseSelections (s.applyAll acts) (Stated.rel inv.rel).names (Stated.rel inv.rel).readUses
+          (SelectionTyped row alive (s.applyAll acts) u)) →
       StaysInside inside kept t →
       StatePath c derive row id alive kept q mid (FromInput (s.applyAll acts) mid out)
   | enters {alive : String → Prop} (inside kept : List (Visit σ)) (p q : SPt) (a mid : ArrivalAt σ) (prior out : SValuation → Prop)
@@ -152,7 +171,7 @@ inductive StatePath (c : SrcCode σ) (derive : State σ → Obligation → Bool)
       (∀ before info after, SymCode.into c q = .continuation p before info after →
         ActsSupport row id s before a prior ∧
         ∀ u params result view, args u → CoversUnder σ (s.applyAll before) a1 u →
-          CallReturned σ (s.applyAll before) info u a1 { a2 with history := view } params result →
+          ReturnAdmits (s.applyAll before) info after args a1 a2 params result view →
           ReturnCuts row alive (s.applyAll before) info u a1 a2 ∧
           ActsSupport row id (callContinuation σ (s.applyAll before) info) after a2
             (FromCall (s.applyAll before) info a1 a2 result.held args)) →
@@ -319,7 +338,7 @@ theorem header (rules : CodeRules c derive) {h : HeaderInfo} (edge : SymCode.int
     {first : ArrivalAt σ} {initial : SValuation} (start : HeaderStart row alive (est.applyAll eacts) v first initial)
     (incoming : AtFormals s v (ValueAt σ row alive b.store))
     (cuts : HeaderCuts row alive (est.applyAll eacts) s h (headerInputs c derive q) b v ∧
-      HeaderTracks row alive derive (est.applyAll eacts) h)
+      HeaderSelections row alive derive (est.applyAll eacts) h v)
     {inside kept : List (Visit σ)} (held : ∀ V ∈ inside, V.Held c derive row alive (est.applyAll eacts) v)
     (stay : StaysInside inside kept t) :
     ∃ r z, ArrivalRecord c derive row alive (⟨q, b, FromHeader (est.applyAll eacts) s h b out, est.applyAll eacts, h⟩ ::
@@ -397,7 +416,7 @@ theorem StatePath.record (rules : CodeRules c derive) (path : StatePath c derive
     · obtain ⟨w, point, keep, carry⟩ := rules.join h.measured into input atP atQ taken
       exact ⟨_, w, atQ, point, carry h.values support, visits_move wf h.visits stay keep⟩
   | invariant inside kept p q a mid prior out acts s t inv site _ atP atQ taken support into apart available held
-      tracked stay ih =>
+      typed stay ih =>
     obtain ⟨s', v, h⟩ := ih
     obtain rfl := Option.some.inj (h.lookup.symm.trans atP)
     have wf := h.measured.wf.wellFormed
@@ -408,7 +427,8 @@ theorem StatePath.record (rules : CodeRules c derive) (path : StatePath c derive
     obtain ⟨u, m, trace, carry⟩ := h.measured.afterActs rules.laws rules.cells taken ok.1.1 shape
     have values := carry h.values support
     obtain ⟨w, raw, keep⟩ := m.invariant rules.laws site rules.sound apart available held
-      (fun u hu b y sel hy len => selected_of_tracked rules.laws m.covered values (tracked u hu b y sel hy len))
+      (fun use hu b y sel hy len =>
+        (typed u m.input m.covered use hu b y sel hy len).bases rules.laws m.covered values)
     obtain ⟨lookup, point⟩ := rules.finish atQ (by simp only [into, transferRule, atP, Option.map_some]) raw
     have same := Option.some.inj (atQ.symm.trans lookup)
     obtain ⟨sub, mid⟩ := Identities.acts_ok rules.laws acts _ wf ok.1.1
@@ -465,7 +485,8 @@ theorem StatePath.record (rules : CodeRules c derive) (path : StatePath c derive
       obtain ⟨w, raw, traceAfter, argsAfter⟩ := ret.afterActs rules.laws rules.cells last ok.2
         (fun act mem => shape act (List.mem_append_right _ mem))
       obtain ⟨support, rest⟩ := cuts _ _ _ edge
-      obtain ⟨cut, later⟩ := rest u params result view arg.input arg.covered done
+      obtain ⟨cut, later⟩ := rest u params result view arg.input arg.covered
+        ⟨call, res, posts, invs, _, _, last, w, raw.input⟩
       have values := supply.values arg rules.laws ok.1.2 done passed (argsBefore h.values support)
         ⟨cut.apart, fun r d h old new ty formal tracked cap root typed ver diff => by
           obtain ⟨there, paths⟩ := cut.changed r d h old new ty formal tracked cap root typed ver diff

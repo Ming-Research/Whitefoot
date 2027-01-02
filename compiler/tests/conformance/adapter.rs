@@ -522,12 +522,12 @@ fn link(module: &str, directory: &Path) -> PathBuf {
 
 #[test]
 fn executable_case_without_a_runner_stops_before_linking() {
-    let source = b"fn main() -> result: u8 pure {\n  return 7_u8;\n}\n";
+    let source = b"fn seven() -> result: u8 pure {\n  return 7_u8;\n}\n";
     let module = compile(
         &[SourceInput::new("entry.wf", source)],
         CompilerLimits::default(),
     )
-    .expect("a u8 entry is valid library source");
+    .expect("a u8 library function is valid library source");
     let Verdict::Stopped(failure) = execute(&module, None) else {
         panic!("a library has no executable case runner");
     };
@@ -539,9 +539,9 @@ fn executable_case_without_a_runner_stops_before_linking() {
 }
 
 #[test]
-fn executable_cases_with_unit_and_exit_status_keep_running() {
+fn waiting_and_direct_executable_cases_keep_running() {
     for (source, expected) in [
-        (&b"fn main() -> result: unit pure {\n  return unit;\n}\n"[..], 0),
+        (&b"fn main() -> status: std::process::ExitStatus pure waits {\n  return std::process::exit_status(code: 0_u8);\n}\n"[..], 0),
         (
             &b"fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 7_u8);\n}\n"[..],
             7,

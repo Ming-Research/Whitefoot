@@ -3,7 +3,7 @@ nocopy struct Job {
   left: u8;
 }
 
-fn main(h: Shared<Job>) -> result: unit pure waits {
+fn test(h: Shared<Job>) -> result: unit pure waits {
   atomic job = &h {
     set job^.state.fired = True();
     set job^.left = 0_u8;

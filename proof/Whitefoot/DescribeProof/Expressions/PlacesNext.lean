@@ -10,7 +10,7 @@ public import Whitefoot.DescribeProof.Expressions.PlaceThrough
 
 `cut_facts` and `measure_facts` derive what the walks of places, runs and measures take at
 their cuts from `PlacesPremises`, and `places_next` is the step. `placesStep_of` says that
-`PlacesStep` follows once the premises hold wherever the step is taken (#2259).
+`PlacesStep` follows once the premises hold wherever the step is taken (#2471).
 -/
 
 @[expose] public section

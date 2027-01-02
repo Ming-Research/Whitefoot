@@ -12,7 +12,7 @@ use super::super::kernel::certificate::written::TypeInvariantName;
 use super::super::kernel::derive::Outcome;
 use super::super::kernel::derive::instances::Ceiling;
 use super::super::kernel::invariant::constant::{self, Constructed, Found, Owing, Part};
-use super::super::kernel::relation::{Selected, Site};
+use super::super::kernel::relation::Site;
 use super::super::kernel::state::Types;
 use super::relation_formation::{Relation, RelationSite};
 use super::*;
@@ -127,17 +127,13 @@ impl<'unit> Checker<'_, 'unit> {
             let clause = declarations.tree.path(invariant)?.clone();
             let binder =
                 declarations.declaration_at(invariant, DeclarationRole::InvariantBinder)?;
-            let selected = match range {
-                Some(_) => Selected::Holder { ty, range: false },
-                None => Selected::Value(ty),
-            };
             let site = RelationSite {
                 site: Site::TypeInvariant,
                 check_context: &check_context,
                 function: None,
                 bindings: None,
                 iterations: None,
-                binder: Some((binder.id(), selected)),
+                binder: Some((binder.id(), ty)),
             };
             let binder = binder.origin().clone();
             self.keep_invariant_name(TypeInvariantName {

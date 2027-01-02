@@ -20,6 +20,7 @@ use crate::syntax::NodeId;
 use crate::{CanonicalSyntaxUnit, NodePath, SyntaxCoordinate};
 
 pub use engine::resolve;
+pub(crate) use engine::resolve_with_entries;
 
 #[cfg(test)]
 pub(crate) use catalog::MODE_WORDS;
@@ -997,6 +998,8 @@ pub enum ResolutionRule {
     Mod14,
     /// A definition that repeats its interface declaration.
     Mod15,
+    /// The signature of a program entry.
+    Prog3,
     /// Where a heap declaration may stand.
     Prog4,
 }
@@ -1025,6 +1028,7 @@ impl ResolutionRule {
             Self::Mod12 => "MOD-12",
             Self::Mod14 => "MOD-14",
             Self::Mod15 => "MOD-15",
+            Self::Prog3 => "PROG-3",
             Self::Prog4 => "PROG-4",
         }
     }
@@ -1275,6 +1279,15 @@ pub enum ResolutionIssueKind {
         admissible: Vec<DeclarationClass>,
         /// Visible exact-spelling classes in the candidate universe.
         available: Vec<DeclarationClass>,
+    },
+    /// The selected declaration does not have the process signature [PROG-3].
+    InvalidEntrySignature {
+        /// The header through its effect row.
+        signature: String,
+        /// The process boundary common to all entries.
+        required_signature: &'static str,
+        /// The change each part that does not fit needs.
+        mechanical_fix: String,
     },
     /// [TYPE-5] a bare `set` target whose name resolves to nothing, which
     /// declares nothing.
@@ -1668,6 +1681,17 @@ impl ResolvedSyntaxUnit {
     }
 }
 
+/// Why an entry names no function it may run [MOD-9].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EntryFunctionIssue {
+    /// Its module declares no function of that name.
+    Missing,
+    /// A named entry's function is private to its module.
+    Private,
+    /// A named entry's function is generic.
+    Generic,
+}
+
 /// Failure-atomic outcome of active-specification lexical resolution.
 #[derive(Debug)]
 pub enum ResolutionOutcome {
@@ -1679,6 +1703,16 @@ pub enum ResolutionOutcome {
         syntax: CanonicalSyntaxUnit,
         /// Deterministic resolver issue.
         issue: ResolutionIssue,
+    },
+    /// A program entry names no function it may run [MOD-9]. The entry is
+    /// written in the graph or the build's selection, outside `syntax`.
+    EntryIssue {
+        /// Canonical syntax retained for diagnostics or caller policy.
+        syntax: CanonicalSyntaxUnit,
+        /// The entry's position among those the unit was resolved with.
+        entry: usize,
+        /// Why it names no such function.
+        issue: EntryFunctionIssue,
     },
     /// A trusted compiler invariant failed.
     CompilerFailure {

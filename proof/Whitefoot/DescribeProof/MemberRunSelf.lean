@@ -68,12 +68,12 @@ structure FirstArrival (R : Reader) (src : SourceProgram) (start : EntryStart) (
       ReaderTexts (R.code src).base.params (R.code src).base.source ∧
       ty.SettlesAsRows (R.code src).base.params (R.code src).base.source
   formed : SitesFormed (R.code src)
-  sites : (R.code src).sites.isEmpty = false
   path : Execution (R.started src start received) env (z :: prior)
   rows : RowsStayLocalIn (R.started src start received) env z
   ordered : NoneTaken z
   live : z.ended = none
-  missing : recordOf R src (prior.map (Machine.asStatements (R.code src))) s act = none
+  unseenAt : ∀ {t rest g}, t :: rest <:+ prior → Ready t s g →
+    (R.code src).between g.point = false → g.readAct ≠ act
 
 section Arrival
 
@@ -134,11 +134,7 @@ private theorem onlyBetween (h : FirstArrival R src start received env z prior s
     cases off : (R.code src).between k.point with
     | true => rfl
     | false =>
-      cases prior with
-      | nil => cases List.suffix_nil.mp sub
-      | cons m older =>
-        obtain ⟨_, earlier⟩ := execution_tail h.path
-        exact absurd ((readAct_of_none role).trans same) (unseen h.sites earlier h.missing sub ready off)
+      exact absurd ((readAct_of_none role).trans same) (h.unseenAt sub ready off)
   refine ⟨?_, on⟩
   cases caller : k.point.caller with
   | none => rfl
@@ -230,14 +226,15 @@ theorem plainFrame (h : FirstArrival R src start received env z prior s act) (re
   exact List.mem_map_of_mem lower
 
 /-- No parameter of a first arrival refers to a binding of the activation. -/
-theorem noSelf (h : FirstArrival R src start received env z prior s act) (ready : Ready z s f)
+theorem noSelfSupport (h : FirstArrival R src start received env z prior s act) (ready : Ready z s f)
     (key : f.readAct = act) {name n : String} {q : Place}
-    (points : Parameters.PointsTo z.store f.act name q) : q.root ≠ .binding f.act n := by
+    (points : ∃ v ts, z.store.root? (.binding f.act name) = some v ∧ v.targets = some ts ∧
+      (q ∈ ts ∨ q ∈ v.support.places)) : q.root ≠ .binding f.act n := by
   intro root
   have own : f.act = act := (readAct_of_none (h.plainFrame ready key)).symm.trans key
   obtain ⟨y, hy, id, _, _, _, _, _, base⟩ := h.rooted ready key
   obtain ⟨u, t, rest, from_, x, k, sub, step, mine, turn, look, mem, v, has, now, diff⟩ :=
-    selfRow h.path h.rows h.ordered ready points root
+    selfRowOfSupport (q := q) (name := name) h.path h.rows h.ordered ready points root
   obtain ⟨_, _, lu, _, _⟩ := h.before sub
   have earlier := (List.suffix_cons u (t :: rest)).trans sub
   obtain ⟨_, _, _, _, there⟩ := h.before earlier
@@ -255,6 +252,12 @@ theorem noSelf (h : FirstArrival R src start received env z prior s act) (ready 
     change act ∈ (x.frames.map Frame.act).tail
     rw [head, List.map_cons, List.tail_cons, ← own]
     exact lower
+
+theorem noSelf (h : FirstArrival R src start received env z prior s act) (ready : Ready z s f)
+    (key : f.readAct = act) {name n : String} {q : Place}
+    (points : Parameters.PointsTo z.store f.act name q) : q.root ≠ .binding f.act n := by
+  obtain ⟨v, ts, get, ref, selected⟩ := points
+  exact h.noSelfSupport (name := name) (q := q) ready key ⟨v, ts, get, ref, Parameters.points_place selected⟩
 
 end FirstArrival
 
@@ -284,8 +287,8 @@ theorem parameterScope {g : Frame SourcePt} {r : ArrivalRecord SourcePt} {x n : 
   have order := ordered.before (newest_reached ex) later
   have there := located (b := R.started src start received) accepts formed texts once (newest_reached ex) order
   have first : FirstArrival R src start received env z (w :: older) s g.readAct :=
-    ⟨⟨ty, accepts, texts, once⟩, formed, sites, ex, MemberRestriction.localRows later rows, order,
-      arrives.1, missing⟩
+    ⟨⟨ty, accepts, texts, once⟩, formed, ex, MemberRestriction.localRows later rows, order,
+      arrives.1, fun {_ _ _} sub ready off => unseen sites (execution_tail ex).2 missing sub ready off⟩
   have role := first.plainFrame arrives key
   have own : f.act = g.readAct := (readAct_of_none role).symm.trans key
   have plain : f.point.inside = none := by

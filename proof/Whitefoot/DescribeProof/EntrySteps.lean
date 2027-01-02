@@ -215,13 +215,26 @@ theorem atomic_kept {m₂ : Machine P} {st : Strand P} {e : List Effect} {o : Ob
           exact Strands.pick rfl ⟨rfl, fun g hg => ⟨g, hg, rfl⟩⟩
         · cases h
 
+/-- Retain the actual launch and its result for histories that can
+execute the members in order. -/
+def LaunchStepOf (c : C) (env : Env) (m n : Machine P) (s : StrandId) : Prop :=
+  ∃ x f callers store events ms cells next stamp windows accs eff u e,
+    RanRow c m s x f callers store events (.overlap ms cells next) ∧
+    applyControl env (m.afterStampedRow s store events stamp) { x with steps := x.steps + 1, windows } f callers
+      (.overlap ms cells next) accs eff = .next u e ∧ n = commit u e
+
+/-- Some strand made the launch. -/
+def LaunchStep (c : C) (env : Env) (m n : Machine P) : Prop := ∃ s, LaunchStepOf c env m n s
+
 /-- A strand's own step: one case split over every kind of step. -/
-theorem own_frames_at
-    (noSite : ∀ {st f callers store events ms cells next},
-      ¬ RanRow c m s st f callers store events (.overlap ms cells next))
-    (step : stepBy c env m s = some m') : ∀ y ∈ m'.strands, FramesFrom c m m' y := by
+theorem own_frames_or_launch_of (step : stepBy c env m s = some m') :
+    LaunchStepOf c env m m' s ∨ ∀ y ∈ m'.strands, FramesFrom c m m' y := by
+  by_cases site : LaunchStepOf c env m m' s
+  · exact .inl site
+  right
   obtain ⟨m₂, e, raw⟩ := stepBy_next step
-  rw [ReplaySteps.commitOf step raw]
+  have committed := ReplaySteps.commitOf step raw
+  rw [committed]
   suffices all : ∀ y ∈ m₂.strands, FramesFrom c m m₂ y by
     intro y hy
     refine (all y hy).imp_right ?_
@@ -340,7 +353,8 @@ theorem own_frames_at
       | joinOne dest next =>
         obtain ⟨_, _, _, _, _, hs⟩ := Strands.joinOne_strands raw
         exact keep hs (.top frames rfl rfl rfl)
-      | overlap members cells next => exact (noSite row).elim
+      | overlap members cells next =>
+        exact (site ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, row, raw, committed⟩).elim
       | create kind walk value dest next => exact keep (Strands.ctlCreate_strands raw) (.top frames rfl rfl rfl)
       | share o dest next => exact keep (Strands.ctlShare_strands raw) (.top frames rfl rfl rfl)
       | close handle dest next =>
@@ -376,6 +390,20 @@ theorem own_frames_at
           · cases raw
             simp only [Strands.setCounts_strands, Machine.emit_strands]
         exact from_same (hs.trans (Machine.afterStampedRow_strands _ _ _ _ _))
+
+theorem own_frames_or_launch (step : stepBy c env m s = some m') :
+    LaunchStep c env m m' ∨ ∀ y ∈ m'.strands, FramesFrom c m m' y :=
+  (own_frames_or_launch_of step).imp_left fun launch => ⟨s, launch⟩
+
+/-- The strand's own row launched no members, whatever the others' rows would do. -/
+theorem own_frames_at
+    (noSite : ∀ {st f callers store events ms cells next},
+      ¬ RanRow c m s st f callers store events (.overlap ms cells next))
+    (step : stepBy c env m s = some m') : ∀ y ∈ m'.strands, FramesFrom c m m' y := by
+  rcases own_frames_or_launch_of step with launch | all
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, row, _⟩ := launch
+    exact (noSite row).elim
+  exact all
 
 /-- The history-wide hypothesis implies the exclusion at the chosen strand. -/
 theorem own_frames (noSite : ∀ {s st f callers store events ms cells next},

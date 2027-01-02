@@ -292,6 +292,7 @@ private theorem walkFacts : ReadingFacts walkSource walkRows walkParams where
   nullary := by decide +kernel
   parts := by decide +kernel
   copied := by decide +kernel
+  stored := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel
   noSeparation := by decide +kernel

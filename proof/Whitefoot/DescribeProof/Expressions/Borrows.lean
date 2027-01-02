@@ -244,7 +244,7 @@ of the state after the read of the selection's holder, whose value the walk and 
 state agree on, that the reference is valid and resolves, that the map has its table,
 and that the one target the reference selects is a run whose number its root's
 version gives (`EntriesFacts`). The word is there, as for `ReferencesForm`. Nothing
-is said of the act that forms the reference, or of what it makes. #2259 proves it. -/
+is said of the act that forms the reference, or of what it makes. #2471 proves it. -/
 def EntriesFormAt {R : Reader} {src : SourceProgram} {f : Frame SourcePt} {Q : Type} {E : Prop}
     (K : Walking (R.setting src) Q f.readAct E) (rd : ActReads (R.setting src)) : Prop :=
   ∀ x r, List.lookup x rd.names = some r →

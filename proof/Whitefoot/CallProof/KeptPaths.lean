@@ -323,5 +323,25 @@ theorem location_keeps {l : Loc T} {targets : Nat × String → Option Sel} {x :
       · simp only [Loc.select, e]
         exact fold_steps walk
 
+/-- Advance a selection while keeping the call's store, activation and
+valuation fixed. The stores may already be under the call's root names. -/
+theorem recalled_keeps {before : Store} {l : Loc T} {targets : Nat × String → Option Sel}
+    {passed x : Sel} (plain : PlainSteps l.allSteps)
+    (kept : ∀ (p : Loc T) (step : StepR T) (ts : List (StepR T)) (w : Place),
+      ((p.extend [step]).extend ts = l ∨ (p.extend [step]).extend ts = .path l.known) →
+      step.readsStorage = true →
+      p.select tc val (before.recall s act) act targets = some (.one w) →
+      Store.KeepsStorage tc (before.recall s act) (before.recall u act) w)
+    (held : l.heldAt tc val (before.recall s act) act targets = true)
+    (target : l.targetHeld tc val (before.recall s act) act targets = true)
+    (sel : l.select tc val (before.recall s act) act targets = some x)
+    (pre : passed.IsPrefix x) :
+    l.heldAt tc val (before.recall u act) act targets = true ∧
+    l.targetHeld tc val (before.recall u act) act targets = true ∧
+    ∃ y, l.select tc val (before.recall u act) act targets = some y ∧ passed.IsPrefix y := by
+  obtain ⟨h, t, y, hy, grows⟩ :=
+    location_keeps plain (by rw [rootSel_recall, rootSel_recall]) kept held target sel
+  exact ⟨h, t, y, hy, prefix_trans pre grows⟩
+
 end CallProof
 end Kernel

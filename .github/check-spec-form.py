@@ -613,9 +613,9 @@ def host_errors(root, core, appendix):
     exactly, then a table with one row per opaque struct the record declares.
     A further fence that begins with a function gives bodies: the header of
     each is that of a function the record declares, which has one body.
-    The core names none of the records' declarations outside the rows of the
-    naming tables name_errors exempts and grammar fences: in prose and in
-    another table's row inside backticks, in any other fence as an identifier.
+    PROG-3 names the two process types by their complete paths. Other
+    references to host declarations in the core are confined to rows of the
+    naming tables name_errors exempts and grammar fences.
     Gives the errors and the number of records checked.
     """
     errors = []
@@ -734,6 +734,10 @@ def host_errors(root, core, appendix):
         if (opening or "").startswith(GRAMMAR_FENCE):
             continue
         code = [line] if opening is not None else re.findall(r"`([^`]+)`", line)
+        if opening is None and line.startswith("[PROG-3] "):
+            # The process signature cites types whose declarations stay in appendix B.
+            code = [span for span in code if span not in
+                    {"std::process::Inputs", "std::process::ExitStatus"}]
         for word in (word for span in code for word in re.findall(r"[A-Za-z_][A-Za-z_0-9]*", span)):
             if word in declared:
                 errors.append(f"{CORE}:{number}: names the host declaration `{word}` of std::{declared[word]} "
@@ -985,6 +989,9 @@ FAULTS = [
      "appendix B's records are ['clock'], not the graph rows' modules [] in order"),
     ("a graph row the library does not have", {"appendix": appendix_with("pkg::clock: [];\n```", "pkg::clock: [pkg::time];\n```")},
      "graph row 'pkg::clock: [pkg::time];' is not a row of lib/std/modules.wfg"),
+    ("an entry rule naming another host declaration",
+     {"core": core_with("[NEW-1] A new rule", "[PROG-3] A rule naming `std::clock::tick_now`")},
+     "names the host declaration `tick_now` of std::clock outside the tables and the grammar"),
     ("a core rule naming a host declaration", {"core": core_with("Its body.", "Its body reads `tick_now(tick: t)`.")},
      "names the host declaration `tick_now` of std::clock outside the tables and the grammar"),
     ("a core example fence naming a host declaration", {"core": core_with("Its body.\n", "Its body.\n```wf\nlet s = tick_now(tick: &t);\n```\n")},

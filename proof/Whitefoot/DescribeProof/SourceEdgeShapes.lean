@@ -798,27 +798,28 @@ theorem listEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
   have hnm : ∀ tag, PointName (nm tag) := fun tag => atPoint_name pt.pos pt.phase tag
   have hM : ∀ tag, Marked (nm tag) := fun tag => (hnm tag).marked
   have hU : ∀ tag, Unlike (nm tag) := fun tag => (hnm tag).unlike
-  have hValue : ∀ rd e leaves, Batch leaves → Edges (value rd e leaves) := by
-    intro rd e leaves h
+  have hValue : ∀ rd e, Edges (value rd e) := by
+    intro rd e
     simp only [value]
     split
     · split
-      · next found => exact mkEdge_batch (of_rowless (call_rowless hM found)) ⟨h, call_result (hU _) found⟩
+      · next found => exact mkEdge_batch (of_rowless (call_rowless hM found)) ⟨batch_nil, call_result (hU _) found⟩
       · exact edges_nil
     · split
-      · exact edges_map (fun _ => ⟨rfl,rfl⟩) (mkEdge_batch (batch_append (batch_append
-          (of_rowless (atom_rowless (hM _) (by assumption))) (batch_cons ⟨rfl, hU _, trivial⟩ batch_nil)) h) trivial)
+      · exact edges_map (fun _ => ⟨rfl,rfl⟩) (mkEdge_batch (batch_append
+          (of_rowless (atom_rowless (hM _) (by assumption))) (batch_cons ⟨rfl, hU _, trivial⟩ batch_nil)) trivial)
       · exact edges_nil
     · exact edges_nil
     · split
-      · exact mkEdge_batch (batch_append (expr_batch (hnm _) (by assumption)) h) trivial
+      · exact mkEdge_batch (expr_batch (hnm _) (by assumption)) trivial
       · exact edges_nil
   split
   · exact edges_nil
-  · split
-    · exact hValue _ _ _ batch_nil
+  · dsimp only [listedItem, ListedItem.resume]
+    split
+    · exact hValue _ _
     · split
-      · exact hValue _ _ _ (batch_map fun _ => ⟨rfl, trivial, trivial⟩)
+      · exact hValue _ _
       · split
         · exact mkEdge_batch (partMove_batch hM (by assumption)) trivial
         · exact edges_nil

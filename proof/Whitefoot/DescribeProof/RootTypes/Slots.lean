@@ -37,6 +37,11 @@ def scopeReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f :
     exprTy := sp.exprTy f pos, measure := measured? prm src, key := prm.key src, storage := prm.storage src,
     fixed := knownReference f }
 
+/-- Restore expressions with the local rewrite, looking up the saved
+operands by the storage keys of this item. -/
+def savedReads (m : PartMove) (pos : SPos) (index : Option Nat) (rd : ActReads σ) : ActReads σ :=
+  { rd with names := m.savedNames pos index ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) }
+
 /-- What a second row reads them by: the held values first. -/
 def heldReads (m : PartMove) (pos : SPos) (rd : ActReads σ) : ActReads σ :=
   { rd with names := m.names pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) }
@@ -83,8 +88,9 @@ include laws
 
 /-- The first row of a part move gives each slot the type of the atom whose
 value it holds. -/
-theorem parts_wanted (hm : m ∈ slotsAt prm src f pos phase) {fuel : Nat} {nm : String → String}
-    (h : partMoveActs (scopeReads prm sp src f pos) fuel pos m nm = some acts) (w : WF st)
+theorem parts_wanted {index : Option Nat} (key : saveIndex prm src f pos phase = index)
+    (hm : m ∈ slotsAt prm src f pos phase) {fuel : Nat} {nm : String → String}
+    (h : partMoveActs (scopeReads prm sp src f pos) fuel pos (m.saved index) nm = some acts) (w : WF st)
     (typed : Typed (Want prm sp src f pos phase) st) (formed : st.actsFormed acts = true) :
     AllWanted (Want prm sp src f pos phase) st acts := by
   have held := slots_held hm
@@ -96,10 +102,15 @@ theorem parts_wanted (hm : m ∈ slotsAt prm src f pos phase) {fuel : Nat} {nm :
       rw [h] at held
       cases held
   have all := held_reads (body_derived reads hf) hs held
-  have parts : MovesParts σ prm src f pos m := acts_parts rfl (fun _ => rfl) h
+  have parts : MovesParts σ prm src f pos m := by
+    intro x hx
+    obtain ⟨y, hy, same⟩ := PartMove.saved_mem index hx
+    have result := acts_parts (prm := prm) (src := src) (f := f) (pos := pos) rfl (fun _ => rfl) h y hy
+    rw [same] at result
+    exact result
   unfold partMoveActs at h
   obtain ⟨holds, made, h⟩ := Option.bind_eq_some_iff.1 h
-  have each : ∀ l ∈ holds, ∃ x ∈ m.held, ∃ name as v ver, l = as ++ [Act.declare x.1 (binderName x.1 pos) v ver] ∧
+  have each : ∀ l ∈ holds, ∃ x ∈ (m.saved index).held, ∃ name as v ver, l = as ++ [Act.declare x.1 (binderName x.1 pos) v ver] ∧
       atomActs (scopeReads prm sp src f pos) name fuel (heldAtom x.2) = some (as, v) :=
     Formed.gives_mapM _ (fun ⟨x, a⟩ hx l h => by
       dsimp only at h
@@ -117,18 +128,25 @@ theorem parts_wanted (hm : m ∈ slotsAt prm src f pos phase) {fuel : Nat} {nm :
     ⟨one, Typed.applyAll laws wt ft one tt⟩
   refine AllWanted.append.2 ⟨silent_wanted (rootless_silent (atom_rootless made)), fun r ty g => ?_, trivial⟩
   obtain ⟨rfl, val⟩ := g
-  obtain ⟨i, hi⟩ := List.getElem?_of_mem hx
-  have slot : Slot (binderName x.1 pos) := ⟨i, pos, by rw [held_numbered reads hf held i x hi]⟩
+  obtain ⟨z, hz, eq⟩ : ∃ z ∈ m.held, x = (saveKey index z.1, z.2) := by
+    cases index with
+    | none => exact ⟨x, hx, rfl⟩
+    | some i =>
+      simp only [PartMove.saved] at hx
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hx
+      exact ⟨z, hz, rfl⟩
+  subst x
+  have slot := saved_slot (held_numbered reads hf held) hz index pos
   refine ⟨fun b => absurd b (slot_no_binding reads hf slot), fun b _ e => absurd e (slot_no_referent slot),
-    fun no => absurd slot no, fun _ => ⟨m, hm, x, hx, rfl, fun mem => ?_, parts⟩⟩
-  obtain ⟨ks, atom⟩ : ∃ ks, heldAtom x.2 = .node "atom" ks := by
-    obtain ⟨ks, e⟩ := (all x hx).2.1
+    fun no => absurd slot no, fun _ => .inl ⟨m, hm, z, hz, by rw [key], fun mem => ?_, parts⟩⟩
+  obtain ⟨ks, atom⟩ : ∃ ks, heldAtom z.2 = .node "atom" ks := by
+    obtain ⟨ks, e⟩ := (all z hz).2.1
     unfold heldAtom
     rw [e]
     split
     · exact ⟨_, rfl⟩
     · exact ⟨ks, rfl⟩
-  have atomTyped : AtomTyped (scopeReads prm sp src f pos) (nameTy sp f pos noMove rootTy) (heldAtom x.2) := by
+  have atomTyped : AtomTyped (scopeReads prm sp src f pos) (nameTy sp f pos noMove rootTy) (heldAtom z.2) := by
     rw [atom]
     exact atom_typed reads laws hf map scope_walks.types (by rw [written_none (m := noMove) rfl, ← atom]; exact mem)
   obtain ⟨u, hu, read⟩ := atom_value laws made wt f1 (scope_rooted reads hf map here wt tt) atomTyped
@@ -272,6 +290,7 @@ theorem stage_held (hs : stmtAt f.body pos = some s0)
   rw [hs]
   dsimp only
   rw [stage]
+  rfl
 
 theorem stage_leaving (hs : stmtAt f.body pos = some s0)
     (stage : listStage? prm src f.name s0.stmt phase = some (es, i, second)) :
@@ -291,7 +310,7 @@ theorem stage_slots (hs : stmtAt f.body pos = some s0)
   simp
 
 theorem gone_of {m : PartMove} (held : heldMoves prm src f pos phase = [m]) (leaves : leavingSlots prm src f pos phase = true) :
-    goneAt prm src f pos phase = (m.names pos).map (·.2) := by
+    goneAt prm src f pos phase = ((m.saved (saveIndex prm src f pos phase)).names pos).map (·.2) := by
   unfold goneAt
   rw [leaves, held, ite_eq_left rfl]
   simp
@@ -310,26 +329,23 @@ theorem listEdges_row (reads : StateReading src prm sp bound) (laws : StateLaws 
     (stage : listStage? prm src f.name s0.stmt pt.phase = some (es, i, second)) (w : WF st)
     (typed : Typed (Want prm sp src f pt.pos pt.phase) st) (fuel : Nat) :
     ∀ e ∈ listEdges prm sp src f pt (scopeReads prm sp src f pt.pos) fuel es i second,
-      RowGood (Want prm sp src f pt.pos pt.phase) (goneAt prm src f pt.pos pt.phase) st e := by
+      RowGood (Want prm sp src f pt.pos pt.phase) [] st e := by
   have held := stage_held hs stage
-  have leaves := stage_leaving hs stage
   have slots := stage_slots hs stage
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ rd e gone leaves, leaves = gone.map Act.leave → ∀ x ∈ value rd e leaves,
-      RowGood (Want prm sp src f pt.pos pt.phase) gone st x := by
-    intro rd e gone leaves same
-    subst same
-    have quiet : ∀ acts owns, Rootless acts → ∀ x ∈ mkEdge f pt [] 0
-        (some ((pt.pos, afterListed es.length i), [])) (acts ++ gone.map Act.leave) none owns,
-        RowGood (Want prm sp src f pt.pos pt.phase) gone st x := fun acts owns h =>
-      made_row ((good_rootless (C := Want prm sp src f pt.pos pt.phase) h).leaving (fun _ _ h => h) gone) no_passes
+  have hValue : ∀ rd e, ∀ x ∈ value rd e, RowGood (Want prm sp src f pt.pos pt.phase) [] st x := by
+    intro rd e
+    have quiet : ∀ (acts : List (Act σ)) owns, Rootless acts → ∀ x ∈ mkEdge f pt [] 0
+        (some ((pt.pos, afterListed es.length i), [])) acts none owns,
+        RowGood (Want prm sp src f pt.pos pt.phase) [] st x := fun acts owns h =>
+      made_row ((good_rootless (C := Want prm sp src f pt.pos pt.phase) h).leavingNone fun _ _ h => h) no_passes
     simp only [value]
     split
     · split
       · next made =>
         exact called_row (info_rootless (fun _ _ ⟨_, _⟩ e => atom_rootless e) made)
-          (fun _ => (good_rootless (C := Want prm sp src f pt.pos pt.phase) rootless_nil).leaving (fun _ _ h => h) gone)
+          (fun _ => (good_rootless (C := Want prm sp src f pt.pos pt.phase) rootless_nil).leavingNone fun _ _ h => h)
           no_passes
       · intro x hx
         cases hx
@@ -353,29 +369,22 @@ theorem listEdges_row (reads : StateReading src prm sp bound) (laws : StateLaws 
     cases hx
   · next e he =>
     rw [he, Option.bind_some] at held
+    dsimp only [listedItem, ListedItem.resume]
     split
-    · next none_ =>
-      have none_ : partMove? (scopeAt f pt.pos) (.node "return_stmt" [e]) = none := none_
-      rw [none_] at held
-      rw [gone_nil (.inl held)]
-      exact hValue _ _ [] _ rfl
+    · exact hValue _ _
     · next m moves =>
       have moves : partMove? (scopeAt f pt.pos) (.node "return_stmt" [e]) = some m := moves
       rw [moves] at held
       have held : heldMoves prm src f pt.pos pt.phase = [m] := held
-      dsimp only
       split
-      · next two =>
-        rw [gone_of held (leaves.trans two)]
-        exact hValue _ _ _ _ (by rw [List.map_map]; rfl)
-      · next one =>
-        rw [gone_nil (.inr (leaves.trans (Bool.eq_false_iff.2 one)))]
-        split
+      · exact hValue _ _
+      · split
         · next acts _ made =>
           refine made_row ⟨acts, [], ?_, fun h => h.elim, fun hf' => ?_, fun _ h => (by cases h)⟩ no_passes
           · unfold leaving
             rw [List.map_nil, List.append_nil]
-          · exact parts_wanted reads laws hf map here (by rw [slots, held]; exact List.mem_cons_self) made w typed hf'
+          · exact parts_wanted reads laws hf map here (m := m) (index := some i)
+              (save_index hs stage) (by rw [slots, held]; exact List.mem_cons_self) made w typed hf'
         · intro x hx
           cases hx
 

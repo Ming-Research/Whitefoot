@@ -313,7 +313,7 @@ theorem typingStopsWithReturns (rows : TypedRowsEnd) (typed : SourceTyped x b.co
   · rcases row run with ⟨fn, j, c, a, node, at_, found, answers⟩ | ⟨_, empty, _⟩
     · have aligned := ((keys m s y f fs fn j c a node reach running look live none' frames at_ found).1 run).1
       exact (rows T x tc b.code f.point f.act _ typed.sound typed.tables).1
-        (typed.rows f.point f.act fn j c a node at_ found) _ _ _ _ aligned.expansion answers _ _ exec owner
+        (Bool.and_eq_true_iff.mp (typed.rows f.point f.act fn j c a node at_ found)).1 _ _ _ _ aligned.expansion answers _ _ exec owner
     · rcases empty with empty | ⟨owner, n, ns, u, es, fn, b, rowEq, plain, steps, _⟩
       · rw [empty] at exec
         cases exec

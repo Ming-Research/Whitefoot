@@ -80,7 +80,7 @@ theorem hold_edges (here : Here R program m prior s f strand fn s0 st0 inputs) (
   have names : (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point).names =
       scopeAt fn f.point.pos := rfl
   unfold listEdges at mem
-  simp only [at_, names, moves, Bool.false_eq_true, ↓reduceIte] at mem
+  simp only [at_, names, listedItem, ListedItem.resume, moves, Bool.false_eq_true, ↓reduceIte] at mem
   split at mem
   · next gives =>
     rw [stage_edge here.caller here.stands info (by rw [stmt]; exact ret)

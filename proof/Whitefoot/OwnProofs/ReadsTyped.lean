@@ -343,6 +343,28 @@ theorem row_answers (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
         ((nodeAccesses d.widths d.context d.input d.node.evs).drop (RowEvent.accesses acc).length)) s :=
   answers_of_cuts fun path => read_typed (d.cut path) boundaries named refs
 
+/-- The tape for one running frame, from the run up to this machine.
+The node and the reference kinds belong to this frame and its own row.
+No later step, including the completion of the row, is required. -/
+theorem runningRow (boundaries : PartBoundariesHold) {R : SeqRun C P Ty}
+    {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+    (reached : R.Reached m) (attempts : RowPart.FrameAttempts R m st f)
+    (running : R.Running m s st f)
+    (named : programPlacesNamed R.tc R.pr R.prog = true) {runs : Nat → String → Option Bool}
+    (refs : ∀ fn j b node input (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
+      (atNode : b.nodes[j]? = some node) (state : R.stateAt fn j = some input),
+      RowKinded (RowPart.ofFramePrefix reached attempts running point body atNode state .entry) (runs fn)) :
+    ∃ fn j cx a node, R.nodeOf f.point = some (fn, j) ∧
+      nodeAt? R.tc R.prog R.pr fn j = some (cx, a, node) ∧
+      RowAnswers R.tc st.reach (Code.rowAt R.code f.point f.act)
+        (nodeTape (keyWidths (R.val m f)).key cx (runs fn) a node) m.store := by
+  obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of reached running
+  let d := RowPart.ofFramePrefix reached attempts running point body atNode state .entry
+  exact ⟨fn, j, d.context, input, node, point, d.nodeAtRow, row_answers d boundaries named
+    (refs fn j b node input point body atNode state) _ _ _ .entry⟩
+
+#print axioms runningRow
+
 /-! ## Guards -/
 
 /-- What an evaluation of a guard's test reads is of the kinds of its node's
@@ -406,11 +428,12 @@ theorem rowTypedAt (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C P] 
     ∃ fn j cx a node, R.nodeOf f.point = some (fn, j) ∧ nodeAt? R.tc R.prog R.pr fn j = some (cx, a, node) ∧
       RowAnswers R.tc x.reach (Code.rowAt R.code f.point f.act)
         (nodeTape (keyWidths (R.val m f)).key cx (runs fn) a node) m.store := by
-  obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of reached running
+  refine runningRow (runs := runs) boundaries reached (fun k i cx a nd => attempts m s x f k i cx a nd running) running
+    named ?_
+  intro fn j b node input point body atNode state
   let d := RowPart.ofPrefix reached attempts running point body atNode state .entry
-  exact ⟨fn, j, d.context, input, node, point, d.nodeAtRow, row_answers d boundaries named
-    (fun pre post e row u acc split path count =>
-      refs fn j b point body input node pre post e row u acc d.nodeAtRow split path count) _ _ _ .entry⟩
+  exact fun pre post e row u acc split path count =>
+    refs fn j b point body input node pre post e row u acc d.nodeAtRow split path count
 
 open ReadsTyped in
 /-- OWN-1, OWN-17, REF-4 and TYPE-1: in a realized run whose rows attempt what

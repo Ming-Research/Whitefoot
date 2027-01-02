@@ -32,7 +32,7 @@
 
 use core::fmt::{self, Write as _};
 
-use super::CompositionIssue;
+use super::entry_rejections::CompositionIssue;
 use crate::source::SourceBundle;
 use crate::syntax::terminal::TerminalPredicate;
 use crate::{
@@ -1248,6 +1248,7 @@ report_kind_fn!(report_composition_kind, COMPOSITION_KINDS, CompositionIssue;
     PendingDeclaration { declaration };
     EntryFunctionMissing { function };
     EntryFunctionPrivate { function };
+    EntryFunctionGeneric { function };
     HeapInClosure { path };
 );
 
@@ -1400,6 +1401,7 @@ report_kind_fn!(report_resolution_kind, RESOLUTION_KINDS, ResolutionIssueKind;
     UnknownOwnedVariant { spelling, reason };
     MisplacedPublication { reason };
     PrivateInPublicSignature { spelling };
+    InvalidEntrySignature { signature, required_signature, mechanical_fix };
     Correspondence { spelling, reason };
     UnresolvedUse { spelling, role, admissible, available };
     UndeclaredSetTarget { spelling, mechanical_fix };

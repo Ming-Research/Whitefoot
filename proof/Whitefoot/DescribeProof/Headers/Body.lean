@@ -102,8 +102,8 @@ theorem loop_row {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f
       rcases prod with prod | prod <;> simp [testKind?, valueForm?, prod]
     rcases first with rfl | rfl
     · have listed : listStage? prm src f.name s0.stmt 0 = none := by
-        rcases prod with prod | prod <;> simp [listStage?, prod]
-      simp only [listed, moved] at he
+        rcases prod with prod | prod <;> simp [listStage_eq, prod]
+      simp only [listed, statementMove_none moved] at he
       refine ⟨rfl, ?_⟩
       rcases prod with prod | prod
       · simp only [stmtEdges, early0, test, prod, Option.getD_none, ↓reduceIte] at he
@@ -124,13 +124,13 @@ theorem loop_row {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f
              simp [headerOf])
     · exfalso
       have listed : listStage? prm src f.name s0.stmt 5 = none := by
-        rcases prod with prod | prod <;> simp [listStage?, prod]
+        rcases prod with prod | prod <;> simp [listStage_eq, prod]
       have spawned : spawnBinding? s0.stmt = none := by
         have same : s0.stmt.stmt = s0.stmt := RootTypes.stmt_same (by rcases prod with prod | prod <;> rw [prod] <;> decide)
         unfold spawnBinding?
         rw [same]
         rcases prod with prod | prod <;> simp [prod]
-      simp only [listed, moved] at he
+      simp only [listed, statementMove_none moved] at he
       rcases prod with prod | prod <;>
         simp [stmtEdges, early5, test, prod, spawned] at he
 

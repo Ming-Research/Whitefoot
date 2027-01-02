@@ -36,8 +36,8 @@ theorem bodyReleases {Ty : Type} [DecidableEq Ty] {prm : RowParams}
   change bodies.remaining tc pt act = some rest at left
   unfold ReadBodies.ReadBodies.remaining at left
   obtain ⟨⟨body, js⟩, _, mapped⟩ := Option.bind_eq_some_iff.mp left
-  obtain ⟨⟨loc, ty⟩, _, found⟩ := FormsProof.mapM_from _ _ mapped e mem
-  dsimp only at found
+  obtain ⟨saved, _, found⟩ := FormsProof.mapM_from _ _ mapped e mem
+  unfold ReadBodies.savingWalk at found
   split at found
   · obtain ⟨path, _, rfl⟩ := Option.map_eq_some_iff.mp found
     exact ⟨_, rfl⟩

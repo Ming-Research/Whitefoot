@@ -13,7 +13,7 @@ of the step that launches an overlap site, whose row realizes no node, and of th
 steps after it, of which chapter 7's evidence says nothing.
 
 `edge_leaves` gives it of the last step to a machine that landed, which chapter 7
-speaks of. For a step on or after a launch it is an input, and #2253 owns it.
+speaks of. For a step on or after a launch it is an input, and #2482 owns it.
 `EdgeLeaves.kept` and the field `objects` are what the description and the object
 states read of it, for both kinds of step.
 -/

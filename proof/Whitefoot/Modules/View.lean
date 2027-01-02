@@ -779,6 +779,7 @@ structure SelectionW where
 
 /-- A top-level declaration other than an alias. -/
 structure DeclView where
+  functionNameSite : Option Site := none
   kind : DeclKind
   name : String
   isPublic : Bool := false

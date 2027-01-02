@@ -149,13 +149,7 @@ theorem stmtRow_join (five : pt.phase = 5) :
        | exact .outside _)
 
 theorem listStage_join {who : String} {s : Tree} : listStage? prm src who s 5 = none := by
-  unfold listStage?
-  split
-  · dsimp only
-    split
-    · rfl
-    · rfl
-  · rfl
+  cases h : stagedList? prm src who s <;> simp [listStage?, h]
 
 /-- At a point that joins a started call the row evaluates no argument: the start
 did. -/

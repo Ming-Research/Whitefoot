@@ -297,16 +297,21 @@ fn entry_syntax_gate_ignores_unrelated_oversized_records() {
     let graph = crate::form_module_graph(
         SourceInput::new(
             "modules.wfg",
-            b"pkg::leaf: [];\npkg: [];\n\nentry leaf = pkg::leaf::first;\n",
+            b"pkg::leaf: [std::process];\npkg: [];\n\nentry leaf = pkg::leaf::first;\n",
         ),
         CompilerLimits::default(),
     )
     .expect("the independent module rows and entry form");
-    let unrelated = vec![b'@'; 20_001];
-    let accepted_records = records(LEAF_BODY, &unrelated);
+    let unrelated = vec![b'@'; 200_001];
+    let mut accepted_records = records(
+        b"fn first() -> r: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
+        &unrelated,
+    );
+    accepted_records[0].1 =
+        b"public fn first() -> r: std::process::ExitStatus pure doc \"Returns zero.\";\n";
     let inputs = module_inputs(&graph, &accepted_records);
     let mut limits = CompilerLimits::default();
-    limits.source.max_source_bytes = 10_000;
+    limits.source.max_source_bytes = 100_000;
     let all = crate::check_module_program(&graph, &inputs, limits)
         .expect_err("the full program reads the oversized record");
     assert_eq!(all.kind(), crate::CompilationFailureKind::Resource);
@@ -381,4 +386,81 @@ fn entry_syntax_gate_ignores_unrelated_oversized_records() {
     let rewarmed_rejection = rejected_entry(&reordered_inputs);
     assert!(rewarmed_rejection.reused());
     assert_eq!(rewarmed_rejection.outcome(), reordered_rejection.outcome());
+}
+
+/// [MOD-9] an entry selects a function its module's own inventory
+/// declares: a PRE-1 function is no entry even when the first registered
+/// module is selected, whose row a prelude function's checked record
+/// shares. A graph with a private named entry is rejected at its
+/// `entry_decl`, whichever function the build selects.
+#[test]
+fn an_entry_selects_its_modules_own_function_and_is_located_when_refused() {
+    let form = |entries: &str| {
+        let text = format!("pkg::a: [std::process];\npkg: [pkg::a, std::process];\n\n{entries}");
+        crate::form_module_graph(
+            SourceInput::new("modules.wfg", text.as_bytes()),
+            CompilerLimits::default(),
+        )
+        .expect("the graph forms")
+    };
+    let graph = form("entry main = pkg::main;\n");
+    let records: [(&str, &[u8]); 4] = [
+            (
+                "a/module.wfm",
+                b"public fn value() -> result: u8 pure doc \"Seven.\";\n",
+            ),
+            (
+                "a/a.wf",
+                b"fn value() -> result: u8 pure {\n  return 7_u8;\n}\n\nfn seven() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 7_u8);\n}\n",
+            ),
+            ("module.wfm", super::ROOT_INTERFACE),
+            (
+                "main.wf",
+                b"fn main() -> status: std::process::ExitStatus pure {\n  let code = pkg::a::value();\n  return std::process::exit_status(code: code);\n}\n",
+            ),
+        ];
+    let inputs = module_inputs(&graph, &records);
+    let limits = CompilerLimits::default();
+    crate::check_module_entry(&graph, &inputs, crate::ModuleEntry::Named("main"), limits)
+        .expect("the named entry composes");
+    crate::check_module_entry(
+        &graph,
+        &inputs,
+        crate::ModuleEntry::Function {
+            module: "pkg::a",
+            function: "seven",
+        },
+        limits,
+    )
+    .expect("an unnamed entry may select a private function");
+    let prelude = crate::check_module_entry(
+        &graph,
+        &inputs,
+        crate::ModuleEntry::Function {
+            module: "pkg::a",
+            function: "exit_status",
+        },
+        limits,
+    )
+    .expect_err("a PRE-1 function is no function of pkg::a");
+    assert_eq!(prelude.rule_id(), Some("MOD-9"));
+    let graph = form("entry main = pkg::main;\n\nentry hidden = pkg::a::seven;\n");
+    let inputs = module_inputs(&graph, &records);
+    for entry in ["hidden", "main"] {
+        let named =
+            crate::check_module_entry(&graph, &inputs, crate::ModuleEntry::Named(entry), limits)
+                .expect_err("a named entry runs a public function");
+        assert_eq!(named.rule_id(), Some("MOD-9"));
+        let location = named.location().expect("a named entry is written");
+        assert_eq!(
+            (location.path(), location.line(), location.column()),
+            ("modules.wfg", 6, 1)
+        );
+        assert!(
+            named
+                .to_string()
+                .starts_with("modules.wfg:6:1: error[MOD-9]: EntryFunctionPrivate\n  source: entry hidden = pkg::a::seven;\n"),
+            "{named}"
+        );
+    }
 }

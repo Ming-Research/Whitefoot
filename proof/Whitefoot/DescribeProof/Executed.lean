@@ -26,7 +26,7 @@ the machine's own steps (`Realized.run`), and a row of that run that begins a si
 realizes no node (`launchFreeAt_of_rows`), whether or not the members then overlap.
 So these premises hold up to and including the first machine at which a site would
 be launched and of no machine after it (`arrived_no_launch`). Chapter 7 speaks of
-members run in order as well (`MemberConclusions.lean`); #2253 describes them here.
+members run in order as well (`MemberConclusions.lean`); #2482 describes them here.
 
 The old premises give the new ones at every reachable machine
 (`DescribePremises.runsAt`).

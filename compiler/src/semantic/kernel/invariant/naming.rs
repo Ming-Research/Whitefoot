@@ -206,8 +206,8 @@ pub(super) fn instance(
             .find(|(own, _)| *own == step)?
             .1;
     }
-    // A holder's `^` names the value the part holds, as an argument's `&`
-    // gives the referent.
+    // The binder is the part's value. Written after `&`, the part is read as
+    // the place it names, whatever subscripts and fields select it.
     let part = format!("&{part}");
     let relation = range_text::at_call(&invariant.spelling, &invariant.names, &[(binder, &part)]).0;
     Some(match range {

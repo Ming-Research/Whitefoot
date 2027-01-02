@@ -133,13 +133,13 @@ theorem statementRow {code : SiteCode} {pt : SourcePt} {u : MemberAt} {f : Sourc
     code.rowAt pt act = u.row act (stmtRow (fun q _ => q) code.marking.base.params code.base.source posInfo
       ⟨pt.fn, pt.pos, 0, none⟩ act f pi) := by
   have stage : listStage? code.marking.base.params code.base.source pt.fn pi.stmt 0 = none := by
-    simp [listStage?, stays]
+    simp [listStage?, stagedList?, stays]
   have row : code.rowAt pt act = u.row act
       (sourceRowOf code.marking.base.params code.base.source posInfo ⟨pt.fn, pt.pos, 0, none⟩ act) := by
     simp [SiteCode.rowAt, plain, member, inside, zero, memberReturnPhase,
       SiteCode.plainRow, SiteCode.marking, found, loopLaunchPhase, runLeavePhase]
   rw [row]
-  simp only [sourceRowOf, sourceRowWith, found, at_, stage, moves]
+  simp only [sourceRowOf, sourceRowWith, found, at_, stage, statementMove_none moves]
 
 variable {R : Reader} {w : Witness R} {source : SourceProgram} {start : EntryStart} {received : start.Formed}
   {env : Env} {m b : Machine SourcePt} {y : StrandId} {k : MemberKey} {why : String}
@@ -188,7 +188,7 @@ theorem FirstCut.operationStop (c : FirstCut w source start received env m b y k
     rfl
   have selected : hostExpression ctx.prm ctx.src c.f.point pi = some e := by
     have none_ : listStage? ctx.prm ctx.src c.f.point.fn pi.stmt c.f.point.sourcePhase = none := by
-      simp [listStage?, stays]
+      simp [listStage?, stagedList?, stays]
     unfold hostExpression
     rw [none_]
     exact first_expression one first matches_

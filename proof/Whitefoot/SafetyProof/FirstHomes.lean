@@ -334,7 +334,7 @@ private theorem initialHost {prm : RowParams} {src : Source} {pt : SourcePt} {w 
   cases stage : listStage? prm src pt.fn pi.stmt pt.phase with
   | none =>
     rw [stage] at path
-    cases part : partMove? pi.scope pi.stmt with
+    cases part : statementMove? prm src pt.fn pi.scope pi.stmt with
     | none =>
       simp only [part] at path
       obtain ⟨_,_,_,called,_⟩ := hostBeforeRelocation stmtRow_called path
@@ -347,7 +347,7 @@ private theorem initialHost {prm : RowParams} {src : Source} {pt : SourcePt} {w 
   | some item =>
     obtain ⟨es,i,second⟩ := item
     have first : second = false := by
-      unfold listStage? at stage
+      rw [listStage_eq] at stage
       simp only [phase, ↓reduceIte] at stage
       repeat' split at stage
       all_goals cases stage <;> rfl
@@ -356,10 +356,12 @@ private theorem initialHost {prm : RowParams} {src : Source} {pt : SourcePt} {w 
     obtain ⟨_,_,_,called,_⟩ := hostBeforeRelocation listRow_called path
     obtain ⟨e,listed,host⟩ := called
     obtain ⟨x,there,ok⟩ := Option.bind_eq_some_iff.mp listed
-    split at ok
-    · cases ok
+    cases moves : (listedItem pi.scope i x).move? with
+    | none =>
+      simp only [moves, Option.some.injEq] at ok
+      subst ok
       exact ⟨_,there,host.1⟩
-    · cases ok
+    | some m => simp [moves] at ok
 
 /-- Locate the actual host declaration at the callee token, before
 asking for any argument or result slot evidence. -/

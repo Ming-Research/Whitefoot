@@ -19,7 +19,7 @@ def recordsOK (p : SourceProgram) := p.binds && p.records.all fun (_,kind,bytes)
 def check (p : SourceProgram) : List String := Id.run do
   let mut out := []
   if !recordsOK p then out := "record" :: out
-  match Modules.Fixtures.runProbeAt given.fuel (ReadRecords.readProgram p) with
+  match localComposition p with
   | .accept => pure ()
   | .reject r => out := r.rule :: out
   | _ => out := "module" :: out
@@ -41,6 +41,7 @@ def check (p : SourceProgram) : List String := Id.run do
 
 def matrix := [simple,checked,guarded,Probes.segments,twice,passBad,wrongBorrow,wrongResult,
   constParam,runArray "[Run<u64>]",wrapped "1_u8",Probes.repeatedNames,ReadingExample.times] ++ afters
+#guard [simple,checked,guarded,Probes.segments,twice,passBad,wrongResult].all refusedProcess
 #guard [simple,checked,guarded].all fun p => (check p).isEmpty
 #guard check Probes.segments == ["state"]
 #guard (matrix.drop 3).all fun p => !(check p).isEmpty

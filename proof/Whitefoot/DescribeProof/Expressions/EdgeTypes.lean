@@ -85,7 +85,7 @@ theorem held_at {σ : StateSetting} {source : Source} {prm : RowParams} {sp : So
     {bound : List (String × Owned)} (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns)
     {rootTy : String → Option σ.Ty} {pageTy : σ.Ty → Option σ.Ty} (map : MapRead prm sp source fn rootTy pageTy)
     {pos : SPos} {phase : Nat} {st : State σ} (wf : WF st) (typed : Typed (Want prm sp source fn pos phase) st)
-    {mv : PartMove} (mem : mv ∈ heldMoves prm source fn pos phase) : RootTypes.HeldAt prm sp source fn pos mv st := by
+    {mv : PartMove} (mem : mv ∈ heldMoves prm source fn pos phase) : RootTypes.HeldAt prm sp source fn pos mv st phase := by
   obtain ⟨s0, hs⟩ : ∃ s0, stmtAt fn.body pos = some s0 := by
     cases h : stmtAt fn.body pos with
     | some s0 => exact ⟨s0, rfl⟩
@@ -96,15 +96,14 @@ theorem held_at {σ : StateSetting} {source : Source} {prm : RowParams} {sp : So
   have here : pos ∈ fnPositions fn := mem_bodyPositions hs
   have all := held_reads (body_derived reads hf) hs mem
   refine ⟨fun x hx => ⟨(all x hx).1, (all x hx).2.1⟩, fun x hx => Listed.typed_at here hs (all x hx).2.2.1, ?_⟩
-  by_cases none_ : ∀ x ∈ mv.held, st.rootVer (binderName x.1 pos) = none
+  by_cases none_ : ∀ x ∈ mv.held, st.rootVer (binderName (saveKey (saveIndex prm source fn pos phase) x.1) pos) = none
   · exact .inr none_
   · obtain ⟨x, some_⟩ := Classical.not_forall.1 none_
     obtain ⟨hx, some_⟩ := Classical.not_imp.1 some_
     obtain ⟨ver, hv⟩ := Option.ne_none_iff_exists'.1 some_
     obtain ⟨ty, ht⟩ := Writes.version_typed wf hv
-    obtain ⟨i, hi⟩ := List.getElem?_of_mem hx
-    obtain ⟨m', hm', _, _, _, _, parts⟩ := (typed _ ty (rootTyOf_some hv ht)).slot
-      ⟨i, pos, by rw [held_numbered reads hf mem i x hi]⟩
+    obtain ⟨m', hm', _, _, _, _, parts⟩ := Want.current reads hf (held_numbered reads hf mem) hx (.inr rfl)
+      (typed _ ty (rootTyOf_some hv ht))
     cases held_one (slots_held hm') mem
     exact .inl (held_read reads hf map here mem parts)
 
