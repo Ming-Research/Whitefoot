@@ -1952,7 +1952,9 @@ fn a_caret_after_a_value_elsewhere_has_a_repair_that_compiles() {
 }
 
 /// [TYPE-7, DIAG-5] a run of `Box` elements is no `Box`: a body that writes
-/// `^` after one is refused, and no repair offers it a `Box`'s field.
+/// `^` after one is refused, and no repair offers it a `Box`'s field. A range
+/// reference's run is refused as a referent used whole [TYPE-7]; a segment's
+/// or a page's run selector is no base of `^` [OP-4].
 #[test]
 fn a_caret_after_a_run_of_boxes_in_a_body_offers_no_box_field() {
     let look = "fn look(v: &[Box<u64>]) -> result: unit pure {\n  return unit;\n}\n";
@@ -1972,27 +1974,40 @@ fn a_caret_after_a_run_of_boxes_in_a_body_offers_no_box_field() {
         )
     };
     let mut wrong = Vec::new();
-    for (case, items) in [
+    for (case, rule, items) in [
         (
             "a segment's measure",
+            "OP-4",
             segments("  let n = s^[0_u64]^.len;\n"),
         ),
         (
             "a segment's element",
+            "OP-4",
             segments("  let n = s^[0_u64]^[0_u64].inner;\n"),
         ),
         (
             "a segment borrowed",
+            "OP-4",
             format!("{look}{}", segments("  look(v: &s^[0_u64]^);\n")),
         ),
-        ("a range's measure", range("  let n = xs^^.len;\n")),
-        ("a range's element", range("  let n = xs^^[0_u64].inner;\n")),
+        (
+            "a range's measure",
+            "TYPE-7",
+            range("  let n = xs^^.len;\n"),
+        ),
+        (
+            "a range's element",
+            "TYPE-7",
+            range("  let n = xs^^[0_u64].inner;\n"),
+        ),
         (
             "a range borrowed",
+            "TYPE-7",
             format!("{look}{}", range("  look(v: &xs^^);\n")),
         ),
         (
             "a page's measure",
+            "OP-4",
             paged("  let n = w^.pages[0_u64]^.len;\n"),
         ),
     ] {
@@ -2000,8 +2015,8 @@ fn a_caret_after_a_run_of_boxes_in_a_body_offers_no_box_field() {
             Ok(()) => wrong.push(format!("{case}: accepted")),
             Err(failure) => {
                 let text = failure.to_string();
-                if text.contains("a Box's content") || text.contains("[FORM-") {
-                    wrong.push(format!("{case}: {text}"));
+                if failure.rule_id() != Some(rule) || text.contains("a Box's content") {
+                    wrong.push(format!("{case}: expected {rule} and no Box field, got {text}"));
                 }
             }
         }
