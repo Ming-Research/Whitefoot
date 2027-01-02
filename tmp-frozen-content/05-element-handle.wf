@@ -1,0 +1,9 @@
+fn at(w: &Array<Frozen<u8>, 2>, i: u64) -> result: u8 reads(w[i].inner) contract {
+  requires i < 2_u64;
+} {
+  return w^[i].inner;
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}
