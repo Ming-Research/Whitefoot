@@ -32,7 +32,7 @@
 
 use core::fmt::{self, Write as _};
 
-use super::CompositionIssue;
+use super::entry_rejections::CompositionIssue;
 use crate::source::SourceBundle;
 use crate::syntax::terminal::TerminalPredicate;
 use crate::{

@@ -165,7 +165,7 @@ pub(super) fn judge(
 
 /// [MOD-9] Every named entry declared in a checked module must fit,
 /// even when the invocation selects another function. Only an unnamed
-/// selection adds a request. Heap requirements stay with admit_entry.
+/// selection adds a request. Heap requirements stay with `admit_entry`.
 pub(super) fn signature_requests<'a>(
     graph: &'a crate::ModuleGraph,
     target: crate::ModuleId,

@@ -10,6 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 mod cache;
 mod diagnostic;
 mod entry_records;
+mod entry_rejections;
+use entry_rejections::{CompositionIssue, admit_entry, entry_function_failure};
 mod entry_signatures;
 use entry_signatures::{require_module_verdicts, require_selected_verdicts};
 mod module_syntax;
@@ -50,11 +52,11 @@ use crate::semantic::ProofReceipts;
 use crate::target::TargetLayout;
 use crate::{
     BackendFailure, CanonicalLimits, CanonicalOutcome, CanonicalSyntaxUnit, CheckedProgram,
-    EntryFunctionIssue, EntryRejection, EntryRequest, EntrySource, FinalizeLimits, FinalizeOutcome,
-    LexLimits, LexOutcome, LoweringFailure, ParseLimits, ParseOutcome, RenderOutcome,
-    RenderedSource, ResolutionOutcome, ResolvedSyntaxUnit, SemanticOutcome, SourceBundle,
-    SourceInput, SourceLimits, TerminalLimits, TerminalOutcome, audit_canonical, check_semantics,
-    classify_terminals, finalize, lex, parse, parse_graph, render_canonical, resolve_with_entries,
+    EntryRequest, EntrySource, FinalizeLimits, FinalizeOutcome, LexLimits, LexOutcome,
+    LoweringFailure, ParseLimits, ParseOutcome, RenderOutcome, RenderedSource, ResolutionOutcome,
+    ResolvedSyntaxUnit, SemanticOutcome, SourceBundle, SourceInput, SourceLimits, TerminalLimits,
+    TerminalOutcome, audit_canonical, check_semantics, classify_terminals, finalize, lex, parse,
+    parse_graph, render_canonical, resolve_with_entries,
 };
 
 pub use crate::backend::{HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS};
@@ -1012,8 +1014,9 @@ fn with_library_records<'input>(
 /// packages it binds against its dependencies' interfaces, in package and
 /// row order, without selecting an entry. DIAG-1 first reports every source
 /// segment rejection together; later stages return the first rejected module's
-/// failure [MOD-8, MOD-11]. Standard library modules are checked
-/// with the library.
+/// failure [MOD-8, MOD-11]. The function each named entry names and its
+/// signature are judged with the module that declares it [MOD-9, PROG-3].
+/// Standard library modules are checked with the library.
 ///
 /// `inputs` are the modules' interface and implementation records, each
 /// placed with [`SourceInput::in_module`].
@@ -3146,29 +3149,6 @@ impl<'a> Selection<'a> {
     }
 }
 
-/// A rejection an entry's composition finds in its checked closure, beyond
-/// the module verdicts it requires first [MOD-8, MOD-9, STOR-8].
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum CompositionIssue {
-    /// An interface declares this function and no implementation record of
-    /// its module defines it yet: the module checks, but no entry composes
-    /// until the definition exists [MOD-8].
-    PendingDeclaration { declaration: String },
-    /// The entry names no function of its module [MOD-9].
-    EntryFunctionMissing { function: String },
-    /// A named entry runs a public function, and this one is private to its
-    /// module [MOD-9].
-    EntryFunctionPrivate { function: String },
-    /// A named entry runs a nongeneric function, and this one is generic
-    /// [MOD-9].
-    EntryFunctionGeneric { function: String },
-    /// The entry states `no_heap`, and its execution closure requires the
-    /// heap along this call path, each function named by its module's path;
-    /// the last one introduces the requirement by allocating or by holding a
-    /// `Box` or runtime-capacity value [STOR-8].
-    HeapInClosure { path: Vec<String> },
-}
-
 fn compile_selected(
     inputs: &[SourceInput<'_>],
     modules: Option<&[crate::ModuleRecord]>,
@@ -3202,70 +3182,6 @@ fn compile_selected(
             )
         },
     )
-}
-
-/// Locates and renders an entry's composition rejection [MOD-8, STOR-8]; the
-/// checked program makes the judgment.
-fn admit_entry(
-    checked: &CheckedProgram,
-    resolved: &ResolvedSyntaxUnit,
-    selection: &Selection<'_>,
-) -> Result<(), CompilationFailure> {
-    let Err(rejection) = checked.admit_entry(resolved, selection.request()) else {
-        return Ok(());
-    };
-    let bundle = resolved.syntax().classified_bundle().source_bundle();
-    let at_declaration = |rule, issue: CompositionIssue, declaration: &crate::DeclarationRecord| {
-        CompilationFailure::at_source(
-            CompilationStage::Semantics,
-            rule,
-            &issue,
-            bundle,
-            declaration.origin().coordinate(),
-            Anchor::Start,
-        )
-    };
-    Err(match rejection {
-        EntryRejection::PendingDeclaration(declaration) => at_declaration(
-            "MOD-8",
-            CompositionIssue::PendingDeclaration {
-                declaration: declaration.spelling().to_owned(),
-            },
-            declaration,
-        ),
-        EntryRejection::Unchecked => CompilationFailure::new(
-            CompilationStage::Semantics,
-            CompilationFailureKind::Compiler,
-            format!(
-                "the entry function `{}` has no checked body",
-                selection.name
-            ),
-        ),
-        EntryRejection::HeapInClosure { path, introducer } => {
-            // The path names each function by its module's path and its
-            // source name; an instance keeps its template's name, since the
-            // walk passes through it with its supplied actuals.
-            let names = path
-                .iter()
-                .filter_map(|id| checked.data.functions.get(id.0 as usize))
-                .map(|function| match bundle.module(function.module) {
-                    Some(module) => format!("{}::{}", module.qualified_name(), function.name),
-                    None => function.name.clone(),
-                })
-                .collect::<Vec<_>>();
-            let issue = CompositionIssue::HeapInClosure { path: names };
-            match introducer {
-                Some(declaration) => at_declaration("MOD-17", issue, declaration),
-                None => CompilationFailure::composition(
-                    CompilationStage::Semantics,
-                    "MOD-17",
-                    &issue,
-                    bundle,
-                    None,
-                ),
-            }
-        }
-    })
 }
 
 /// The grammar start a formatting request derives, independent of source
@@ -3621,33 +3537,6 @@ fn resolution_failure(issue: &crate::ResolutionIssue, bundle: &SourceBundle) -> 
         bundle,
         issue.origin().coordinate(),
         Anchor::Start,
-    )
-}
-
-/// [MOD-9] the rejection of an entry that names no function it may run. A
-/// named entry is located at its `entry_decl` in the graph record; an unnamed
-/// entry is written only in the build's selection.
-fn entry_function_failure(
-    entry: &EntryRequest<'_>,
-    issue: EntryFunctionIssue,
-    bundle: &SourceBundle,
-) -> CompilationFailure {
-    let function = entry.name.to_owned();
-    let issue = match issue {
-        EntryFunctionIssue::Missing => CompositionIssue::EntryFunctionMissing { function },
-        EntryFunctionIssue::Private => CompositionIssue::EntryFunctionPrivate { function },
-        EntryFunctionIssue::Generic => CompositionIssue::EntryFunctionGeneric { function },
-    };
-    let written = match entry.source {
-        EntrySource::Graph(place) => place.cloned(),
-        EntrySource::Bundle | EntrySource::Build => None,
-    };
-    CompilationFailure::composition(
-        CompilationStage::Resolution,
-        "MOD-9",
-        &issue,
-        bundle,
-        written,
     )
 }
 
