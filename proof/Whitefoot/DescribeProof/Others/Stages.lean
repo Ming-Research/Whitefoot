@@ -818,7 +818,7 @@ theorem of_listRow (texts : ReaderTexts prm src) {es : List Tree} {i : Nat} {sec
        exact of_callRow (callOf_fn (by assumption)) fun _ eq => some_to eq (h _ after))
     | (with_reducible show RowFinishes _ (targetRow _ _ _ _ _ _ _ _ _ _)
        exact of_targetRow (instance_supplies texts (by assumption)) fun _ eq => some_to eq (h _ after))
-    | exact AtomicInside.of_holdRow fun _ => leads_one rfl trivial rfl (h _ (by omega))
+    | exact AtomicInside.of_holdRow fun _ => leads_one rfl trivial rfl (h _ (by unfold ListedItem.resume; omega))
     | exact of_apply (h _ after)
     | exact .write _ _ _ (.finish _ (leads_one rfl trivial rfl (h _ after)))
     | (apply RowFinishes.of_withAtom; intro)
@@ -870,7 +870,7 @@ theorem sourceRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
         omega
       exact of_listRow texts fun ph ne => ⟨rfl, plain, stage_own no ne, fun _ o => ⟨live, .inl (open_other o ne.1)⟩⟩
     | none =>
-      cases moves : partMove? pi.scope pi.stmt with
+      cases moves : statementMove? prm src p.fn pi.scope pi.stmt with
       | none =>
         simp only [sourceRowWith, plain, fn, hi, list, moves]
         exact rows p pi rfl plain rfl (.inl stmt) stage rfl
@@ -879,9 +879,10 @@ theorem sourceRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
           intro atomic
           unfold AtomicAt at atomic
           rw [here] at atomic
+          have moves := statementMove_some moves
           rw [Opening.whole_atomic (Option.some.inj atomic)] at moves
           cases moves
-        have carried : SourceStarts.Carries pi.scope t.stmt m.stmt := .inr ⟨m, stmt ▸ moves, rfl⟩
+        have carried : SourceStarts.Carries pi.scope t.stmt m.stmt := .inr ⟨m, stmt ▸ statementMove_some moves, rfl⟩
         by_cases zero : p.phase = 0
         · simp only [sourceRowWith, plain, fn, hi, list, moves, ite_eq_left zero]
           refine AtomicInside.of_holdRow fun _ => leads_one rfl trivial rfl ⟨rfl, plain, stage_own no (ph := 11) (by decide),

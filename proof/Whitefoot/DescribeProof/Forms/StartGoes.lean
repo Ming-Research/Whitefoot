@@ -541,7 +541,7 @@ theorem start_goes {w : Witness R} {permits : HostPermits} (h : DescribePremises
     refine ⟨SiteResume.continuation_stays H.stands on' 0, continuation_quiet t', ?_,
       continuation_unjoined (following_unjoined on')⟩
     refine continuation_slots h.reads H (by rw [kind]; decide) (fun zero => ⟨passed, (open_.first zero).2⟩)
-      (following_came on') (second_row H open_ f.act fun pi' same' => ?_)
+      (following_came on') (second_row H open_ (by rw [kind]; decide) f.act fun pi' same' => ?_)
     simp only [stmtRow, early1, same', kind', ↓reduceIte]
     exact unread_edge
 

@@ -816,11 +816,11 @@ theorem listEdges_called {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : N
       ∀ e name, listedExpr rd.names es i second = some e → Names prm src f.name false e name → ed.call ≠ none := by
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ (rd : ActReads σ), rd.measure = measured? prm src → ∀ e leaves, ∀ ed ∈ value rd e leaves, ed.start = none ∧
+  have hValue : ∀ (rd : ActReads σ), rd.measure = measured? prm src → ∀ e, ∀ ed ∈ value rd e, ed.start = none ∧
       (∀ c, ed.call = some c → ∃ dc, declaredCall? prm sp src f.name e = some dc ∧
         GivenBy prm src rd.names rd.place sp dc ed.acts c.info) ∧
       ∀ name, Names prm src f.name false e name → ed.call ≠ none := by
-    intro rd measure e leaves ed mem
+    intro rd measure e ed mem
     simp only [value] at mem
     split at mem
     · rename_i called
@@ -853,14 +853,15 @@ theorem listEdges_called {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : N
   split
   · exact fun _ mem => by cases mem
   · rename_i e there
+    dsimp only
     split
     · rename_i whole
       have listed : listedExpr rd.names es i second = some e := by
         simp only [listedExpr, there, Option.bind_some, whole]
       have scope : stageNames rd.names pt.pos es i = rd.names := by
-        simp only [stageNames, there, Option.bind_some, whole]
+        simp only [stageNames, there, whole]
       intro ed mem
-      obtain ⟨start, call, has⟩ := hValue _ measure _ _ ed mem
+      obtain ⟨start, call, has⟩ := hValue _ measure _ ed mem
       refine ⟨start, fun c is => ?_, fun e' name listed' named => ?_⟩
       · obtain ⟨dc, called, given⟩ := call c is
         exact ⟨e, dc, listed, called, by rw [scope]; exact given⟩
@@ -869,12 +870,12 @@ theorem listEdges_called {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : N
     · rename_i m whole
       split
       · rename_i second_
-        have listed : listedExpr rd.names es i second = some ((rowExprs m.stmt).headD e) := by
+        have listed : listedExpr rd.names es i second = some ((listedItem rd.names i e).evaluated m) := by
           simp only [listedExpr, there, Option.bind_some, whole, second_, ↓reduceIte]
-        have scope : stageNames rd.names pt.pos es i = m.names pt.pos ++ rd.names := by
-          simp only [stageNames, there, Option.bind_some, whole]
+        have scope : stageNames rd.names pt.pos es i = (listedItem rd.names i e).names pt.pos m ++ rd.names := by
+          simp only [stageNames, there, whole]
         intro ed mem
-        obtain ⟨start, call, has⟩ := hValue _ (by exact measure) _ _ ed mem
+        obtain ⟨start, call, has⟩ := hValue _ (by exact measure) _ ed mem
         refine ⟨start, fun c is => ?_, fun e' name listed' named => ?_⟩
         · obtain ⟨dc, called, given⟩ := call c is
           exact ⟨_, dc, listed, called, by rw [scope]; exact given⟩
@@ -983,6 +984,19 @@ def TailEdge (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
         callInfoOf rd fuel dc nm result site = some (ed.acts, c.info) ∧ ed.exit.isSome = true ∧
         ∀ x ∈ c.after, ∃ root, x = .leave root
 
+/-- A single return operand cannot belong to a staged list. In particular
+a transfer after a join still uses the ordinary statement rewrite. -/
+private theorem single_move {caller : String} {s e : Tree} {scope : List (String × String)}
+    (sole : s.kids.filter (·.prod == "expr") = [e])
+    (whole : statementMove? prm src caller scope s = none) : partMove? scope s = none := by
+  have ordinary : stagedList? prm src caller s = none := by
+    unfold stagedList?
+    split
+    · rw [sole] <;> rfl
+    · rfl
+  rw [statementMove?, ordinary] at whole
+  exact whole
+
 /-- An edge with a call or a start is of the row that evaluates its arguments, a
 stage of a result list among them, but for the join that binds a start's result,
 and evaluates them by what the point's walks read names by (`rowReads`). -/
@@ -1028,11 +1042,12 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
   | some x => exact .inr (.inr ⟨_, _, _, rfl⟩)
   | none =>
     simp only [stage] at h
-    cases moved : partMove? (scopeAt f pt.pos) s0.stmt with
+    cases chosen : statementMove? prm src f.name (scopeAt f pt.pos) s0.stmt with
     | none =>
-      simp only [moved] at h
+      simp only [chosen] at h
       have sited := (stmtEdges_sited (by exact rfl) ed h).resolve_right (by
         rintro ⟨kind, outside, phase, quiet, e, dc, c, nm, result, site, sole, made, call, read, exit, leaves⟩
+        have moved := single_move sole chosen
         apply tail
         refine ⟨stage, s0.stmt, _, _, id, ?_, rfl, rfl, .inl ⟨moved, rfl, rfl⟩, ?_,
           kind, outside, ?_, quiet, e, dc, c, nm, result, site, sole, made, call, read, exit, leaves⟩
@@ -1045,7 +1060,14 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
           exact List.mem_append_left _ List.mem_cons_self
         · cases join : startsWhole f.body <;> simp [phase, join])
       rcases off sited has with zero | five
-      · rw [zero] at sited
+      · have moved : partMove? (scopeAt f pt.pos) s0.stmt = none := by
+          rw [zero, listStage?] at stage
+          cases hs : stagedList? prm src f.name s0.stmt with
+          | some es => simp [hs] at stage
+          | none =>
+            rw [statementMove?, hs] at chosen
+            exact chosen
+        rw [zero] at sited
         refine .inr (.inl ⟨rfl, give sited (.inl ⟨zero, moved, rfl⟩) ⟨rfl, rfl⟩ (.inl ⟨moved, rfl, rfl⟩) (fun _ => ?_)
           ⟨rfl, rfl, fun _ => rfl⟩⟩)
         unfold rowReads
@@ -1053,7 +1075,11 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
         exact List.mem_append_left _ List.mem_cons_self
       · exact .inl five
     | some m =>
-      simp only [moved] at h
+      have moved := statementMove_some chosen
+      have index : (SPt.of pt).phase = pt.phase → saveIndex prm src f pt.pos (SPt.of pt).phase = none := by
+        intro actual
+        simp [saveIndex, actual, stands, stage]
+      simp only [chosen] at h
       split at h
       · split at h
         · obtain rfl := List.mem_singleton.1 h
@@ -1077,11 +1103,11 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
               ?_, kind, outside, ?_, quiet, e, dc, _, nm, result, site, sole, made, rfl, read, exit, ?_⟩
             · intro actual
               unfold rowReads
-              rw [stands]
+              rw [stands, index actual]
               refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m, ?_, rfl⟩))
               unfold heldMoves
               rw [actual, stands]
-              simp only [stage, moved]
+              simp only [stage, chosen]
               exact List.mem_singleton.2 rfl
             · simp [join, eq_of_beq eleven, afterPartMove]
             · intro y mem
@@ -1092,11 +1118,11 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
           refine .inr (.inl ⟨rfl, give sited (.inr ⟨by simpa using eleven, m, moved, rfl⟩) ⟨rfl, rfl⟩
             (.inr ⟨m, moved, rfl, rfl⟩) (fun phase => ?_) ?_⟩)
           · unfold rowReads
-            rw [stands]
+            rw [stands, index phase]
             refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m, ?_, rfl⟩))
             unfold heldMoves
             rw [phase, stands]
-            simp only [stage, moved]
+            simp only [stage, chosen]
             exact List.mem_singleton.2 rfl
           subst eq
           cases called : x.call with
@@ -1112,11 +1138,11 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
                 ?_, kind, outside, by simp [phase, join], quiet, e, dc, c, nm, result, site, sole, made, call, read, exit, leaves⟩
               intro actual
               unfold rowReads
-              rw [stands]
+              rw [stands, index actual]
               refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m, ?_, rfl⟩))
               unfold heldMoves
               rw [actual, stands]
-              simp only [stage, moved]
+              simp only [stage, chosen]
               exact List.mem_singleton.2 rfl
             · exact notZero (by simp [phase]))
           rcases off sited has with zero | five
@@ -1150,19 +1176,21 @@ theorem symEdges_later {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (so
     intro s rd fuel rewritten joined some_
     obtain ⟨kind, outside, starts, e, dc, sole, made⟩ := stmtEdges_transfer joined some_
     exact ⟨joined, outside, starts, s, e, _, rewritten, kind, sole, (declared_tail made).2.2.2⟩
-  cases moved : partMove? (scopeAt f pt.pos) s0.stmt with
+  cases chosen : statementMove? prm src f.name (scopeAt f pt.pos) s0.stmt with
   | none =>
-    simp only [moved] at some_
+    simp only [chosen] at some_
     rcases stmtEdges_later some_ with zero | joined | later
     · exact .inl (.inl zero)
-    · exact .inl (.inr (transfer (.inl ⟨moved, rfl⟩) joined some_))
+    · obtain ⟨_, _, _, _, _, sole, _⟩ := stmtEdges_transfer joined some_
+      exact .inl (.inr (transfer (.inl ⟨single_move sole chosen, rfl⟩) joined some_))
     · exact .inr (.inl later)
   | some m =>
-    simp only [moved] at some_
+    have moved := statementMove_some chosen
+    simp only [chosen] at some_
     split at some_
     · exact .inl (.inl (by simpa using ‹(pt.phase == 0) = true›))
     · split at some_
-      · exact .inr (.inr ⟨by simpa using ‹(pt.phase == afterPartMove) = true›, rfl⟩)
+      · exact .inr (.inr ⟨by simpa using ‹(pt.phase == afterPartMove) = true›, by rw [moved]; rfl⟩)
       · rcases stmtEdges_later some_ with zero | joined | later
         · exact .inl (.inl zero)
         · exact .inl (.inr (transfer (.inr ⟨m, moved, rfl⟩) joined some_))

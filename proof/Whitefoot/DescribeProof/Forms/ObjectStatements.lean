@@ -226,7 +226,7 @@ theorem object_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
     rw [← at_] at makes
     have ret : pi.stmt.prod ≠ "return_stmt" := by
       rcases kind with ⟨kind, _⟩ | ⟨kind, _⟩ <;> rw [kind] <;> decide
-    refine binding_goes h H ordinary source open_ makes kids mem object ret passed (second_row H open_ f.act fun pi' same =>
+    refine binding_goes h H ordinary source open_ makes kids mem object ret passed (second_row H open_ (by rw [← open_.kind]; exact ret) f.act fun pi' same =>
       jumps f.act pi' same) (fun q next => ?_) free reach within others expressions writes
     rcases kind with ⟨_, rfl⟩ | ⟨give, init⟩
     · exact SiteResume.continuation_stays H.stands next 0

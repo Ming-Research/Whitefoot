@@ -42,17 +42,17 @@ theorem assignment_row {σ : StateSetting} {prm : RowParams} {sp : SourceStatePa
         withPlace prm source act (scopeAt fn pt.pos) fuel p fun q =>
           assignmentRow (prm.displaced source pt act) act q.place h (assignmentEdge prm fn pt act) := by
   dsimp only
-  have listed : listStage? prm source pt.fn s0.stmt pt.phase = none := by simp [listStage?, kind]
+  have listed : listStage? prm source pt.fn s0.stmt pt.phase = none := by simp [listStage_eq, kind]
   obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
   refine ⟨statement_row caller named stands listed moved, ?_, ?_⟩
-  · simp [statementRead, info, stmt, scope, listed, moved, fuels]
+  · simp [statementRead, info, stmt, scope, listed, moved, fuels, stagedList?, kind]
   have same : fn.name = pt.fn := by simpa using List.find?_some named
   rw [same] at decl
   obtain ⟨call, object, library⟩ := operation_path decl inside
   have update : updateOf prm source s0.stmt = none := by simp [updateOf, expr, call]
   have updated : targetUpdateOf? prm source pt.fn s0.stmt = none := by simp [targetUpdateOf?, expr, library]
   unfold sourceRowOf sourceRowWith
-  simp only [caller, named, info, stmt, scope, listed, moved]
+  simp only [caller, named, info, stmt, scope, listed, statementMove_none moved]
   obtain ⟨name, pos, ph, site⟩ := pt
   obtain rfl : ph = 0 := phase
   simp only [stmtRow, early0, stmt, kind, target, expr, update, updated, call, object, library,

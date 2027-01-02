@@ -3,6 +3,7 @@ module
 import all Init.Data.Repr
 public import Whitefoot.DescribeProof.Forms.Returning.Direct
 public import Whitefoot.DescribeProof.Forms.RootNames
+public import Whitefoot.DescribeProof.Forms.Returning.ExitNames
 
 /-!
 # A return of one expression (part L8, #2124)
@@ -204,7 +205,8 @@ structure Returns : Prop where
   reads : R.Reads src
   history : ReadsTrace (R.setting src) (R.history src)
   stands : stmtAt fn.body pos = some s0
-  statement : RootTypes.rowStmt fn pos s0 = pi.stmt
+  statement : RootTypes.rowStmt fn pos s0 = pi.stmt ∨
+    phase = 17 ∧ (stagedList? (R.params src) (R.source src) fn.name s0.stmt).isSome = true ∧ pi.stmt = s0.stmt
   kind : s0.stmt.prod = "return_stmt" ∨ s0.stmt.prod = "let_stmt"
   each : ReleasesEach (R.params src)
   ends : EndsBy R src m prior s f st0 inputs strand
@@ -223,6 +225,14 @@ structure Returns : Prop where
   params : ∀ start sig, SymCode.into (R.symbolic src) start = .entry sig → start.fn = f.point.fn →
     ∀ x ∈ sig.params.map (·.1), HasRoot st0 x
   outer : ∀ aside : List String, (∀ x ∈ aside, Kept pos x) → GivenApart R src m prior s f aside
+
+theorem Returns.exit_eq (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos phase s0) :
+    statementExit (R.params src) (R.stateParams src) (R.source src) fn pos (RootTypes.rowStmt fn pos s0) =
+      statementExit (R.params src) (R.stateParams src) (R.source src) fn pos pi.stmt := by
+  rcases h.statement with eq | ⟨_, listed, eq⟩
+  · rw [eq]
+  · rw [eq]
+    exact staged_exit h.reads h.here.mem h.stands listed
 
 /-- The acts of an evaluation leave the bindings of the scope in the state. -/
 theorem Returns.scope (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos phase s0)
@@ -297,7 +307,7 @@ theorem Returns.does_wide (h : Returns R src m prior s f st0 inputs strand fn pi
   have edge : OnEdge R src f st0 done :=
     returning_onEdge (fun e mem => row.listed e (by rw [edges]; exact mem)) (by rw [← edges]; exact row.some_) rootless
   exact returning_does h.here row h.reads h.stands h.kind low h.each h.ends row.listed
-    (by rw [h.statement]; exact namesExit)
+    (by rw [h.exit_eq]; exact namesExit)
     (fun e mem => by rw [edges]; exact mem) (by rw [← edges]; exact row.some_)
     (.rootless row.laws row.wellFormed row.formed edge rootless along h.params)
     (fun x mem => wide x (List.mem_append_left _ mem)) h.apart

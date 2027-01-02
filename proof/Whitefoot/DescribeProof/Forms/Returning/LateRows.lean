@@ -92,7 +92,7 @@ private theorem read_after (reads : R.Reads src) (hf : fn ∈ (R.source src).fns
     unfold heldMoves at hm
     simp only [stands, SPt.of_plain caller, phase, listed] at hm
     have after := (Scope.row_binds reads hf stands).after
-    rw [RootTypes.rowStmt_some (Option.mem_toList.1 hm), (Prod.mk.inj eq).1] at after
+    rw [RootTypes.rowStmt_some (statementMove_some (Option.mem_toList.1 hm)), (Prod.mk.inj eq).1] at after
     exact after
   · split at right
     · rw [(Prod.mk.inj (List.mem_singleton.1 right)).1]

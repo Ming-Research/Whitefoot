@@ -478,27 +478,28 @@ theorem listEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
     Shut (listEdges prm sp src f pt rd fuel es i second) := by
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ rd e leaves, Closed leaves → Shut (value rd e leaves) := by
-    intro rd e leaves h
+  have hValue : ∀ rd e, Shut (value rd e) := by
+    intro rd e
     simp only [value]
     split
     · split
       · exact mkEdge_closed (closed_rootless (call_rootless (by assumption)))
       · exact shut_nil
     · split
-      · exact shut_map (fun _ => rfl) (mkEdge_closed (closed_append (closed_append
-          (closed_rootless (atom_rootless (by assumption))) (closed_cons rfl closed_nil)) h))
+      · exact shut_map (fun _ => rfl) (mkEdge_closed (closed_append
+          (closed_rootless (atom_rootless (by assumption))) (closed_cons rfl closed_nil)))
       · exact shut_nil
     · exact shut_nil
     · split
-      · exact mkEdge_closed (closed_append (closed_rootless (expr_rootless (by assumption))) h)
+      · exact mkEdge_closed (closed_rootless (expr_rootless (by assumption)))
       · exact shut_nil
   split
   · exact shut_nil
-  · split
-    · exact hValue _ _ _ closed_nil
+  · dsimp only [listedItem, ListedItem.resume]
+    split
+    · exact hValue _ _
     · split
-      · exact hValue _ _ _ (closed_map fun _ => rfl)
+      · exact hValue _ _
       · split
         · exact mkEdge_closed (partMove_closed (by assumption))
         · exact shut_nil
@@ -519,6 +520,7 @@ theorem symEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
       · exact stmtEdges_shut _ _ _ _ _ _ fun kind => away (prod.trans (congrArg some kind))
       · rename_i m moved
         have plain : m.stmt.prod ≠ "atomic_stmt" := fun kind => by
+          have moved := statementMove_some moved
           rw [whole_atomic ((partMove_prod moved).symm.trans kind)] at moved
           cases moved
         split
@@ -630,8 +632,8 @@ theorem atomic_opens {prm : RowParams} {sp : SourceStateParams σ} {src : Source
     ∀ e ∈ symEdgesOf prm sp src f pt,
       e.opens = ((atomicTargets s0.stmt).map fun t => openedAt pt.pos t.1) ∧ e.exit = none := by
   intro e he
-  have listed : listStage? prm src f.name s0.stmt pt.phase = none := by simp [listStage?, kind]
-  simp only [symEdgesOf, stands, listed, whole_atomic kind] at he
+  have listed : listStage? prm src f.name s0.stmt pt.phase = none := by simp [listStage_eq, kind]
+  simp only [symEdgesOf, stands, listed, statementMove_none (whole_atomic kind)] at he
   exact stmtEdges_opens phase kind e he
 
 /-- An atomic statement has no edge at the phase after a part move, since it moves
@@ -641,12 +643,12 @@ theorem no_second {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {
     symEdgesOf prm sp src f pt = [] := by
   obtain ⟨name, pos, ph, caller⟩ := pt
   dsimp only at stands phase
-  have listed : listStage? prm src f.name s0.stmt ph = none := by simp [listStage?, kind]
+  have listed : listStage? prm src f.name s0.stmt ph = none := by simp [listStage_eq, kind]
   have test : testKind? s0.stmt = none := by simp [testKind?, valueForm?, kind]
   have early : (leavePhase 0 ≤ ph) = False := by
     rw [phase]
     exact eq_false (by decide)
-  simp only [symEdgesOf, stands, listed, whole_atomic kind, stmtEdges, early, test, Option.getD_none, ↓reduceIte]
+  simp only [symEdgesOf, stands, listed, statementMove_none (whole_atomic kind), stmtEdges, early, test, Option.getD_none, ↓reduceIte]
   split <;> first
     | rfl
     | (exact absurd phase (by decide))

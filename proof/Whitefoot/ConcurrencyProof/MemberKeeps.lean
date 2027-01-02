@@ -93,7 +93,7 @@ theorem row (h : LetPoint c w pt f pi x e) (call : callOf c.marking.base.params 
           (edge (fun q _ => q) c.marking.base.params posInfo f act pt.pos pt.phase [] pi.next [])) := by
   obtain ⟨a, b, d, shape⟩ := h.shape
   rw [member_row h.launch h.role h.member h.first h.fn h.info (by rw [shape]; rfl) h.unmoved,
-    let_row (pt := { pt with caller := none }) shape h.expr h.value h.first h.tuple h.parts call spawn object
+    let_row (pt := { pt with caller := none }) shape h.info h.expr h.value h.first h.tuple h.parts call spawn object
       instance_ started]
 
 /-- What the row does with a value. -/

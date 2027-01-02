@@ -25,7 +25,7 @@ namespace Kernel.DescribeProof.RowTargets
 
 open KnownReferents (Args Seen RowSource)
 open RootTypes (Each Fit HeldAtoms Back noMove place_shape written_node written_kept written_single written_leaf
-  written_prod written_none written_callee referent_written not_whole lookup_append lookup_names not_held node_of
+  written_prod written_none written_callee referent_written not_whole lookup_append not_held node_of
   found_prod root_of stmt_derived)
 open DeliveryProof (production_mem kid_ref)
 open StateProof (mem_of_lookup)
@@ -49,13 +49,13 @@ theorem storage_base {x : Tok} {steps : List Tree} (ok : startsAtStorage f q p =
   have ok : (!isReference f ((fnPositions f).length + 1) n) = true := ok
   exact ⟨⟨_, look⟩, by simpa using ok⟩
 
-theorem place_written (atoms : HeldAtoms m.held) (fit : Each Fit (m.written p))
-    (ok : startsAtStorage f q (m.written p) = true) : PlaceOk (m.names q ++ scopeAt f q) (Owner f q) p := by
+theorem place_written (index : Option Nat) (atoms : HeldAtoms m.held) (fit : Each Fit (m.written p))
+    (ok : startsAtStorage f q (m.written p) = true) : PlaceOk (m.savedNames q index ++ scopeAt f q) (Owner f q) p := by
   rintro n ⟨x, ss, kids, direct, look⟩
   obtain ⟨_, prods, shape, plain⟩ := place_shape atoms fit kids
   rw [lookup_append] at look
-  unfold PartMove.names at look
-  rw [lookup_names, not_held atoms plain] at look
+  unfold PartMove.savedNames at look
+  rw [RootTypes.lookup_saved_names, not_held atoms plain] at look
   have look : (scopeAt f q).lookup x.text = some n := look
   refine storage_base (steps := ss.map m.written) ok (by rw [shape] <;> rfl) ?_ look
   refine List.any_eq_false.mpr fun t ht => ?_
@@ -72,10 +72,10 @@ private theorem no_callee {ks l : List Tree} (d : RootTypes.Derived (.node "plac
 
 /-- The key set of a place over held values is that of the written place, and a
 bare one is written there as it stands. -/
-theorem set_written (atoms : HeldAtoms m.held) (d : Each RootTypes.Derived (m.written p)) (is : p.prod = "place")
+theorem set_written (index : Option Nat) (atoms : HeldAtoms m.held) (d : Each RootTypes.Derived (m.written p)) (is : p.prod = "place")
     (ok : selectsAtStorage prm src f q (m.written p) = true) {map set : Tree}
     (chosen : entriesBorrow? (prm.key src) p = some (map, set)) :
-    PlaceOk (m.names q ++ scopeAt f q) (Owner f q) set := by
+    PlaceOk (m.savedNames q index ++ scopeAt f q) (Owner f q) set := by
   obtain ⟨l, rfl⟩ := node_of is (by decide)
   have whole : m.written (.node "place" l) = .node "place" (l.map m.written) :=
     written_node (by decide) (by decide)
@@ -143,7 +143,7 @@ theorem set_written (atoms : HeldAtoms m.held) (d : Each RootTypes.Derived (m.wr
             .node "atom" [.node "place" (.node "pbase" [.leaf x] :: ss.map m.written)], .leaf c]) ≠ some .set))) =
         true := ok
     rcases Bool.or_eq_true_iff.mp ok with start | bare
-    · exact place_written atoms fit (by rw [same]; exact start) n ⟨x, ss, rfl, direct, look⟩
+    · exact place_written index atoms fit (by rw [same]; exact start) n ⟨x, ss, rfl, direct, look⟩
     · obtain ⟨one, other⟩ := Bool.and_eq_true_iff.mp bare
       have one : (Tree.node "place" (.node "pbase" [.leaf x] :: ss.map m.written)).kids.length = 1 := eq_of_beq one
       have empty : ss = [] := by simpa [Tree.kids] using one
@@ -173,8 +173,8 @@ theorem root_unopened (reads : StateReading src prm sp consts) (hf : f ∈ src.f
   · cases mem
 
 /-- Each operand a row reads borrows storage, if it borrows at all. -/
-theorem operand_ok (store : BorrowsStorage src prm) (hf : f ∈ src.fns) (atoms : HeldAtoms m.held)
-    (h : KnownReferents.Operand f q m a) : AtomOk prm src (m.names q ++ scopeAt f q) (Owner f q) a := by
+theorem operand_ok (index : Option Nat) (store : BorrowsStorage src prm) (hf : f ∈ src.fns) (atoms : HeldAtoms m.held)
+    (h : KnownReferents.Operand f q m a) : AtomOk prm src (m.savedNames q index ++ scopeAt f q) (Owner f q) a := by
   intro w p hk
   cases h with
   | part is _ =>
@@ -195,24 +195,24 @@ theorem operand_ok (store : BorrowsStorage src prm) (hf : f ∈ src.fns) (atoms 
       store f hf _ (seen.atom rfl)
     obtain ⟨start, select⟩ := Bool.and_eq_true_iff.mp checked
     have is : p.prod = "place" := (written_prod atoms p).symm.trans place
-    exact ⟨is, place_written atoms (target.derived.imp fun _ h => h.fit) start,
-      fun _ _ chosen => set_written atoms target.derived is select chosen⟩
+    exact ⟨is, place_written index atoms (target.derived.imp fun _ h => h.fit) start,
+      fun _ _ chosen => set_written index atoms target.derived is select chosen⟩
 
 variable (store : BorrowsStorage src prm) (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
 include store reads hf
 
 omit reads in
-private theorem args_ok (atoms : HeldAtoms m.held) {e : Tree} (h : Args (KnownReferents.Operand f q m) e) :
-    Args (AtomOk prm src (m.names q ++ scopeAt f q) (Owner f q)) e :=
-  fun a ha => operand_ok store hf atoms (h a ha)
+private theorem args_ok (index : Option Nat) (atoms : HeldAtoms m.held) {e : Tree} (h : Args (KnownReferents.Operand f q m) e) :
+    Args (AtomOk prm src (m.savedNames q index ++ scopeAt f q) (Owner f q)) e :=
+  fun a ha => operand_ok index store hf atoms (h a ha)
 
 omit store in
-theorem scope_free (hs : stmtAt f.body q = some s0) (atoms : HeldAtoms m.held) :
-    ScopeFree (m.names q ++ scopeAt f q) := by
+theorem scope_free (index : Option Nat) (hs : stmtAt f.body q = some s0) (atoms : HeldAtoms m.held) :
+    ScopeFree (m.savedNames q index ++ scopeAt f q) := by
   intro x n look
   rw [lookup_append] at look
-  unfold PartMove.names at look
-  rw [lookup_names] at look
+  unfold PartMove.savedNames at look
+  rw [RootTypes.lookup_saved_names] at look
   cases held : m.held.lookup x with
   | none =>
     rw [held] at look
@@ -222,10 +222,10 @@ theorem scope_free (hs : stmtAt f.body q = some s0) (atoms : HeldAtoms m.held) :
     rw [held] at look
     cases look
     refine hash_free ?_ (binder_unopened _ _)
-    have hash := (atoms _ (mem_of_lookup _ held)).1
+    have hash := saveKey_head (x := x) index (atoms _ (mem_of_lookup _ held)).1
     unfold binderName
     rw [String.toList_append, String.toList_append]
-    cases hl : x.toList with
+    cases hl : (saveKey index x).toList with
     | nil => rw [hl] at hash; cases hash
     | cons c l => rw [hl] at hash; exact hash
 
@@ -257,7 +257,7 @@ theorem row_fits (hs : stmtAt f.body q = some s0) (row : RowSource prm sp src f 
     Fits (AtomOk prm src (m.names q ++ scopeAt f q) (Owner f q)) s := by
   have atoms := row.names.atoms
   have up : ∀ {e : Tree}, Args (KnownReferents.Operand f q m) e →
-      Args (AtomOk prm src (m.names q ++ scopeAt f q) (Owner f q)) e := args_ok store hf atoms
+      Args (AtomOk prm src (m.names q ++ scopeAt f q) (Owner f q)) e := args_ok store hf none atoms
   have back : s.prod ≠ "let_stmt" → Back s0 m s := fun ne =>
     row.other fun is => ne (RootTypes.kind_plain is (by decide) (by decide))
   refine ⟨fun e found test => ?_, fun is e he => ?_, fun is c l kids => ?_, fun is c found => ?_,
@@ -339,7 +339,7 @@ theorem held_ok (hs : stmtAt f.body q = some s) {ph : Nat} (held : m ∈ heldMov
       rw [written_none rfl]
       exact ⟨own.derived R, s.stmt, R.small, own,
         fun e he => Listed.typed_at (mem_bodyPositions hs) hs (by rw [whole]; exact he)⟩
-    exact operand_ok store hf (m := noMove) .nil (.atom (by rw [shape] <;> rfl) seen) w p kids
+    exact operand_ok none store hf (m := noMove) .nil (.atom (by rw [shape] <;> rfl) seen) w p kids
   · rw [shape] at hp
     cases hp
     exact absurd is (show ("borrow_expr" : String) ≠ "place" by decide)
@@ -349,7 +349,7 @@ private theorem stage_at {caller : String} {ph i : Nat} {second : Bool} {es : Li
     (stage : listStage? prm src caller s ph = some (es, i, second)) (j : Nat) :
     listStage? prm src caller s (20 + 2 * j) = some (es, j, false) := by
   have list := (KnownReferents.stage_list stage).2
-  unfold listStage? at stage ⊢
+  rw [listStage_eq] at stage ⊢
   split at stage
   case isFalse => cases stage
   rename_i is
@@ -366,20 +366,12 @@ private theorem stage_at {caller : String} {ph i : Nat} {second : Bool} {es : Li
   rw [ite_eq_left many, ite_eq_right zero, ite_eq_left later, half, even, list] <;> rfl
 
 omit store reads hf in
-private theorem whole_held (hs : stmtAt f.body q = some s) (moves : partMove? (scopeAt f q) s.stmt = some m) :
+private theorem whole_held (hs : stmtAt f.body q = some s)
+    (moves : statementMove? prm src f.name (scopeAt f q) s.stmt = some m) :
     m ∈ heldMoves prm src f q 1 := by
   have none_ : listStage? prm src f.name s.stmt 1 = none := by
-    unfold listStage?
-    dsimp only
-    repeat' split
-    all_goals first
-      | rfl
-      | omega
-  unfold heldMoves
-  rw [hs]
-  dsimp only
-  rw [none_, moves]
-  exact List.mem_cons_self
+    cases h : stagedList? prm src f.name s.stmt <;> simp [listStage?, h]
+  simp [heldMoves, hs, none_, moves]
 
 /-- At each position of a source function, whose borrows start at storage, a
 row's new references start at owned bindings in scope there. -/
@@ -390,15 +382,17 @@ theorem point_fits {pt : SourcePt} {pi : PosInfo} (name : pt.fn = f.name) (info 
   have R := root_of (stmt_derived reads hf hs)
   have none_ : noMove.names pt.pos ++ scopeAt f pt.pos = scopeAt f pt.pos := rfl
   have free : ScopeFree (scopeAt f pt.pos) := by
-    have h := scope_free reads hf hs (m := noMove) .nil
-    rwa [none_] at h
-  refine ⟨free, fun _ => ?_, fun m moves => held_ok store reads hf hs (whole_held hs moves), fun m moves => ?_,
+    exact scope_free reads hf none hs (m := noMove) .nil
+  refine ⟨free, fun _ => ?_, fun m moves => ?_, fun m moves => ?_,
     fun ph es i second stage e he => ?_⟩
   · have h := row_fits store reads hf hs (KnownReferents.row_plain reads hf hs)
     rwa [none_] at h
-  · have held := whole_held (prm := prm) (src := src) hs moves
-    exact ⟨scope_free reads hf hs (KnownReferents.slot_atoms reads hf hs held),
-      row_fits store reads hf hs (KnownReferents.row_second reads hf hs moves held)⟩
+  · rw [name] at moves
+    exact held_ok store reads hf hs (whole_held hs moves)
+  · rw [name] at moves
+    have held := whole_held (prm := prm) (src := src) hs moves
+    exact ⟨scope_free reads hf none hs (KnownReferents.slot_atoms reads hf hs held),
+      row_fits store reads hf hs (KnownReferents.row_second reads hf hs (statementMove_some moves) held)⟩
   · rw [name] at stage
     have stage : listStage? prm src f.name s.stmt ph = some (es, i, second) := stage
     obtain ⟨is, list⟩ := KnownReferents.stage_list stage
@@ -417,17 +411,16 @@ theorem point_fits {pt : SourcePt} {pi : PosInfo} (name : pt.fn = f.name) (info 
       dsimp only
       rw [stage_at stage j]
       dsimp only
-      rw [at_, Option.bind_some, moves]
+      simp only [at_, Option.bind_some, listedItem, moves]
       exact List.mem_cons_self
-    refine ⟨?_, fun m moves => held_ok store reads hf hs (slot m moves), fun m moves => ?_⟩
+    refine ⟨?_, fun m moves => held_ok store reads hf hs (slot m moves), fun index m moves => ?_⟩
     · have plain : Seen f pt.pos (noMove.written e) := by rw [written_none rfl]; exact seen
-      have h := args_ok store hf .nil (KnownReferents.seen_args .nil plain expr)
-      rwa [none_] at h
+      exact args_ok store hf none (m := noMove) .nil (KnownReferents.seen_args .nil plain expr)
     · have atoms := KnownReferents.slot_atoms reads hf hs (slot m moves)
       have source : e ∈ rowExprs s.stmt := by rw [rowExprs, is]; exact mem
       obtain ⟨back, kind⟩ := KnownReferents.list_restored expr (RootTypes.row_written R source) moves
-      exact ⟨scope_free reads hf hs atoms,
-        args_ok store hf atoms (KnownReferents.seen_args atoms (by rw [back]; exact seen) kind)⟩
+      exact ⟨scope_free reads hf (some index) hs atoms,
+        args_ok store hf (some index) atoms (KnownReferents.seen_args atoms (by rw [back]; exact seen) kind)⟩
 
 #print axioms point_fits
 

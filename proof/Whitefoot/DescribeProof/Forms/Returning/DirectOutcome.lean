@@ -70,7 +70,7 @@ theorem Here.direct_outcome (h : Here R src m prior s f strand fn s0 st0 inputs)
         simp [original.1, prop, binds0])
   obtain ⟨ty, type, _⟩ := Option.bind_eq_some_iff.1 typed
   have object := ((returning_opening opening).1 e (by rw [exprs]; exact List.mem_cons_self)).1
-  refine h.returning_statement premises free ex expressions writes read statement phase (.inl rfl)
+  refine h.returning_statement premises free ex expressions writes read (.inl statement) phase (.inl rfl)
     (.inr original) jumps fun _ ret row begun => ?_
   exact propagates ret row kind form noValue kids ordinary found expr binds
     (by rw [written_eq]; exact inside) (by rw [written_eq]; exact .plain) call declared object (ty := ty) (by rw [first]; exact type)

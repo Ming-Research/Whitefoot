@@ -73,7 +73,7 @@ theorem arrivals_of_items (h : DescribePremises w permits src env start received
   · have phase := congrArg SourcePt.phase eq
     obtain ⟨stmt, rd, written, gone, form⟩ : ∃ stmt rd written gone,
         ValueRow (actReads (R.params src) (R.stateParams src) (R.source src) fn g.point)
-          g.point.pos s1.stmt e second stmt rd written value gone := by
+          g.point.pos s1.stmt e i second stmt rd written value gone := by
       rcases chosen with ⟨none_, rfl⟩ | ⟨move, moves, late, rfl⟩
       · exact ⟨_, _, _, _, .direct none_⟩
       · exact ⟨_, _, _, _, .held move moves late⟩

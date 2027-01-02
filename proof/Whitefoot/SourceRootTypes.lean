@@ -31,21 +31,64 @@ variable {σ : StateSetting}
 moved part is read where it stands (`partMoveActs`). -/
 def heldAtom (a : Tree) : Tree := if (movedPart? a).isSome then .node a.prod (a.kids.drop 1) else a
 
+/-- The current rewrite keeps its local names. Only the storage keys carry
+the return item's ordinal. -/
+def saveIndex (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phase : Nat) : Option Nat :=
+  ((stmtAt f.body pos).bind fun s => listStage? prm src f.name s.stmt phase).map (·.2.1)
+
+def saveKey (index : Option Nat) (x : String) : String :=
+  match index with
+  | none => x
+  | some i => listedKey i x
+
+/-- Expression names stay local while the binding keys distinguish list items. -/
+def PartMove.savedNames (m : PartMove) (pos : SPos) (index : Option Nat) : List (String × String) :=
+  m.held.map fun (x, _) => (x, binderName (saveKey index x) pos)
+
+theorem saveKey_head {x : String} (index : Option Nat) (h : x.toList.head? = some '#') :
+    (saveKey index x).toList.head? = some '#' := by
+  cases index with
+  | none => exact h
+  | some i =>
+    unfold saveKey listedKey binderName
+    rw [String.toList_append, String.toList_append]
+    cases hx : x.toList <;> rw [hx] at h
+    · cases h
+    · exact h
+
 /-- The roots of a state at a position of a function have the types the source
 gives them, `rootTy` giving each binding's.
 
 - `bindings`: a binding of the function.
 - `referents`: the referent of a reference binding, which is a root of its own
   (`referentName`) or one the code knows (`referentAt`).
-- `held`: the slot of a value a part move holds, whose type is that of the
+- `heldAt`: the slot of a value a part move holds, whose type is that of the
   atom it was made from, where the reading types that atom. -/
 structure RootsTyped (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (rootTy : String → Option σ.Ty) (pos : SPos) (phase : Nat) (st : State σ) : Prop where
   bindings : ∀ b ∈ bindingRoots f, ∀ ver, st.rootVer b = some ver → st.tyOf ver = rootTy b
   referents : ∀ b ∈ bindingRoots f, ∀ root, root = referentName b ∨ referentAt f pos b = some root →
     ∀ ver, st.rootVer root = some ver → st.tyOf ver = (rootTy b).bind σ.referent
-  held : ∀ m ∈ heldMoves prm src f pos phase, ∀ x ∈ m.held, (pos, atomExpr (heldAtom x.2)) ∈ typedExprs f →
-    ∀ ver, st.rootVer (binderName x.1 pos) = some ver → st.tyOf ver = operandTy sp f pos (heldAtom x.2)
+  heldAt : ∀ index, index = none ∨ index = saveIndex prm src f pos phase →
+    ∀ m ∈ heldMoves prm src f pos phase, ∀ x ∈ m.held, (pos, atomExpr (heldAtom x.2)) ∈ typedExprs f →
+    ∀ ver, st.rootVer (binderName (saveKey index x.1) pos) = some ver → st.tyOf ver = operandTy sp f pos (heldAtom x.2)
+
+/-- The local key used by ordinary statements. -/
+theorem RootsTyped.held {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
+    {rootTy : String → Option σ.Ty} {pos : SPos} {phase : Nat} {st : State σ}
+    (h : RootsTyped prm sp src f rootTy pos phase st) :
+    ∀ m ∈ heldMoves prm src f pos phase, ∀ x ∈ m.held, (pos, atomExpr (heldAtom x.2)) ∈ typedExprs f →
+    ∀ ver, st.rootVer (binderName x.1 pos) = some ver → st.tyOf ver = operandTy sp f pos (heldAtom x.2) :=
+  h.heldAt none (.inl rfl)
+
+/-- Read the root the saving row actually declared, including its item ordinal. -/
+theorem RootsTyped.saved {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
+    {rootTy : String → Option σ.Ty} {pos : SPos} {phase : Nat} {st : State σ}
+    (h : RootsTyped prm sp src f rootTy pos phase st) :
+    ∀ m ∈ heldMoves prm src f pos phase, ∀ x ∈ m.held, (pos, atomExpr (heldAtom x.2)) ∈ typedExprs f →
+    ∀ ver, st.rootVer (binderName (saveKey (saveIndex prm src f pos phase) x.1) pos) = some ver →
+      st.tyOf ver = operandTy sp f pos (heldAtom x.2) :=
+  h.heldAt _ (.inr rfl)
 
 end Roots
 
