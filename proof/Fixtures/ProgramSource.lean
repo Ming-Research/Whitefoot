@@ -574,4 +574,12 @@ def layoutFault := "\nstruct Loop {\n  next: Loop;\n}\n"
 #guard rejectedBy (entryGraph "std::process::ExitStatus" layoutFault) "TYPE-2"
 #guard rejectedBy (entryGraph "unit" layoutFault) "PROG-3"
 
+-- MOD-14 is of the same stage, so the first of the two in the source is
+-- reported: the private name at byte 54 and the entry at byte 180, then the
+-- entry first.
+def hidden := "struct Hidden {\n  value: u8;\n}\n\n"
+def leak := "public fn leak(value: Hidden) -> result: unit"
+#guard rejectedBy (entryGraph "unit" "" (hidden ++ leak ++ " pure doc \"Leaks.\";\n\n")) "MOD-14"
+#guard rejectedBy (entryGraph ("unit pure doc \"Two.\";\n\n" ++ leak) "" hidden) "PROG-3"
+
 end Kernel.ReadProgram.Fixtures

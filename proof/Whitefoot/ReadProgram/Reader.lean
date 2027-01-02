@@ -195,10 +195,15 @@ def Built.invariantFailures (b : Built) : List Failure :=
 
 abbrev Report := Modules.Stage × Modules.Rejection
 
+/-- A byte offset whose text compares as its number does: the count of
+digits, itself of two digits, comes first. -/
+def offsetChars (n : Nat) (tail : List Char) : List Char :=
+  ReadRecords.natChars (10 + (toString n).length) (ReadRecords.natChars n tail)
+
 def reportKey (x : Report) :=
   let r := x.2
   String.ofList (ReadRecords.natChars (10 + x.1.index) (Modules.frame Modules.component r.site.file.1
-    (Modules.component r.site.file.2 (ReadRecords.natChars r.site.start (ReadRecords.natChars r.site.stop
+    (Modules.component r.site.file.2 (offsetChars r.site.start (offsetChars r.site.stop
       (Modules.component r.rule (Modules.frame Modules.component r.payload
         (Modules.frame Modules.component r.repair.toList []))))))))
 
