@@ -760,5 +760,6 @@ against 11,488 s. 15 s is above the 3 s that a job waits while machines are free
 In the rush after 01:00 UTC four large checks were left to one machine each, because
 `proof-start` had waited over 300 s: 325 s in run 53227579017 and 307 s in run
 53228032249, and runs 53227489501 and 53228017755 of the same minutes. At 02:10 they
-had run 50 to 61 minutes without an end. Three machines take about the machine time of
-one and a fifth to a third less than eight (`lean-machine-costs.md`), and end far sooner than one.
+had run 50 to 61 minutes without an end. Three machines take about 30% less machine time
+than eight (`lean-machine-costs.md`), though still more than one. How much sooner than one
+they end was not measured.

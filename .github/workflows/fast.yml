@@ -615,8 +615,8 @@ jobs:
   #                builds nothing, reports what every part found and keeps what
   #                they finished
   #
-  # Dividing costs more machine time and ends far sooner, so a build stays on one
-  # machine only where machines are really short (.github/proof-room.sh).
+  # Dividing costs more machine time and ends far sooner, so a large build is
+  # divided, over fewer machines where they are short (.github/proof-room.sh).
   proof-start:
     if: ${{ contains(fromJSON(inputs.checks || '[]'), 'proof') || contains(inputs.tests, 'proof/') }}
     runs-on: ubuntu-24.04
