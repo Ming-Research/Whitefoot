@@ -66,8 +66,22 @@ pub(super) fn function(name: &str, head: &str, result: &str, contract: &str, bod
     format!("fn {name}({head}) -> r: {result}{contract} {{\n{body}}}\n")
 }
 
+/// The range clause `owed` over no element: it names the places the clause
+/// reads and states nothing of them.
+fn over_nothing(owed: &str) -> String {
+    let Some((variable, rest)) = owed
+        .strip_prefix("  requires forall each(")
+        .and_then(|clause| clause.split_once(".."))
+    else {
+        return String::new();
+    };
+    let end = rest.find([',', ')']).expect("the range ends");
+    format!("  requires forall held({variable}..0_u64{}", &rest[end..])
+}
+
 /// A caller that holds `given` of the function that requires `owed`, both
-/// over the parameters `head`.
+/// over the parameters `head`. Where `given` reads no element of `v`, the
+/// caller names those `owed` reads, as [EFF-5] asks.
 pub(super) fn called(head: &str, given: &str, owed: &str) -> String {
     let arguments = head
         .split(", ")
@@ -75,6 +89,11 @@ pub(super) fn called(head: &str, given: &str, owed: &str) -> String {
         .map(|(name, _)| format!("{name}: {name}"))
         .collect::<Vec<_>>()
         .join(", ");
+    let names = if given.contains("v^[") {
+        String::new()
+    } else {
+        over_nothing(owed)
+    };
     format!(
         "{}\n{}",
         function("need", head, "unit pure", owed, "  return unit;\n"),
@@ -82,7 +101,7 @@ pub(super) fn called(head: &str, given: &str, owed: &str) -> String {
             "probe",
             head,
             "unit pure",
-            given,
+            &format!("{given}{names}"),
             &format!("  need({arguments});\n  return unit;\n")
         )
     )

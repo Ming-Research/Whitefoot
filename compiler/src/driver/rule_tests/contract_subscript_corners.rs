@@ -680,7 +680,7 @@ fn the_first_clause_in_written_order_is_named() {
                 fixed,
                 "u64",
                 "pure",
-                "  ensures r <= 8_u64;\n",
+                &format!("{}{}  ensures r <= 8_u64;\n", held("a"), held("b")),
                 "  let w = narrow(a: a, b: b, n: n);\n  return 0_u64;\n"
             )
         )
@@ -912,6 +912,7 @@ fn a_page_below_a_nested_selector_is_bounded_and_read_where_it_is_written() {
 #[test]
 fn the_guard_a_rejected_call_offers_can_be_written_around_it() {
     let row = "Array<Slots<u8, 8>, 9>";
+    let rows = "  requires forall held(k in 0_u64..0_u64): rows^[k][0_u64].len <= 3_u64;\n";
     let mut found = Vec::new();
     for (name, generics, parameters, contract, head, bound, reads, call) in [
         (
@@ -920,7 +921,7 @@ fn the_guard_a_rejected_call_offers_can_be_written_around_it() {
             format!("a: &{row}"),
             "  requires a^[0_u64].len <= 3_u64;\n",
             format!("rows: &Array<{row}, 4>, j: u64"),
-            "  requires j < 4_u64;\n",
+            format!("  requires j < 4_u64;\n{rows}"),
             "reads(rows)",
             "narrow(a: &rows^[j])",
         ),
@@ -930,7 +931,7 @@ fn the_guard_a_rejected_call_offers_can_be_written_around_it() {
             format!("a: &{row}"),
             "  requires a^[a^[0_u64].len].len <= 3_u64;\n",
             format!("rows: &Array<{row}, 4>, j: u64"),
-            "  requires j < 4_u64;\n",
+            format!("  requires j < 4_u64;\n{rows}"),
             "reads(rows)",
             "narrow(a: &rows^[j])",
         ),
@@ -940,7 +941,7 @@ fn the_guard_a_rejected_call_offers_can_be_written_around_it() {
             format!("a: {row}"),
             "  requires a[0_u64].len <= 3_u64;\n",
             format!("b: {row}"),
-            "",
+            String::new(),
             "pure",
             "narrow(a: move b)",
         ),
@@ -950,7 +951,7 @@ fn the_guard_a_rejected_call_offers_can_be_written_around_it() {
             format!("a: &{row}"),
             "  define first = a^[0_u64].len;\n  requires first <= 3_u64;\n",
             format!("b: &{row}"),
-            "",
+            held("b"),
             "reads(b)",
             "narrow(a: b)",
         ),
@@ -960,7 +961,7 @@ fn the_guard_a_rejected_call_offers_can_be_written_around_it() {
             format!("a: &{row}"),
             "  requires a^[0_u64].len <= n;\n",
             format!("b: &{row}"),
-            "",
+            held("b"),
             "reads(b)",
             "narrow::<5>(a: b)",
         ),
@@ -970,7 +971,7 @@ fn the_guard_a_rejected_call_offers_can_be_written_around_it() {
             format!("a: &{row}, i: u64"),
             "  requires i < 9_u64;\n  requires a^[i].len <= 3_u64;\n",
             format!("b: &{row}, k: u64"),
-            "  requires k < 9_u64;\n",
+            format!("  requires k < 9_u64;\n{}", held("b")),
             "reads(b)",
             "narrow(a: b, i: k)",
         ),

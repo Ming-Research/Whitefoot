@@ -449,7 +449,7 @@ fn a_false_moved_clause_is_rejected_wherever_it_is_owed() {
         ),
         (
             "a callee's range requirement",
-            format!("{need}{}", probe(rows, "pure", "", "  need(rows: rows);\n")),
+            format!("{need}{}", probe(rows, "pure", "  requires forall held(j in 0_u64..0_u64): rows^[j] <= 3_u64;\n", "  need(rows: rows);\n")),
             REL6,
         ),
         (

@@ -248,7 +248,14 @@ fn the_names_of_a_restatement_are_indexed_once_and_only_for_a_rejection() {
         "",
     );
     let callers = ["first", "second"]
-        .map(|name| function(name, "v: &[u64], n: u64", "", "  need(v: v, n: n);\n"))
+        .map(|name| {
+            function(
+                name,
+                "v: &[u64], n: u64",
+                "  requires forall held(k in 0_u64..0_u64): v^[k] < n;\n",
+                "  need(v: v, n: n);\n",
+            )
+        })
         .concat();
     let (said, counting) = counted(&format!("{levels}{need}{callers}{MAIN}"));
     assert!(
@@ -292,7 +299,12 @@ fn a_call_describes_the_value_of_a_long_chain_in_the_callee() {
             let clauses =
                 format!("{defines}  requires forall small(k in 0_u64..v^.len): v^[k] < {last};\n");
             let need = function("need", "v: &[u64], n: u64", &clauses, "");
-            let caller = function("caller", "v: &[u64], m: u64", "", "  need(v: v, n: m);\n");
+            let caller = function(
+                "caller",
+                "v: &[u64], m: u64",
+                "  requires forall held(k in 0_u64..0_u64): v^[k] < m;\n",
+                "  need(v: v, n: m);\n",
+            );
             need + &caller
         },
         |said, last| {

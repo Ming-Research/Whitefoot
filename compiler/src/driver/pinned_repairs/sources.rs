@@ -1152,7 +1152,6 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 fn relay(v: &[u64], n: u64) -> result: unit pure contract {
-  requires forall held(k in 0_u64..0_u64): v^[k] < n;
   define d0 = n + n;
   define d1 = d0 + d0;
   define d2 = d1 + d1;
@@ -1161,6 +1160,7 @@ fn relay(v: &[u64], n: u64) -> result: unit pure contract {
   define d5 = d4 + d4;
   define d6 = d5 + d5;
   define d7 = d6 + d6;
+  requires forall held(k in 0_u64..0_u64): v^[k] < n;
   requires forall small(k in 0_u64..v^.len): v^[k] < d7;
 } {
   need(v: v, n: n);
@@ -1221,7 +1221,6 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 fn relay(v: &[u64], n: u64) -> result: unit pure contract {
-  requires forall held(k in 0_u64..0_u64): v^[k] < n;
   define d0 = n + n;
   define d1 = d0 + d0;
   define d2 = d1 + d1;
@@ -1230,6 +1229,7 @@ fn relay(v: &[u64], n: u64) -> result: unit pure contract {
   define d5 = d4 + d4;
   define d6 = d5 + d5;
   define d7 = d6 + d6;
+  requires forall held(k in 0_u64..0_u64): v^[k] < n;
   requires forall small(k in 0_u64..v^.len): v^[k] < d7;
 } {
   need(v: v, n: n);

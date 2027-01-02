@@ -58,9 +58,23 @@ fn offered(rejection: &str) -> Option<Vec<String>> {
     )
 }
 
+/// Names the elements of `v` and states nothing of them: [EFF-5] a function
+/// names what the contract of a callee it passes `v` to reads through it.
+const NAMES_V: &str = "requires forall held(at in 0_u64..0_u64): v^[at] <= v^[at];";
+
+/// The contract of `lines` and [`NAMES_V`], which follows the definitions.
+fn naming_v(lines: &[String]) -> String {
+    let defines = lines.partition_point(|line| line.starts_with("define "));
+    let (defines, clauses) = lines.split_at(defines);
+    let lines = [defines, &[NAMES_V.to_owned()], clauses].concat();
+    format!(" contract {{\n  {}\n}}", lines.join("\n  "))
+}
+
 /// The function `signature`, with `contract` and `body`.
 fn relay(signature: &str, contract: &[String], body: &str) -> String {
-    let contract = if contract.is_empty() {
+    let contract = if signature.contains("v: &[") {
+        naming_v(contract)
+    } else if contract.is_empty() {
         String::new()
     } else {
         format!(" contract {{\n  {}\n}}", contract.join("\n  "))
@@ -230,7 +244,7 @@ fn a_definition_is_written_out_up_to_a_thousand_bytes() {
         let callee =
             need("u64", "  define d0 = n + m;\n", "d0").replace("n: u64)", "n: u64, m: u64)");
         let rejection = said(&format!(
-            "{callee}fn relay(v: &[u64], {one}: u64, {other}: u64) -> result: unit pure {{\n  need(v: v, n: {one}, m: {other});\n  return unit;\n}}\n\n{MAIN}"
+            "{callee}fn relay(v: &[u64], {one}: u64, {other}: u64) -> result: unit pure contract {{\n  {NAMES_V}\n}} {{\n  need(v: v, n: {one}, m: {other});\n  return unit;\n}}\n\n{MAIN}"
         ));
         (
             rejection.clone(),
@@ -411,11 +425,7 @@ fn public_caller(row: &str, body: &str) -> (String, Option<String>) {
         "doc \"Requires every element below a sum.\";\n",
     );
     let verdict = |contract: &[String]| {
-        let block = if contract.is_empty() {
-            String::new()
-        } else {
-            format!(" contract {{\n  {}\n}}", contract.join("\n  "))
-        };
+        let block = naming_v(contract);
         let head = format!("fn relay(v: &[u64], n: u64) -> result: unit {row}{block}");
         let interface = format!("{declared}\npublic {head} doc \"Forwards to need.\";\n");
         let implementation = format!("{callee}{head} {{\n{body}  return unit;\n}}\n");
@@ -467,11 +477,7 @@ fn integer_result(name: &str, generics: &str, ensures: &[&str]) -> (String, Opti
     let source = |declarations: &[String]| {
         let own = ensures.iter().map(|line| (*line).to_owned());
         let contract = declarations.iter().cloned().chain(own).collect::<Vec<_>>();
-        let block = if contract.is_empty() {
-            String::new()
-        } else {
-            format!(" contract {{\n  {}\n}}", contract.join("\n  "))
-        };
+        let block = naming_v(&contract);
         format!(
             "{callee}fn relay{generics}(v: &[u64], n: u64) -> {name}: u64 pure{block} {{\n{CALL}  return 0_u64;\n}}\n\n{MAIN}"
         )
@@ -562,11 +568,7 @@ fn public_caller_of(
         let head = |list: &str, (result, ensures): (&str, &str)| {
             let own = (!ensures.is_empty()).then(|| ensures.to_owned());
             let lines = contract.iter().cloned().chain(own).collect::<Vec<_>>();
-            let block = if lines.is_empty() {
-                String::new()
-            } else {
-                format!(" contract {{\n  {}\n}}", lines.join("\n  "))
-            };
+            let block = naming_v(&lines);
             format!("fn relay{list}(v: &[u64], n: u64) -> {result} pure{block}")
         };
         let [declares, defines] = generics;

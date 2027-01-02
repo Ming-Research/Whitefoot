@@ -1512,7 +1512,7 @@ fn a_value_only_a_callee_s_requirement_reads_is_spelled_over_the_arguments() {
     ] {
         let source = |effects: &str, body: &str| {
             format!(
-                "fn narrow(a: {row}) -> r: u64 pure contract {{\n  requires {requirement};\n}} {{\n  return 0_u64;\n}}\n\nfn probe(b: {row}) -> r: u64 {effects} {{\n{body}  return 0_u64;\n}}\n{MAIN}"
+                "fn narrow(a: {row}) -> r: u64 pure contract {{\n  requires {requirement};\n}} {{\n  return 0_u64;\n}}\n\nfn probe(b: {row}) -> r: u64 {effects} contract {{\n  requires forall held(k in 0_u64..0_u64): b^[k].len <= 3_u64;\n}} {{\n{body}  return 0_u64;\n}}\n{MAIN}"
             )
         };
         let (failure, _) = rejected(&source("pure", "  let w = narrow(a: b);\n"));

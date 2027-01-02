@@ -1,4 +1,4 @@
-# Temporary (#2486): which source files the compiler before and after the change report differently; removed before merge.
+# Temporary (#2486): what the compiler before the change says of the new cases, and the compiler's tests; removed before merge.
 name: tmp-2486
 on:
   push:
@@ -20,41 +20,16 @@ jobs:
           sh .github/host-toolchain.sh start clang
           git worktree add -q "$RUNNER_TEMP/before" "$BEFORE"
           cargo fetch --locked --manifest-path compiler/Cargo.toml
-          for d in "$RUNNER_TEMP/before" "$PWD"; do
-            perl .github/run-check.pl "tmp-build" cargo build --manifest-path "$d/compiler/Cargo.toml" --profile gate --locked --offline --bin whitefootc > "$RUNNER_TEMP/b" 2>&1 || { grep -A14 '^error' "$RUNNER_TEMP/b" | head -200; exit 1; }
-          done
+          d="$RUNNER_TEMP/before"
+          perl .github/run-check.pl "tmp-build" cargo build --manifest-path "$d/compiler/Cargo.toml" --profile gate --locked --offline --bin whitefootc > "$RUNNER_TEMP/b" 2>&1 || { grep -A14 '^error' "$RUNNER_TEMP/b" | head -200; exit 1; }
           sh .github/host-toolchain.sh wait clang | tail -2
       - name: Compare
         shell: bash
         run: |
           set +e
-          export t="$RUNNER_TEMP"
-          # One line a file: its path, accepted or not, and its first diagnostic with the source text it marks.
-          cat > "$t/one.sh" <<'S'
-          wf=$1; root=$2; out=$3; f=$4
-          cd "$root" || exit 1
-          n=$(printf %s "$f" | tr / _)
-          case $f in
-            *.wfg) "$wf" --graph "$f" --check-modules --cache "$out.c-$n" > "$out/$n" 2>&1;;
-            *) "$wf" --check "$f" > "$out/$n" 2>&1;;
-          esac
-          echo "exit $?" >> "$out/$n"
-          S
-          run() {
-            mkdir -p "$3"
-            ( cd "$2" && git ls-files 'tests/programs/*.wf' 'tests/programs/**/*.wf' 'tests/conformance/cases/*.wf' 'tests/*.wfg' 'tests/**/*.wfg' | sort -u ) | xargs -P 4 -I{} bash "$t/one.sh" "$1" "$2" "$3" {}
-            echo "$3: $(ls "$3" | wc -l) files, $(grep -l '^exit 0' -r "$3" | wc -l) accepted"
-          }
-          old=$t/before/compiler/target/gate/whitefootc; new=$PWD/compiler/target/gate/whitefootc
-          run "$old" "$t/before" "$t/oo"
-          run "$new" "$t/before" "$t/no"
-          run "$new" "$PWD" "$t/nn"
-          echo "=== before's sources, old compiler against new: every difference in the whole report"
-          for f in "$t"/oo/*; do n=$(basename "$f"); cmp -s "$f" "$t/no/$n" || { echo "--- $n"; head -c 420 "$f"; echo "..."; head -c 420 "$t/no/$n"; }; done
-          echo "=== old compiler on its sources against new compiler on the edited ones"
-          for f in "$t"/oo/*; do n=$(basename "$f"); [ -e "$t/nn/$n" ] || { echo "--- $n gone"; continue; }; cmp -s "$f" "$t/nn/$n" || { echo "--- $n"; head -c 420 "$f"; echo "..."; head -c 420 "$t/nn/$n"; }; done
-          echo "=== files that are new"
-          for f in "$t"/nn/*; do n=$(basename "$f"); [ -e "$t/oo/$n" ] || { echo "--- $n"; head -c 500 "$f"; }; done
+          for f in $(git diff --name-only --diff-filter=A "$BEFORE" HEAD -- tests/conformance/cases); do
+            echo "--- $f"; "$RUNNER_TEMP/before/compiler/target/gate/whitefootc" --check "$f" 2>&1 | head -4 | cut -c1-300; echo "exit ${PIPESTATUS[0]}"
+          done
           true
   tests:
     runs-on: ubuntu-24.04
@@ -64,10 +39,8 @@ jobs:
       matrix:
         include:
           - { name: pinned, target: --lib, filter: 'driver::pinned_repairs::' }
-          - { name: semantic, target: --lib, filter: 'semantic::tests::' }
           - { name: driver, target: --lib, filter: 'driver::rule_tests::' }
           - { name: rest, target: --lib, filter: '', more: '-- --skip driver::pinned_repairs:: --skip semantic::tests:: --skip driver::rule_tests::' }
-          - { name: documents, target: --test corpus, filter: 'doc_examples::' }
     steps:
       - uses: actions/checkout@v4
       - name: Test

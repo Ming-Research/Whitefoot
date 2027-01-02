@@ -655,7 +655,9 @@ fn a_range_requirement_s_instance_names_no_const_generic_of_the_callee() {
   return unit;
 }
 
-fn relay(v: &Array<u64, 8>, m: u64) -> result: unit pure {
+fn relay(v: &Array<u64, 8>, m: u64) -> result: unit pure contract {
+  requires forall held(k in 0_u64..0_u64): v^[k] < 4_u64;
+} {
   need::<8>(v: v);
   return unit;
 }
@@ -805,6 +807,9 @@ fn a_relation_s_read_of_a_measure_states_its_bound() {
         )
     };
     let pure = ") -> result: unit pure";
+    // [EFF-5] A function names what its callee's contract reads. These name it
+    // in postconditions, which give the body no fact.
+    let lengths = "  ensures a^.len == entry(a)^.len;\n  ensures b^.len == entry(b)^.len;\n";
     let local = |window: &str, relation: &str| {
         chosen(
             "",
@@ -829,7 +834,7 @@ fn a_relation_s_read_of_a_measure_states_its_bound() {
                 "fn within(w: &Slots<u64, 8>) -> result: unit pure contract {{\n  requires forall small(k in 0_u64..w^.len): k < {most};\n}} {{\n  return unit;\n}}\n\n"
             ),
             "Slots<u64, 8>",
-            pure,
+            &format!("{pure} contract {{\n{lengths}}}"),
             "  within(w: w);\n",
         )
     };
@@ -839,7 +844,9 @@ fn a_relation_s_read_of_a_measure_states_its_bound() {
                 "fn within(w: &Slots<u64, 8>, t: &Array<Slots<u64, 8>, {length}>) -> result: unit pure contract {{\n{earlier}  requires t^[w^.len].len <= 8_u64;\n}} {{\n  return unit;\n}}\n\n"
             ),
             "Slots<u64, 8>",
-            &format!(", t: &Array<Slots<u64, 8>, {length}>) -> result: unit pure"),
+            &format!(
+                ", t: &Array<Slots<u64, 8>, {length}>{pure} contract {{\n{lengths}  ensures forall held(k in 0_u64..0_u64): t^[k].len == 0_u64;\n}}"
+            ),
             "  within(w: w, t: t);\n",
         )
     };
@@ -853,13 +860,18 @@ fn a_relation_s_read_of_a_measure_states_its_bound() {
             ),
         )
     };
+    let held = |name: &str| {
+        format!(
+            "  ensures forall held_{name}(k in 0_u64..1_u64) when {name}^[0_u64] is One: {name}^[0_u64].One.window.len <= 18446744073709551615_u64;\n"
+        )
+    };
     let element = |most: &str| {
         chosen(
             &format!(
                 "enum Held {{\n  One(window: Slots<u64, 8>);\n  Nothing();\n}}\n\nfn within(hs: &Array<Held, 1>) -> result: unit pure contract {{\n  requires forall small(k in 0_u64..1_u64) when hs^[0_u64] is One: hs^[0_u64].One.window.len <= {most};\n}} {{\n  return unit;\n}}\n\n"
             ),
             "Array<Held, 1>",
-            pure,
+            &format!("{pure} contract {{\n{}{}}}", held("a"), held("b")),
             "  within(hs: w);\n",
         )
     };

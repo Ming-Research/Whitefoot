@@ -679,11 +679,11 @@ fn a_function_names_the_place_it_passes_on_at_a_computed_index() {
         ("i * 2_u64", "  let more = i * 3_u64;\n  let spot = more - i;\n", Accepted),
         ("i * 2_u64", "  let spot = i;\n", refused),
         ("i + 1_u64", "  let spot = i + 1_u64;\n  set i = 0_u64;\n", Accepted),
-        ("i + 1_u64", "  set i = 0_u64;\n  let spot = i + 1_u64;\n", refused),
+        ("i + 0_u64", "  set i = 0_u64;\n  let spot = i + 1_u64;\n", refused),
         ("i + 0_u64", "  let spot = i;\n  set spot = 2_u64;\n", refused),
         (
-            "i + 1_u64",
-            "  let spot = i + 1_u64;\n  for (k in 0_u64..2_u64) {\n    let seen = need(v: v, at: spot);\n    set spot = 0_u64;\n  }\n",
+            "i + 0_u64",
+            "  let spot = i;\n  for (k in 0_u64..2_u64) {\n    let seen = need(v: v, at: spot);\n    set spot = 0_u64;\n  }\n",
             refused,
         ),
     ]

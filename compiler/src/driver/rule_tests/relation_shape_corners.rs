@@ -343,7 +343,7 @@ fn a_truth_row_takes_the_relations_its_row_says() {
 fn a_definition_stands_for_the_relation_it_writes() {
     let needs = |clauses: &str, call: &str| {
         format!(
-            "fn need(a: u64, b: u64, flag: Bool, row: &[u64]) -> r: unit pure contract {{\n{clauses}}} {{\n  return unit;\n}}\n\nfn probe(row: &[u64]) -> r: unit pure {{\n  let yes = True();\n  let no = False();\n  need({call}, row: row);\n  return unit;\n}}\n"
+            "fn need(a: u64, b: u64, flag: Bool, row: &[u64]) -> r: unit pure contract {{\n{clauses}}} {{\n  return unit;\n}}\n\nfn probe(row: &[u64]) -> r: unit pure contract {{\n  requires forall held(k in 0_u64..0_u64): row^[k] <= 4_u64;\n}} {{\n  let yes = True();\n  let no = False();\n  need({call}, row: row);\n  return unit;\n}}\n"
         )
     };
     let small = "  define small = band(a <= 4_u64, b <= 4_u64);\n  define open = flag is True;\n  define outer = bor(bnot(small), open);\n  requires outer;\n";

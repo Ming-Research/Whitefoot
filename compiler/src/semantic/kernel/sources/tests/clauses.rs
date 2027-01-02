@@ -257,7 +257,9 @@ fn a_cancelled_endpoint_keeps_its_call_arguments_and_scope() {
   return unit;
 }
 
-fn inner(other: &Array<Array<u64, 2>, 2>, cells: &Array<Array<u64, 2>, 1>) -> r: unit pure {
+fn inner(other: &Array<Array<u64, 2>, 2>, cells: &Array<Array<u64, 2>, 1>) -> r: unit pure contract {
+  requires forall held(k in 0_u64..0_u64): cells^[k].len == 2_u64;
+} {
   need(a: cells, index: 1_u64);
   return unit;
 }
@@ -294,7 +296,9 @@ fn a_call_owes_dependent_endpoints_over_the_earlier_range() {
   return unit;
 }
 
-fn inner(a: &Array<u64, 1>) -> r: unit pure {
+fn inner(a: &Array<u64, 1>) -> r: unit pure contract {
+  requires forall held(k in 0_u64..0_u64): a^[k] == 0_u64;
+} {
   need(a: a);
   return unit;
 }
@@ -947,8 +951,7 @@ fn a_range_requirements_repair_is_in_its_callers_names() {
     use crate::diagnostic_repairs::sources as words;
     let program =
         |head: &str, body: &str| format!("{VALID}\nfn inner({head} {{\n{body}  return unit;\n}}\n");
-    let passed =
-        "rows: &Array<u64, 4>, n: u64) -> r: unit pure contract {\n  requires n <= 4_u64;\n}";
+    let passed = "rows: &Array<u64, 4>, n: u64) -> r: unit pure contract {\n  requires n <= 4_u64;\n  requires forall held(k in 0_u64..0_u64): rows^[k] < n;\n}";
     let written = "rows: &Array<u64, 4>, n: u64) -> r: unit writes(rows) contract {\n  requires n <= 4_u64;\n}";
     let own = "v: u64, n: u64) -> r: unit pure contract {\n  requires n <= 4_u64;\n}";
     let filled = "  let rows = array_filled::<u64, 4>(value: v);\n";
