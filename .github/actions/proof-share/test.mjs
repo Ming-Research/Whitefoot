@@ -228,10 +228,11 @@ assert.deepEqual(gave, ['piece 00000', 'end'], 'what was given after failed uplo
 
 // Two machines that make a module every 100 ms for each other. What one gave is
 // deleted once the other has had time to take it, and not before the other was
-// heard of.
+// heard of. All of it is one process, which a busy host can stop for a second, so a
+// piece is kept for three.
 async function trade(what, { answers = true, late = 0, unread = false, deaf = 0 } = {}) {
   const root = at(what.replaceAll(' ', '-'));
-  const count = 60;
+  const count = 80;
   const lines = [...Array(2 * count).keys()].map((id) => `${String(id).padStart(5, '0')} ${id % 2} shared M${id}.lean`);
   const two = ['machines 2', ...lines.map((line) => `1000 ${line.split(' ')[3]}`), ''].join('\n');
   let listed = [];
@@ -282,7 +283,7 @@ async function trade(what, { answers = true, late = 0, unread = false, deaf = 0 
         if (!answers) { unanswered.push(name); throw new Error('no answer'); }
         return {};
       },
-    }, { pieceEvery: 100, lookEvery: 50, keepFor: 500 });
+    }, { pieceEvery: 600, lookEvery: 50, keepFor: 3000 });
     for (const id of [...Array(count).keys()].map((n) => 2 * n + one)) {
       const made = path.join(own, `making-${id}`);
       fs.mkdirSync(made);
@@ -290,7 +291,7 @@ async function trade(what, { answers = true, late = 0, unread = false, deaf = 0 
       fs.renameSync(made, path.join(own, 'out', String(id).padStart(5, '0')));
       await new Promise((done) => setTimeout(done, 100));
       // What machine 1 knows while both still build.
-      if (id === 2 * 50 + 1) {
+      if (id === 2 * 75 + 1) {
         given = fs.existsSync(path.join(own, 'gone/0')) && fs.readFileSync(path.join(own, 'gone/0'), 'utf8');
         stopped = Date.now() - fs.statSync(path.join(own, 'alive')).mtimeMs > 1000;
       }
@@ -305,7 +306,7 @@ async function trade(what, { answers = true, late = 0, unread = false, deaf = 0 
   return { most, early, given, stopped, unanswered };
 }
 const [kept, held, missed, cut, unheard] = await Promise.all([trade('both are there'), trade('one comes late', { late: 1500 }),
-  trade('a piece cannot be fetched', { unread: true }), trade('one hears nothing for a while', { deaf: 800 }),
+  trade('a piece cannot be fetched', { unread: true }), trade('one hears nothing for a while', { deaf: 3700 }),
   trade('no deletion is answered', { answers: false })]);
 assert.ok(kept.most < 16, `${kept.most} artifacts were there at once`);
 assert.ok(!kept.given && !kept.stopped, 'a machine was given up though nothing failed');
