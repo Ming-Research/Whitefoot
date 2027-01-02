@@ -203,3 +203,15 @@ Of the 34 reads, 23 in 21 files are of a window's capacity by `place_back` or
 the whole cell is written [EFF-1], so a caller that compared the length with
 another argument's write has compared the capacity. The other 11 reads are in
 seven conformance cases.
+
+A text search finds the same helper shape in 13 more conformance cases, all
+rejecting ones, which the count leaves out.
+
+### The choice
+
+The owner chose to refuse such a call, with the capacity named apart: a
+signature states what it reads, and a stated length does not count as a stated
+capacity. [EFF-5] now asks the enclosing function to name every contract-read
+place below its reference parameters. This one condition replaces the one on
+compared pairs, since every other compared path below a reference parameter is
+an access of the body, which its row covers [EFF-2].

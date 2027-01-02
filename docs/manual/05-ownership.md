@@ -576,6 +576,89 @@ fn first(w: &Slots<u8, 3>) -> r: u8 writes(w) contract {
 }
 ```
 
+## 移走的按值实参，也算对那个位置的一次访问
+
+`move` 一个字段会消耗整个所有者。同一调用里，按值或借用实参为求下标和区间端点而读的位置都参加冲突比较。
+
+能过：先绑定 `s.k`，再借用 `&v[k]`。
+
+```whitefoot
+nocopy struct Slot {
+  k: u64;
+  token: Box<u64>;
+}
+
+fn look(at: &u64, token: Box<u64>) -> result: u64 reads(at) {
+  return at^ +wrap token.inner;
+}
+
+fn demo() -> out: unit pure {
+  let v = array_filled::<u64, 3>(value: 3_u64);
+  let t = box_new::<u64>(value: 1_u64);
+  let s = Slot(k: 1_u64, token: move t);
+  let k = s.k;
+  let x = look(at: &v[k], token: move s.token);
+  return unit;
+}
+```
+
+被拒：借用实参求下标时读了 `s.k`，另一个实参消耗整个 `s`。
+
+```whitefoot reject EFF-5
+nocopy struct Slot {
+  k: u64;
+  token: Box<u64>;
+}
+
+fn look(at: &u64, token: Box<u64>) -> result: u64 reads(at) {
+  return at^ +wrap token.inner;
+}
+
+fn demo() -> out: unit pure {
+  let v = array_filled::<u64, 3>(value: 3_u64);
+  let t = box_new::<u64>(value: 1_u64);
+  let s = Slot(k: 1_u64, token: move t);
+  let x = look(at: &v[s.k], token: move s.token);
+  return unit;
+}
+```
+
+按值传并发表的条目 `m^[key]`，也读了 `key` 指的那段字节，所以同一个调用里别的实参不能移走或写那段字节。
+
+能过：键指的是另一个局部变量。
+
+```whitefoot
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn keep(seen: Option<u8>, old: Box<Array<u8, 2>>) -> out: unit pure {
+  return unit;
+}
+
+fn turn(m: &ConcurrentHashMap<u8>) -> out: unit reads(m) {
+  let w = box_new::<Array<u8, 2>>(value: names);
+  let key = &names[0_u64..2_u64];
+  keep(seen: m^[key], old: move w);
+  return unit;
+}
+```
+
+被拒：键指的是被移走的 `w` 里的字节。
+
+```whitefoot reject EFF-5
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn keep(seen: Option<u8>, old: Box<Array<u8, 2>>) -> out: unit pure {
+  return unit;
+}
+
+fn turn(m: &ConcurrentHashMap<u8>) -> out: unit reads(m) {
+  let w = box_new::<Array<u8, 2>>(value: names);
+  let key = &w.inner[0_u64..2_u64];
+  keep(seen: m^[key], old: move w);
+  return unit;
+}
+```
+
 ## 接受了也要看
 
 - 静默（慢、占栈）：释放要走遍整个值。链表、树这样自己套自己的类型，释放的深度跟着值走，把遍历改成循环也不会让释放变浅。用 `whitefootc --stack-ledger` 看释放链。

@@ -296,40 +296,40 @@ fn caller() -> out: unit pure {
 }
 ```
 
-## 把两个引用参数传下去时，对方契约读到的地方要写进自己的边界
+## 引用参数传下去时，对方契约读到的地方要写进自己的边界
 
-调用者只比较效果行和契约提到的位置。传下去时，一边的契约读要和另一边的写分开，就把读的位置写进自己的行或契约。区间的固定长度除外。
+调用者只比较效果行和契约提到的位置。只要被调函数的契约读到自己某个引用参数下面的位置，就要在自己的行或契约里写明它，或者写明包含它的位置；同一次调用里有没有写都一样。区间的固定长度除外。
 
 能过：
 
 ```whitefoot
-fn note(p: &u64, q: &u64) -> out: unit writes(q) contract {
-  requires p^ <= 9_u64;
+fn small(x: &u8) -> out: unit pure contract {
+  requires x^ <= 255_u8;
 } {
-  set q^ = 10_u64;
   return unit;
 }
 
-fn outer(p: &u64, q: &u64) -> out: unit writes(q) contract {
-  requires p^ <= 9_u64;
+fn reset(r: &u8, y: &Option<u8>) -> out: unit writes(y) contract {
+  requires r^ <= 255_u8;
 } {
-  note(p: p, q: q);
+  set y^ = None<u8>();
+  small(x: r);
   return unit;
 }
 ```
 
-被拒：`outer` 没有提到 `p`，它的调用者可以把同一处传给 `p` 和 `q`，`note` 写完 `q` 以后，还以为 `p^` 不超过 9。
+被拒：`reset` 没有提到 `r`。调用者看不到 `small` 读它，就可以把 `y` 的载荷传给 `r`，而载荷这时已经没了。
 
 ```whitefoot reject EFF-5
-fn note(p: &u64, q: &u64) -> out: unit writes(q) contract {
-  requires p^ <= 9_u64;
+fn small(x: &u8) -> out: unit pure contract {
+  requires x^ <= 255_u8;
 } {
-  set q^ = 10_u64;
   return unit;
 }
 
-fn outer(p: &u64, q: &u64) -> out: unit writes(q) {
-  note(p: p, q: q);
+fn reset(r: &u8, y: &Option<u8>) -> out: unit writes(y) {
+  set y^ = None<u8>();
+  small(x: r);
   return unit;
 }
 ```
@@ -380,89 +380,6 @@ fn apply<fn act(p: &u64, r: &u64) -> out: unit writes(p)>(x: &u64) -> out: unit 
 
 fn use_it(x: &u64) -> out: unit writes(x) {
   apply::<fn bump>(x: x);
-  return unit;
-}
-```
-
-## 移走的按值实参，也算对那个位置的一次访问
-
-`move` 一个字段会消耗整个所有者。同一调用里，按值或借用实参为求下标和区间端点而读的位置都参加冲突比较。
-
-能过：先绑定 `s.k`，再借用 `&v[k]`。
-
-```whitefoot
-nocopy struct Slot {
-  k: u64;
-  token: Box<u64>;
-}
-
-fn look(at: &u64, token: Box<u64>) -> result: u64 reads(at) {
-  return at^ +wrap token.inner;
-}
-
-fn demo() -> out: unit pure {
-  let v = array_filled::<u64, 3>(value: 3_u64);
-  let t = box_new::<u64>(value: 1_u64);
-  let s = Slot(k: 1_u64, token: move t);
-  let k = s.k;
-  let x = look(at: &v[k], token: move s.token);
-  return unit;
-}
-```
-
-被拒：借用实参求下标时读了 `s.k`，另一个实参消耗整个 `s`。
-
-```whitefoot reject EFF-5
-nocopy struct Slot {
-  k: u64;
-  token: Box<u64>;
-}
-
-fn look(at: &u64, token: Box<u64>) -> result: u64 reads(at) {
-  return at^ +wrap token.inner;
-}
-
-fn demo() -> out: unit pure {
-  let v = array_filled::<u64, 3>(value: 3_u64);
-  let t = box_new::<u64>(value: 1_u64);
-  let s = Slot(k: 1_u64, token: move t);
-  let x = look(at: &v[s.k], token: move s.token);
-  return unit;
-}
-```
-
-按值传并发表的条目 `m^[key]`，也读了 `key` 指的那段字节，所以同一个调用里别的实参不能移走或写那段字节。
-
-能过：键指的是另一个局部变量。
-
-```whitefoot
-const names: Array<u8, 2> =[97_u8, 98_u8];
-
-fn keep(seen: Option<u8>, old: Box<Array<u8, 2>>) -> out: unit pure {
-  return unit;
-}
-
-fn turn(m: &ConcurrentHashMap<u8>) -> out: unit reads(m) {
-  let w = box_new::<Array<u8, 2>>(value: names);
-  let key = &names[0_u64..2_u64];
-  keep(seen: m^[key], old: move w);
-  return unit;
-}
-```
-
-被拒：键指的是被移走的 `w` 里的字节。
-
-```whitefoot reject EFF-5
-const names: Array<u8, 2> =[97_u8, 98_u8];
-
-fn keep(seen: Option<u8>, old: Box<Array<u8, 2>>) -> out: unit pure {
-  return unit;
-}
-
-fn turn(m: &ConcurrentHashMap<u8>) -> out: unit reads(m) {
-  let w = box_new::<Array<u8, 2>>(value: names);
-  let key = &w.inner[0_u64..2_u64];
-  keep(seen: m^[key], old: move w);
   return unit;
 }
 ```
@@ -564,14 +481,23 @@ fn walk(value: &u64, n: u64) -> r: u64 reads(value) {
 }
 ```
 
-## 写窗口的部分，也要列出长度
+## 写窗口的部分，也要列出长度，容量另外写明
 
 页同理。效果行里 `reads(w.pages.len)` 与 `reads(w.len)` 是同一路径，重复列出会被拒。度量中只有窗口长度可列为写。
+
+`place_back` 和 `clear` 的契约还读容量，写了长度不算写了容量。按函数做的事选一种：
+
+- 一定会追加：`requires w^.len < w^.cap;`
+- 先取出再放回，或清空：`ensures w^.cap == entry(w)^.cap;`
+- 容量是常量 `n`：`ensures w^.cap == n;`
+- 函数体自己读容量：效果行写 `reads(w.cap)`
 
 能过：
 
 ```whitefoot
-fn drain(w: &Slots<u64, 4>) -> result: unit writes(w.filled), writes(w.len) {
+fn drain(w: &Slots<u64, 4>) -> result: unit writes(w.filled), writes(w.len) contract {
+  ensures w^.cap == entry(w)^.cap;
+} {
   clear(window: w);
   return unit;
 }
@@ -580,7 +506,18 @@ fn drain(w: &Slots<u64, 4>) -> result: unit writes(w.filled), writes(w.len) {
 被拒：漏写长度。
 
 ```whitefoot reject EFF-1
-fn drain(w: &Slots<u64, 4>) -> result: unit writes(w.filled) {
+fn drain(w: &Slots<u64, 4>) -> result: unit writes(w.filled) contract {
+  ensures w^.cap == entry(w)^.cap;
+} {
+  clear(window: w);
+  return unit;
+}
+```
+
+被拒：没有写明容量。
+
+```whitefoot reject EFF-5
+fn drain(w: &Slots<u64, 4>) -> result: unit writes(w.filled), writes(w.len) {
   clear(window: w);
   return unit;
 }
