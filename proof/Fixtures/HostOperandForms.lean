@@ -62,6 +62,20 @@ def offset (a : Tree) : Tree := .node "psuffix" [wordLeaf "[", a, wordLeaf "]"]
 #guard operandsFit readBytes (fun s as => (s, as.set 3 (atomOf [placeOf "file" [offset
   (atomOf [wordLeaf "move", placeOf "file" []])]]))) == [false]
 
+/-- The factory is an element, named by an offset, beside a file that is moved.
+The call is legal and the reader has no answer for it, while every part of the
+program is read. -/
+def elementBeside := files "fn main(pool: &Array<std::io::HandleFactory, 2>, i: u64, held: std::fs::ReadFile) -> result: Result<unit, std::io::IoError> writes(pool[i]) waits contract {
+  requires i < 2_u64;
+} {
+  return std::fs::close_read(factory: &pool^[i], file: move held);
+}
+"
+
+#guard !(R elementBeside).readable elementBeside
+#guard (let r := readParallel (inputs elementBeside none 64) elementBeside
+  r.toOption.any fun r => r.unread.isEmpty && !r.hostCallsFit)
+
 /-- A bound that adds to its result is no bound the check reads. -/
 def sumBound {σ : StateSetting} (s : EntrySig σ) : Ensures :=
   ⟨none, .rel (.cmp .le (.add (.name s.contract.result) (.lit 64 false 1)) (.lit 64 false 9))⟩
