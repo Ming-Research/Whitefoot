@@ -3,7 +3,8 @@ struct Group {
 }
 
 fn call(m: &ConcurrentHashMap<Group>, other: &ConcurrentHashMap<Group>, keys: KeySet) -> result: unit writes(m) {
-  let spare = Some<Group>(value: Group(keys: move keys));
+  let held = Group(keys: move keys);
+  let spare = Some<Group>(value: move held);
   match spare {
     Some(value: group) => {
       let entries = &m^[group.keys];
