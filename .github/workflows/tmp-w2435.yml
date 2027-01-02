@@ -1,0 +1,56 @@
+# Temporary (work W2435): judges the conformance cases with the reader. Never merged.
+name: tmp-w2435
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Lean
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          cp .github/proof-sources.pl "$RUNNER_TEMP/proof-start.pl"
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-w2435
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+      - id: start
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl "$RUNNER_TEMP/proof-start.pl" select "$CONFIG" fast
+      - if: ${{ steps.start.outputs.key != '' }}
+        continue-on-error: true
+        uses: ./.github/actions/proof-restore
+        with:
+          key: ${{ steps.start.outputs.key }}
+          anchor: ${{ steps.start.outputs.anchor }}
+          use: fast
+      - name: Build the runner
+        working-directory: proof
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 19000
+        run: |
+          set -o pipefail
+          # The fixtures are checked by `proof`. The runner needs the model alone.
+          sed -i 's/roots := #\[`Whitefoot, `Fixtures\]/roots := #[`Whitefoot]/; s/globs := #\[.one `Whitefoot, .andSubmodules `Fixtures\]/globs := #[.one `Whitefoot]/' lakefile.lean
+          git diff --stat; git diff lakefile.lean | grep -c '^+  '
+          perl ../.github/run-check.pl w2435-build lake build reader 2>&1 | grep -v '^✔\|^== RUNNING\|^ℹ\|^info' | tail -n 200
+      - name: Run
+        working-directory: proof
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 5400
+        run: perl ../.github/run-check.pl w2435-run bash ../.github/tmp-w2435.sh
