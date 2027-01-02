@@ -4,7 +4,7 @@ import Fixtures.FormalReader
 # Valid programs with function parameters that the whole judgment must accept
 
 Each program is accepted by the rules named at it and by the compiler (run
-53218504368 and the later run of this testing round). Each condition is that of
+53220245460). Each condition is that of
 `Reader.Accepts`.
 -/
 
