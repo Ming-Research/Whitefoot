@@ -25,10 +25,10 @@ use super::super::super::model::{
 use super::super::super::places::{
     CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, Places, ResolvedPlace, WindowPart,
 };
-use super::super::repairs::writer_references;
 use super::super::references::{
     OWN1_ROOTED_CONSUME, ReferenceSelection, SelectedType, WIN3_NO_TAKE,
 };
+use super::super::repairs::writer_references;
 use super::super::separations::BindingNames;
 use super::super::write_admission::WriteAdmission;
 use crate::semantic::kernel::sources::separations::OpenPlace;
@@ -1096,10 +1096,7 @@ impl<'unit> TypeContext<'unit> {
         };
         let cell = match ty {
             CheckedType::Nominal(nominal) => {
-                matches!(
-                    self.nominal(nominal)?.kind,
-                    CheckedNominalKind::Box { .. }
-                )
+                matches!(self.nominal(nominal)?.kind, CheckedNominalKind::Box { .. })
             }
             _ => false,
         };

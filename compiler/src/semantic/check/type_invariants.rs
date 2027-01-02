@@ -12,7 +12,7 @@ use super::super::kernel::certificate::written::TypeInvariantName;
 use super::super::kernel::derive::Outcome;
 use super::super::kernel::derive::instances::Ceiling;
 use super::super::kernel::invariant::constant::{self, Constructed, Found, Owing, Part};
-use super::super::kernel::relation::{Selected, Site};
+use super::super::kernel::relation::Site;
 use super::super::kernel::state::Types;
 use super::relation_formation::{Relation, RelationSite};
 use super::*;

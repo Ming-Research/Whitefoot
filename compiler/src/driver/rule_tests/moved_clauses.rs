@@ -1094,8 +1094,7 @@ fn a_type_invariant_s_reads_are_judged_at_its_declaration() {
     };
     let read = "  invariant low(v): v.value <= table[v.at];\n";
     let inside = "  invariant inside(it): it.at < 4_u64;\n";
-    let first =
-        "  invariant(f): forall small(k in 0_u64..f.rows[f.at].len): f.cells[k] <= 3_u8;\n";
+    let first = "  invariant(f): forall small(k in 0_u64..f.rows[f.at].len): f.cells[k] <= 3_u8;\n";
     let bound = "  invariant inside(it): it.at < it.rows.len;\n";
     let at = Some(("REL-6", "[v.at]"));
     hold(&[
