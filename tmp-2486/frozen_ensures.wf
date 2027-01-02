@@ -3,22 +3,16 @@ fn sink(z: Frozen<Array<u8, 1>>) -> result: unit pure {
 }
 
 fn f(x: &u8, z: Frozen<Array<u8, 1>>) -> result: unit pure contract {
-  requires x^ <= 255_u8;
+  ensures x^ <= 255_u8;
 } {
   sink(z: move z);
   return unit;
 }
 
-fn g(r: &Array<u8, 1>, z: Frozen<Array<u8, 1>>) -> result: unit pure {
-  f(x: &r^[0_u64], z: move z);
-  return unit;
-}
-
-fn p(q: &Frozen<Array<u8, 1>>, w: &Frozen<Array<u8, 1>>, fresh: Frozen<Array<u8, 1>>) -> result: unit writes(w) {
-  let r = &q^.inner;
+fn g(r: &Array<u8, 1>, y: &Frozen<Array<u8, 1>>, fresh: Frozen<Array<u8, 1>>) -> result: unit writes(y) {
   let old = move fresh;
-  swap(first: w, second: &old);
-  g(r: r, z: move old);
+  swap(first: y, second: &old);
+  f(x: &r^[0_u64], z: move old);
   return unit;
 }
 
@@ -27,6 +21,6 @@ fn main() -> status: std::process::ExitStatus pure {
   let second = array_filled::<u8, 1>(value: 8_u8);
   let h = frozen_new::<Array<u8, 1>>(value: first);
   let other = frozen_new::<Array<u8, 1>>(value: second);
-  p(q: &h, w: &h, fresh: move other);
+  g(r: &h.inner, y: &h, fresh: move other);
   return std::process::exit_status(code: 0_u8);
 }

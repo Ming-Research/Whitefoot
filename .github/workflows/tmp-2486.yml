@@ -56,7 +56,7 @@ jobs:
           export wf=$PWD/compiler/target/gate/whitefootc t="$RUNNER_TEMP"
           count() {
             grep -h '^WFU' "$2" | sort -u > "$2.u"
-            echo "=== $1: calls $(grep -c '^WFU call' "$2.u"), with a contract read below a parameter $(grep -c '^WFU below' "$2.u"), unnamed reads $(grep -c '^WFU unnamed' "$2.u"), of them beside a write of another parameter $(grep '^WFU unnamed' "$2.u" | grep -c 'otherwrite=true'), with a parameter of a type that is not copy $(grep '^WFU unnamed' "$2.u" | grep -c 'moved=true')"
+            echo "=== $1: calls $(grep -c '^WFU call' "$2.u"), with a contract read below a parameter $(grep -c '^WFU below' "$2.u"), unnamed reads $(grep -c '^WFU unnamed' "$2.u"), of them beside a write of another parameter $(grep '^WFU unnamed' "$2.u" | grep -c 'otherwrite=true'), with a value parameter $(grep '^WFU unnamed' "$2.u" | grep -c 'byvalue=true')"
             grep '^WFU unnamed' "$2.u" | cut -c1-420 | head -${3:-80}
           }
           mkdir -p "$t/one" "$t/g"
@@ -78,12 +78,11 @@ jobs:
           find "$t/g" -name '*.ok' -print0 | xargs -0 cat > "$t/graphs"; count graphs "$t/graphs"
           "$wf" --graph lib/std/modules.wfg --check-modules --cache "$t/c0" > "$t/std" 2>&1; echo "std exit $?"; grep -v '^WFU' "$t/std" | tail -3
           count std "$t/std"
-          awk '$1 !~ /^#/ && NF==3 {print $1, $2}' .github/measure-programs.pin | sort -u -k2,2 | while read -r name url; do
-            git clone -q --depth 1 "$url" "$t/src-$name" < /dev/null || { echo "no clone of $name"; continue; }
-            ( cd "$t/src-$name"; echo "$name at $(git rev-parse --short HEAD)"
-              git ls-files '*modules.wfg' | while read -r g; do
-                timeout 300 "$wf" --graph "$g" --check-modules --cache "$t/c-$name" > "$t/m" 2>&1 < /dev/null; echo "$name $g exit $?"; grep -v '^WFU' "$t/m" | tail -1 | cut -c1-300; cat "$t/m" >> "$t/$name-a"
-              done )
-            count "$name" "$t/$name-a"
+          for p in 'firn-test firn/modules.wfg firn' 'halo-e2e tests/halo-e2e/modules.wfg test' 'snowghost renderer/modules.wfg layout_oracle'; do
+            set -- $p
+            src=$(python3 -B .github/measure-firn.py source "$1") || { echo "no source of $1"; continue; }
+            ( cd "$src" && "$wf" --graph "$2" --check-modules --cache "$t/c-$1" > "$t/$1-m" 2>&1; echo "$1 modules exit $?"; grep -v '^WFU' "$t/$1-m" | tail -3
+              "$wf" --graph "$2" --entry "$3" --emit-llvm -o /dev/null > "$t/$1-e" 2>&1; echo "$1 entry exit $?"; grep -v '^WFU' "$t/$1-e" | tail -3 )
+            cat "$t/$1-m" "$t/$1-e" > "$t/$1-a"; count "$1" "$t/$1-a"
           done
           true
