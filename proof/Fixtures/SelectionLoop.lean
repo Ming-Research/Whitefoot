@@ -411,6 +411,7 @@ private def calls (k : KeyOffset) : RowParams := { rows with key := fun src s =>
 
 #eval show IO Unit from do
   let (src, _, _) ← loaded
+  -- The state has no step for an entry under a byte key yet (#2483), so these places have no acts.
   OwnFixture.expectEq "acts of a byte key" (keyedActs keyOf src) [(false, false), (false, false)]
   -- The same places with no key in their brackets have acts, so the key is what leaves them out.
   OwnFixture.expectEq "acts of the same places without a key" (keyedActs (fun _ _ => none) src) [(true, true), (true, true)]
