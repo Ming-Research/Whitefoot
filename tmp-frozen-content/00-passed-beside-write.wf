@@ -1,6 +1,14 @@
-fn formed(p: &Frozen<u64>) -> result: u64 reads(p.inner) {
-  let r = &p^.inner;
-  return r^;
+fn leaf(v: &u64, deep: u64) -> result: u64 pure {
+  if deep > 0_u64 {
+    let rest = deep - 1_u64;
+    return leaf(v: v, deep: rest);
+  }
+  return 0_u64;
+}
+
+fn formed(p: &Frozen<u64>) -> result: u64 pure {
+  let x = leaf(v: &p^.inner, deep: 3_u64);
+  return x;
 }
 
 fn replace(q: &Frozen<u64>, n: Frozen<u64>) -> result: u64 writes(q) {
