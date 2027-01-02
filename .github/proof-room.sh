@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Whether a fast Lean check may divide its build over several machines now:
+# How many machines a fast Lean check may divide its build over now:
 #
-#   proof-room.sh WAIT
+#   proof-room.sh SHORT WAIT MANY FEW
 #
-# It exits 1, saying why, where one machine is to build it all:
+# It gives `machines=MANY` as the step's output, or FEW where the job that runs
+# this waited SHORT seconds or more for its machine: fewer machines take less
+# time together, which counts once others wait for them. It exits 1, saying why,
+# where one machine is to build it all:
 #
-#   - the job that runs this waited WAIT seconds or more for its machine
+#   - that job waited WAIT seconds or more
 #   - under 1500 requests are left of the token's allowance, which the joining
 #     of the parts and the results of every workflow use too
 #   - a request failed, so that none of this is known
@@ -13,8 +16,8 @@
 # It reads the job's own GITHUB_* variables, and GH_TOKEN, which needs the scope
 # `actions: read`.
 set -uo pipefail
-[ $# = 1 ] || { echo "usage: proof-room.sh WAIT" >&2; exit 2; }
-wait=$1
+[ $# = 4 ] || { echo "usage: proof-room.sh SHORT WAIT MANY FEW" >&2; exit 2; }
+short=$1 wait=$2 machines=$3
 one_machine() {
     echo "One machine builds it all: $1."
     exit 1
@@ -28,4 +31,6 @@ waited=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHU
 left=$(gh api rate_limit | jq -er '.resources.core.remaining') \
     || one_machine 'how many requests are left could not be read'
 [ "$left" -ge 1500 ] || one_machine "$left requests are left of the token's allowance, under 1500"
-echo "There is room to divide the build: this job waited $waited s for its machine."
+[ "$waited" -lt "$short" ] || machines=$4
+echo "There is room to divide the build over $machines machines: this job waited $waited s for its own."
+echo "machines=$machines" >> "$GITHUB_OUTPUT"
