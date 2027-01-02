@@ -615,8 +615,8 @@ jobs:
   #                builds nothing, reports what every part found and keeps what
   #                they finished
   #
-  # Dividing costs more machine time and ends far sooner, so a build stays on one
-  # machine only where machines are really short (.github/proof-room.sh).
+  # Dividing costs more machine time and ends far sooner, so a large build is
+  # divided, over fewer machines where they are short (.github/proof-room.sh).
   proof-start:
     if: ${{ contains(fromJSON(inputs.checks || '[]'), 'proof') || contains(inputs.tests, 'proof/') }}
     runs-on: ubuntu-24.04
@@ -738,9 +738,8 @@ jobs:
           use: fast
 
       # `room` is set where the build is divided and there are machines for it.
-      # A wait of a minute or two for machines is less than one machine loses by
-      # building it all, so only a wait of 300 s leaves it to one. From 15 s on
-      # machines are short, and eight build it in less machine time than sixteen.
+      # Where this job had to wait, machines are short, and fewer build it in less
+      # machine time: eight from a wait of 15 s on, and three from 300 s on.
       # See research/investigations/test-economy/lean-split-fast.md.
       - name: Divide the build and look for room
         id: room
@@ -758,7 +757,7 @@ jobs:
           divide 16
           parts=$(sed -n '/^parts<</{n;p;}' "$RUNNER_TEMP/split")
           : > "$RUNNER_TEMP/machines"
-          if [ "$parts" != '[]' ] && GITHUB_OUTPUT="$RUNNER_TEMP/machines" bash "$RUNNER_TEMP/proof-room.sh" 15 300 16 8; then
+          if [ "$parts" != '[]' ] && GITHUB_OUTPUT="$RUNNER_TEMP/machines" bash "$RUNNER_TEMP/proof-room.sh" 15 300 16 8 3; then
             machines=$(sed -n 's/^machines=//p' "$RUNNER_TEMP/machines")
             if [ "$machines" != 16 ]; then divide "$machines"; fi
             echo "room=true" >> "$GITHUB_OUTPUT"

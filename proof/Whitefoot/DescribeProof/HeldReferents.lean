@@ -114,10 +114,11 @@ theorem row_recorded (h : RunsAt w permits src env start received m)
   | none =>
     simp only [SiteCode.rowAt, site, caller] at ran
     have forms := plain_forms (act := f.act) (R := Admitted (R.started src start received))
-      (MemberStacks.supplies_foreign h.rows.texts) h.contexts.names.source fun _ fn at_ pi info =>
+      (W := fun _ => True) (MemberStacks.supplies_foreign h.rows.texts) h.contexts.names.source .any
+      (fun _ _ _ _ => .any) fun _ fn at_ pi info =>
         have name : f.point.fn = fn.name := (by simpa using List.find?_some at_ : fn.name = f.point.fn).symm
         (point_unheld h.reads (List.mem_of_find?_eq_some at_) name info).mono fun _ => .inr
-    obtain ⟨_, passes, _, _, binds⟩ := forms.run straight _ _ _ _ _ store ran
+    obtain ⟨_, passes, _, _, _, binds⟩ := forms.run straight _ _ _ _ _ store ran
     exact ⟨binds .nil, passes⟩
   | some z =>
     simp only [SiteCode.rowAt, site] at ran

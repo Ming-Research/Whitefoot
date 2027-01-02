@@ -327,6 +327,20 @@ end
 
 /-! ## The types of rows -/
 
+/-- The node supplies the two endpoints. Static checking also covers each
+possible preparation, in source order. A missing or owned binding cannot
+serve as a reference even though the copy does not inspect its contents. -/
+def RowWalk.sound {T : Type} [DecidableEq T] (plan : RowWalk T) (tc : TypeCells T)
+    (body : Body T) (runs : String → Option Bool) (tape : Tape T) : Bool :=
+  plan.progress.sound tape &&
+    match plan.header with
+    | none => true
+    | some (f, pt) =>
+      let names := usedRefs f [pt.pos]
+      decide (tape = [some (.value tc.word), some (.value tc.word)]) &&
+        names.all body.isRef &&
+        (loopHeaderWalk tc f pt).sound (tape ++ names.map (bindingKind body runs))
+
 /-- Representation facts used by the row walk. A construction is checked
 at the tag chosen by the same callee lookup as the row. Its fields must
 form a complete value, including the allocation flag and the tag. -/
@@ -354,7 +368,7 @@ structure SourceTyped {T K : Type} [DecidableEq T] (x : SourceTypes T) (code : S
   tables : RowTypeTables x tc code.base.params code.base.source
   rows : ∀ (pt : SourcePt) (act : ActId) (fn j : Nat) (c : Ctx T) (a : AState T) (node : Node T),
     nodeOf pt = some (fn, j) → nodeAt? tc bodies pr fn j = some (c, a, node) →
-    (codeWalk x tc code pt act).sound (nodeTape sourceWidths c (x.runs fn) a node) = true
+    (codePlan x tc code pt act).sound tc c.body (x.runs fn) (nodeTape sourceWidths c (x.runs fn) a node) = true
   guards : ∀ (pt : SourcePt) (fn j : Nat) (c : Ctx T) (a : AState T) (node : Node T),
     nodeOf pt = some (fn, j) → nodeAt? tc bodies pr fn j = some (c, a, node) → node.beginsAtomic = true →
     (headerWalk x tc code pt).sound (guardTape sourceWidths c (x.runs fn) a node) = true

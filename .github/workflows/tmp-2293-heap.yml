@@ -9,17 +9,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: [branch, main]
+        side: [branch]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 1
-      - if: matrix.side == 'main'
-        run: |
-          git fetch --depth 1 origin f65a2720f225d30ac5f9d2c2fca0f8127038b944
-          git checkout f65a2720f225d30ac5f9d2c2fca0f8127038b944 -- proof
       - run: |
           curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
@@ -38,18 +34,22 @@ jobs:
           text = open("Whitefoot/ThirdCaseStateProof.lean").read()
           parts = re.split(r"(?m)^(?=private theorem )", text)
           names = [re.match(r"private theorem (\w+)", p).group(1) if p.startswith("private theorem") else None for p in parts]
+          simp = "derivesFrom, derivesStated,"
+          assert simp in text
+          runs = [("row_ok", text), ("row_ok", text.replace(simp, "derivesFrom, derivesSelected, derivesStated,")), ("row_ok", re.sub(r"  simp only \[rowRejections(.|\n)*?\]\n", "", text)), ("whole", text)]
           heavy = [n for n, p in zip(names, parts) if n and "decide +kernel" in p and n != "present"]
-          for want in heavy:
+          for turn, (want, text) in enumerate(runs):
+              parts = re.split(r"(?m)^(?=private theorem )", text)
               out = []
               for n, p in zip(names, parts):
-                  if n in heavy and n != want:
+                  if want != "whole" and n in heavy and n != want:
                       p = p.replace("decide +kernel", "sorry")
                   out.append(p)
-              path = os.path.join(tmp, "Heap_" + want + ".lean")
+              path = os.path.join(tmp, "Heap_%d.lean" % turn)
               open(path, "w").write("".join(out))
               start = time.time()
               r = subprocess.run(["/usr/bin/time", "-f", "TIME %e s, %M KiB", "timeout", "900", "lake", "env", "lean", "-j1", path], capture_output=True, text=True)
               errors = [l for l in (r.stdout + r.stderr).splitlines() if "error" in l or l.startswith("TIME")]
-              print(want, r.returncode, " | ".join(errors)[:600], flush=True)
+              print(turn, want, r.returncode, " | ".join(errors)[:600], flush=True)
           P
           python3 "$RUNNER_TEMP/each.py"

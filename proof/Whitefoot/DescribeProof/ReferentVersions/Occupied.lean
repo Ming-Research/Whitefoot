@@ -124,13 +124,13 @@ theorem writtenReferentsThere_of (covered : RunsCovered) (formed : AcceptedCodeF
           (Ordinary.standing_points h free so know keeps plain types returns stands T state v hv cv).1) mem edge
       have typed := refs covered formed roots ways selects R w permits src env start received h free m prior so
       exact ⟨wf, fun v hv cv => ⟨(first v hv cv).2.1, fun _ => (first v hv cv).2.2 typed⟩⟩
-    | returned s act state trace ended into taken ret entry _ _ _ =>
+    | returned s act state trace ended into taken ret _ _ _ _ =>
       obtain ⟨_, ok, call⟩ := call_transfer h.accepts h.reads into state
       have grown := (Identities.acts_ok h.laws _ _ (know.states _ _ state) ok).2
       have well := ((transfersExtend _ (R.derives src) h.laws).2.2.2.2.1 _ _ grown call).2
       have resume := returning_empty_tags h covered formed free so.execution
       exact ⟨well, Ordinary.continuation_points know h.accepts plain types (.of_ways keeps) sources validity resume trace ended into
-        state taken ret entry (Ordinary.standing_points h free so know keeps plain types returns ⟨_, trace, .inl rfl⟩)⟩
+        state taken ret _ (Ordinary.standing_points h free so know keeps plain types returns ⟨_, trace, .inl rfl⟩)⟩
   intro b out taken x batch hx fresh cover c one
   exact prefix_filled know h.accepts plain mem initial.1 initial.2 taken hx fresh cover one
 

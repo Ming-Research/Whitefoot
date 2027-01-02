@@ -434,7 +434,7 @@ theorem row_targets (formed : SitesFormed b.code) (texts : ReaderTexts b.code.ba
     RowKeeps b.code (Declared b.code m) m.store t ctl := by
   have lib := supplies_foreign texts
   have straight := here.straight y hy
-  have plainly : ∀ {row : Row SourcePt}, Forms (Foreign b.code) (Declared b.code m) row →
+  have plainly : ∀ {row : Row SourcePt}, Forms (Foreign b.code) (Declared b.code m) (fun _ => True) row →
       execRow y.reach row m.store [] = .ok t evs ctl → RowKeeps b.code (Declared b.code m) m.store t ctl := by
     intro row forms run
     obtain ⟨kept, values, good, slots, _⟩ := forms.run straight _ _ _ _ _ old run
@@ -451,7 +451,7 @@ theorem row_targets (formed : SitesFormed b.code) (texts : ReaderTexts b.code.ba
     cases role : f.point.caller with
     | none =>
       simp only [SiteCode.rowAt, site, role] at ran
-      refine plainly (plain_forms lib names.source fun _ fn found pi info => ?_) ran
+      refine plainly (plain_forms lib names.source .any (fun _ _ _ _ => .any) fun _ fn found pi info => ?_) ran
       have steady := good_steady whole role
       have name : f.point.fn = fn.name := (by simpa using List.find?_some found : fn.name = f.point.fn).symm
       exact (point_fits store reads (List.mem_of_find?_eq_some found) name info).mono fun n owner =>
@@ -520,7 +520,8 @@ theorem row_targets (formed : SitesFormed b.code) (texts : ReaderTexts b.code.ba
             exact Declared.frame here.inv hy mode hh fine
           refine plainly (member_forms (N := fun n => Fine b.code (placeOf b.code f.point) n)
             (fun same => origin (by rw [same])) (fun n own => move n (own y hy _ (role_mem mode top))) move
-            (plain_forms (c := b.code.marking) lib names.source fun _ fn found pi info => ?_)) ran
+            (plain_forms (c := b.code.marking) lib names.source (W := fun _ => True) .any
+              (fun _ _ _ _ => .any) fun _ fn found pi info => ?_)) ran
           have name : f.point.fn = fn.name := (by simpa using List.find?_some found : fn.name = f.point.fn).symm
           exact marking_fits ((point_fits (pt := { f.point with caller := none }) store reads
             (List.mem_of_find?_eq_some found) name info).mono fun n owner =>

@@ -291,13 +291,7 @@ pub(crate) fn payload(
             {
                 vec![words::change_what_reaches(&construct, read)]
             } else if of_type {
-                // A range invariant reads its binder as `v^` and a plain one,
-                // which gives the bound, as `v`: no other name of either is a
-                // reference.
-                vec![words::add_earlier_invariant(
-                    &construct,
-                    &read.replace('^', ""),
-                )]
+                vec![words::add_earlier_invariant(&construct, read)]
             } else {
                 vec![words::add_requirement_before_range(read, &construct)]
             }

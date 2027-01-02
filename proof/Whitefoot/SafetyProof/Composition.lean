@@ -11,7 +11,7 @@ public import Whitefoot.FormedRows.Arrival
 
 `ChaptersGiveSafety` combines the chapters for an accepted program under
 the trusted base. It takes the two statements that `Launched.lean` leaves open
-for executions with parallel groups (#2253, #2118). `Safety.lean` states the
+for executions with parallel groups (#2482, #2118). `Safety.lean` states the
 guarantees at the reader.
 `firstCase_realizes` gives realization for one program. The remaining
 constructs are tracked at the premises and in `StopOwner.unmodeled`.

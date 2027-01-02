@@ -15,9 +15,19 @@ variable {T : Type} [Journal T] {tc : TypeCells T} {x : SourceTypes T} {input : 
 def Ordinary (tc : TypeCells T) (input : Input T) (s : WalkState T) (row : Row SourcePt) :=
   Ready tc input finished s (fun _ => row)
 
+private theorem copiesFinish (home : String → ActId) (names : List String) (read : List (String × Held))
+    (ctl : List (String × Held) → Control SourcePt) (xs : List Held) :
+    Follows finished xs (fun _ => readRefs home names read fun vs => .finish (ctl vs)) := by
+  induction names generalizing read xs with
+  | nil => exact .done ⟨_, rfl⟩
+  | cons n names ih =>
+    rw [readRefs]
+    exact .read fun v rest _ => ih (read ++ [(n, v)]) rest
+
 theorem ends : Ends tc (Ordinary tc input) where
   toRules := rules
   finish _ _ _ _ _ := .done ⟨_,rfl⟩
+  copies _ home names read ctl xs _ _ := copiesFinish home names read ctl xs
 
 def Guarded (tc : TypeCells T) (input : Input T) (s : WalkState T) (test : Test) :=
   ∀ xs prior, Cursor tc input s xs prior → TestFollows xs test
@@ -38,7 +48,7 @@ theorem code (sound : x.Sound tc c.base.params c.base.source)
     Ordinary tc input {rest := tape} (c.rowAt pt act) ∨ ∃ w : MemberAt, c.rowAt pt act = w.handBack act := by
   have h := checked ok last
   have final : Bounded (T := T) (fun _ : Unit => Listed) := fun _ _ h => h
-  simp only [codeWalk] at h
+  simp only [codeWalk, codePlan] at h
   unfold SiteCode.rowAt
   split <;> simp only [*] at h
   · exact .inl (site ends h)

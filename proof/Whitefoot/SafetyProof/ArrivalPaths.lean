@@ -20,7 +20,7 @@ open DescribeProof StateProof
 
 /-- What the safety composition takes of the arrivals of executions that overlap
 no members, as the source's statements have them: the edges that led to each.
-`piecesDescribe` gives it of the executions that launch no group, and #2253
+`piecesDescribe` gives it of the executions that launch no group, and #2482
 owes it of the others whose members run in order.
 
 - `reads`: the program's symbolic code is the one chapter 12 reads.

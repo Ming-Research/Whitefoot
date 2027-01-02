@@ -1,11 +1,11 @@
 struct ZeroesAliasMixedTypes {
   cells: Array<u64, 1>;
-  invariant(c): forall zero(k in 0_u64..c^.cells.len): c^.cells[k] == 0_u64;
+  invariant(c): forall zero(k in 0_u64..c.cells.len): c.cells[k] == 0_u64;
 }
 
 struct ZeroesAliasDifferentType {
   cells: Array<u64, 1>;
-  invariant(c): forall zero(k in 0_u64..c^.cells.len): c^.cells[k] == 0_u64;
+  invariant(c): forall zero(k in 0_u64..c.cells.len): c.cells[k] == 0_u64;
 }
 
 fn need_alias_different_type(z: &ZeroesAliasDifferentType) -> result: unit pure {

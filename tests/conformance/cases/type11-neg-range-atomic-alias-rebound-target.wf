@@ -1,6 +1,6 @@
 struct ZeroesAliasReboundTarget {
   cells: Array<u64, 1>;
-  invariant(c): forall zero(k in 0_u64..c^.cells.len): c^.cells[k] == 0_u64;
+  invariant(c): forall zero(k in 0_u64..c.cells.len): c.cells[k] == 0_u64;
 }
 
 fn update_aliasreboundtarget(first: Shared<ZeroesAliasReboundTarget>, second: Shared<ZeroesAliasReboundTarget>) -> result: unit pure waits {

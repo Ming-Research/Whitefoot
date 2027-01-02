@@ -657,6 +657,20 @@ private theorem reference_parameter {start : EntryStart} {b : Body T}
     subst v
     exact ⟨y, t, param, which, direct⟩
 
+/-- Direct bindings and saved copies use the same reference parameter. -/
+theorem EntryRealized.referenceParameter [Code C P] [DecidableEq T] {c : C} {tc : TypeCells T}
+    {prog : OwnProgram T} {nodes : NodeMap P T} {b : Body T}
+    (real : EntryRealized c tc prog nodes) (entry : prog[0]? = some b)
+    {x : String} {h : Held} (arg : (x, h) ∈ (Code.entryStart c).args)
+    (ref : h.targets.isSome = true) :
+    ∃ y t, (y, t, BindMode.ref) ∈ b.params ∧ (x = y ∨ x = entryName y) ∧
+      (y, h) ∈ (Code.entryStart c).args := by
+  have args := real.args b entry
+  refine reference_parameter (Code.entryStart_formed c) args.names args.copies ?_ arg ref
+  intro name ty own
+  obtain ⟨v, mem, _⟩ := args.values.owned name ty own
+  exact ⟨v, mem⟩
+
 /-- The entry-frame supplier for an externally backed argument. The
 lookup is at the saved name in the actual machine, including empty ranges. -/
 theorem EntryRealized.saved_parameter [Code C P] [DecidableEq T] {c : C} {tc : TypeCells T}
@@ -668,13 +682,8 @@ theorem EntryRealized.saved_parameter [Code C P] [DecidableEq T] {c : C} {tc : T
     (ref : h.targets.isSome = true) :
     ∃ y t, (y, t, BindMode.ref) ∈ b.params ∧ (entryName x = y ∨ entryName x = entryName y) ∧
       (y, h) ∈ (Code.entryStart c).args := by
-  have args := real.args b entry
   obtain ⟨ts, targets⟩ := Option.isSome_iff_exists.mp ref
-  have arg := (StartState.reference get targets).2.1
-  refine reference_parameter (Code.entryStart_formed c) args.names args.copies ?_ arg ref
-  intro name ty own
-  obtain ⟨v, mem, _⟩ := args.values.owned name ty own
-  exact ⟨v, mem⟩
+  exact real.referenceParameter entry (StartState.reference get targets).2.1 ref
 
 /-- Recover the actual parameter even when the binding is its entry copy.
 The caller protects the handle against the row's writes exactly when that

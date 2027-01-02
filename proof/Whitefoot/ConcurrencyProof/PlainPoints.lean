@@ -15,7 +15,7 @@ site next either, the frame a strand runs next stands at a point with no caller
 
 `LaunchFreeAt` states the condition at one machine. It holds of each machine of an
 execution that launches no parallel group (`launchFree_of_none`), which chapter 8's
-described programs take as a premise (`DescribePremises.unlaunched`); #2253
+described programs take as a premise (`DescribePremises.unlaunched`); #2482
 removes that premise.
 -/
 
@@ -159,6 +159,18 @@ theorem barePoints {ty : SourceTyping} {c : Started SiteCode} {env : Env}
     ∀ st ∈ m.strands, ∀ f ∈ st.frames, RowReasons.Bare c.code f.point :=
   fun st mem => (SourceStops.settled_of_past (c := c) (G := RowReasons.Bare c.code) (.inl c.code.entry_caller) reach
     (fun u before => PlainPoints.rows_plain accepts formed follow texts once (past u before)) st mem).1
+
+/-- Such a point is no member's but a call's. -/
+theorem plainFrames {ty : SourceTyping} {c : Started SiteCode} {env : Env}
+    (accepts : sourceRejections c.code.base.params c.code.base.source ty = []) (formed : SitesFormed c.code) (follow : SitesFollow c.code)
+    (texts : ReaderTexts c.code.base.params c.code.base.source)
+    (once : ty.SettlesAsRows c.code.base.params c.code.base.source) {m : Machine SourcePt}
+    (reach : Reaches c env (Machine.start c) m) (past : PlainPoints.LaunchFree c env m) :
+    ∀ st ∈ m.strands, ∀ f ∈ st.frames, f.point.inside = none := by
+  intro st mem f frame
+  rcases barePoints accepts formed follow texts once reach past st mem f frame with plain | ⟨_, _, launched, _⟩
+  · simp only [SourcePt.inside, plain]
+  · simp only [SourcePt.inside, launched]
 
 /-- Such a point is no member's call, so the statement of each frame is read in
 the frame's own activation. -/

@@ -200,13 +200,16 @@ private theorem writes_unbinding {holding : List ObjId} : ∀ {xs : List (Place 
       · cases first
     · cases wrote
 
-/-- The host's production of an outcome writes owned values, so it puts no
-reference into a root. -/
-theorem production_unbinding (reach : R.Reached m) (step : stepAt R.code R.env m (.host s) = some m') :
+omit [DecidableEq Ty] in
+/-- Only the values supplied at this waiting strand matter for the
+host's writes. This also applies to a step of a history prefix. -/
+theorem production_unbinding_of (step : stepAt R.code R.env m (.host s) = some m')
+    (values : ∀ x k dest writes resume, m.strand? s = some x →
+      x.mode = .host k dest writes resume none → R.env.inputs.hostValues x.origin k writes = true) :
     ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, OtherSteps.Unbinding e := by
   obtain ⟨x, k, dest, writes, resume, n, _, found, _, mode, made, rfl⟩ := Strands.stepAt_host step
   obtain ⟨w, wrote, rfl⟩ := HostCalls.produce_step made
-  obtain ⟨vals, _⟩ := HostCalls.supplied_waiting reach.1 reach.2.2.1 (List.mem_of_find?_eq_some found) mode
+  have vals := values x k dest writes resume found mode
   have whole : ∃ new : List Event, w.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, OtherSteps.Unbinding e :=
     unbinding_trans (emit_unbinding _ _ _ (by simp))
       (writes_unbinding wrote (HostCalls.host_pairs (at' := x.reached) vals).2)
@@ -218,6 +221,14 @@ theorem production_unbinding (reach : R.Reached m) (step : stepAt R.code R.env m
     simp
   · obtain ⟨z, hz, rfl⟩ := List.mem_map.mp he
     exact quiet z hz
+
+/-- The host's production of an outcome writes owned values, so it puts no
+reference into a root. -/
+theorem production_unbinding (reach : R.Reached m) (step : stepAt R.code R.env m (.host s) = some m') :
+    ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, OtherSteps.Unbinding e := by
+  apply production_unbinding_of (R := R) step
+  intro x k dest writes resume found mode
+  exact (HostCalls.supplied_waiting reach.1 reach.2.2.1 (List.mem_of_find?_eq_some found) mode).1
 
 /-- A step into a running machine that is neither one of strand `s` nor the
 host's production for it adds no event that ends a reference through a root `s`

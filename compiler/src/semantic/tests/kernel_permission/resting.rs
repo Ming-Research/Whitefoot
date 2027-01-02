@@ -361,7 +361,7 @@ fn trail(count: u64, seen: &[u64]) -> result: u64 reads(seen) contract {
 /// `Zeroes` holds zeros alone, which `v` is by the loop's `low` alone.
 const CONSTRUCTED: &str = r#"struct Zeroes {
   cells: Array<u64, 1>;
-  invariant(c): forall zero(k in 0_u64..c^.cells.len): c^.cells[k] == 0_u64;
+  invariant(c): forall zero(k in 0_u64..c.cells.len): c.cells[k] == 0_u64;
 }
 
 fn built(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
@@ -393,7 +393,7 @@ fn built(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writ
 /// The value is a zero of its own.
 const CONSTRUCTED_ALONE: &str = r#"struct Zeroes {
   cells: Array<u64, 1>;
-  invariant(c): forall zero(k in 0_u64..c^.cells.len): c^.cells[k] == 0_u64;
+  invariant(c): forall zero(k in 0_u64..c.cells.len): c.cells[k] == 0_u64;
 }
 
 fn built(count: u64, out: &[u64]) -> result: u64 writes(out) contract {

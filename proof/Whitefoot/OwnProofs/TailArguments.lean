@@ -80,7 +80,7 @@ theorem RowDone.tailKeys (d : RowDone C P Ty) {entry : P} {bindings : List (Stri
   obtain ⟨before, prior, cut⟩ := d.toRowRun.boundary_exists pre hp
   have agree := d.tailAgree events exits cut
   refine call.passed bind (Q := fun v => selectorRootsLive d.store v = true) (fun _ => rfl) ?_
-  intro i x p v t mem actual typed arg
+  intro i x p v t mem actual _ typed arg
   have origin := call.origin actual typed arg
   have keys := arg.keys
   have quiet (empty : pathSelectors d.store d.f.act (fun _ => none) p = []) :
@@ -137,6 +137,6 @@ theorem RowDone.tailRanges (d : RowDone C P Ty) {entry : P} {bindings : List (St
   have ranges := (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d.toRowContext)).2
   rintro ⟨n, v⟩ mem
   exact call.passed bind (Q := fun v => ∀ r : Root, rangeHeldOk (r, v) = true) (fun _ _ => rfl)
-    (fun _ _ _ _ _ _ actual _ arg r => call.argumentRange law ranges actual arg r) n v mem
+    (fun _ _ _ _ _ _ actual _ _ arg r => call.argumentRange law ranges actual arg r) n v mem
 
 end Kernel

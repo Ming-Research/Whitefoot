@@ -282,7 +282,7 @@ theorem return_points {w : Witness R} {permits : HostPermits} {received : start.
   have formed := FormalsApart.formed_nexts know.formed state
   subst eq
   cases back with
-  | mk _ _ pre post info S _ _ _ _ _ _ _ params result view into at_ taken returned entry _ _ rest =>
+  | mk _ _ pre post info S _ _ _ _ _ _ _ params result view into at_ taken returned _ _ _ rest =>
     rw [into] at made formed
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
@@ -302,14 +302,14 @@ theorem return_points {w : Witness R} {permits : HostPermits} {received : start.
       (ih S at_) v hv cv
     have binding : ∀ r, referentBinding r = none → a1.place r = some (Place.binding act r) :=
       fun _ own => call_binding h.reads ended into taken ⟨v, hv, cv⟩ own
-    obtain ⟨callBack, given⟩ := returned v hv cv
+    obtain ⟨callBack, _⟩ := returned v hv cv
     obtain ⟨A, al, written⟩ := number_call_written know accepts plain into at_ taken (fun _ act _ _ => number_act laws act) (fun u hu cu => (ih S at_ u hu cu).1) hv cv
       callBack (sources s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv)
     have kept := numbers_survive keep trace ended into at_ taken returned hv cv binding al written startAt.2
     have valid := validity s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv
     refine ⟨?_, fun hp => typed_call laws grown call keeps (survives_typed kept cv al callBack.1.2.1 valid hp)⟩
     have empty := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken
-      params result view v u A hv callBack given entry cv al keeps hu cu
+      params result view v A hv callBack cv al
     have restored := restore_numbers (b := a2) grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
       (fun r x z g root formal own place before still content => by
         obtain rfl := Option.some.inj (place.symm.trans (binding r own))

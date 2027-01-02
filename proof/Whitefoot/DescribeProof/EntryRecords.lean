@@ -176,12 +176,15 @@ theorem clearing_top {C P : Type} [Code C P] {c : C} {g : Frame P} {m : Machine 
   | installed _ mem top _ => exact ⟨mem, _, top⟩
   | more _ _ _ mem _ frames ih => exact ⟨mem, by rw [frames]; exact ih.2⟩
 
-/-- The binding jobs left by a transfer belong to the outgoing activation.
+/-- Each binding that the job can remove is of an activation in `ok`.
 Jobs added by closing an object never deliver a result to a binding. -/
-def Cleanup (old : ActId) : Pending → Prop
-  | .release p _ => ∀ a x, p.root = .binding a x → a = old
+def Clears (ok : ActId → Prop) : Pending → Prop
+  | .release p _ => ∀ a x, p.root = .binding a x → ok a
   | .endOfLife _ receiver => receiver = none
-  | .drop a => a = old
+  | .drop a => ok a
+
+/-- The binding jobs left by a transfer belong to the outgoing activation. -/
+abbrev Cleanup (old : ActId) : Pending → Prop := Clears (· = old)
 
 theorem initial_cleanup {w : Witness R} {permits : HostPermits} {m n : Machine SourcePt}
     {s : StrandId} {g : Frame SourcePt} {ps : List Pending} {held : List ObjId}
@@ -222,19 +225,19 @@ theorem initial_cleanup {w : Witness R} {permits : HostPermits} {m n : Machine S
       rfl
 
 theorem pending_jobs {C P : Type} [Code C P] {c : C} {m n : Machine P}
-    {st y : Strand P} {old : ActId} (found : m.strand? st.id = some st)
+    {st y : Strand P} {ok : ActId → Prop} (found : m.strand? st.id = some st)
     (after : n.strand? st.id = some y) (due : st.pending ≠ [])
-    (jobs : ∀ j ∈ st.pending, Cleanup old j) (step : stepBy c env m st.id = some n) :
-    ∀ j ∈ y.pending, Cleanup old j := by
+    (jobs : ∀ j ∈ st.pending, Clears ok j) (step : stepBy c env m st.id = some n) :
+    ∀ j ∈ y.pending, Clears ok j := by
   cases queue : st.pending with
   | nil => exact (due queue).elim
   | cons job rest =>
     rw [queue] at jobs
     have head := jobs job List.mem_cons_self
-    have tail : ∀ j ∈ rest, Cleanup old j := fun j hj => jobs j (List.mem_cons_of_mem _ hj)
+    have tail : ∀ j ∈ rest, Clears ok j := fun j hj => jobs j (List.mem_cons_of_mem _ hj)
     have pushJobs : ∀ (u : Machine P) (ps : List Pending) (e : List Effect), u.strands = m.strands →
         n = commit (u.setStrand { st with steps := st.steps + 1, pending := ps ++ rest }) e →
-        (∀ j ∈ ps, Cleanup old j) → ∀ j ∈ y.pending, Cleanup old j := by
+        (∀ j ∈ ps, Clears ok j) → ∀ j ∈ y.pending, Clears ok j := by
       intro u ps e same done extra
       rw [done, ReplaySteps.commit_strand] at after
       have lookup : u.strand? st.id = some st := by unfold Machine.strand?; rw [same]; exact found
@@ -260,11 +263,9 @@ theorem pending_jobs {C P : Type} [Code C P] {c : C} {m n : Machine P}
       change ob.kind.root o = .binding a x at eq
       cases k : ob.kind <;> rw [k] at eq <;> cases eq
     | drop a =>
-      have sameAct : a = old := head
-      subst a
       obtain ⟨z, _, id_, _, ⟨pending, _⟩, done⟩ := OwedRetire.drop_step_shape step found queue
       rw [done, ReplaySteps.commit_strand] at after
-      have lookup : ((m.emit st.id (activationEnd m old)).dropActivation old).strand? st.id = some st := by
+      have lookup : ((m.emit st.id (activationEnd m a)).dropActivation a).strand? st.id = some st := by
         unfold Machine.strand?
         rw [Machine.dropActivation_strands, Machine.emit_strands]
         exact found

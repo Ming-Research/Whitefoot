@@ -277,7 +277,7 @@ of a window it takes from, and a kept place below the window would lie under
 a write of the window (`WriteSource.consume_origin`). -/
 
 /-- Events that bind nothing into a root leave its last binding. -/
-private theorem last_unbound {r : Root} {id origin : StrandId} {es : List RowEvent} (h : ¬ BindsRoot r es) :
+theorem last_unbound {r : Root} {id origin : StrandId} {es : List RowEvent} (h : ¬ BindsRoot r es) :
     ∀ {t : History}, lastBind (appendEvents t id origin (es.map RowEvent.toEvKind)) r = lastBind t r := by
   induction es with
   | nil => intro t; simp

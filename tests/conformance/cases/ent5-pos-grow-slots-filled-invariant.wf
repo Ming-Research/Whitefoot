@@ -10,7 +10,7 @@ enum Flow {
 struct Context {
   order: Box<Slots<Flow>>;
   targets: Box<Slots<Block>>;
-  invariant(c): forall inv(k in 0_u64..c^.order.inner.len) when c^.order.inner[k].Open.block < c^.targets.inner.len: c^.targets.inner[c^.order.inner[k].Open.block].entry_slot == k;
+  invariant(c): forall inv(k in 0_u64..c.order.inner.len) when c.order.inner[k].Open.block < c.targets.inner.len: c.targets.inner[c.order.inner[k].Open.block].entry_slot == k;
 }
 
 fn reserve_order(c: &Context, capacity: u64) -> result: unit writes(c.order) contract {

@@ -95,6 +95,51 @@ theorem orderedValues {b : Started SiteCode} {env : Env} {ty : SourceTyping}
 
 #print axioms orderedValues
 
+/-- A successful goto fixes the next top frame up to the next step
+of this strand. Other sources may still change the machine store. -/
+theorem gotoPreserved {b : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {n j : Nat} {parent : Strand SourcePt} {f : Frame SourcePt} {callers : List (Frame SourcePt)}
+    {events : List RowEvent} {dest : SourcePt}
+    (reach : Reaches b env (Machine.start b) (ms n))
+    (found : (ms n).strand? parent.id = some parent)
+    (pending : parent.pending = []) (mode : parent.mode = .run) (frames : parent.frames = f :: callers)
+    (result : execRow parent.reach (Code.rowAt b f.point f.act) (ms n).store [] =
+      .ok (ms n).store events (.goto dest))
+    (step : stepBy b env (ms n) parent.id = some (ms (n + 1)))
+    (others : ∀ l, n < l → l < j → ∃ src, src ≠ .strand parent.id ∧ stepAt b env (ms l) src = some (ms (l + 1))) :
+    ∀ l, n < l → l ≤ j → (ms l).strand? parent.id =
+      some { parent with steps := parent.steps + 1, frames := { f with point := dest } :: callers } := by
+  let st : Strand SourcePt :=
+    { parent with steps := parent.steps + 1, frames := { f with point := dest } :: callers }
+  have after : (ms (n + 1)).strand? parent.id = some st := by
+    obtain ⟨m', e, taken, made⟩ := ReplaySteps.rowNextOfPlain step found pending mode frames result rfl
+    simp only [applyControl] at taken
+    injection taken with eq _
+    rw [made, ← eq]
+    rw [ExitOthers.commit_strand?]
+    refine FrameStep.strand?_setStrand_self _ (y := parent) rfl ?_
+    change ((ms n).afterRow parent.id (ms n).store _).strand? parent.id = some parent
+    unfold Machine.strand?
+    rw [Machine.afterRow_strands]
+    exact found
+  have kept : ∀ d, n + 1 + d ≤ j → (ms (n + 1 + d)).strand? parent.id = some st ∧
+      Reaches b env (Machine.start b) (ms (n + 1 + d)) := by
+    intro d
+    induction d with
+    | zero => exact fun _ => ⟨after, reach.tail (s := .strand parent.id) step⟩
+    | succ d ih =>
+      intro le
+      obtain ⟨there, reached⟩ := ih (by omega)
+      obtain ⟨src, ne, taken⟩ := others (n + 1 + d) (by omega) (by omega)
+      exact ⟨CallProof.other_step reached taken there mode ne, reached.tail taken⟩
+  have stays : ∀ l, n < l → l ≤ j → (ms l).strand? parent.id = some st := by
+    intro l above le
+    have := (kept (l - (n + 1)) (by omega)).1
+    rwa [show n + 1 + (l - (n + 1)) = l by omega] at this
+  exact stays
+
+#print axioms gotoPreserved
+
 /-- The step of a preparation saves every name with the value it read, and steps
 of other sources until turn `j` leave the strand there. So the launch at `j` has
 the evidence `Copies.installOrdered` asks for, whatever ran in between. -/
@@ -122,38 +167,15 @@ theorem SavedReads.preparation {b : Started SiteCode} {env : Env}
   let st : Strand SourcePt := { parent with steps := parent.steps + 1, frames := g :: callers }
   have named : parent.id = id := ExitOthers.strand_id found
   subst named
-  have after : (ms (n + 1)).strand? parent.id = some st := by
-    have result : execRow parent.reach (Code.rowAt b f.point f.act) (ms n).store [] =
-        .ok (ms n).store (names.map fun x =>
-          RowEvent.access (holderRead parent.reach (homeIn f.point.inside f.act) x) none)
-          (.goto g.point) := by
-      change execRow parent.reach (b.code.rowAt f.point f.act) (ms n).store [] = _
-      rw [row]
-      exact ran
-    obtain ⟨m', e, taken, made⟩ := ReplaySteps.rowNextOfPlain step found pending mode frames result rfl
-    simp only [applyControl] at taken
-    injection taken with eq _
-    rw [made, ← eq]
-    rw [ExitOthers.commit_strand?]
-    refine FrameStep.strand?_setStrand_self _ (y := parent) rfl ?_
-    change ((ms n).afterRow parent.id (ms n).store _).strand? parent.id = some parent
-    unfold Machine.strand?
-    rw [Machine.afterRow_strands]
-    exact found
-  have kept : ∀ d, n + 1 + d ≤ j → (ms (n + 1 + d)).strand? parent.id = some st ∧
-      Reaches b env (Machine.start b) (ms (n + 1 + d)) := by
-    intro d
-    induction d with
-    | zero => exact fun _ => ⟨after, reach.tail (s := .strand parent.id) step⟩
-    | succ d ih =>
-      intro le
-      obtain ⟨there, reached⟩ := ih (by omega)
-      obtain ⟨src, ne, taken⟩ := others (n + 1 + d) (by omega) (by omega)
-      exact ⟨CallProof.other_step reached taken there mode ne, reached.tail taken⟩
-  have stays : ∀ l, n < l → l ≤ j → (ms l).strand? parent.id = some st := by
-    intro l above le
-    have := (kept (l - (n + 1)) (by omega)).1
-    rwa [show n + 1 + (l - (n + 1)) = l by omega] at this
+  have result : execRow parent.reach (Code.rowAt b f.point f.act) (ms n).store [] =
+      .ok (ms n).store (names.map fun x =>
+        RowEvent.access (holderRead parent.reach (homeIn f.point.inside f.act) x) none)
+        (.goto g.point) := by
+    change execRow parent.reach (b.code.rowAt f.point f.act) (ms n).store [] = _
+    rw [row]
+    exact ran
+  have stays : ∀ l, n < l → l ≤ j → (ms l).strand? parent.id = some st :=
+    gotoPreserved reach found pending mode frames result step others
   refine ⟨st, g, stays j later (Nat.le_refl j), pending, mode, rfl, ?_, rfl, ?_⟩
   · rw [frames]
     rfl
