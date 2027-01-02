@@ -111,6 +111,22 @@ def beside := over ("struct Split {
 const it: Split = Split(whole: 5_u64, left: 2_u64, right: 2_u64, items: [0_u64, 0_u64]);
 ")
 
+/-- A constant nested deeper than the declarations of the types and functions
+have tokens, since a constant's own type may nest without a declaration. -/
+def buried (v : String) :=
+  let levels := 48
+  let wrap (l r : String) (x : String) := String.join (List.replicate levels l) ++ x ++ String.join (List.replicate levels r)
+  over (below ++ "
+const it: " ++ wrap "Array<" ", 1>" "Below<u8>" ++ " =" ++ wrap "[" "]" ("Below<u8>(value: 1_u8, v: " ++ v ++ "_u64)") ++ ";
+")
+
+/-- What the check says of a value in place of the first constant's. -/
+def judged (p : SourceProgram) (v : Owned) : Option Nat :=
+  let r := project (inputs p none 64) p
+  r.built.constants.head?.bind fun c =>
+    (constantFaults r.input r.declaredInvariants (localDerives r.built r.outer r.code.base.params r.input)
+      "it" 64 (.owned c.type) v).map List.length
+
 def failures (p : SourceProgram) : Option (List String) :=
   (project (inputs p none 64) p).constantFailures.map (·.map fun f => ((f.form.splitOn " ").headD ""))
 
@@ -133,6 +149,16 @@ def meets (p : SourceProgram) : Bool := failures p == some [] && checksPass (R p
 #guard meets (element "9")
 #guard meets (named "6")
 #guard meets unused
+#guard (project (inputs (buried "9") none 64) (buried "9")).input.partDepth + 1 < 48
+#guard owes (buried "10")
+#guard meets (buried "9")
+-- A value that gives no parts at a type that has them has no answer: a struct's
+-- with a missing field or of another shape, an array's with an empty slot.
+#guard judged (deep "9") (.agg false 0 (.vacant .nil)) == none
+#guard judged (deep "9") (.agg true 0 .nil) == none
+#guard judged (element "9") (.arrayParts 2 (.vacant (.vacant .nil))) == none
+#guard judged (element "9") (.agg false 0 .nil) == none
+#guard judged (element "9") (.arrayParts 0 .nil) == some 0
 #guard failures reads == some ["REL-5"] && !checksPass (R reads) reads
 #guard failures slots == none && !(R slots).readable slots
 #guard failures beside == none && !(R beside).readable beside
