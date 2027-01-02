@@ -1600,6 +1600,14 @@ fn field_line(failure: &CompilationFailure, field: &str) -> String {
         .map_or_else(|| format!("<no {field} in {text}>"), str::to_owned)
 }
 
+/// `items` with the blank line [FORM-2] asks for between two items.
+fn spaced(items: &str) -> String {
+    items
+        .replace("}\nfn ", "}\n\nfn ")
+        .replace("}\nconst ", "}\n\nconst ")
+        .replace(";\nfn ", ";\n\nfn ")
+}
+
 const ZERO_ROW: &str = "struct Row {
   cells: Array<u64, 2>;
   invariant(r): forall zero(k in 0_u64..r.cells.len): r.cells[k] == 0_u64;
@@ -1663,7 +1671,7 @@ fn a_rejected_range_invariant_is_written_over_the_value_at_each_site() {
             clause("a^.cells"),
         ),
     ] {
-        let source = format!("{ZERO_ROW}{items}{MAIN}");
+        let source = spaced(&format!("{ZERO_ROW}{items}{MAIN}"));
         match judge(&source) {
             Ok(()) => wrong.push(format!("{site}: accepted")),
             Err(failure) => {
@@ -1772,7 +1780,7 @@ fn build() -> result: Row<2> pure {
             "row^.cells[i] == 1_u64 {",
         ),
     ] {
-        let kept = format!("{items}{MAIN}");
+        let kept = spaced(&format!("{items}{MAIN}"));
         if let Err(failure) = judge(&kept) {
             wrong.push(format!("{case}: expected acceptance, got {failure}"));
         }
@@ -1820,17 +1828,19 @@ fn a_caret_anywhere_in_a_range_invariant_has_a_repair_that_compiles() {
     let boxed =
         |clause: &str| format!("struct Row {{\n  cells: Box<Array<u64>>;\n  {clause}\n}}\n{MAIN}");
     let mut wrong = Vec::new();
-    for (case, source, written, repaired) in [
+    for (case, source, written, repaired, named) in [
         (
             "a bound's field",
             row("invariant(r): forall z(k in 0_u64..r^.count): r.cells[k] == r.cells[k];"),
             "r^.count)",
             "r.count)",
+            "r.count",
         ),
         (
             "a bound's measure",
             row("invariant(r): forall z(k in 0_u64..r^.cells.len): r.cells[k] == r.cells[k];"),
             "r^.cells.len",
+            "r.cells.len",
             "r.cells.len",
         ),
         (
@@ -1840,11 +1850,13 @@ fn a_caret_anywhere_in_a_range_invariant_has_a_repair_that_compiles() {
             ),
             "when r^.count",
             "when r.count",
+            "r.count",
         ),
         (
             "a right side",
             row("invariant(r): forall z(k in 0_u64..r.cells.len): r.cells[k] == r^.cells[k];"),
             "r^.cells[k]",
+            "r.cells[k]",
             "r.cells[k]",
         ),
         (
@@ -1854,11 +1866,13 @@ fn a_caret_anywhere_in_a_range_invariant_has_a_repair_that_compiles() {
             ),
             "r^.count]",
             "r.count]",
+            "r.count",
         ),
         (
             "an array field",
             row("invariant(r): forall z(k in 0_u64..r.cells.len): r.cells^[k] == r.cells[k];"),
             "r.cells^[k]",
+            "r.cells[k]",
             "r.cells[k]",
         ),
         (
@@ -1866,11 +1880,13 @@ fn a_caret_anywhere_in_a_range_invariant_has_a_repair_that_compiles() {
             boxed("invariant(r): forall z(k in 0_u64..r.cells.inner.len): r.cells^[k] == 0_u64;"),
             "r.cells^[k]",
             "r.cells.inner[k]",
+            "r.cells.inner[k]",
         ),
         (
             "a Box field's measure",
             boxed("invariant(r): forall z(k in 0_u64..r.cells^.len): r.cells.inner[k] == 0_u64;"),
             "r.cells^.len",
+            "r.cells.inner.len",
             "r.cells.inner.len",
         ),
         (
@@ -1878,12 +1894,9 @@ fn a_caret_anywhere_in_a_range_invariant_has_a_repair_that_compiles() {
             row("invariant low(r): r^.count < 4_u64;"),
             "r^.count <",
             "r.count <",
+            "r.count",
         ),
     ] {
-        // The repair names the place alone, without what follows it.
-        let named = repaired
-            .trim_start_matches("when ")
-            .trim_end_matches([')', ']', '<', ' ']);
         assert!(source.contains(written), "{case}: {written}");
         let failure = match judge(&source) {
             Ok(()) => {
@@ -1917,7 +1930,7 @@ fn a_caret_after_a_value_elsewhere_has_a_repair_that_compiles() {
         ("a referent's field in a clause", "struct P {\n  x: u64;\n}\nfn probe(p: &P) -> result: unit pure contract {\n  requires p^.x^ <= 5_u64;\n} {\n  return unit;\n}\n".to_owned(), "p^.x^", "p^.x"),
         ("a result in a postcondition", "fn probe(n: u64) -> result: u64 pure contract {\n  ensures result^ == n;\n} {\n  return n;\n}\n".to_owned(), "result^", "result"),
         ("a local invariant", "fn probe(n: u64) -> result: unit pure {\n  invariant low: n^ <= n;\n  return unit;\n}\n".to_owned(), "n^", "n"),
-        ("a loop's header", "fn probe(n: u64) -> result: unit pure {\n  for (i in 0_u64..n, invariant low: i <= n^) {\n  }\n  return unit;\n}\n".to_owned(), "n^", "n"),
+        ("a loop's header", "fn probe(n: u64) -> result: unit pure {\n  for (\n    i in 0_u64..n,\n    invariant low: i <= n^\n  ) {\n  }\n  return unit;\n}\n".to_owned(), "n^", "n"),
         ("a referenced Box read", "fn probe(p: &Box<u64>) -> result: u64 reads(p) {\n  let x = p^^;\n  return x;\n}\n".to_owned(), "p^^", "p^.inner"),
         ("a referent's field read", "struct P {\n  x: u64;\n}\nfn probe(p: &P) -> result: u64 reads(p) {\n  let v = p^.x^;\n  return v;\n}\n".to_owned(), "p^.x^", "p^.x"),
         ("a set of a value", "fn probe(n: u64) -> result: u64 pure {\n  set n^ = 1_u64;\n  return n;\n}\n".to_owned(), "n^", "n"),
@@ -1928,10 +1941,11 @@ fn a_caret_after_a_value_elsewhere_has_a_repair_that_compiles() {
         ("a Box's measure read", "fn probe(owner: Box<Array<u64>>) -> result: u64 pure {\n  let v = owner^.len;\n  return v;\n}\n".to_owned(), "owner^.len", "owner.inner.len"),
         ("a Box's element read", "fn probe(owner: Box<Array<u64>>) -> result: u64 pure contract {\n  requires 0_u64 < owner.inner.len;\n} {\n  let v = owner^[0_u64];\n  return v;\n}\n".to_owned(), "owner^[0_u64]", "owner.inner[0_u64]"),
         ("a Box's element borrowed", format!("{look}fn probe(owner: Box<Array<u64>>) -> result: u64 pure contract {{\n  requires 0_u64 < owner.inner.len;\n}} {{\n  let v = look(v: &owner^[0_u64]);\n  return v;\n}}\n"), "owner^[0_u64]", "owner.inner[0_u64]"),
-        ("a constant read", "const K: u64 = 3_u64;\nfn probe() -> result: u64 pure {\n  let v = K^;\n  return v;\n}\n".to_owned(), "K^", "K"),
-        ("a constant borrowed", format!("const K: u64 = 3_u64;\n{look}fn probe() -> result: u64 pure {{\n  let v = look(v: &K^);\n  return v;\n}}\n"), "K^", "K"),
+        ("a constant read", "const k: u64 = 3_u64;\nfn probe() -> result: u64 pure {\n  let v = k^;\n  return v;\n}\n".to_owned(), "k^", "k"),
+        ("a constant borrowed", format!("const k: u64 = 3_u64;\n{look}fn probe() -> result: u64 pure {{\n  let v = look(v: &k^);\n  return v;\n}}\n"), "k^", "k"),
     ] {
-        wrong.extend(caret_repair(case, &format!("{items}{MAIN}"), written, repaired));
+        let source = spaced(&format!("{items}{MAIN}"));
+        wrong.extend(caret_repair(case, &source, written, repaired));
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
