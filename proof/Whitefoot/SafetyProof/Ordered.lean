@@ -692,7 +692,8 @@ structure LocalSteps (read : Event → Store) : Prop where
   `JoinsEnter` and `IterationKeeps`. Where one is launched, `MemberEdgesGiven`
   (#2253) states all four. Neither statement fills this field as written: both
   take `RaceFreeRuns` of the whole run, which the assembly concludes. So each
-  part is needed from the facts of this history alone. `incoming` cannot give
+  part is needed from the facts of this history alone. #2480 is to
+  prove `EdgeSupport` on one history, for #2327 to use here. `incoming` cannot give
   the last three, since it takes `Seen`, which comes from this field. -/
   edges : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Past d read m → m.statementsLive →
     HandlesCountedIn m → Ordered m → (∀ ms, ms <:+ xs → R.DescribedAsSource i.src i.env i.start ms) → i.Edges m xs

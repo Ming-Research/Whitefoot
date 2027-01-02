@@ -32,10 +32,11 @@ open DescribeProof StateProof
 referent, at every machine of the execution with one choice of the activations'
 effect rows: the writes of a row stay apart from the parameters and are listed in
 its effects, a header's and a return's cuts hold of the versions they overlay,
-each selection in a header's or an invariant's clauses is tracked, and a
-reference valid later was valid before (`EdgeSupport`). It is asked at an edge
-once the walk to where the edge begins is given, and speaks of no state at the
-edge's end. `edgesSupported` (`SafetyProof/EdgesSupported.lean`) proves it. -/
+each selection in a header's or an invariant's clauses is tracked or has its
+type from the contents at entry, and a reference valid later was valid before
+(`EdgeSupport`). It is asked at an edge once the walk to where the edge begins
+is given, and speaks of no state at the edge's end. `edgesSupported`
+(`SafetyProof/EdgesSupported.lean`) proves it. -/
 def EdgesSupported : Prop :=
   RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsTyped → ReferentVersions.LoopsPassTheirEntry → WrittenReferentsThere →
