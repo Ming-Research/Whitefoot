@@ -40,13 +40,13 @@ jobs:
           for side in 'before', 'after':
               for line in open(f'earlier/{side}.txt'):
                   line = line.rstrip('\n')
-                  m = re.search(r'(\.\./tests/\S+\.wf) STOPPED (\d+)$', line)
+                  m = re.search(r'^.*(\.\./tests/\S+\.wf) STOPPED (\d+)$', line)
                   if m:
                       stopped.add(m[1])
                       print(f'{side}: {m[1]} stopped with {m[2]}' + ('' if line.startswith(m[1]) else ' after a partial line'))
                   elif re.match(r'\S+ UNREAD ', line):
                       unread.add(line.split(' ')[0]); print(f'{side}: {line}')
-          assert unread | stopped <= set(files)
+          assert unread | stopped <= set(files), (unread | stopped) - set(files)
           print(len(unread), 'with nothing read,', len(stopped), 'stopped,', len(unread & stopped), 'both')
           assert (len(unread), len(stopped)) == (16, 59)
           open('inputs.txt', 'w').writelines(p + '\n' for p in sorted(unread | stopped))
@@ -56,8 +56,9 @@ jobs:
           name: inputs
           path: inputs.txt
   build:
+    needs: inputs
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
@@ -89,6 +90,9 @@ jobs:
       - name: Write the comparison program
         working-directory: proof
         run: |
+          # Only the modules the program imports are built, which a precompiled library would not allow.
+          sed -i 's/precompileModules := true/precompileModules := false/' lakefile.lean
+          grep -q 'precompileModules := false' lakefile.lean
           printf '\nlean_exe sitecompare where\n  root := `SiteCompare\n' >> lakefile.lean
           cat > SiteCompare.lean <<'LEAN'
           import Whitefoot.ReadProgram.Parallel.Defs
@@ -161,7 +165,7 @@ jobs:
         working-directory: proof
         run: perl "$RUNNER_TEMP/run-check.pl" build lake build sitecompare
         env:
-          WHITEFOOT_CHECK_TIMEOUT: 7800
+          WHITEFOOT_CHECK_TIMEOUT: 17000
       - uses: actions/upload-artifact@v7
         with:
           name: program-${{ matrix.side }}
