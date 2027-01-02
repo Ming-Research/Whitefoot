@@ -884,3 +884,5 @@ import Fixtures.ForwardedPrograms
 import Fixtures.DeclarationFormsTesting
 import Fixtures.ContractBoundaries
 import Fixtures.WholeValuesTesting
+import Fixtures.RunStartsTesting
+import Fixtures.RunCornersTesting
