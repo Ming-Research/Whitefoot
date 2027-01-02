@@ -19,7 +19,9 @@ private def act : ActId := ([], 0)
 private def at_ (x : String) : Place := .binding act x
 
 private def text (offset : String) : String :=
-  program ("fn walk(m: &ConcurrentHashMap<u8>, keys: &KeySet, q: Pair) -> result: u64 reads(m), reads(keys) {\n" ++
+  program ("nocopy struct Token {\n  number: u64;\n}\n\nnocopy struct Pair {\n  h: Token;\n}\n\n" ++
+    "fn fill(entries: &Entries<u8>, h: Token) -> result: u64 reads(entries) {\n  return entries^.len;\n}\n\n" ++
+    "fn walk(m: &ConcurrentHashMap<u8>, keys: &KeySet, q: Pair) -> result: u64 reads(m), reads(keys) {\n" ++
     s!"  let r = fill(entries: &m^[{offset}], h: move q.h);\n  return r;\n}\n\n") []
 
 /-- The names in scope, one of them given to the binding that holds the copied set. -/
