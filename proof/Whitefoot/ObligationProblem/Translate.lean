@@ -1,5 +1,6 @@
 module
 
+public import Std.Data.HashMap
 public import Whitefoot.StateListed
 public import Whitefoot.ObligationProblem.Theory
 public import Whitefoot.ObligationProblem.Leaf
@@ -1748,6 +1749,92 @@ def leftOrigin (defs : List (Nat × VerDef)) : Nat → Nat → List Der.Step →
     match defs.find? (·.1 == seenAs (leftAs defs q) v) with
     | some (_, .write _ [] (.read w p)) => leftOrigin defs n w (p ++ q)
     | _ => (seenAs (leftAs defs q) v, q)
+
+/-- `leftBy` over the version `seen` gives for each. -/
+def leftBySeen (q : List Der.Step) (seen : Nat → Nat) : VerDef → Option Nat
+  | .write old place _ => if partsFrom place q then some (seen old) else none
+  | .joined _ (some v :: vs) => if vs.all fun w => w.any fun u => seen u == seen v then some (seen v) else none
+  | .joined .. => none
+  | .kept old changed _ => if changed.any (·.covers (q.map Der.Step.shape)) then none else some (seen old)
+
+theorem leftBy_eq_seen (q : List Der.Step) (m : List (Nat × Nat)) (d : VerDef) :
+    leftBy q m d = leftBySeen q (seenAs m) d := by
+  cases d with
+  | write => rfl
+  | joined j vs =>
+    cases vs with
+    | nil => rfl
+    | cons v vs => cases v <;> rfl
+  | kept => rfl
+
+/-- `leftAs` as a map, so that no definition searches the list of those before it. -/
+def leftAsHashed (defs : List (Nat × VerDef)) (q : List Der.Step) : Std.HashMap Nat Nat :=
+  defs.foldr (fun d m => match leftBySeen q (fun v => m[v]?.getD v) d.2 with
+    | some u => m.insert d.1 u
+    | none => m) ∅
+
+theorem leftAsHashed_get (q : List Der.Step) : ∀ (defs : List (Nat × VerDef)) (v : Nat),
+    (leftAsHashed defs q)[v]? = (leftAs defs q).lookup v
+  | [], v => by simp [leftAsHashed, leftAs]
+  | d :: defs, v => by
+    have ih := leftAsHashed_get q defs
+    have seen : (fun u => (leftAsHashed defs q)[u]?.getD u) = seenAs (leftAs defs q) := funext fun u => by
+      show (leftAsHashed defs q)[u]?.getD u = ((leftAs defs q).lookup u).getD u
+      rw [ih u]
+    have hashed : leftAsHashed (d :: defs) q =
+        match leftBySeen q (fun u => (leftAsHashed defs q)[u]?.getD u) d.2 with
+        | some u => (leftAsHashed defs q).insert d.1 u
+        | none => leftAsHashed defs q := rfl
+    have listed : leftAs (d :: defs) q =
+        match leftBy q (leftAs defs q) d.2 with
+        | some u => (d.1, u) :: leftAs defs q
+        | none => leftAs defs q := rfl
+    rw [hashed, listed, seen, leftBy_eq_seen]
+    cases leftBySeen q (seenAs (leftAs defs q)) d.2 with
+    | none => exact ih v
+    | some u =>
+      show ((leftAsHashed defs q).insert d.1 u)[v]? = ((d.1, u) :: leftAs defs q).lookup v
+      rw [Std.HashMap.getElem?_insert]
+      cases h : v == d.1 with
+      | true =>
+        have e : v = d.1 := eq_of_beq h
+        subst e
+        simp [List.lookup]
+      | false =>
+        have h' : (d.1 == v) = false := by rw [BEq.comm]; exact h
+        simp [List.lookup, h, h', ih v]
+
+/-- `leftOrigin` for compiled code: what the definitions leave of the part is
+worked out once for each copy followed, where the search of `leftOrigin` asks it
+again of every definition. -/
+def leftOriginOnce (defs : List (Nat × VerDef)) : Nat → Nat → List Der.Step → Nat × List Der.Step
+  | 0, v, q => (v, q)
+  | n + 1, v, q =>
+    let u := (leftAsHashed defs q)[v]?.getD v
+    match defs.find? (·.1 == u) with
+    | some (_, .write _ [] (.read w p)) => leftOriginOnce defs n w (p ++ q)
+    | _ => (u, q)
+
+theorem leftOrigin_once (defs : List (Nat × VerDef)) : ∀ (n v : Nat) (q : List Der.Step),
+    leftOrigin defs n v q = leftOriginOnce defs n v q
+  | 0, _, _ => rfl
+  | n + 1, v, q => by
+    have e : (leftAsHashed defs q)[v]?.getD v = seenAs (leftAs defs q) v := by
+      rw [leftAsHashed_get]
+      rfl
+    have f : leftOrigin defs n = leftOriginOnce defs n :=
+      funext fun w => funext fun p => leftOrigin_once defs n w p
+    show (match defs.find? (·.1 == seenAs (leftAs defs q) v) with
+        | some (_, .write _ [] (.read w p)) => leftOrigin defs n w (p ++ q)
+        | _ => (seenAs (leftAs defs q) v, q)) =
+      (match defs.find? (·.1 == (leftAsHashed defs q)[v]?.getD v) with
+        | some (_, .write _ [] (.read w p)) => leftOriginOnce defs n w (p ++ q)
+        | _ => ((leftAsHashed defs q)[v]?.getD v, q))
+    rw [e, f]
+
+@[csimp] theorem leftOrigin_eq_once : @leftOrigin = @leftOriginOnce := by
+  funext defs n v q
+  exact leftOrigin_once defs n v q
 
 /-- Each of some terms once. -/
 def distinctTerms : List Term → (found : List Term := []) → List Term
