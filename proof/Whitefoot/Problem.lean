@@ -794,23 +794,33 @@ instance (p : Problem) : Decidable p.WellFormed := by
   unfold Problem.WellFormed
   exact inferInstance
 
-/-- The same decision for compiled code, which lists the atoms of the values,
-the facts and the reads once and not again for each join and range fact. -/
+/-- `Problem.WellFormed` over lists given for the atoms of the values, of the
+facts and of the reads. -/
+def Problem.WellFormedOver (p : Problem) (values factAtoms readAtoms : List Atom) : Prop :=
+  (∀ a ∈ p.atoms, a < p.next) ∧
+  (∀ s ∈ p.allSchemas, (s.vars.map (·.atom) ++ s.reads.map (·.atom)).Nodup) ∧
+  (∀ s ∈ p.schemas, ∀ a ∈ s.vars.map (·.atom) ++ s.reads.map (·.atom), a ∉ factAtoms ∧ a ∉ readAtoms) ∧
+  ∀ j ∈ p.joins, j.sel ∉ values ∧
+    (∀ f ∈ p.facts, ∀ l ∈ f.1, l.selectsOnly j.sel j.cases.length = true) ∧
+    (∀ s ∈ p.allSchemas, ∀ l ∈ s.cond, l.selectsOnly j.sel j.cases.length = true) ∧
+    (∀ j' ∈ p.joins, ∀ c ∈ j'.cases, ∀ l ∈ c,
+      (if j'.id == j.id then !(l.atoms.contains j.sel) else l.selectsOnly j.sel j.cases.length) = true)
+
+instance instDecidableWellFormedOver (p : Problem) (values factAtoms readAtoms : List Atom) :
+    Decidable (p.WellFormedOver values factAtoms readAtoms) := by
+  unfold Problem.WellFormedOver
+  exact inferInstance
+
+theorem Problem.wellFormedOver_iff (p : Problem) :
+    p.WellFormedOver p.valueAtoms (p.facts.foldl (fun acc f => acc ++ f.2.atoms) [])
+      (p.reads.foldl (fun acc r => acc ++ r.atoms) []) ↔ p.WellFormed := by
+  unfold Problem.WellFormedOver Problem.WellFormed
+  exact Iff.rfl
+
+/-- The decision for compiled code, which makes each of these lists once and
+not again for each join and range fact. -/
 def Problem.decideWellFormed (p : Problem) : Decidable p.WellFormed :=
-  let values := p.valueAtoms
-  let factAtoms := p.facts.foldl (fun acc f => acc ++ f.2.atoms) []
-  let readAtoms := p.reads.foldl (fun acc r => acc ++ r.atoms) []
-  let decided : Decidable (
-      (∀ a ∈ p.atoms, a < p.next) ∧
-      (∀ s ∈ p.allSchemas, (s.vars.map (·.atom) ++ s.reads.map (·.atom)).Nodup) ∧
-      (∀ s ∈ p.schemas, ∀ a ∈ s.vars.map (·.atom) ++ s.reads.map (·.atom), a ∉ factAtoms ∧ a ∉ readAtoms) ∧
-      ∀ j ∈ p.joins, j.sel ∉ values ∧
-        (∀ f ∈ p.facts, ∀ l ∈ f.1, l.selectsOnly j.sel j.cases.length = true) ∧
-        (∀ s ∈ p.allSchemas, ∀ l ∈ s.cond, l.selectsOnly j.sel j.cases.length = true) ∧
-        (∀ j' ∈ p.joins, ∀ c ∈ j'.cases, ∀ l ∈ c,
-          (if j'.id == j.id then !(l.atoms.contains j.sel) else l.selectsOnly j.sel j.cases.length) = true)) :=
-    inferInstance
-  decided
+  decidable_of_decidable_of_iff p.wellFormedOver_iff
 
 @[csimp] theorem instDecidableWellFormed_eq_once :
     @instDecidableWellFormed = @Problem.decideWellFormed := by
