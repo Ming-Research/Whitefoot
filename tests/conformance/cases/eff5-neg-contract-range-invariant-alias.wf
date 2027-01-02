@@ -1,7 +1,7 @@
 struct Zeroes {
   marker: u64;
   cells: Array<u64, 1>;
-  invariant(z): forall zero(k in 0_u64..z^.cells.len): z^.cells[k] == 0_u64;
+  invariant(z): forall zero(k in 0_u64..z.cells.len): z.cells[k] == 0_u64;
 }
 
 fn helper(source: &Zeroes, target: &Zeroes) -> result: unit writes(source.marker), writes(target.cells) {

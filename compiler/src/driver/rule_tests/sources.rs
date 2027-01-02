@@ -956,7 +956,7 @@ struct Split {
 struct Filled {
   cells: Array<u64, 3>;
   most: u64;
-  invariant(f): forall under(k in 0_u64..f^.cells.len): f^.cells[k] <= f^.most;
+  invariant(f): forall under(k in 0_u64..f.cells.len): f.cells[k] <= f.most;
 }
 
 struct Fits {

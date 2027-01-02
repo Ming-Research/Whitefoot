@@ -189,7 +189,7 @@ fn a_refusal_names_the_instances_the_path_and_the_counts() {
     ] {
         assert!(text.contains(field), "{field:?} in {text}");
     }
-    let strip = "struct Strip {\n  cells: Array<u64, 4>;\n  invariant(strip): forall low(k in 0_u64..strip^.cells.len): strip^.cells[k] <= 9_u64;\n}\n\nstruct Row {\n  strips: Array<Strip, 2>;\n}\n\n";
+    let strip = "struct Strip {\n  cells: Array<u64, 4>;\n  invariant(strip): forall low(k in 0_u64..strip.cells.len): strip.cells[k] <= 9_u64;\n}\n\nstruct Row {\n  strips: Array<Strip, 2>;\n}\n\n";
     let keep = "fn keep(tree: &Fork9) -> r: unit pure {\n  return unit;\n}\n";
     let source = format!("{strip}{}{keep}{MAIN}", fork("Row", 9));
     let (failure, _) = rejected(&source);
