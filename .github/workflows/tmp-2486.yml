@@ -1,0 +1,33 @@
+# Temporary (#2486): the compiler's tests; removed before merge.
+name: tmp-2486
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: pinned, target: --lib, filter: 'driver::pinned_repairs::' }
+          - { name: semantic, target: --lib, filter: 'semantic::tests::' }
+          - { name: documents, target: --test corpus, filter: 'doc_examples::' }
+          - { name: driver, target: --lib, filter: 'driver::rule_tests::' }
+          - { name: rest, target: --lib, filter: '', more: '-- --skip driver::pinned_repairs:: --skip semantic::tests:: --skip driver::rule_tests::' }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        shell: bash
+        run: |
+          set +e
+          sh .github/host-toolchain.sh start clang
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sh .github/host-toolchain.sh wait clang | tail -2
+          WHITEFOOT_CHECK_TIMEOUT=3600 perl .github/run-check.pl "tmp-${{ matrix.name }}" cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --no-fail-fast ${{ matrix.target }} ${{ matrix.filter }} ${{ matrix.more }} > "$RUNNER_TEMP/o" 2>&1; code=$?
+          grep -A14 '^error' "$RUNNER_TEMP/o" | head -120
+          sed -n '/^failures:/,$p' "$RUNNER_TEMP/o" | cut -c1-1200 | head -2500
+          grep '^test result' "$RUNNER_TEMP/o"; exit $code
