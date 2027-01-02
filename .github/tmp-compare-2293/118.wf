@@ -1,0 +1,43 @@
+nocopy struct Token {
+  number: u64;
+}
+
+nocopy struct Slot {
+  lo: u64;
+  hi: u64;
+  k: u64;
+  token: Token;
+}
+
+fn look(at: &u64, token: Token) -> made: u64 reads(at) {
+  return at^ +wrap token.number;
+}
+
+fn both(a: &u64, b: &u64, token: Token) -> made: u64 reads(a), reads(b) {
+  let n = a^ +wrap b^;
+  return n +wrap token.number;
+}
+
+fn pair(v: &Array<u64, 3>, s: Slot, s2: Slot) -> (a: u64, b: u64) reads(v) contract {
+  requires s.k <= 2_u64;
+  requires s2.k <= 2_u64;
+  requires s.token.number <= 2_u64;
+  requires s2.token.number <= 2_u64;
+} {
+  return look(at: &v^[s2.k], token: move s.token), look(at: &v^[s2.token.number], token: move s2.token);
+}
+
+fn run() -> result: u64 pure {
+  let v = array_filled::<u64, 3>(value: 1_u64);
+  let t = Token(number: 1_u64);
+  let s = Slot(lo: 0_u64, hi: 3_u64, k: 1_u64, token: move t);
+  let t2 = Token(number: 1_u64);
+  let s2 = Slot(lo: 0_u64, hi: 3_u64, k: 1_u64, token: move t2);
+  let (x, y) = pair(v: &v, s: move s, s2: move s2);
+  return x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let x = run();
+  return std::process::exit_status(code: 0_u8);
+}

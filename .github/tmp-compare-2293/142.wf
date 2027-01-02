@@ -1,0 +1,10 @@
+fn pop_at(part: &[Slots<u64, 4>], i: u64) -> (index: u64, value: u64) writes(part[i].last), writes(part[i].len) contract {
+  requires i < part^.len;
+  requires 0_u64 < part^[i].len;
+} {
+  return i, take_back(window: &part^[i]);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

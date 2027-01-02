@@ -1,0 +1,41 @@
+nocopy struct Token {
+  number: u64;
+  mark: u64;
+}
+
+nocopy struct Slot {
+  lo: u64;
+  hi: u64;
+  k: u64;
+  top: u64;
+  token: Token;
+}
+
+fn look(at: &u64, token: Token) -> made: u64 reads(at) {
+  return at^ +wrap token.number;
+}
+
+fn peek(run: &[u64], token: Token) -> made: u64 reads(run) {
+  return run^.len +wrap token.number;
+}
+
+fn take(x: u64, token: Token) -> made: u64 pure waits {
+  return x +wrap token.number;
+}
+
+fn pick(v: &Array<u64, 3>) -> made: u64 reads(v) {
+  let t = Token(number: 6_u64, mark: 4_u64);
+  let s = Slot(lo: 0_u64, hi: 3_u64, k: 1_u64, top: 2_u64, token: move t);
+  let lo = s.lo;
+  let hi = s.hi;
+  let k = s.k;
+  let top = s.top;
+  let x = peek(run: &v^[lo..hi][k..top], token: move s.token);
+  return x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let v = array_filled::<u64, 3>(value: 3_u64);
+  let y = pick(v: &v);
+  return std::process::exit_status(code: 0_u8);
+}

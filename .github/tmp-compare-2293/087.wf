@@ -1,0 +1,23 @@
+nocopy struct Token {
+  number: u64;
+}
+
+fn see(at: &u64, token: Token) -> result: u64 reads(at) {
+  return at^;
+}
+
+fn choose(pick: Bool, token: Token) -> result: u64 pure {
+  let v = array_filled::<u64, 3>(value: 1_u64);
+  let i = 0_u64;
+  let j = 1_u64;
+  let k = 2_u64;
+  let r = &i;
+  if pick {
+    set r = &j;
+  }
+  return see(at: &v[0_u64..3_u64][r^], token: move token);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
