@@ -1064,13 +1064,13 @@ namespace Kernel.SafetyAssembly.Input
 
 /-- Supply the initial store bound for savedHeaderAtCut from the same
 reading that supplies the entry node and the actual arguments. The selected
-process entry has no reference parameter (`Static.processAt`). -/
+process entry has no reference parameter (`ProcessReading`). -/
 theorem Static.processBounds {R : Reader} {i : Input R} {d : Reading R}
     (s : i.Static d) (init : i.Initial d) :
     DescribeProof.StoreCounts (Machine.start i.code).store ∧
       ∀ arg ∈ i.start.args, arg.2.counted := by
   letI := R.bodyTypes i.src
-  obtain ⟨_, _, _, _, first, shape, _⟩ := s.processAt
+  obtain ⟨_, _, first, _, shape, _⟩ := s.process
   have counts := MemberEntry.processCounts (init.received.realized init.program init.stack) first shape
   exact ⟨counts, MemberEntry.entryArgumentCounts counts⟩
 
