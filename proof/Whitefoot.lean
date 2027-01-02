@@ -1997,6 +1997,7 @@ public import Whitefoot.OwnProofs.PartRows
 public import Whitefoot.OwnProofs.CutRow
 public import Whitefoot.OwnProofs.PartBoundaries
 public import Whitefoot.OwnProofs.EventCut
+public import Whitefoot.OwnProofs.ReferencePlaces
 public import Whitefoot.OwnProofs.AccessAdmission
 public import Whitefoot.OwnProofs.EntryWrites
 public import Whitefoot.OwnProofs.EventAccesses

@@ -60,8 +60,8 @@ private theorem declared_roots (g : Given) {p : Program} {u : BoundUnit}
 
 variable {g : Given} {std : Modules.DirId} {p : SourceProgram}
 
-theorem instance_declared {u : BoundUnit}
-    (pass : L3.ModulesPass g.modules g.types selectReport (ReadRecords.readProgram p) u)
+theorem instance_declared {u : BoundUnit} {sel : Modules.Select}
+    (pass : L3.ModulesPass g.modules g.types sel (ReadRecords.readProgram p) u)
     {i : Inst} (instanceMem : i ∈ unitInstances g p) :
     FunctionDeclared (typedProgram g p) u.modules i.fn := by
   obtain ⟨x,mem,rfl⟩ := List.mem_map.mp instanceMem

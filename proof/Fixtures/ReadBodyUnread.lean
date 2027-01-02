@@ -194,19 +194,13 @@ private def lookPair (index : String) :=
   "return look(at: &v^[s2.k], token: move s.token), look(at: &v^[" ++ index ++ "], token: move s2.token); }"
 
 /-- The reader must reach the second call even when its argument comparison
-will reject it. Each captured offset names the slot of its own saving row. -/
+will reject it. Each offset read from a saved value names the binding of its
+own saving row (`syms`). -/
 private def lookOffsets (index : String) : Option (List (SPos × Nat × Option String)) := do
   let inp ← inputsOf (lookPair index)
   let r ← (readBodies inp).toOption
   let b ← (r.parts.lookup "pair").bind id
-  b.captures.mapM fun (sym, pos, phase, _) => do
-    let .at i := sym | none
-    let offset ← b.body.offsets[i]?
-    let root := offset.bind fun (p, _) =>
-      match p.root with
-      | .binding x => some x
-      | _ => none
-    return (pos, phase, root)
+  return b.captures.map fun (sym, pos, phase, _) => (pos, phase, b.body.syms.lookup sym)
 
 #eval expectEq "only the first look saves an offset" (lookOffsets "1_u64")
   (some [([0], 21, some "#held0@[0]@[0]"), ([0], 23, none)])
