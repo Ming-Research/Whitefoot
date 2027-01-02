@@ -800,11 +800,8 @@ fn an_index_read_at_a_copied_index_names_the_place() {
 #[test]
 fn a_named_constant_in_a_sum_names_the_place() {
     let source = |named: &str, body: &str| {
-        let probe = naming("v: &Array<u64, 8>, i: u64", "pure", named, body).replace(
-            "  requires at <",
-            "  requires i <= 2_u64;
-  requires at <",
-        );
+        let named = format!("{named};\n  requires i <= 2_u64");
+        let probe = naming("v: &Array<u64, 8>, i: u64", "pure", &named, body);
         format!(
             "const two: u64 = 2_u64;
 
@@ -844,9 +841,9 @@ fn next(v: &Array<u64, 8>, at: u64) -> r: u64 pure contract {{
     ]);
 }
 
-/// A position that is no sum is widened to the whole run on both sides [EFF-5],
-/// or kept on both: a function that states its callee's own clause over the
-/// arguments it passes on names what the callee reads.
+/// A position computed by an operation that is no sum reads one place in both
+/// contracts [EFF-5], whether it is kept or widened to the run: a function that
+/// states its callee's own clause over the arguments it passes on names it.
 #[test]
 fn the_callee_s_own_clause_names_its_place() {
     let source = |define: &str| {
@@ -871,8 +868,7 @@ fn probe(v: &Array<u64, 8>, i: u64) -> r: u64 pure contract {{
     };
     assert_verdicts(vec![
         ("masked", source("iand(i, 3_u64)"), Accepted),
-        ("divided", source("i / 4_u64"), Accepted),
-        ("the rest", source("i % 4_u64"), Accepted),
+        ("with a bit changed", source("ixor(i, 1_u64)"), Accepted),
     ]);
 }
 
