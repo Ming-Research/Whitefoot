@@ -74,7 +74,6 @@ structure Reading (R : Reader) where
   errTag : Nat
   types : SourceTypes R.BodyTy
   launch : LaunchReading SourcePt R.OverlapPlace R.BodyTy
-  entry : EntryCall R.BodyTy
   states : SourcePt → OverlapAt R.BodyTy
 
 variable {R : Reader}
@@ -98,6 +97,22 @@ abbrev code := R.started i.src i.start i.base.entry.2.formed
 abbrev view := d.witness.launchReading i.src
 abbrev real := d.witness.realized i.src i.env i.start i.base.entry.2.formed
 abbrev calls := d.witness.realization i.src
+
+/-- Read the invocation from the same function table and node state as
+the call induction. Static.processNode supplies the successful lookup. -/
+def invocationCall : EntryCall R.BodyTy :=
+  let name := d.views.name 0
+  let args := ((R.functions i.src).fn? name).map fun f => selfArgs f.boundary
+  CallProof.invocationCall name (args.getD []) ((i.calls d).states name (d.views.node 0 0)).tc
+
+theorem invocationCall_eq {f : Fn R.BodyTy R.Clause}
+    (found : (R.functions i.src).fn? (d.views.name 0) = some f) :
+    i.invocationCall d = CallProof.processCall (d.views.name 0) f.boundary
+      ((i.calls d).states (d.views.name 0) (d.views.node 0 0)).tc := by
+  unfold invocationCall
+  dsimp only
+  rw [found]
+  rfl
 
 def reading : RunReading SourcePt R.OverlapPlace R.BodyTy :=
   ⟨R.views i.src, d.states, d.launch.loc, d.callVal, d.targets⟩
@@ -125,7 +140,7 @@ abbrev Coverage (m : Event) (xs : Path) :=
     (R.InSource i.src) ((m :: xs).map (Machine.asStatements (R.code i.src)))
 
 /-- This is a case distinction inside the induction. When some frame
-reads its starter's activation we need the member version from #2253. -/
+reads its starter's activation we need the member version from #2482. -/
 def OwnReads (m : Event) : Prop :=
   ∀ u, PassesThrough i.code i.env m u → ∀ s st f, RunningFrame i.code i.env u s st f → f.readAct = f.act
 
@@ -147,17 +162,17 @@ structure Answers (read : Event → Store) (m : Event) : Prop where
 
 abbrev AtTurn (ms : Nat → Event) (n : Nat) :=
   letI := R.bodyTypes i.src
-  CallProof.CallsAt (R.functions i.src) i.code (i.calls d) (R.judges i.src) (i.reading d) i.env d.entry
+  CallProof.CallsAt (R.functions i.src) i.code (i.calls d) (R.judges i.src) (i.reading d) i.env (i.invocationCall d)
     (R.cells i.src) (R.answers i.src) d.nodes.node d.ownVal ms n
 
 abbrev Arriving (ms : Nat → Event) (n : Nat) :=
   letI := R.bodyTypes i.src
-  CallProof.CallArrival (R.functions i.src) i.code (i.calls d) (R.judges i.src) (i.reading d) i.env d.entry
+  CallProof.CallArrival (R.functions i.src) i.code (i.calls d) (R.judges i.src) (i.reading d) i.env (i.invocationCall d)
     (R.cells i.src) (R.answers i.src) d.nodes.node d.ownVal ms n
 
 abbrev Basis :=
   letI := R.bodyTypes i.src
-  CallProof.CallBasis (R.functions i.src) i.code (i.calls d) d.entry (R.cells i.src) (R.answers i.src)
+  CallProof.CallBasis (R.functions i.src) i.code (i.calls d) (i.invocationCall d) (R.cells i.src) (R.answers i.src)
     d.views d.nodes.node d.ownVal
 
 /-- Use each machine's own renaming, including on the other side of a
@@ -204,7 +219,7 @@ def MemberCalls (read : Event → Store) (ms : Nat → Event) (n : Nat) : Prop :
               l.select o.tc val recalled g.readAct targets = some later ∧ viewed.IsPrefix later
 
 /-- Ordered members read the launcher's bindings. These are the local
-inputs for #2253, including the suffix after a member has returned. -/
+inputs for #2482, including the suffix after a member has returned. -/
 structure MemberTurn (read : Event → Store) (ms : Nat → Event) (n : Nat) : Prop where
   state : ∀ s st f k j, RunningFrame i.code i.env (ms n) s st f → d.nodes f.point = some (k, j) →
     ∀ v, KeyVals (d.ownVal (ms n) f) v → ∀ q, q.isApart = false → R.answers i.src k j q = true →
@@ -216,7 +231,7 @@ structure MemberTurn (read : Event → Store) (ms : Nat → Event) (n : Nat) : P
         RowApartOn (ParamKept (ms n) b.boundary) b.boundary (R.nodeStates i.src fn j) v (read (ms n)) f.readAct
   paths : i.MemberCalls d read ms n
   selected : letI := R.bodyTypes i.src;
-    EntryCallKeptAt i.code i.env (R.functions i.src) (i.calls d) d.entry ms n
+    EntryCallKeptAt i.code i.env (R.functions i.src) (i.calls d) (i.invocationCall d) ms n
   judged : letI := R.bodyTypes i.src;
     CallsJudgedTrulyAt i.code i.env (R.functions i.src) (i.calls d) (ms n)
   ranges : letI := R.bodyTypes i.src;
@@ -260,6 +275,28 @@ theorem MemberTurn.answers {i : Input R} {d : Reading R} {ms n} (h : i.MemberTur
 
 def Plain (m : Event) (xs : Path) : Prop :=
   ∀ u ∈ m :: xs, u.CallsOnly (R.code i.src)
+
+/-- On a history of calls the source view leaves every suffix unchanged.
+Only support needs the common choice of activation rows. The three other
+facts can be supplied separately at each machine. -/
+theorem Plain.edges {i : Input R} {m : Event} {xs : Path} (plain : i.Plain m xs)
+    {track : ActId → StateProof.FormalTracking}
+    (support : ∀ u ys, u :: ys <:+ m :: xs → StateProof.EdgeSupport R i.src track u ys)
+    (reads : ∀ u ys, u :: ys <:+ m :: xs → InvariantReads R i.src u ys)
+    (joins : ∀ u ys, u :: ys <:+ m :: xs → JoinsEnter R i.src u ys)
+    (iterates : ∀ u ys, u :: ys <:+ m :: xs → IterationKeeps R i.src u ys) :
+    i.Edges m xs := by
+  refine ⟨track, ?_⟩
+  intro u ys sub
+  have calls : ∀ n ∈ u :: ys, n.CallsOrLaunch (R.code i.src) :=
+    fun n mem => (plain n (sub.subset mem)).orLaunch
+  unfold StateProof.ViewedEdges
+  rw [Machine.asStatements_callsOrLaunch (calls u List.mem_cons_self),
+    DescribeProof.asStatements_callsOrLaunch (ms := ys) (fun n mem => calls n (List.mem_cons_of_mem _ mem))]
+  exact { toEdgeSupport := support u ys sub
+          reads := reads u ys sub
+          joins := joins u ys sub
+          iterates := iterates u ys sub }
 
 /-- Each local producer describes only this arrival. For a member, the
 source and the actual history have the same suffix, with renamed roots. -/
@@ -614,11 +651,27 @@ theorem Follows.chain {i : Input R} {sizes taken m xs} (h : i.Follows sizes take
   | start => exact .refl _
   | next _ _ edge ih => exact ih.tail edge
 
+/-- Renaming a root or reference preserves every occurrence of an owned handle. -/
+theorem statementHandles (c : SiteCode) (m : Machine SourcePt) :
+    storeHandles (m.asStatements c).store = storeHandles m.store := by
+  unfold Machine.asStatements
+  split
+  · rfl
+  · change storeHandles (m.store.renamed (viewNames m.running)) = storeHandles m.store
+    unfold storeHandles Store.renamed
+    rw [List.flatMap_map]
+    refine congrArg (List.flatMap · m.store.roots) ?_
+    funext x
+    obtain ⟨r, v⟩ := x
+    cases v <;> rfl
+
+#print axioms statementHandles
+
 open InOrder in
 theorem projectionReads (sizes : Extra) (m : Event) :
     SequentialArrivals.Reads (strand Point.own (stack d.nodes) (ofExtra sizes).number) m
       (InOrder.project (ofExtra sizes) d.nodes m) := by
-  refine ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, ?_, ?_⟩
+  refine ⟨fun _ => rfl, rfl, rfl, rfl, rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, ?_, ?_⟩
   · intro x o
     change (mode Point.own x.mode).begun o = x.mode.begun o
     cases x.mode <;> rfl
@@ -665,12 +718,13 @@ structure LocalSteps (read : Event → Store) : Prop where
   simulate : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Past d read m → i.Simulation d m xs
   /-- `EdgeFacts` of each viewed machine of this one history, whose strict
   predecessors are described. #2327, which proves every input of the assembly,
-  is to derive it. Where no group is launched, `EdgesSupported` (#2263) states
+  is to derive it. Where no group is launched, `EdgesSupported` (#2259) states
   only its `EdgeSupport`; `reads`, `joins` and `iterates` are `InvariantReads`,
   `JoinsEnter` and `IterationKeeps`. Where one is launched, `MemberEdgesGiven`
-  (#2253) states all four. Neither statement fills this field as written: both
+  (#2482) states all four. Neither statement fills this field as written: both
   take `RaceFreeRuns` of the whole run, which the assembly concludes. So each
-  part is needed from the facts of this history alone. `incoming` cannot give
+  part is needed from the facts of this history alone. #2480 is to
+  prove `EdgeSupport` on one history, for #2327 to use here. `incoming` cannot give
   the last three, since it takes `Seen`, which comes from this field. -/
   edges : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Past d read m → m.statementsLive →
     HandlesCountedIn m → Ordered m → (∀ ms, ms <:+ xs → R.DescribedAsSource i.src i.env i.start ms) → i.Edges m xs

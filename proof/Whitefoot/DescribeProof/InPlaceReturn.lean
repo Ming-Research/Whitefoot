@@ -780,14 +780,14 @@ theorem single_row {s0 : Tree} (caller : pt.caller = none) (named : src.fn? pt.f
     sourceRowOf prm src posInfo pt act =
       withExpr prm src act (scopeAt fn pt.pos) n expr fun value => returningRow prm src fn pt act s0.stmt [value] := by
   dsimp only
-  have listed : listStage? prm src pt.fn s0.stmt pt.phase = none := by simp [listStage?, kind, one]
+  have listed : listStage? prm src pt.fn s0.stmt pt.phase = none := by simp [listStage_eq, kind, one]
   obtain ⟨pi, info, stmt, scope, fuels, _⟩ := position_info stands
   refine ⟨statement_row caller named stands listed moved, ?_, ?_⟩
-  · simp [statementRead, info, stmt, scope, listed, moved, fuels]
+  · simp [statementRead, info, stmt, scope, listed, moved, fuels, stagedList?, kind, one]
   have same : fn.name = pt.fn := by simpa using List.find?_some named
   rw [same] at decl
   unfold sourceRowOf sourceRowWith
-  simp only [caller, named, info, stmt, scope, listed, moved]
+  simp only [caller, named, info, stmt, scope, listed, statementMove_none moved]
   rw [single_statement (pi := pi) phase (by rw [stmt, kind]) (by rw [stmt, one]) decl inside act,
     stmt, scope, fuels]
 

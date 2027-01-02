@@ -1,4 +1,4 @@
-fn main(h: Shared<std::time::CancelState>, a: Shared<u8>) -> result: unit pure waits {
+fn test(h: Shared<std::time::CancelState>, a: Shared<u8>) -> result: unit pure waits {
   atomic x = &a, s = &h {
     let n = x^;
     set s^.fired = True();

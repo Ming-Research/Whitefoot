@@ -6,6 +6,6 @@ fn forged() -> result: u8 pure {
   return 0_u8;
 }
 
-fn main() -> result: u8 pure {
+fn test() -> result: u8 pure {
   return forged();
 }

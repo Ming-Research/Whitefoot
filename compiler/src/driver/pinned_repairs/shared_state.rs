@@ -7,7 +7,7 @@ use super::RepairPair;
 pub(super) const SHARED_STATE: &[RepairPair] = &[
     RepairPair {
         name: "cancel-state-write.wf",
-        rejected: br#"fn main(h: Shared<std::time::CancelState>) -> result: unit pure waits {
+        rejected: br#"fn work(h: Shared<std::time::CancelState>) -> result: unit pure waits {
   atomic s = &h {
     set s^.fired = True();
   }
@@ -21,7 +21,7 @@ pub(super) const SHARED_STATE: &[RepairPair] = &[
             "\n  mechanical_fix: read this state without writing or consuming it; to fire cancellation, call cancel_fire on the source outside the atomic statement\n",
         ],
         repaired: &[
-            br#"fn main(h: Shared<std::time::CancelState>) -> result: unit pure waits {
+            br#"fn work(h: Shared<std::time::CancelState>) -> result: unit pure waits {
   atomic s = &h {
     let seen = s^.fired;
   }

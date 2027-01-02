@@ -387,6 +387,10 @@ private theorem after_stmt {s : Tree} (self : s.stmt.stmt = s.stmt) : bindsAfter
   · unfold bindsIn
     rw [self]
 
+theorem SameBinds.original {s0 : Tree} (self : s0.stmt.stmt = s0.stmt) : SameBinds s0 s0.stmt := by
+  obtain ⟨after, arms, blocks, inside⟩ := after_stmt self
+  exact ⟨self, rfl, after, fun _ => arms, congrArg List.length blocks, fun _ => inside⟩
+
 /-- A row binds what its statement in the source does. -/
 theorem row_binds (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (hs : stmtAt f.body pos = some s0) :
     SameBinds s0 (RootTypes.rowStmt f pos s0) := by

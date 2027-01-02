@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.OperandsFollow
 public import Whitefoot.Unlaunched
-public import Whitefoot.SafetyPremises.Common
+public import Whitefoot.SafetyPremises.Origins
 
 @[expose] public section
 
@@ -34,39 +34,6 @@ structure OrderedChecks (c : Started SiteCode) (e : Env) (m : Machine SourcePt) 
     execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .stuck why →
     stuckOwner why ≠ some .ownership
   other : OtherOwnershipSites c e m
-
-/-- A guard is read at the header of the frame that is actually waiting. -/
-def OrderedHeader (m : Machine SourcePt) : Prop :=
-  ∀ s (st : Strand SourcePt) f fs o hd seen next,
-    m.ended = none → m.strand? s = some st → st.completed = false → st.pending = [] →
-    st.frames = f :: fs → st.mode = .atomic o hd seen next → hd.words[seen.length]? = none →
-    (hd.held o).any (fun j => m.strands.any fun y => y.id != st.id && y.holding.contains j) = false →
-    ∃ fn j c a node, w.nodeOf f.point = some (fn, j) ∧
-      nodeAt? (R.cells src) (R.bodies src) (R.answers src) fn j = some (c, a, node) ∧
-      node.beginsAtomic = true
-
-/-- A return keeps the lower frame and the actual store at the end point.
-Even a skipped write reads a binding. The steps record all those reads. -/
-def OrderedReturn {T : Type} (nodes : NodeMap SourcePt T) (code : Started SiteCode)
-    (m : Machine SourcePt) (st : Strand SourcePt) (f below : Frame SourcePt) : Prop :=
-  let row := Code.rowAt code f.point f.act
-  (row = .finish (.ret []) ∧ MemberControl.ends nodes f below row = true) ∨
-    ∃ w : MemberAt, f.point.caller = some (.member w) ∧ code.code.hasMember w = true ∧
-      f.point.phase = memberReturnPhase ∧ MemberControl.resumes nodes f below = true ∧
-      st.reach.redirect = [] ∧
-      ∃ n ns u es, (w.bound.filter fun x => (Place.binding f.act x).outsideCopies) = n :: ns ∧
-        HandBack.Steps f.act (w.owner f.act) st.reach (n :: ns) m.store [] u es
-
-/-- The row's actual node, or both chapters' marks of the return.
-The ownership stop exclusion alone would lose this distinction. -/
-structure OrderedOrigins (m : Machine SourcePt) : Prop where
-  row : ∀ s st f fs, RunningFrame (R.started src start received) env m s st f → st.frames = f :: fs →
-    (∃ fn j c a node, w.nodeOf f.point = some (fn, j) ∧
-      nodeAt? (R.cells src) (R.bodies src) (R.answers src) fn j = some (c, a, node)) ∨
-    ∃ below tail name, fs = below :: tail ∧
-      OrderedReturn w.nodeOf (R.started src start received) m st f below ∧
-      w.memberEnd f.point = some name
-  header : OrderedHeader w src m
 
 /-- What chapter 7's statements take (part L4).
 
@@ -122,7 +89,8 @@ structure OrderedOrigins (m : Machine SourcePt) : Prop where
 - `borrows`: each direct borrow a row has evaluated among a call's or an
   update's arguments, or holds in the first row of a part move, is the one its
   node has at that position, counted from the last argument
-  (`BorrowsFollowTheirNode`). A borrow may make no access, so neither
+  (`BorrowsFollowTheirNode`), a member's in an execution that has taken no
+  site included, as its statements read it. A borrow may make no access, so neither
   `realizes` nor `attempts` says which place it names. It does not say that the
   place exists. The construct table's rows owe it, and that a start and an
   operation carried out in the row have no such argument (part L2, #1225).

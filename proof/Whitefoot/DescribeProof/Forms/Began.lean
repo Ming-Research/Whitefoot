@@ -190,10 +190,10 @@ theorem atomicRow_binds (fn : src.fn? p.fn = some f) (plain : p.caller = none) (
     simp only [posInfo, at', Option.map_some]
     exact ⟨_, rfl, rfl⟩
   have kind' : pi.stmt.prod = "atomic_stmt" := by rw [stmt]; exact kind
-  have stage : listStage? prm src p.fn pi.stmt p.phase = none := by simp [listStage?, kind']
+  have stage : listStage? prm src p.fn pi.stmt p.phase = none := by simp [listStage_eq, kind']
   have moves : partMove? pi.scope pi.stmt = none := Opening.whole_atomic kind'
   have early0 : (leavePhase 0 ≤ 0) = False := eq_false (by decide)
-  simp only [sourceRowOf, sourceRowWith, plain, fn, hi, stage, moves]
+  simp only [sourceRowOf, sourceRowWith, plain, fn, hi, stage, statementMove_none moves]
   simp only [stmtRow, early0, phase, kind', ↓reduceIte]
   split
   · exact .outside _

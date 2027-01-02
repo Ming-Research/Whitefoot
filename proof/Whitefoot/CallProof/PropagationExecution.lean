@@ -127,7 +127,7 @@ private theorem dispatchRow {c : Started SiteCode} {p : RowParams} {src : Source
       k (.owned w) = if 1 != fn.results.length then
         .outside "a return of another number of values than its function declares"
         else failureTail p src pt act fn pi v := by
-  have stage : listStage? p src pt.fn pi.stmt pt.phase = none := by simp [listStage?, point.kind]
+  have stage : listStage? p src pt.fn pi.stmt pt.phase = none := by simp [listStage_eq, point.kind]
   have jump := atomicJump p src pt act fn pi
   have name : (toString "ret" ++ toString (0 : Nat)) = "ret0" := by decide
   have kept : ((List.range 1).map fun i => Place.binding act (hiddenName s!"ret{i}" pt.pos)) =
@@ -142,7 +142,7 @@ private theorem dispatchRow {c : Started SiteCode} {p : RowParams} {src : Source
     rw [ph] at early
     rw [ph] at stage jump
     simp only [ph, loopLaunchPhase, runLeavePhase, sourceRowOf, sourceRowWith, point.plain,
-      point.found, point.pos, stage, point.noMove, Nat.reduceBEq, Bool.false_eq_true, Bool.false_and, ↓reduceIte]
+      point.found, point.pos, stage, statementMove_none point.noMove, Nat.reduceBEq, Bool.false_eq_true, Bool.false_and, ↓reduceIte]
     simp only [stmtRow, point.kind, ph, early, point.single, point.simple, point.binding,
       point.propagates, point.expr, propagationOperand, Bool.false_eq_true, Nat.reduceBEq, ↓reduceIte]
   · simp only [localExpr, noObject, noInstance]

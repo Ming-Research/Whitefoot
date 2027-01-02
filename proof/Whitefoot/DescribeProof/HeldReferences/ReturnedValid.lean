@@ -260,12 +260,15 @@ theorem root_at {f : SourceFn} (own : FormsProof.NamesOwn f.params) {pos : SPos}
     RootAt (scopeAt f pos) pos act r p := by
   intro names is x found
   have scope : FormsProof.ScopeOwn names := by
-    rcases is with rfl | ⟨m, rfl⟩
+    rcases is with rfl | ⟨m, rfl⟩ | ⟨item, m, rfl⟩
     · exact FormsProof.scopeAt_own own pos
     · refine FormsProof.scope_append (fun e mem => ?_) (FormsProof.scopeAt_own own pos)
       unfold PartMove.names at mem
       obtain ⟨⟨y, _⟩, _, rfl⟩ := List.mem_map.1 mem
       exact FormsProof.own_binder y pos
+    · refine FormsProof.scope_append (fun e mem => ?_) (FormsProof.scopeAt_own own pos)
+      obtain ⟨⟨y, _⟩, _, rfl⟩ := List.mem_map.1 mem
+      exact FormsProof.own_binder (listedKey item.index y) pos
   exact at_ (scope _ (mem_of_lookup _ found)).1
 
 /-- A row that ends with a call consumed the place of each root the acts of the

@@ -29,6 +29,64 @@ namespace MemberProbe
 
 open Kernel DerivedSites
 
+/-- The first binding must come from the declaration. The private
+argument for the root of the operand is not that binding. -/
+private def declaredAndReturned (act : ActId) (x : String) (events : List EvKind) : Bool := Id.run do
+  let root := Root.binding act x
+  let outer := Root.binding ([], 0) x
+  let relevant := events.filter fun
+    | .refBind r _ _ => r == root || r == outer
+    | .access a => a.place.root == root || (a.place.root == outer && a.kind == .write)
+    | _ => false
+  let [.access put, .refBind localRoot [target] support, .access read, .access write,
+      .refBind returned [dest] saved] := relevant | return false
+  return put.kind == .write && put.place == Place.binding act x && localRoot == root &&
+    target == Place.binding ([], 0) (binderName "x" [0]) && support == (Held.ref target).support &&
+    read.kind == .read && read.place == put.place && write.kind == .write &&
+    write.place == Place.binding ([], 0) x && returned == outer && dest == target && saved == support
+
+private def checkFirstDeclaration : Except String Unit := do
+  let p := firstDeclaration
+  let c := p.code
+  let x := binderName "r" [2]
+  let val := refTo "x" [0]
+  let mut m := Machine.start c
+  let mut seen := p.watching.none
+  let mut entry : Option ActId := none
+  let mut returned := false
+  for _ in [:fuel] do
+    let some next := (nextMachines c {} m).head? | break
+    if let some st := m.strand? [] then
+      if let f :: _ := st.frames then
+        if let some w := f.point.inside then
+          if w.region == [2] && st.pending.isEmpty then
+            let key := Root.binding f.act x
+            if entry.isNone then
+              unless !w.given.contains x && w.bound.contains x && (m.store.root? key).isNone &&
+                  (lastBind m.trace key).isNone do throw "r already bound at entry"
+              entry := some f.act
+            if f.point.phase == memberReturnPhase then
+              unless entry == some f.act && m.store.root? key == some val && refValid m.trace key &&
+                  next.store.root? (.binding ([], 0) x) == some val do throw "wrong handback value"
+              let events := next.trace.toList.map (·.kind)
+              let noBinding := events.filter fun
+                | .refBind r _ _ => r != key
+                | _ => true
+              let noRead := events.filter fun
+                | .access a => !(a.kind == .read && a.place.root == key)
+                | _ => true
+              unless declaredAndReturned f.act x events && !declaredAndReturned f.act x noBinding &&
+                  !declaredAndReturned f.act x noRead && !declaredAndReturned f.act ("%arg." ++ x) events do
+                throw "wrong declaration or return trace"
+              returned := true
+    seen := last p.watching seen next
+    m := next
+  unless returned && m.ended.isSome && seen.values == p.watch.map (fun item => some item.2.2) do
+    throw "missing declaration, return or continuation"
+
+#eval show IO Unit from do
+  if let .error why := checkFirstDeclaration then throw (IO.userError why)
+
 #eval show IO Unit from do
   let problems := programs.flatMap wrong ++
     (if stops (moved 0) then [] else ["a use of a reference to a moved value does not stop"]) ++

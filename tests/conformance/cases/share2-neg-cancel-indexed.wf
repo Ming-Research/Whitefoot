@@ -9,7 +9,7 @@ fn change(stops: &Array<Shared<std::time::CancelState>, 2>, i: u64, j: u64) -> r
   return unit;
 }
 
-fn main(stops: Array<Shared<std::time::CancelState>, 2>) -> result: unit pure waits {
+fn test(stops: Array<Shared<std::time::CancelState>, 2>) -> result: unit pure waits {
   change(stops: &stops, i: 0_u64, j: 1_u64);
   return unit;
 }

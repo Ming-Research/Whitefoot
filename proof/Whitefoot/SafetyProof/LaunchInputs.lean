@@ -186,6 +186,35 @@ theorem orderedArgument {fs : List (Frame SourcePt)} {index : Nat} {entry : Sour
 
 /-- Construct the copy edge at the instant the ordered member is installed.
 The index counts emitted records, including those of preceding frames. -/
+theorem orderedInstalled {fs : List (Frame SourcePt)} {index : Nat} {entry : SourcePt}
+    {args prior rest : List (String × Held)} {x : String} {v : Held} {ts : List Place}
+    (running : Launch.Running code env (ms j) st g fs (ms j).store [] (.overlap es cs q))
+    (choice : env.overlap g.origin ((ms j).counts g.origin).sites = false)
+    (step : stepBy code env (ms j) st.id = some (ms (j+1)))
+    (reach : Reaches code env (Machine.start code) (ms j))
+    (member : es[index]? = some (entry, args ++ g.point.refs))
+    (saved : g.point.refs = prior ++ (x,v)::rest) (last : x ∉ rest.map Prod.fst)
+    (targets : v.targets = some ts) :
+    let act : ActId := (g.origin ++ [((ms j).counts g.origin).started + index], 0)
+    (ms (j+1)).store.root? (.binding act x) = some v ∧
+      ∃ d, (ms j).trace.size ≤ d ∧
+        lastBind (ms (j+1)).trace (.binding act x) = some (d,ts,v.support) := by
+  have installed := (orderedArgument (ms := ms) (j := j) running choice step reach member saved last).2.2
+  have on_ := (FrameReach.struct_reaches reach).inv.record
+  obtain ⟨origin, history⟩ := Launch.orderedHistory running choice step on_
+  obtain ⟨before, after, split, quiet⟩ :=
+    orderedSplit g.origin ((ms j).counts g.origin).started index es entry _ x member
+  rw [saved, ← List.append_assoc] at split
+  rw [split] at history
+  have born := orderedRecord (ms j).trace st.id origin
+    (g.origin ++ [((ms j).counts g.origin).started + index], 0)
+    before after (args ++ prior) x v rest ts targets last quiet
+  unfold Creation.appendEvents at born
+  rw [← history] at born
+  exact ⟨installed, _, by omega, born⟩
+
+#print axioms orderedInstalled
+
 theorem Copies.installOrdered {fs : List (Frame SourcePt)} {index : Nat} {entry : SourcePt}
     {args prior rest : List (String × Held)} {x : String} {v : Held} {ts : List Place}
     {root physical : Root} {i bound fromN : Nat}
@@ -200,20 +229,10 @@ theorem Copies.installOrdered {fs : List (Frame SourcePt)} {index : Nat} {entry 
     (targets : v.targets = some ts) :
     Copies code env ms root x v ts i bound (j+1)
       (.binding (g.origin ++ [((ms j).counts g.origin).started + index], 0) x) := by
-  have installed := (orderedArgument (ms := ms) (j := j) running choice step reach member saved last).2.2
-  have on_ := (FrameReach.struct_reaches reach).inv.record
-  obtain ⟨origin, history⟩ := Launch.orderedHistory running choice step on_
-  obtain ⟨before, after, split, quiet⟩ :=
-    orderedSplit g.origin ((ms j).counts g.origin).started index es entry _ x member
-  rw [saved, ← List.append_assoc] at split
-  rw [split] at history
-  have born := orderedRecord (ms j).trace st.id origin
-    (g.origin ++ [((ms j).counts g.origin).started + index], 0)
-    before after (args ++ prior) x v rest ts targets last quiet
-  unfold Creation.appendEvents at born
-  rw [← history] at born
+  obtain ⟨installed, d, fresh, born⟩ :=
+    orderedInstalled (ms := ms) (j := j) running choice step reach member saved last targets
   exact .ordered running choice step (Nat.lt_succ_self j) member rfl saved last read source
-    installed born (by omega) born
+    installed born fresh born
 
 #print axioms Copies.installOrdered
 

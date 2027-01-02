@@ -21,6 +21,17 @@ archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
 
+## 2027-01-01 Fix the program entry signature
+
+Rules: PROG-3, MOD-9, FN-7, BUILD-1
+
+Summary: Check the selected process signature at signature closure for a
+bundle main, every own named entry and the selected unnamed function.
+A single owned input or no argument describes what invocation supplies.
+Returning ExitStatus makes the program state its exit code explicitly.
+Source calls keep the ordinary function rules. BUILD-1 leaves the
+selected entry to MOD-9 and PROG-3, so selecting one can reject it.
+
 ## 2026-12-31 Select nested ranges and compare borrowed offsets at calls
 
 Rules: changed OP-4, EFF-5

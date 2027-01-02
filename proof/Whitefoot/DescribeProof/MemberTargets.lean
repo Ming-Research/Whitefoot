@@ -92,26 +92,29 @@ theorem allocatedTargets (formed : (Code.entryStart (P := SourcePt) b).Formed)
     intro r v read
     exact (old.before refs ra step given read).step (struct_reaches ra).inv step
 
+theorem rows_before (rows : RowsStayLocalIn b env u)
+    (step : stepAt b env m src = some u) : RowsStayLocalIn b env m := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rintro t x f fs s es ctl ⟨ra, y, took, rest⟩
+    exact rows.1 t x f fs s es ctl ⟨ra, y, took, rest.tail step⟩
+  · intro t y x k d w nx ra took rest
+    exact rows.2.1 t y x k d w nx ra took (rest.tail step)
+  · rintro t x f fs o h seen next p ⟨ra, y, took, rest⟩
+    exact rows.2.2.1 t x f fs o h seen next p ⟨ra, y, took, rest.tail step⟩
+  · rintro t x f fs o h seen next flag reads ⟨ra, rest⟩
+    intro mem mode head len ran
+    obtain ⟨handles, loc⟩ := rows.2.2.2 t x f fs o h seen next flag reads ⟨ra, rest.tail step⟩
+      mem mode head len ran
+    refine ⟨?_, loc⟩
+    rintro ⟨start, y, took, later⟩
+    exact handles ⟨start, y, took, later.tail step⟩
+
 theorem freshTargets (formed : (Code.entryStart (P := SourcePt) b).Formed)
     (rows : RowsStayLocalIn b env u) (reach : Reaches b env (Machine.start b) m)
     (step : stepAt b env m src = some u) {a : ActId} (live : a ∈ u.store.acts) (new : a ∉ m.store.acts)
     {r : Root} {v : Held} (read : u.store.root? r = some v) (n : String) :
     .binding a n ∉ v.rootsNamed := by
-  have prior : RowsStayLocalIn b env m := by
-    refine ⟨?_, ?_, ?_, ?_⟩
-    · rintro t x f fs s es ctl ⟨ra, y, took, rest⟩
-      exact rows.1 t x f fs s es ctl ⟨ra, y, took, rest.tail step⟩
-    · intro t y x k d w nx ra took rest
-      exact rows.2.1 t y x k d w nx ra took (rest.tail step)
-    · rintro t x f fs o h seen next p ⟨ra, y, took, rest⟩
-      exact rows.2.2.1 t x f fs o h seen next p ⟨ra, y, took, rest.tail step⟩
-    · rintro t x f fs o h seen next flag reads ⟨ra, rest⟩
-      intro mem mode head len ran
-      obtain ⟨handles, loc⟩ := rows.2.2.2 t x f fs o h seen next flag reads ⟨ra, rest.tail step⟩
-        mem mode head len ran
-      refine ⟨?_, loc⟩
-      rintro ⟨start, y, took, later⟩
-      exact handles ⟨start, y, took, later.tail step⟩
+  have prior := rows_before rows step
   have refs := refs_reaches prior reach
   have old := allocatedTargets formed prior reach
   exact (old.before refs reach step (supplied rows refs reach step (.refl _)) read).fresh

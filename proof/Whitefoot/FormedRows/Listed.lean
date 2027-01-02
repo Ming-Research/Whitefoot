@@ -78,18 +78,22 @@ theorem list_ends (formed : SourceFormed prm src) (orig : ∀ e ∈ es, Original
   rw [List.getElem?_eq_getElem lt]
   have h := orig es[i] (List.getElem_mem lt)
   let value := listedValue prm src act pt.fn pi.fuel i { pt with phase := afterListed es.length i }
+  let item := listedItem pi.scope i es[i]
   change Flows src tail next (match partMove? pi.scope (.node "return_stmt" [es[i]]) with
     | none => value pi.scope es[i]
     | some mov =>
-      if second then value (mov.names pt.pos ++ pi.scope) ((rowExprs mov.stmt).headD es[i])
-      else holdRow (fun q _ => q) prm src pt act pi mov (20 + 2 * i + 1))
+      if second then value (item.names pt.pos mov ++ pi.scope) ((rowExprs mov.stmt).headD es[i])
+      else holdRow (fun q _ => q) prm src pt act pi (item.saving mov) (20 + 2 * i + 1))
   split
   · exact value_ends formed h.1 after
   · next mov found =>
     obtain ⟨saved, ready⟩ := listed_move h found
     split
     · exact value_ends formed ready after
-    · exact hold_ends saved held
+    · refine hold_ends ?_ held
+      intro x hx
+      obtain ⟨orig, mem, rfl⟩ := List.mem_map.mp hx
+      exact saved orig mem
 
 /-- Only a return can interpret a phase of 20 or above as a result index. -/
 def InBounds (s : Tree) (phase : Nat) : Prop :=
@@ -99,7 +103,7 @@ theorem list_stage {s : Tree} {phase : Nat} {caller : String} (bound : InBounds 
     (stage : listStage? prm src caller s phase = some (es, i, second)) :
     s.prod = "return_stmt" ∧ es = s.kids.filter (·.prod == "expr") ∧ i < es.length ∧
     InBounds s (afterListed es.length i) ∧ InBounds s (20 + 2 * i + 1) := by
-  simp only [listStage?, beq_iff_eq, Bool.and_eq_true, decide_eq_true_eq] at stage
+  simp only [listStage_eq, beq_iff_eq, Bool.and_eq_true, decide_eq_true_eq] at stage
   split at stage
   · next ret =>
     split at stage

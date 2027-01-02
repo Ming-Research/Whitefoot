@@ -447,18 +447,6 @@ theorem caller_reference {R : Reader} {w : Witness R} {permits : HostPermits} {s
   · rw [Parameters.pointed_owned owned (Realized.run_running.mpr run) resumed (origin.given z p points) get] at ref
     cases ref
 
-/-- A single result write cannot alter a different root of the caller. -/
-theorem single_result_away {u t : Store} {callee : ActId} {dest p : Place} {rs : List Owned}
-    (puts : StepShares.Puts (u.dropActivation callee) ([dest].zip (rs.map Held.owned)) t)
-    (size : [dest] ≠ [] → rs.length = [dest].length)
-    (old : ∀ x, p.root ≠ .binding callee x) (apart : p.root ≠ dest.root) :
-    t.get? p = u.get? p := by
-  obtain ⟨x, rfl⟩ := List.length_eq_one_iff.mp (size (List.cons_ne_nil _ _))
-  obtain ⟨next, _, put, rest⟩ := puts
-  change t = next at rest
-  rw [rest, FrameStep.get?_put_apart put (ov_overlaps_of_root (Ne.symm apart))]
-  exact FrameStep.get?_of_root (FrameStep.root?_drop_other _ _ old)
-
 /-- Off the hidden destination the arrival still holds exactly the
 store seen when the caller resumes. -/
 theorem result_beside {Z : Root → Prop} {u t : Store} {d : Root} {v : Held}
@@ -474,9 +462,8 @@ theorem list_name_reserved (i : Nat) : ¬ OpenName s!"#list{i}" := by
   rw [String.toList_append]
   exact List.prefix_append _ _
 
-/-- The stage determines which held operands leave. Both ways of delivering
-a list item use the same walk for the surviving roots and versions. The
-caller supplies the history at its own delivery point. -/
+/-- No binding leaves between the items of a list. Both ways of delivering
+an item use the same walk for the surviving roots and versions. -/
 theorem listed_leaves {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed}
     (h : DescribePremises w permits src env start received) (known : CodeKnown R src)
@@ -489,10 +476,6 @@ theorem listed_leaves {R : Reader} {w : Witness R} {permits : HostPermits} {src 
     (at_ : ArgumentsAt R src made earlier s g ed.callPoint ed.acts c.info (walkLeaves ed c.after).2 st inputs a1 args)
     (here : Here R src made earlier s g strand fn t st inputs)
     (land : CallLanding.ListLanding fn g.point xs i ed c)
-    (history : ∀ x (move : PartMove) (name : String × String), xs[i]? = some x →
-      partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [x]) = some move →
-      name ∈ move.names g.point.pos → Act.leave name.2 ∈ c.after →
-      historyLeft (callContinuation (R.setting src) (st.applyAll ed.acts) c.info) a2 a2 name.2 = true)
     {value : Held}
     (follow : ∀ v, FromCall (st.applyAll ed.acts) c.info a1 a2 value args v →
       let S := callContinuation (R.setting src) (st.applyAll ed.acts) c.info
@@ -503,8 +486,13 @@ theorem listed_leaves {R : Reader} {w : Witness R} {permits : HostPermits} {src 
     ∃ out, ActsTaken (R.setting src) S (walkLeaves ed c.after).2 a2 a2
         (FromCall (st.applyAll ed.acts) c.info a1 a2 value args) out ∧
       ∀ v, out v → CoversUnder (R.setting src) T a2 v → versionsFollow (R.setting src) T v a2 = true := by
-  obtain ⟨none, all, leaves⟩ := land.after here.stands
-    (RootTypes.stmt_derived h.reads here.mem here.stands).self stage
+  have after := land.after here.stands (RootTypes.stmt_derived h.reads here.mem here.stands).self stage
+  have none : (walkLeaves ed c.after).1 = [] := by
+    unfold walkLeaves
+    simp only [after, List.partition_eq_filter_filter, List.filter_nil]
+  have rest : (walkLeaves ed c.after).2 = [] := by
+    unfold walkLeaves
+    simp only [after, List.partition_eq_filter_filter, List.filter_nil]
   obtain ⟨_, pre, formed, _⟩ := Arrivals.continuation_formed h.accepts h.reads known at_
   have startWF := Extend.wellFormed_iff.1 here.wellFormed
   have before := RootTypes.applyAll_wf h.laws startWF pre
@@ -514,29 +502,21 @@ theorem listed_leaves {R : Reader} {w : Witness R} {permits : HostPermits} {src 
     (CallReads.callValued_versions before.wellFormed c.info (Extend.callFormed_of formed).formed.nodes).known)
   obtain ⟨out, taken, versions⟩ := held_operands_leave (gone := (walkLeaves ed c.after).2)
     h.laws quiet.2.wellFormed named (fun a mem => by
-      rw [all] at mem
-      obtain ⟨x, move, name, found, moved, held, rfl⟩ := leaves a mem
-      have valid := history x move name found moved held mem
-      obtain ⟨⟨y, _⟩, _, rfl⟩ := List.mem_map.1 held
-      exact ⟨y, g.point.pos, rfl, valid⟩) follow
+      rw [rest] at mem
+      cases mem) follow
   have original := caller_roots h.laws land.arguments.rootless before.wellFormed formed
   let S := callContinuation (R.setting src) (st.applyAll ed.acts) c.info
   let T := (S.applyAll (walkLeaves ed c.after).2).readMeasures
-  have gone : AllLeave (walkLeaves ed c.after).2 := by
-    rw [all]
-    intro a mem
-    obtain ⟨_, _, name, _, _, _, eq⟩ := leaves a mem
-    exact ⟨name.2, eq⟩
   have old : RootsFrom st T := by
     intro r mem
     unfold T at mem
-    rw [(readMeasures_kept _).roots] at mem
-    exact original r (Formed.leaves_roots gone r mem)
+    rw [rest, (readMeasures_kept _).roots] at mem
+    exact original r mem
   exact ⟨none, old, out, taken, versions⟩
 
-/-- On a list edge the result needs no declaration. The only acts after
-the call end the operands held for this expression. In particular the
-same output valuations give the versions and all of the slot values. -/
+/-- On a list edge the result needs no declaration, and no act follows the
+call. The same output valuations give the versions and all of the slot
+values. -/
 theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed}
     (h : DescribePremises w permits src env start received) (known : CodeKnown R src)
@@ -568,12 +548,6 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     (here : Here R src made earlier s g strand fn t st inputs)
     (land : CallLanding.ListLanding fn g.point xs i ed c)
     (reads : ReadsThere R src m prior)
-    (spent : ∀ x (move : PartMove) (name : String × String), xs[i]? = some x →
-      partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [x]) = some move →
-      name ∈ move.names g.point.pos → Act.leave name.2 ∈ c.after →
-      ∀ r j ts base, lastBind (made.emit s (events.map RowEvent.toEvKind)).trace r = some (j, ts, base) →
-      refValid (made.emit s (events.map RowEvent.toEvKind)).trace r = true →
-      ∀ q : Place, q ∈ ts ∨ q ∈ base.places → q.root ≠ .binding g.act name.2)
     (follow : ∀ v, FromCall (st.applyAll ed.acts) c.info a1 a2 result.held args v →
       let S := callContinuation (R.setting src) (st.applyAll ed.acts) c.info
       CoversUnder (R.setting src) S a2 v → versionsFollow (R.setting src) S v a2 = true) :
@@ -584,17 +558,6 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
         (FromCall (st.applyAll ed.acts) c.info a1 a2 result.held args) out ∧
       Arrivals.TakenResult R src m prior s f T [] a2 out := by
   have ex := so.execution
-  obtain ⟨_, pre, formed, _⟩ := Arrivals.continuation_formed h.accepts h.reads known at_
-  have startWF := Extend.wellFormed_iff.1 here.wellFormed
-  have before := RootTypes.applyAll_wf h.laws startWF pre
-  obtain ⟨_, trace⟩ := arguments_trace h free ex ready arrives row kept.ends
-  have logged : ExitHistory.Logged atEnd.store atEnd.trace := by
-    obtain ⟨_, n, later, _, _, ret, _⟩ := kept.ends.returns
-    have reach := newest_reached (execution_suffix (m :: prior) n later ex
-      (ret.before.trans (List.suffix_cons m prior)))
-    obtain ⟨_, _, ran, eq⟩ := ret.row
-    rw [eq, Machine.afterRow_store]
-    exact row_logged (h.runsAt free reach) ret.ready ret.running ran
   obtain ⟨under, _, _, _, _, _, _, endRun, _, _, _, _, _, _, higher, held, stack, ⟨now, found, resumed⟩, _, endEq, _⟩ :=
     returned_at h free ex ready arrives row kept.ends
   have running : atEnd.strand? s = some under := by
@@ -607,37 +570,8 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     returned_writes h free ex ready arrives row kept.ends
   obtain rfl := Option.some.inj (running.symm.trans endFound)
   obtain rfl := Option.some.inj (found.symm.trans nowFound)
-  have original := caller_roots h.laws land.arguments.rootless before.wellFormed formed
   have readable := caller_kept_root h free beforeCall.execution others here higher held
-  have refs : RefsLast (callContinuation (R.setting src) (st.applyAll ed.acts) c.info) g.act atEnd.trace a2 := by
-    refine Arrivals.placed_refs_of_get logged ?_ ?_
-    · intro r mem p loc
-      obtain ⟨r', earlierRoot, sameName⟩ := original r mem
-      rw [kept.same.2.1, at_.place, ← sameName] at loc
-      refine kept_place kept running (readable r' earlierRoot p loc) ?_
-      intro d hd
-      obtain rfl := List.mem_singleton.mp (List.mem_filter.1 hd).1
-      have away := ListStage.slot_unplaced h others here i r' earlierRoot p loc
-      rw [here.own] at away
-      exact ov_overlaps_of_root (Ne.symm away)
-    · intro r mem p loc v get ref
-      obtain ⟨r', earlierRoot, sameName⟩ := original r mem
-      rw [kept.same.2.1, at_.place, ← sameName] at loc
-      have away := ListStage.slot_unplaced h others here i r' earlierRoot p loc
-      rw [here.own] at away
-      have same := single_result_away (p := p) puts size (readable r' earlierRoot p loc).2 away
-      rw [← sameName, ← here.own]
-      exact references r' earlierRoot p loc v (same.trans get) ref
-  obtain ⟨none, old, out, taken, versions⟩ := listed_leaves (a2 := a2) h known stage at_ here land
-    (fun x move name found moved held mem => by
-      have off := spent x move name found moved held mem
-      obtain ⟨⟨y, _⟩, _, rfl⟩ := List.mem_map.1 held
-      have place : a2.place (binderName y g.point.pos) = some (Place.binding g.act (binderName y g.point.pos)) := by
-        rw [kept.same.2.1, at_.place, ← here.own]
-        exact reading_place (binder_own _ _)
-      exact held_history_after_call (made := made) (s := s) (events := events)
-        h.validity place (show a2.history = R.history src atEnd.trace from kept.history) refs
-        (BoundRoots.return_quiet h free ex ready arrives row kept.ends) off trace) follow
+  obtain ⟨none, old, out, taken, versions⟩ := listed_leaves (a2 := a2) h known stage at_ here land follow
   refine ⟨none, out, taken, ?_⟩
   have own := row.own.symm.trans here.own
   have reach := newest_reached ex

@@ -60,7 +60,7 @@ end Chain
 /-- What the count of handles reads of a machine is the same in `a` as in `m`,
 whose strands `strand` maps to those of `a`. -/
 structure Reads {P Q : Type} (strand : Strand P → Strand Q) (m : Machine P) (a : Machine Q) : Prop where
-  store : a.store = m.store
+  handles : ∀ o, (storeHandles a.store).count o = (storeHandles m.store).count o
   objects : a.objects = m.objects
   ended : a.ended = m.ended
   byHost : a.endedByHost = m.endedByHost
@@ -96,7 +96,9 @@ theorem Reads.counted {P Q : Type} {strand : Strand P → Strand Q} {m : Machine
     rw [same.strands, List.filter_map, List.length_map, held]
   have whole : handlesHeld a o = handlesHeld m o := by
     unfold handlesHeld
-    rw [results, holds, same.store, same.ended, same.byHost]
+    have counts := same.handles o
+    unfold storeHandles at counts
+    rw [results, holds, counts, same.ended, same.byHost]
   exact (h o ob there live).trans whole
 
 variable {C P D Q Ty : Type} [Code C P] [Code D Q] [DecidableEq Ty] {R : Realized C P Ty} {S : SeqRun D Q Ty}

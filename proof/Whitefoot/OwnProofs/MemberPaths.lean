@@ -123,8 +123,8 @@ theorem Simulation.position (sim : Simulation R extra last goes) (reach : prefix
     | step _ _ _ _ first _ ih => exact fun _ => ih (sim.edge _ _ _ first).2.1
   exact walk path ⟨_, .refl _, originalPath R extra reach, .inl (project_start _ _ _).symm⟩
 
-/-- The run passes the boundary a machine of it was last at. -/
-theorem Simulation.led (sim : Simulation R extra last goes) {v : Machine (Point P)}
+private theorem led_of_edges {v : Machine (Point P)}
+    (edge : ∀ a src b, goes a src b → Follows R extra a b)
     (path : (S).Passes (Machine.start (S).code) v) : (S).Passes (view (base (ofExtra extra) v)) v := by
   have walk : ∀ {a b}, StepPath goes a b → (S).Passes (view (base (ofExtra extra) a)) a →
       (S).Passes (view (base (ofExtra extra) b)) b := by
@@ -134,7 +134,7 @@ theorem Simulation.led (sim : Simulation R extra last goes) {v : Machine (Point 
     | step _ _ _ _ first _ ih =>
       intro old
       refine ih ?_
-      rcases (sim.edge _ _ _ first).2.2 with ⟨u, rfl⟩ | same
+      rcases edge _ _ _ first with ⟨u, rfl⟩ | same
       · rw [base_project]
         exact .refl _
       · rw [same]
@@ -144,6 +144,12 @@ theorem Simulation.led (sim : Simulation R extra last goes) {v : Machine (Point 
     rw [start, base_project]
     exact .refl _
   exact walk path first
+
+/-- The run passes the boundary a machine of it was last at. -/
+theorem Simulation.led (sim : Simulation R extra last goes) {v : Machine (Point P)}
+    (path : (S).Passes (Machine.start (S).code) v) : (S).Passes (view (base (ofExtra extra) v)) v :=
+  led_of_edges (R := R) (extra := extra) (last := last) (goes := goes)
+    (fun a src b h => (sim.edge a src b h).2.2) path
 
 omit [Code C P] [PointReading P] in
 private theorem presentOfMem {v : Machine (Point P)} {x : Strand (Point P)}
@@ -183,24 +189,45 @@ theorem Simulation.boundaryAt (sim : Simulation R extra last goes) (reach : pref
   exact False.elim (Bool.false_ne_true
     ((calm st (List.mem_of_find?_eq_some found) f rest top).symm.trans moves))
 
+/-- A projection only needs the checked boundary for each position
+it actually reaches, and a path through that boundary. -/
+theorem sound_of_positions [DecidableEq Ty]
+    (edge : ∀ a src b, goes a src b → (S).Steps a src b ∧ Follows R extra a b)
+    (positions : ∀ v, (S).Passes (Machine.start (S).code) v →
+      ∃ u, prefixOf u ∧ Reaches R.code R.env u last ∧ RowsAt R u ∧
+        (S).Passes (Machine.start (S).code) (view u) ∧
+        (v = view u ∨ (Inside R extra u v ∧ base (ofExtra extra) v = u))) :
+    (S).Sound := by
+  refine ⟨⟨lawful last, idles R _ _ _, tailOrigins (R := R) (ofExtra extra) (order last) goes ?_⟩, ?_⟩
+  · intro v path calm
+    obtain ⟨u, start, _, rows, _, eq | inside⟩ := positions v path
+    · exact ⟨u, eq, originalPath R extra start, rows⟩
+    obtain ⟨⟨_, _, st, f, rest, _, _, found, _, top, moves, _⟩, _⟩ := inside
+    exact False.elim (Bool.false_ne_true
+      ((calm st (List.mem_of_find?_eq_some found) f rest top).symm.trans moves))
+  · intro v path
+    obtain ⟨u, start, finish, _, passed, pos⟩ := positions v path
+    refine ⟨⟨homes start finish (pos.imp_right And.left), ?_⟩, fun src w h => (edge v src w h).1⟩
+    rcases pos with rfl | ⟨⟨live, s, st, f, rest, i, _, found, active, top, moves, lo, hi, others⟩, from_⟩
+    · exact .inl (calm_project R _ _ _ _)
+    · have led := led_of_edges (R := R) (extra := extra) (last := last) (goes := goes)
+        (fun a src b h => (edge a src b h).2) path
+      rw [from_] at led
+      exact .inr (between_steps R _ _ extra u v passed led live s st f rest
+        found active top ((idles R (ofExtra extra) (order last) goes).moves _ moves) i lo hi others)
+
 theorem Simulation.sound [DecidableEq Ty] (sim : Simulation R extra last goes)
     (reach : prefixOf last) (limit : NoneTaken last)
     (rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u → RowsAt R u) :
     (S).Sound := by
-  refine ⟨⟨lawful last, idles R _ _ _, tailOrigins (R := R) (ofExtra extra) (order last) goes ?_⟩, ?_⟩
-  · intro v path calm
-    obtain ⟨u, eq, start, finish⟩ := sim.boundaryAt reach path calm
-    have real := originalPath R extra start
-    exact ⟨u, eq, real, rows u real finish (limit.before real finish)⟩
+  apply sound_of_positions (R := R) (extra := extra) (last := last) (goes := goes)
+  · intro a src b h
+    have step := sim.edge a src b h
+    exact ⟨step.1, step.2.2⟩
   · intro v path
     obtain ⟨u, start, finish, pos⟩ := sim.position reach path
-    refine ⟨⟨homes start finish (pos.imp_right And.left), ?_⟩, fun src w h => (sim.edge v src w h).1⟩
-    rcases pos with rfl | ⟨⟨live, s, st, f, rest, i, _, found, active, top, moves, lo, hi, others⟩, from_⟩
-    · exact .inl (calm_project R _ _ _ _)
-    · have led := sim.led path
-      rw [from_] at led
-      exact .inr (between_steps R _ _ extra u v (sim.passes start finish) led live s st f rest
-        found active top ((idles R (ofExtra extra) (order last) goes).moves _ moves) i lo hi others)
+    have real := originalPath R extra start
+    exact ⟨u, start, finish, rows u real finish (limit.before real finish), sim.passes start finish, pos⟩
 
 /-- The last machine itself is included, even when its next row
 would launch a group with the permission taken. -/

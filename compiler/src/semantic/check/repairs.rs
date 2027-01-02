@@ -184,7 +184,7 @@ pub(in crate::semantic) const fn keeps_its_name(role: crate::DeclarationRole) ->
 
 /// The executable builder's signature route does not reject checked source.
 pub(crate) const fn executable_runner_repair() -> &'static str {
-    "select a function taking no parameters or one std::process::Inputs and returning std::process::ExitStatus or unit"
+    "select a function taking no parameters or one std::process::Inputs and returning std::process::ExitStatus"
 }
 
 pub(crate) const fn executable_caller_repair() -> &'static str {

@@ -197,16 +197,14 @@ fn graph_check_without_entry_retains_module_verdicts() {
     std::fs::remove_dir_all(&root).expect("remove graph check directory");
 }
 
+/// A check without an entry judges the function every named entry names
+/// [MOD-9] and composes none of them: a pending declaration, which only
+/// composition refuses [MOD-8], is accepted there.
 #[test]
-fn graph_check_without_entry_only_checks_registered_modules() {
+fn graph_check_without_entry_judges_entry_names_and_composes_none() {
     let root = scratch("module-only-invalid-entry");
     write_program(&root, 3);
     let graph = root.join("modules.wfg");
-    std::fs::write(
-        &graph,
-        "pkg: [std::process];\n\nentry first = pkg::missing;\n",
-    )
-    .expect("write a graph with an invalid entry selection");
     let check = |arguments: &[&str]| {
         output_within(
             Command::new(crate::compiler_under_test())
@@ -220,15 +218,40 @@ fn graph_check_without_entry_only_checks_registered_modules() {
         )
         .expect("check the module program")
     };
-    let module_only = check(&[]);
-    assert!(module_only.status.success(), "{module_only:?}");
-    let entry = check(&["--entry", "first"]);
-    assert!(!entry.status.success(), "{entry:?}");
-    let verdict = String::from_utf8_lossy(&entry.stdout);
+    let rejected = |name: &str| {
+        let entry = check(&["--entry", "first"]);
+        assert!(!entry.status.success(), "{entry:?}");
+        let verdict = String::from_utf8_lossy(&entry.stdout);
+        assert!(
+            verdict.contains("first: rejected:") && verdict.contains(name),
+            "{entry:?}"
+        );
+    };
+    let interface = root.join("module.wfm");
+    let complete = std::fs::read_to_string(&interface).expect("read the interface");
+    std::fs::write(
+        &interface,
+        format!("{complete}\npublic fn later() -> result: u8 pure doc \"Not written yet.\";\n"),
+    )
+    .expect("declare a function without a definition");
+    let pending = check(&[]);
+    assert!(pending.status.success(), "{pending:?}");
+    rejected("later");
+
+    std::fs::write(&interface, complete).expect("restore the interface");
+    std::fs::write(
+        &graph,
+        "pkg: [std::process];\n\nentry first = pkg::missing;\n",
+    )
+    .expect("write a graph with an invalid entry selection");
+    let missing = check(&[]);
+    assert!(!missing.status.success(), "{missing:?}");
+    let report = String::from_utf8_lossy(&missing.stderr);
     assert!(
-        verdict.contains("first: rejected:") && verdict.contains("missing"),
-        "{entry:?}"
+        report.contains("modules.wfg:3:1: error[MOD-9]: EntryFunctionMissing"),
+        "{missing:?}"
     );
+    rejected("missing");
     std::fs::remove_dir_all(root).expect("remove entry check directory");
 }
 

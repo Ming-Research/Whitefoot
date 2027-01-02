@@ -54,7 +54,7 @@ def ListedIn (scope : List (String × String)) (pos : SPos) (es : List Tree) (i 
   ∃ e0, es[i]? = some e0 ∧
     (partMove? scope (.node "return_stmt" [e0]) = none ∧ e = e0 ∧ names = scope ∨
       ∃ m, partMove? scope (.node "return_stmt" [e0]) = some m ∧ second = true ∧ e = (rowExprs m.stmt).headD e0 ∧
-        names = m.names pos ++ scope)
+        names = (listedItem scope i e0).names pos m ++ scope)
 
 /-! ## Which arguments a call has -/
 
@@ -245,7 +245,8 @@ variable {prm : RowParams} {src : Source} {f : SourceFn} {pt : SourcePt} {act : 
 /-- `p` is the place of the root `r` where a statement's scope, or that of its
 second row, names it. Of a root neither names it says nothing. -/
 def RootAt (scope : List (String × String)) (pos : SPos) (act : ActId) (r : String) (p : Place) : Prop :=
-  ∀ names, (names = scope ∨ ∃ m : PartMove, names = m.names pos ++ scope) → ∀ x, List.lookup x names = some r →
+  ∀ names, (names = scope ∨ (∃ m : PartMove, names = m.names pos ++ scope) ∨
+    ∃ (item : ListedItem) (m : PartMove), names = item.names pos m ++ scope) → ∀ x, List.lookup x names = some r →
     p = Place.binding act r
 
 /-- So does the call of a stage of a result list. -/
@@ -257,10 +258,10 @@ theorem listEdges_take {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : Nat
     CallTakes ⟨prm, src, act, names, p, ends⟩ f.name e := by
   unfold listEdges at mem
   extract_lets nm value at mem
-  have hValue : ∀ (rd' : ActReads σ) e leaves, rd'.measure = measured? prm src → rd'.key = prm.key src →
-      (∀ x, List.lookup x rd'.names = some r → p = Place.binding act r) → ed ∈ value rd' e leaves →
+  have hValue : ∀ (rd' : ActReads σ) e, rd'.measure = measured? prm src → rd'.key = prm.key src →
+      (∀ x, List.lookup x rd'.names = some r → p = Place.binding act r) → ed ∈ value rd' e →
       CallTakes ⟨prm, src, act, rd'.names, p, ends⟩ f.name e := by
-    intro rd' e leaves measures keys at_ mem
+    intro rd' e measures keys at_ mem
     simp only [value] at mem
     split at mem
     · rename_i declared
@@ -281,13 +282,14 @@ theorem listEdges_take {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : Nat
         cases none_.symm.trans called
       · cases mem
   obtain ⟨e0, there, how⟩ := listed
-  simp only [there] at mem
+  simp only [there, listedItem, ListedItem.evaluated] at mem
   rcases how with ⟨whole, rfl, rfl⟩ | ⟨m, whole, second_, rfl, rfl⟩
   · simp only [whole] at mem
-    exact hValue _ _ _ measures keys (at_ _ (.inl rfl)) mem
+    exact hValue _ _ measures keys (at_ _ (.inl rfl)) mem
   · simp only [whole, second_, ↓reduceIte] at mem
-    exact hValue { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) } _ _
-      measures keys (at_ _ (.inr ⟨m, rfl⟩)) mem
+    let item := listedItem rd.names i e0
+    exact hValue { rd with names := item.names pt.pos m ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) } _
+      measures keys (at_ _ (.inr (.inr ⟨item, m, rfl⟩))) mem
 
 /-- The call the row at a point makes takes the place whose root the acts of an
 edge of the point with a call consume. -/
@@ -300,10 +302,16 @@ theorem edge_takes {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (h : ed
     ∀ es i second, listStage? prm src f.name s0.stmt pt.phase = some (es, i, second) →
       ∀ e names, ListedIn (scopeAt f pt.pos) pt.pos es i second e names →
         CallTakes ⟨prm, src, act, names, p, ends⟩ f.name e := by
+  have edges := List.ne_nil_of_mem h
   unfold symEdgesOf at h
   simp only [stands] at h
   refine ⟨fun stage s names rowed => ?_, fun es i second stage e names listed => ?_⟩
   · simp only [stage] at h
+    have ordinary := ordinary_at_row stands stage (s := s)
+      (Or.imp (fun h => ⟨h.1, h.2.1, h.2.2.1⟩) (fun h => by
+        obtain ⟨eleven, m, moved, same, _⟩ := h
+        exact ⟨eleven, m, moved, same⟩) rowed) edges
+    simp only [statementMove?, ordinary, Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at h
     rcases rowed with ⟨zero, moved, rfl, rfl⟩ | ⟨eleven, m, moved, rfl, rfl⟩
     · simp only [moved] at h
       rcases stmtEdges_sited (by exact rfl) ed h with sited | ⟨kind, _, _, _, e, dc, _, _, _, _, sole, made, _⟩
@@ -335,7 +343,7 @@ theorem edge_takes {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (h : ed
             rcases sited.1 c' hc with ⟨_, none_⟩ | ⟨_, made⟩
             · rw [none_] at cons
               exact (still_nil cons).elim
-            · exact called_takes made rfl rfl rfl (at_ _ (.inr ⟨m, rfl⟩)) (one _ (.inr ⟨eleven, m, moved, rfl⟩)) cons
+            · exact called_takes made rfl rfl rfl (at_ _ (.inr (.inl ⟨m, rfl⟩))) (one _ (.inr ⟨eleven, m, moved, rfl⟩)) cons
         · rename_i other
           exact absurd (beq_iff_eq.2 eleven) other
   · simp only [stage] at h

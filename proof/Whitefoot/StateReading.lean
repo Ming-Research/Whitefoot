@@ -10,6 +10,7 @@ public import Whitefoot.Front
 public import Whitefoot.StuckOwners
 public import Whitefoot.ReadTrees
 public import Whitefoot.ObligationProblem.Theory
+public import Whitefoot.BorrowRoots
 
 /-!
 # A reading of the records that is true of them
@@ -216,11 +217,14 @@ with wherever it is in scope.
   supplies no own-mode root for a consumption [OWN-1]. The binding itself
   cannot be borrowed [REF-1]. A run is only the base of a subscript, a range
   or a measure, so no borrow is of the whole of one [TYPE-7].
-- `released`: no edge releases it, since a reference owns nothing [STOR-3]. -/
+- `released`: no edge releases it, since a reference owns nothing [STOR-3].
+- `stored`: no borrow starts at a reference variable, one whose referent the
+  source does not fix included, without going through its referent [REF-1]. -/
 structure ReferencesRead (src : Source) (prm : RowParams) : Prop where
   used : ∀ f ∈ src.fns, referencesCopied f = true
   released : ∀ f ∈ src.fns, ∀ (pt : SourcePt) (gone : List String), pt.fn = f.name →
     ∀ r ∈ releasedRoots prm pt gone, knownReference f r = false
+  stored : BorrowsStorage src prm
 
 /-! ## The operation table's queries -/
 

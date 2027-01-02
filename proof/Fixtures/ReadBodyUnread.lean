@@ -169,7 +169,14 @@ def leaving : List (String × List (String × String)) := [
   ("struct Two { left: Box<u64>; right: Box<u8>; } fn g(a: Box<u64>) -> result: u64 pure { return 1_u64; } " ++
       "fn h(a: Box<u8>) -> result: u64 pure { return 2_u64; } " ++
       "fn f(p: Two, q: Two) -> (x: u64, y: u64) pure { return g(a: move p.left), h(a: move q.right); }",
-    [("form", "return g(a: move p.left), h(a: move q.right);")])]
+    []),
+  ("struct Two { left: Box<u64>; right: Box<u8>; } fn g(a: Box<u64>) -> result: u64 pure { return 1_u64; } " ++
+      "fn h(a: Box<u8>) -> result: u64 pure { return 2_u64; } " ++
+      "fn f(p: Two, q: Two) -> (x: u64, y: u64) pure { return h(a: move q.right), g(a: move p.left); }",
+    []),
+  ("struct Two { left: Box<u64>; right: Box<u8>; } " ++
+      "fn f(p: Two, q: Two) -> (x: Box<u64>, y: Box<u8>) pure { return move p.left, move q.right; }",
+    [])]
 
 #eval expectNone "programs whose unread forms are not the listed ones" <| leaving.filterMap fun (text, forms) =>
   match inputsOf text with
@@ -177,6 +184,35 @@ def leaving : List (String × List (String × String)) := [
   | some inp =>
     let got := listed (headText ++ text ++ mainText) inp
     if got == forms then none else some s!"{text}: {got}\n"
+
+/-! ## Two calls with the same result type (#2293) -/
+
+private def lookPair (index : String) :=
+  "nocopy struct Token { number: u64; } nocopy struct Slot { k: u64; token: Token; } " ++
+  "fn look(at: &u64, token: Token) -> made: u64 reads(at) { return at^ +wrap token.number; } " ++
+  "fn pair(v: &Array<u64, 3>, s: Slot, s2: Slot) -> (a: u64, b: u64) reads(v) { " ++
+  "return look(at: &v^[s2.k], token: move s.token), look(at: &v^[" ++ index ++ "], token: move s2.token); }"
+
+/-- The reader must reach the second call even when its argument comparison
+will reject it. Each captured offset names the slot of its own saving row. -/
+private def lookOffsets (index : String) : Option (List (SPos × Nat × Option String)) := do
+  let inp ← inputsOf (lookPair index)
+  let r ← (readBodies inp).toOption
+  let b ← (r.parts.lookup "pair").bind id
+  b.captures.mapM fun (sym, pos, phase, _) => do
+    let .at i := sym | none
+    let offset ← b.body.offsets[i]?
+    let root := offset.bind fun (p, _) =>
+      match p.root with
+      | .binding x => some x
+      | _ => none
+    return (pos, phase, root)
+
+#eval expectEq "only the first look saves an offset" (lookOffsets "1_u64")
+  (some [([0], 21, some "#held0@[0]@[0]"), ([0], 23, none)])
+
+#eval expectEq "the repeated offset belongs to its own call" (lookOffsets "s2.k")
+  (some [([0], 21, some "#held0@[0]@[0]"), ([0], 23, some "#held0@[1]@[0]")])
 
 /-! ## A guard that calls a function
 

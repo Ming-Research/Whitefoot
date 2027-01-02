@@ -85,6 +85,14 @@ private theorem checked_parts {loc : String} {xs : List Nat} {i j : Nat}
   · rename_i miss
     exact List.find?_eq_none.mp miss j part
 
+/-- SHARE-1 checks the content type itself, including a word or host
+handle whose representation need not name any shared object. -/
+theorem frozen_root (agree : HandleTypeAgreement tc table number valid decision)
+    (checked : FrozenTypeCases table number valid t) :
+    (table.facts (number t)).sharedAccess ≠ true := by
+  obtain ⟨ok, _, _, member, passed⟩ := checked
+  exact checked_parts passed member (agree.parts t t ok (.refl t))
+
 theorem frozen (agree : HandleTypeAgreement tc table number valid decision)
     (checked : FrozenTypeCases table number valid t) {m : Machine P} {v : Owned}
     (paths : ∀ o p, v.at? p = some (.handle o) → RootChanges.KindIs m o .shared →
@@ -336,13 +344,6 @@ theorem entry_frozen (agree : HandleTypeAgreement tc table number valid decision
     have state : tc.state u = some (objectTy i) := by
       simpa [atp, path, startHandle, get, k] using test
     exact ⟨u, rfl, by rw [state]; rfl⟩
-
-/-- The value restriction at invocation, independent of the types chosen
-for the caller. It applies even to objects kept only by the caller. -/
-def FrozenContents (s : EntryStart) : Prop :=
-  ∀ (i : Nat) (x : StartObject), s.objects[i]? = some x → x.kind = .frozen →
-    ∀ o ∈ x.value.handles, ∀ (j : Nat) (y : StartObject),
-      o = ([], j) → s.objects[j]? = some y → y.kind ≠ .shared
 
 theorem FrozenContents.excludes (safe : FrozenContents (Code.entryStart (P := P) c))
     {i : Nat} {x : StartObject} (get : (Code.entryStart c).objects[i]? = some x)
@@ -656,6 +657,20 @@ private theorem reference_parameter {start : EntryStart} {b : Body T}
     subst v
     exact ⟨y, t, param, which, direct⟩
 
+/-- Direct bindings and saved copies use the same reference parameter. -/
+theorem EntryRealized.referenceParameter [Code C P] [DecidableEq T] {c : C} {tc : TypeCells T}
+    {prog : OwnProgram T} {nodes : NodeMap P T} {b : Body T}
+    (real : EntryRealized c tc prog nodes) (entry : prog[0]? = some b)
+    {x : String} {h : Held} (arg : (x, h) ∈ (Code.entryStart c).args)
+    (ref : h.targets.isSome = true) :
+    ∃ y t, (y, t, BindMode.ref) ∈ b.params ∧ (x = y ∨ x = entryName y) ∧
+      (y, h) ∈ (Code.entryStart c).args := by
+  have args := real.args b entry
+  refine reference_parameter (Code.entryStart_formed c) args.names args.copies ?_ arg ref
+  intro name ty own
+  obtain ⟨v, mem, _⟩ := args.values.owned name ty own
+  exact ⟨v, mem⟩
+
 /-- The entry-frame supplier for an externally backed argument. The
 lookup is at the saved name in the actual machine, including empty ranges. -/
 theorem EntryRealized.saved_parameter [Code C P] [DecidableEq T] {c : C} {tc : TypeCells T}
@@ -667,13 +682,8 @@ theorem EntryRealized.saved_parameter [Code C P] [DecidableEq T] {c : C} {tc : T
     (ref : h.targets.isSome = true) :
     ∃ y t, (y, t, BindMode.ref) ∈ b.params ∧ (entryName x = y ∨ entryName x = entryName y) ∧
       (y, h) ∈ (Code.entryStart c).args := by
-  have args := real.args b entry
   obtain ⟨ts, targets⟩ := Option.isSome_iff_exists.mp ref
-  have arg := (StartState.reference get targets).2.1
-  refine reference_parameter (Code.entryStart_formed c) args.names args.copies ?_ arg ref
-  intro name ty own
-  obtain ⟨v, mem, _⟩ := args.values.owned name ty own
-  exact ⟨v, mem⟩
+  exact real.referenceParameter entry (StartState.reference get targets).2.1 ref
 
 /-- Recover the actual parameter even when the binding is its entry copy.
 The caller protects the handle against the row's writes exactly when that

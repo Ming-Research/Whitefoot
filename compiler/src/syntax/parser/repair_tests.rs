@@ -545,12 +545,12 @@ fn graph_row_hint_gives_complete_declaration_forms() {
         assert_eq!(
             issue.mechanical_fix,
             Some(SyntaxRepair::Fixed(
-                "write graph declarations as `package name = \"location\";`, then module rows `module_path: [dependency_path, ...];`, then entries `entry name = module_path;`; examples are `package util = \"../util\";`, `pkg::geometry: [];`, and `entry app = pkg::geometry::main;` [GRAM-2]"
+                "write graph declarations as `package name = \"location\";`, then module rows `module_path: [dependency_path, ...];`, then entries `entry name = module_path;`; examples are `package util = \"../util\";`, `pkg::geometry: [std::process];`, and `entry app = pkg::geometry::main;` [GRAM-2]"
             )),
             "{entry:?}"
         );
     }
-    assert!(matches!(outcome(b"package util = \"../util\";\n\npkg::geometry: [];\n\nentry app = pkg::geometry::main;\n", true), ParseOutcome::Complete(_)));
+    assert!(matches!(outcome(b"package util = \"../util\";\n\npkg::geometry: [std::process];\n\nentry app = pkg::geometry::main;\n", true), ParseOutcome::Complete(_)));
 }
 
 #[test]

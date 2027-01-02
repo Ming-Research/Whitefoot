@@ -71,6 +71,11 @@ Chapter 7's event of an atomic begin names its target and handle, and a header h
 The Lean model's machine runs one code at an overlap site, overlapping it or not by the implementation's choice, and counts each member's inputs and identities by member.
 - replaced: overlap written in the code, members naming their own copies of accumulated cells and counted by the strand that ran them, was on main; the owner changed it, because a permission's statement would then compare two codes through a transformation the proofs must also prove.
 
+### decision lean-loop-update-node-leaves-its-value-open
+A launched counted loop's update node says only that the binder gets a value computed from the upper endpoint, so a run of its members in order can pass it between iterations.
+- replaced: naming the exact upper endpoint was on main; the architect changed it for the owner, because the next iteration's value did not meet the node and a run of members in order could not go on.
+- rejected: an agent proposed a step of its own from an iteration's end to the next, keeping the exact endpoint; the architect rejected it for the owner, because each proof by steps in the ownership chapter would take one more case.
+
 ### decision lean-model-states-starvation-freedom-apart-from-weak-fairness
 The Lean model keeps `Fair` as weak fairness and states `StarvationFree` apart, the conditional rest of WAIT-2's promise for begun statements; a theorem that needs the promise takes both.
 - rejected: an agent proposed correcting `Fair` to WAIT-2's whole promise; the owner rejected it, because conclusions that hold under wider schedules should stand on their own, and the rest should show that they depend on starvation freedom.
@@ -653,7 +658,10 @@ Beside `RealizesProgram`, `RowsAttemptTheirNode` says that each access a row att
 - rejected: an agent proposed putting the comparison into the realization relation; the architect rejected it for the owner, because every theorem and instance using the relation would be rechecked and parallel proofs changed, most of which do not need it.
 
 ### decision l4-direct-borrows-are-compared-with-their-node
-Only in frames reading their own activation does `BorrowsFollowTheirNode` match each direct borrow of a call or update to its node by position, without requiring the place to exist.
+In frames reading their own activation and in members run in order, `BorrowsFollowTheirNode` matches each direct borrow of a call or update to its node by position, not requiring the place to exist.
+- replaced: matching only frames that read their own activation was on main; the architect changed it for the owner, because a borrow makes no access, so in a member too no comparison of accesses shows a wrong place.
+- rejected: an agent proposed a separate premise for members alone; the architect rejected it for the owner, because one fact would stand in two statements and a later change could reach only one.
+- rejected: an agent proposed no premise for members, leaving open that a borrow's place exists where a later argument stops the call; the architect rejected it for the owner, because the conclusion on runs in order could not be delivered.
 - rejected: an agent proposed a premise on the program text alone, matching the node's operands with the source's places; the architect rejected it for the owner, because the places' correspondence would have to be written and both sides' subscripts proved equal when run.
 - rejected: an agent proposed no premise, leaving the statement that a borrow's target exists open; the architect rejected it for the owner, because the statement could not be proved and the groups of statements that take it could not be finished.
 
@@ -1007,13 +1015,15 @@ The Lean statement that the derivation is sound in a state takes that each refer
 - rejected: an agent proposed a derivation that refuses every obligation reading through a reference rebound in a loop; the architect rejected it for the owner, because the model would reject programs the specification accepts, and supporting them later would redo the proofs built on it.
 
 ### decision lean-code-carries-what-its-entry-receives
-A code of the Lean model carries what its entry receives, as it carries its named constants' values: the arguments, the caller's storage they reach and the objects their handles name.
+A code of the Lean model carries what its entry receives, as it carries its named constants' values: the arguments, the caller's retained storage and the objects in the starting store.
 - rejected: an agent proposed a start as a parameter of every statement; the architect rejected it for the owner, because about 820 places would change and every running proof would have to follow at its merge, for the same theorems.
 - rejected: an agent proposed the arguments in the execution environment beside the host's outcomes; the architect rejected it for the owner, because about as much would change and the draft does not list the entry's arguments among the inputs of an execution.
 
 ### decision lean-starts-may-hold-shared-objects
-An entry's arguments in the Lean model may hold handles of shared objects, which the implementation created before it calls the entry and whose handles are counted from the start.
+The caller may retain objects when it starts the program, even at a nullary entry. Their handles count from the start. Frozen contents hold no shared handles [SHARE-1].
+- replaced: Allowing arbitrary shared handles as entry arguments was on main; the owner changed it, because the fixed invocation signature [PROG-3] leaves those arguments to ordinary calls.
 - rejected: an agent proposed starts with no shared object; the overseer rejected it for the owner, because the guarantees would say nothing of programs the checker accepts and a build can select as the entry, and no rule rejects them.
+- rejected: an agent proposed leaving frozen contents unrestricted and reworking the proofs not to need the exclusion; the owner rejected it, because the reference, stack and object cleanup proofs would be redone at much greater cost by a route not yet tried.
 
 ### decision lean-state-says-where-references-lead
 In the Lean state a reference to a run, or one a loop's header saved, has content only where it leads to the place the state records for it.

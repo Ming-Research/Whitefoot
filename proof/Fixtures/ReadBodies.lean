@@ -312,9 +312,8 @@ def lengths : List Program := [
   let v := verdictOf (arrays ++ text)
   if v == rules then none else some s!"{what}: {v}\n"
 
-/-- The rows never end the bindings that hold a moved part's value, so the
-scopes of these branches differ where they meet, and the verdict alone is
-checked. -/
+/-- Only one branch holds a moved part's value. Its `let` ends that binding,
+so the scopes agree where the branches meet. -/
 def heldInBranch : String :=
   "struct Two { left: Box<u64>; right: Box<u64>; } fn g(p: Box<u64>) -> result: unit pure { return unit; } fn f(p: Two, a: u64) -> result: unit pure { if a < 1_u64 { let q = move p; let l = move q.left; g(p: move l); } else { let r = move p; } return unit; }"
 

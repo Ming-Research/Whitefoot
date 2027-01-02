@@ -172,10 +172,10 @@ private theorem atomicEntry {prm : RowParams} {src : Source} {act : ActId} (foun
     simp only [posInfo, stands, Option.map_some]
     exact ⟨_, rfl, rfl⟩
   have kind : pi.stmt.prod = "atomic_stmt" := by rw [stmt]; exact kind
-  have stage : listStage? prm src pt.fn pi.stmt pt.phase = none := by simp [listStage?, kind]
+  have stage : listStage? prm src pt.fn pi.stmt pt.phase = none := by simp [listStage_eq, kind]
   have moves : partMove? pi.scope pi.stmt = none := Opening.whole_atomic kind
   have early : (leavePhase 0 ≤ 0) = False := eq_false (by decide)
-  simp only [sourceRowOf, sourceRowWith, plain, found, info, stage, moves]
+  simp only [sourceRowOf, sourceRowWith, plain, found, info, stage, statementMove_none moves]
   simp only [stmtRow, early, phase, kind, ↓reduceIte]
   split
   · exact .outside _

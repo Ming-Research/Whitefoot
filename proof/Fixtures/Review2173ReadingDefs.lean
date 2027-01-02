@@ -20,7 +20,7 @@ fn main() -> result: unit pure {
 
 def observations (p : SourceProgram) :=
   let g := inputs p none 64
-  (checksPass (R p) p, (R p).readable p, (uninstantiated g p).length, ((R p).bodies p).length)
+  (functionChecks (R p) p, (R p).readable p, (uninstantiated g p).length, ((R p).bodies p).length)
 
 /-- The same function at an instance that `main` reaches. -/
 def divInstance (divisor : Nat) := bundle ("fn divide<T: copy>() -> result: u64 pure {

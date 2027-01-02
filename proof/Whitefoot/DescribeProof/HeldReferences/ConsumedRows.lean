@@ -332,6 +332,14 @@ theorem sourceRow_take {s0 : Tree} (caller : pt.caller = none) (fn_ : src.fn? pt
     rw [st, named] at staged
     have phase := (phase staged).imp_left fun first => first.resolve_right joined
     have row := row staged
+    by_cases listCase : (stagedList? prm src pt.fn pi.stmt).isSome = true
+    · rw [statementMove?, ite_eq_left listCase]
+      have inactive := staged
+      rw [← st, ← named] at inactive
+      refine quiet_take (staged_quiet listCase inactive ?_)
+      rw [st]
+      exact phase.imp_right (Or.imp_right And.left)
+    rw [statementMove?, ite_eq_right listCase]
     cases moved : partMove? pi.scope pi.stmt with
     | none =>
       dsimp only

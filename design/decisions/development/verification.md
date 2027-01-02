@@ -416,12 +416,18 @@ Each machine of a divided Lean build times the same small modules, and machine 0
 - rejected: an agent proposed that each machine works out the division itself; the architect rejected it for the owner, because machines that saw different speeds could then follow two divisions.
 - rejected: an agent proposed only spreading the exchange of products over the build; the architect rejected it for the owner, because it was forecast to save about 30 s and slow machines would still queue (data: `research/investigations/test-economy/lean-machine-speeds.md`).
 
+### decision a-red-lean-check-goes-on-while-it-finds-errors
+A red fast Lean check compiles what imports its failed modules until none more had an error for 300 s, at most 1,800 s.
+- replaced: Stopping after 300 s was on main; the overseer changed it for the owner, because it cut off checks that were still finding errors, each costing one check more (data: `research/investigations/test-economy/lean-past-failures.md`).
+
 ### decision the-last-lean-job-starts-with-the-parts
 The job that joins a divided fast Lean build starts with the parts, restores the kept build meanwhile and then waits for them.
 - replaced: Starting it once all parts had ended was on main; the overseer changed it for the owner, because it then prepared for 142 s in the median before it could join anything, though a machine now waits with the parts (data: `research/investigations/test-economy/lean-split-fast.md`).
 
 ### decision wide-fast-lean-checks-build-on-the-machines-that-are-free
-A fast Lean build estimated at 600 s or more that waited under 300 s tries sixteen machines, eight, six, then three, up to 300 fast jobs, else one.
+A fast Lean build estimated at 600 s or more is divided over sixteen machines, eight if its first job waited 15 s for one, and is left to one from 300 s on.
+- replaced: Sixteen whenever the wait was under 300 s was on main; the overseer changed it for the owner, because 81 jobs then waited, the median 121 s, while 176 ran, and eight machines take a quarter less machine time (data: `research/investigations/test-economy/lean-split-fast.md`).
+- replaced: Fewer machines and then one from 300 fast jobs on was on main; the overseer changed it for the owner, because it kept three builds on one machine for over 34 minutes while no job waited 81 s (data: `research/investigations/test-economy/lean-split-fast.md`).
 - replaced: Trying eight machines first was on main; the overseer changed it for the owner, because one rebuild compiled in 1,074 s on eight and 718 s on sixteen with the same exchange (data: `research/investigations/test-economy/lean-machine-speeds.md`).
 - replaced: Trying six machines first was on main; the overseer changed it for the owner, because with each module made once three real checks are estimated at 806, 698 and 893 s on eight against 911, 790 and 1,032 s on six.
 - rejected: an agent proposed twelve machines; the overseer rejected it for the owner, because a run lists 1,000 artifacts, and after 51 pieces each of twelve machines sent one only every 200 s.

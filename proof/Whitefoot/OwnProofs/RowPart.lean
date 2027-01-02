@@ -393,9 +393,17 @@ theorem node_of (reached : R.Reached m) (run : R.Running m s st f) :
   obtain ⟨b, body, entry, atNode, _⟩ := nodeAt?_some here
   exact ⟨fn, j, b, node, a, point, body, atNode, Realized.stateAt_of body entry⟩
 
+/-- The attempts of this row alone, including attempts before a stop. -/
+def FrameAttempts (R : SeqRun C P Ty) (m : Machine P) (st : Strand P) (f : Frame P) : Prop :=
+  ∀ fn j c a node,
+    R.nodeOf f.point = some (fn, j) → nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
+    (Code.rowAt R.code f.point f.act).attemptsAll st.reach
+      (attemptRealizes c R.prog R.nodeOf st.reach st.frames (R.val m f) m.store f.act
+        (rowStoreBefore R.code m st f) a node) m.store [] = true
+
 /-- A cut of a row that attempts what its node does, whether or not it
 completes. -/
-def ofPrefix (reached : R.Reached m) (attempt : R.RowsAttemptTheirNode) (run : R.Running m s st f)
+def ofFramePrefix (reached : R.Reached m) (attempt : FrameAttempts R m st f) (run : R.Running m s st f)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
     (state : R.stateAt fn j = some input)
     (path : RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row u acc) : RowPart C P Ty where
@@ -419,13 +427,19 @@ def ofPrefix (reached : R.Reached m) (attempt : R.RowsAttemptTheirNode) (run : R
   atNode := atNode
   state := state
   path := path
-  attempts := attempt m s st f fn j (ctxAt R.tc (R.pr fn) b j) input node run point
+  attempts := attempt fn j (ctxAt R.tc (R.pr fn) b j) input node point
     (by simp [nodeAt?, body, Realized.ins_of_stateAt body state, atNode, ctxAt])
   agrees := by
     obtain ⟨callers, frames⟩ := run.2.2.2.2.2
     exact (SharesKept.agrees_top (allAgree_of_agreeing returnAgrees R m reached).agree run frames point body state).1
   shared := SeqRun.shares_of_running (allAgree_of_agreeing returnAgrees R m reached).share run point body state
   history := allAgree_of_agreeing returnAgrees R m reached
+
+def ofPrefix (reached : R.Reached m) (attempt : R.RowsAttemptTheirNode) (run : R.Running m s st f)
+    (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
+    (state : R.stateAt fn j = some input)
+    (path : RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row u acc) : RowPart C P Ty :=
+  ofFramePrefix reached (fun k i c a nd => attempt m s st f k i c a nd run) run point body atNode state path
 
 /-- The context the node's events are judged in. -/
 def context (d : RowPart C P Ty) : Ctx Ty := ctxAt d.R.tc (d.R.pr d.fn) d.b d.j

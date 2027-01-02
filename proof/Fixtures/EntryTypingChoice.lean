@@ -121,4 +121,20 @@ example (env : Env) (last : Machine Pt) :
       CreationTypesAt (Machine.start program : Machine Pt) initial :=
   ⟨(CreationHistory.of_run (execution env) last).first, CreationTypesAt.start listed⟩
 
+/-- The same choice suffices for both the initial store and the actual
+trail, without a separate history or a type-table premise for the start. -/
+example (env : Env) (last : Machine Pt)
+    (agree : HandleTypeAgreement actual table number valid decision)
+    (rows : ActualCreationFacts program env last actual nodes [] (HandleTypes.Trail (execution env).run)
+      table number valid) :
+    FrozenHoldsNoShared (Machine.start program : Machine Pt) ∧ CreationsListHandles program env last := by
+  have safe : HandleOrigin.FrozenContents input := by
+    intro i x get _ o mem
+    cases i with
+    | zero => cases get; cases mem
+    | succ => cases get
+  exact ⟨HandleOrigin.initial_frozen (c := program) agree (reading Ty.bool (.inl rfl)) listed held safe,
+    (execution env).creationLists last (actualCells_lawful (Inventory.of []) L3.segmentsLengths)
+      agree (reading Ty.bool (.inl rfl)) listed held safe rows⟩
+
 end Probe.EntryTypingChoice
