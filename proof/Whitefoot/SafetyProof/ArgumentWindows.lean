@@ -64,6 +64,23 @@ variable {track : ActId → FormalTracking} {start : EntryStart} {received : sta
 
 /-- The measured path supplies existence only. The formal facts use the
 row selected for the function, independently of the path's tracking row. -/
+theorem EdgeFacts.viewedValues {row : List RowEntry} {known : List (String × FormalReads)} {used : String → Prop}
+    (view : Machine SourcePt → Machine SourcePt) (rules : MeasureRules R src)
+    (sound : DerivesSound (R.setting src) (R.derives src))
+    (ex : Execution (R.started src start received) env (m :: xs)) (none_ : NoneTaken m)
+    (each : ∀ u ys, (u :: ys) <:+ m :: xs → ViewedEdges R src track view u ys)
+    (walk : R.Walked src s id (view m :: xs.map view) p a prior)
+    (steps : TraceCases R src s id p.fn row known used (view m :: xs.map view)) :
+    ValuesAt row (fun _ => False) (R.symbolic src) (R.derives src) p a prior := by
+  obtain ⟨L, over, selected⟩ := passages walk
+  have code := rules.code sound
+  have all := steps.overLocal rules.laws code.wellFormed rules.reads code.formed over
+  refine (all ?_ (List.suffix_refl _) rfl _ over.newest).values _ (fun _ _ h => False.elim h)
+  intro x mem _
+  obtain ⟨_, path⟩ := EdgeFacts.pathOn view rules ex none_ each (selected x mem)
+  obtain ⟨st, v, record⟩ := path.record code
+  exact ⟨st, v, record.lookup, record.measured.input, record.measured.covered⟩
+
 theorem EdgeFacts.values {row : List RowEntry} {known : List (String × FormalReads)} {used : String → Prop}
     (rules : MeasureRules R src)
     (sound : DerivesSound (R.setting src) (R.derives src))
@@ -74,14 +91,14 @@ theorem EdgeFacts.values {row : List RowEntry} {known : List (String × FormalRe
     (walk : R.Walked src s id (m :: xs) p a prior)
     (steps : TraceCases R src s id p.fn row known used (m :: xs)) :
     ValuesAt row (fun _ => False) (R.symbolic src) (R.derives src) p a prior := by
-  obtain ⟨L, over, selected⟩ := passages walk
-  have code := rules.code sound
-  have all := steps.overLocal rules.laws code.wellFormed rules.reads code.formed over
-  refine (all ?_ (List.suffix_refl _) rfl _ over.newest).values _ (fun _ _ h => False.elim h)
-  intro x mem _
-  obtain ⟨_, path⟩ := EdgeFacts.path rules ex none_ past now (selected x mem)
-  obtain ⟨st, v, record⟩ := path.record code
-  exact ⟨st, v, record.lookup, record.measured.input, record.measured.covered⟩
+  refine EdgeFacts.viewedValues (track := track) (s := s) (id := id) (known := known) (used := used)
+    _root_.id rules sound ex none_
+    (ViewedEdges.everywhere ex ?_ ?_) ?_ ?_
+  · intro u v source reach step rest ys run
+    simpa only [ViewedEdges, List.map_id, id_eq] using past u v source reach step rest ys run
+  · simpa only [ViewedEdges, List.map_id, id_eq] using now
+  · simpa only [List.map_id, id_eq] using walk
+  · simpa only [List.map_id, id_eq] using steps
 
 /-- Only the write branch of tracking is needed. In particular, a target
 under a formal needs a cut even if the formal is no longer followed. -/
@@ -123,6 +140,7 @@ theorem argument_windows {w : Witness R} {permits : HostPermits} {fn : SourceFn}
   exact windows_before_of_cuts rules.laws (CallWrites.call_rooted formed.1.2) cover
     (held v given cover) (cuts v given cover) table
 
+#print axioms EdgeFacts.viewedValues
 #print axioms argument_windows
 
 end Kernel.StateProof

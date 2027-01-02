@@ -109,8 +109,8 @@ theorem LoopInput.withValues (hist : LoopInput enter h nexts s a v)
     (kept : h.keptByNexts enter nexts = true)
     (start : HeaderStart row alive enter v first initial)
     (incoming : AtFormals s v (ValueAt σ row alive a.store)) (cuts : HeaderCuts row alive enter s h nexts a v)
-    (tracked : ClauseSelections (headerValues σ derive enter h) (HeaderInvariants.clauseNames h)
-      (h.stated.flatMap Stated.readUses) (TracksSelection row alive (headerValues σ derive enter h))) :
+    (typed : ClauseSelections (headerValues σ derive enter h) (HeaderInvariants.clauseNames h)
+      (h.stated.flatMap Stated.readUses) (HeaderSelection row alive enter (headerValues σ derive enter h) h v)) :
     ∃ z, MeasuredHeader derive enter h nexts a (FromHeader enter s h a prior) z ∧
       HeaderStart row alive enter z first initial ∧ KeepsInputs enter v z ∧
       AtFormals (header σ derive enter h) z (ValueAt σ row alive a.store) := by
@@ -121,8 +121,8 @@ theorem LoopInput.withValues (hist : LoopInput enter h nexts s a v)
   have values := (header_bases_of_start derive arrived start incoming cuts inputs same).1
   have wb := (headerValues_wf laws derive wf (headerOk_of formed)).2
   have q := (header_wf laws derive wb).1
-  have raw := finish fun u hu b y sel hy len =>
-    selected_of_tracked laws binder values (tracked u hu b y sel hy len)
+  have raw := finish fun use hu b y sel hy len => (typed use hu b y sel hy len).bases laws wf.wellFormed formed
+    (fun n hn => by rw [same.1]; exact inputs.1 n hn) binder values
   exact ⟨z,raw,⟨start.cover,fun n hn => (start.keeps n hn).trans (keep n hn),start.values⟩,keep,
     values.kept wb.wellFormed raw.raw.wf.wellFormed q.adds.nodes q.roots q.known batch⟩
 

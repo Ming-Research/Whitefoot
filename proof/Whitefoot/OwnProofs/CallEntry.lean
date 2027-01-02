@@ -3331,6 +3331,44 @@ theorem RowActual.operand {e : RowEntry} {i : Nat} {p : RPlace Ty} {v : Held}
     obtain ⟨a, _, ha⟩ := List.mem_map.mp mem
     cases a <;> cases ha
 
+/-- Compare two actual selections before reading the saved bindings. -/
+theorem CheckedCall.actualsApart (h : CheckedCall c val st store act sa b args written off)
+    (hcomp : ComparedRows c sa b written off)
+    {u : Store} {G : TargetMap} {rt : Root → Option Ty}
+    (good : Joins.Good (fun _ => True) sa)
+    (shared : targetsShared c.tc val u rt c.body act G sa = true)
+    (facts : RowComparison.Facts c.tc c.proves val st u act)
+    (roots : ∀ name, rootSel u act (.refParam name) = rootSel st act (.refParam name))
+    (ground : RowComparison.Ground c val st act) (opened : StatesOpened c.body st u act)
+    (formed : ∀ e i p v, RowActual c val st store act sa b written off e i p v →
+      resolveFormation c val u act [] p = v.sel?)
+    {e e' : RowEntry} {i j : Nat} {p p' : RPlace Ty} {v v' : Held}
+    (he : e ∈ b.row) (hw : e.cat = .writes) (he' : e' ∈ b.row)
+    (hn : e'.path.param ≠ e.path.param)
+    (hv : RowActual c val st store act sa b written off e i p v)
+    (hv' : RowActual c val st store act sa b written off e' j p' v') :
+    (heldRowPlaces e.path (some v)).all (fun w => rowApartFrom w (some v') e'.path) = true := by
+  have hne : i ≠ j := by
+    rintro rfl
+    obtain ⟨_, hi, _⟩ := hv.param
+    obtain ⟨_, hj, _⟩ := hv'.param
+    exact hn (Prod.mk.inj (Option.some.inj (hj.symm.trans hi))).1
+  have hs := hv.substituted he
+  rw [hw] at hs
+  obtain ⟨l, hl, x, sx, lx⟩ := hv.baseOperand h good shared (formed _ _ _ _ hv)
+  obtain ⟨r, hr, y, sy, ry⟩ := hv'.baseOperand h good shared (formed _ _ _ _ hv')
+  obtain ⟨_, _, left⟩ := hv.param
+  obtain ⟨_, _, right⟩ := hv'.param
+  have dl := RowComparison.argumentSuffix (c := c) good
+    ((h.origin hv.actual left hv.selection).ready good).1 hl
+  have dr := RowComparison.argumentSuffix (c := c) good
+    ((h.origin hv'.actual right hv'.selection).ready good).1 hr
+  exact RowComparison.heldApart facts roots ground opened lx ry dl dr sx sy
+    (hcomp _ _ _ _ _ hs (hv'.substituted he') hne
+      (l.extend (e.path.steps.map RowStep.toStepR))
+        (by rw [RowComparison.resolve_row_subst]; exact List.mem_map_of_mem hl)
+      (r.extend (e'.path.steps.map RowStep.toStepR))
+        (by rw [RowComparison.resolve_row_subst]; exact List.mem_map_of_mem hr))
 /-- On entry the two selections of the comparison are those of the actuals
 that supplied the entry copies. -/
 theorem CheckedCall.rowsApart (h : CheckedCall c val st store act sa b args written off)
@@ -3358,29 +3396,8 @@ theorem CheckedCall.rowsApart (h : CheckedCall c val st store act sa b args writ
     simp only [beq_eq_false_iff_ne.mpr hn, Bool.false_or]
     obtain ⟨i, p, v, hv, hx, _⟩ := h.rowActual (e := e) hb (href e he)
     obtain ⟨j, p', v', hv', hy, _⟩ := h.rowActual (e := e') hb (href e' he')
-    have hne : i ≠ j := by
-      rintro rfl
-      obtain ⟨_, hi, _⟩ := hv.param
-      obtain ⟨_, hj, _⟩ := hv'.param
-      exact hn (Prod.mk.inj (Option.some.inj (hj.symm.trans hi))).1
-    have hs := hv.substituted he
-    rw [hw] at hs
     simp only [hx, hy]
-    exact by
-      obtain ⟨l, hl, x, sx, lx⟩ := hv.baseOperand h good shared (formed _ _ _ _ hv)
-      obtain ⟨r, hr, y, sy, ry⟩ := hv'.baseOperand h good shared (formed _ _ _ _ hv')
-      obtain ⟨_, _, left⟩ := hv.param
-      obtain ⟨_, _, right⟩ := hv'.param
-      have dl := RowComparison.argumentSuffix (c := c) good
-        ((h.origin hv.actual left hv.selection).ready good).1 hl
-      have dr := RowComparison.argumentSuffix (c := c) good
-        ((h.origin hv'.actual right hv'.selection).ready good).1 hr
-      exact RowComparison.heldApart facts roots ground opened lx ry dl dr sx sy
-        (hcomp _ _ _ _ _ hs (hv'.substituted he') hne
-          (l.extend (e.path.steps.map RowStep.toStepR))
-            (by rw [RowComparison.resolve_row_subst]; exact List.mem_map_of_mem hl)
-          (r.extend (e'.path.steps.map RowStep.toStepR))
-            (by rw [RowComparison.resolve_row_subst]; exact List.mem_map_of_mem hr))
+    exact h.actualsApart hcomp good shared facts roots ground opened formed he hw he' hn hv hv'
   · simp [hw]
 
 theorem checked_update (matched : Owned → Bool)

@@ -125,9 +125,9 @@ private theorem handle_values (places : PlacesStep) (forms : ReferencesForm) (en
     exact ⟨b, out, steps, same, left⟩
 
 /-- Compose the expression walks given the place step, the formation of references
-and of selections and their lengths (#2259), whole selecting sets (#2169), exchanges
+and of selections and their lengths (#2471), whole selecting sets (#2169), exchanges
 (#2224), the targets of direct host borrows (#2231) and correspondence with
-the final host event (#2136). #2259
+the final host event (#2136). #2471
 starts from #2200's conditional place step and from `references_form_of`. -/
 theorem expressions_of_walks (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (selections : SelectionForm) (whole : SelectingSetsWhole)

@@ -232,6 +232,7 @@ public import Whitefoot.StateProof.MeasureInputs
 public import Whitefoot.DescribeProof.MeasureCalls
 public import Whitefoot.DescribeProof.MeasureCuts
 public import Whitefoot.DescribeProof.MeasureHeaders
+public import Whitefoot.DescribeProof.SelectedVersions
 public import Whitefoot.DescribeProof.MeasureActs
 public import Whitefoot.DescribeProof.MeasureSources
 public import Whitefoot.DescribeProof.MeasurePrefixes
@@ -877,6 +878,7 @@ public import Whitefoot.DescribeProof.MemberRunWaiting
 public import Whitefoot.DescribeProof.MemberRunBetween
 public import Whitefoot.DescribeProof.MemberRunSelf
 public import Whitefoot.DescribeProof.SlotNames
+public import Whitefoot.DescribeProof.PlacePaths
 public import Whitefoot.DescribeProof.RowTargets
 public import Whitefoot.DescribeProof.RowStatements
 public import Whitefoot.DescribeProof.RowBorrows
@@ -884,6 +886,7 @@ public import Whitefoot.DescribeProof.MemberRowTargets
 public import Whitefoot.DescribeProof.ScopeOutside
 public import Whitefoot.DescribeProof.MemberNesting
 public import Whitefoot.DescribeProof.MemberDeclared
+public import Whitefoot.DescribeProof.StableBindings
 public import Whitefoot.DescribeProof.SlotsEmpty
 public import Whitefoot.DescribeProof.ScopeRoots
 public import Whitefoot.DescribeProof.ScopeEdges
@@ -2202,6 +2205,8 @@ public import Whitefoot.SafetyPremises.Composition
 public import Whitefoot.SafetyPremises.Launched
 public import Whitefoot.SuppliedConditions
 public import Whitefoot.SafetyProof
+public import Whitefoot.SafetyProof.CallRows
+public import Whitefoot.SafetyProof.CallTurns
 public import Whitefoot.SafetyProof.RaceInputs
 public import Whitefoot.SafetyProof.History
 public import Whitefoot.SafetyProof.StatementHistory
@@ -2227,6 +2232,18 @@ public import Whitefoot.SafetyProof.PinnedEdges
 public import Whitefoot.SafetyProof.ReaderPath
 public import Whitefoot.SafetyProof.RunCovered
 public import Whitefoot.SafetyProof.WalkPath
+public import Whitefoot.SafetyProof.EdgeEntries
+public import Whitefoot.SafetyProof.EdgeInstallations
+public import Whitefoot.SafetyProof.EdgeTransfers
+public import Whitefoot.SafetyProof.EdgeReleases
+public import Whitefoot.SafetyProof.MemberResults
+public import Whitefoot.SafetyProof.MemberTiming
+public import Whitefoot.SafetyProof.MemberReturnRows
+public import Whitefoot.SafetyProof.MemberTurns
+public import Whitefoot.SafetyProof.ReturnPrefix
+public import Whitefoot.SafetyProof.HostPrefix
+public import Whitefoot.SafetyProof.EdgeSettling
+public import Whitefoot.SafetyProof.EdgeTracking
 public import Whitefoot.SafetyProof.EdgeFacts
 public import Whitefoot.SafetyProof.Pieces
 public import Whitefoot.SafetyProof.ArgumentWindows
@@ -2305,6 +2322,9 @@ public import Whitefoot.SafetyProof.ReaderSteps
 public import Whitefoot.SafetyProof.CaptureTurns
 public import Whitefoot.SafetyProof.ChosenAnswers
 public import Whitefoot.SafetyProof.ReaderWindows
+public import Whitefoot.SafetyProof.HistorySupport
+public import Whitefoot.SafetyProof.SourceBindings
+public import Whitefoot.SafetyProof.EdgesSupported
 public import Whitefoot.SafetyProof.ReaderReturns
 public import Whitefoot.SafetyProof.ArrivalPaths
 public import Whitefoot.SafetyProof.States
@@ -3864,6 +3884,7 @@ public import Whitefoot.DescribeProof.HostList
 public import Whitefoot.DescribeProof.HeldStatement
 public import Whitefoot.DescribeProof.HostFinish
 public import Whitefoot.DescribeProof.HostReturns
+public import Whitefoot.DescribeProof.HostOperandsAt
 public import Whitefoot.DescribeProof.HostTargets
 public import Whitefoot.DescribeProof.HostParts
 public import Whitefoot.DescribeProof.HostWriteBack

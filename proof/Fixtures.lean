@@ -726,6 +726,7 @@ import Fixtures.ReadRecordsTesting
 import Fixtures.ReadRecordsRoundTesting
 import Fixtures.ReadBodies
 import Fixtures.ReadBodyLaunches
+import Fixtures.StandingLaunch
 import Fixtures.PreparedReferenceShapesTesting
 import Fixtures.ReadBodyRows
 import Fixtures.ReturnedPartsTesting
@@ -819,6 +820,7 @@ import Fixtures.ReferentWritesTesting
 import Fixtures.ReferentVersionsTesting
 import Fixtures.VersionCutsTesting
 import Fixtures.ArgumentCuts
+import Fixtures.ArgumentValues
 import Fixtures.ReturnedWriteCuts
 import Fixtures.MeasureOnlyReturn
 import Fixtures.PrefixDescription

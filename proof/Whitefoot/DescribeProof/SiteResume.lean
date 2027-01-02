@@ -470,7 +470,7 @@ section Way
 
 variable {R : Reader} {src : SourceProgram}
 
-private theorem call_zero : s!"call {(0 : Nat)}" = "call 0" := by
+theorem call_zero : s!"call {(0 : Nat)}" = "call 0" := by
   first
     | rfl
     | decide

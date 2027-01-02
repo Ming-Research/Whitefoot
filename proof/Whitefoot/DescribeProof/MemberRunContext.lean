@@ -128,10 +128,11 @@ open ReadyArrivalsProof
 on this same strand with the activation already on its stack. Pending
 releases after a tail transfer cannot supply it. The step that stored the
 reference changed the slot. -/
-theorem selfRow {prior : ReadOrigins.History} {q : Place} {name : String}
+theorem selfRowOfSupport {prior : ReadOrigins.History} {q : Place} {name : String}
     (ex : Execution b env (z :: prior)) (rows : RowsStayLocalIn b env z)
     (ordered : NoneTaken z) (ready : Ready z s f)
-    (points : Parameters.PointsTo z.store f.act name q) (root : q.root = .binding f.act n) :
+    (points : ∃ v ts, z.store.root? (.binding f.act name) = some v ∧ v.targets = some ts ∧
+      (q ∈ ts ∨ q ∈ v.support.places)) (root : q.root = .binding f.act n) :
     ∃ u t rest src y k, u :: t :: rest <:+ z :: prior ∧ stepAt b env t src = some u ∧ src.concerns = s ∧
       Ready t s k ∧ t.strand? s = some y ∧ f.act ∈ y.frames.map Frame.act ∧
       ∃ v, v.places ≠ [] ∧ u.store.root? (.binding f.act name) = some v ∧
@@ -139,11 +140,11 @@ theorem selfRow {prior : ReadOrigins.History} {q : Place} {name : String}
   obtain ⟨v, ts, get, ref, selected⟩ := points
   have mem : q ∈ v.places := by
     rw [Held.places, ref, Option.getD_some]
-    exact List.mem_append.mpr (Parameters.points_place selected)
+    exact List.mem_append.mpr selected
   rcases lastBinding (fun e => by rw [e] at mem; cases mem) ex rows get with initial |
       ⟨u, t, rest, src, sub, step, diff, now, supply⟩
   · obtain ⟨act, _, admits⟩ := StartState.reference initial ref
-    obtain ⟨eq, lent⟩ := EntryStart.admits_binding (admits q (Parameters.points_place selected)) root
+    obtain ⟨eq, lent⟩ := EntryStart.admits_binding (admits q selected) root
     have caller : FrameReach.Lends b f.act := ⟨eq, fun empty => by rw [empty] at lent; cases lent⟩
     exact (caller.act_ne act.symm).elim
   have path := JoinStarts.suffix_reaches _ _ _ _ ex sub
@@ -203,6 +204,17 @@ theorem selfRow {prior : ReadOrigins.History} {q : Place} {name : String}
   exact ⟨u, t, rest, src, y, k, sub, step, own,
     ⟨running_of_stepAt step, y, found, active, clear, mode, fs, frames⟩, found, keeps,
     v, (fun e => by rw [e] at mem; cases mem), now, diff⟩
+
+theorem selfRow {prior : ReadOrigins.History} {q : Place} {name : String}
+    (ex : Execution b env (z :: prior)) (rows : RowsStayLocalIn b env z)
+    (ordered : NoneTaken z) (ready : Ready z s f)
+    (points : Parameters.PointsTo z.store f.act name q) (root : q.root = .binding f.act n) :
+    ∃ u t rest src y k, u :: t :: rest <:+ z :: prior ∧ stepAt b env t src = some u ∧ src.concerns = s ∧
+      Ready t s k ∧ t.strand? s = some y ∧ f.act ∈ y.frames.map Frame.act ∧
+      ∃ v, v.places ≠ [] ∧ u.store.root? (.binding f.act name) = some v ∧
+        t.store.root? (.binding f.act name) ≠ some v := by
+  obtain ⟨v, ts, get, ref, selected⟩ := points
+  exact selfRowOfSupport (q := q) (name := name) ex rows ordered ready ⟨v, ts, get, ref, Parameters.points_place selected⟩ root
 
 /-- The first ready step need not be the frame installation. Resolve
 an ordinary entry without equating these steps. A parameter that selects

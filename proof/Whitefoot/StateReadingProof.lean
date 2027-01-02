@@ -183,6 +183,7 @@ structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams 
   nullary : (src.fns.all fun f => (typedExprs f).all fun p => nullaryRead prm src p.2) = true
   parts : partsDirect src = true
   copied : src.fns.all referencesCopied = true
+  stored : (src.fns.all fun f => (typedExprs f).all fun x => borrowsStorage prm src f x.1 x.2) = true
   noHeader : (src.fns.all fun f => (statementsOf f).all fun x =>
     (x.2.stmt.kids.filter (·.prod == "header_invariant")).isEmpty) = true
   noLocal : (src.fns.all fun f => (statementsOf f).all fun x => x.2.stmt.prod != "invariant_stmt") = true
@@ -353,7 +354,8 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
   types := types
   places := places
   rows := rows
-  known := ⟨List.all_eq_true.mp facts.copied, released⟩
+  known := ⟨List.all_eq_true.mp facts.copied, released,
+    fun f hf => List.all_eq_true.mp (List.all_eq_true.mp facts.stored f hf)⟩
   references := references
   states := states
   carried := by
@@ -724,6 +726,7 @@ theorem firstCaseReadingFacts :
   nullary := by decide +kernel
   parts := by decide +kernel
   copied := by decide +kernel
+  stored := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel
   noSeparation := by decide +kernel
@@ -846,6 +849,7 @@ theorem secondCaseReadingFacts :
   nullary := by decide +kernel
   parts := by decide +kernel
   copied := by decide +kernel
+  stored := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel
   noSeparation := by decide +kernel

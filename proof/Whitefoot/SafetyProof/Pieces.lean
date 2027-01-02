@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Headers.Entries
 public import Whitefoot.DescribeProof.Headers.Iterations
+public import Whitefoot.DescribeProof.ReferentVersions.Remaining
 public import Whitefoot.SafetyProof.ArrivalPaths
 public import Whitefoot.SafetyProof.EdgeFacts
 public import Whitefoot.SafetyProof.RunCovered
@@ -31,12 +32,14 @@ open DescribeProof StateProof
 referent, at every machine of the execution with one choice of the activations'
 effect rows: the writes of a row stay apart from the parameters and are listed in
 its effects, a header's and a return's cuts hold of the versions they overlay,
-each selection in a header's or an invariant's clauses is tracked, and a
-reference valid later was valid before (`EdgeSupport`). It is asked at an edge
-once the walk to where the edge begins is given, and speaks of no state at the
-edge's end (#2263). -/
+each selection in a header's or an invariant's clauses is tracked or has its
+type from the contents at entry, and a reference valid later was valid before
+(`EdgeSupport`). It is asked at an edge once the walk to where the edge begins
+is given, and speaks of no state at the edge's end. `edgesSupported`
+(`SafetyProof/EdgesSupported.lean`) proves it. -/
 def EdgesSupported : Prop :=
-  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+    ReferentsTyped → ReferentVersions.LoopsPassTheirEntry → WrittenReferentsThere →
     EveryDescribed fun R src _ _ m prior => ∃ track : ActId → FormalTracking,
       ∀ u ys, (u :: ys) <:+ m :: prior → EdgeSupport R src track u ys
 
@@ -59,7 +62,8 @@ state covers an arrival, or that a run goes on over an edge. -/
 def PiecesDescribe : Prop :=
   EdgesSupported → MemberEdgesGiven → AcceptedCodeFormed → SourceRootsTyped → RowTakesActs →
     ObjectStatesKept → ClauseReadsAvailable → AcceptedOperationsDefined → EntriesAndReturns → WaysKept →
-    ReferencesSelect → ReferentsTyped → HeadersLedAlike → SavedPlacesNamed → OthersAndAtomic → StartedCallsPrecede →
+    ReferencesSelect → ReferentsTyped → ReferentVersions.LoopsPassTheirEntry → WrittenReferentsThere →
+    HeadersLedAlike → SavedPlacesNamed → OthersAndAtomic → StartedCallsPrecede →
     HeaderPartsFollow → SiteStepsTaken → LaunchNamesKept → RunLaunchesTaken → LoopStepsTaken → MemberInnerSteps →
   ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
     (start : EntryStart) (received : start.Formed),
@@ -100,7 +104,8 @@ theorem viewed_of_facts {track : ActId → FormalTracking} {m : Machine SourcePt
   exact facts u ys sub
 
 theorem piecesDescribe : PiecesDescribe := by
-  intro supported given formed typed rows objects reads defined enters ways references referents led named others
+  intro supported given formed typed rows objects reads defined enters ways references referents passes written led
+    named others
     started parts sites kept launched looped inner R w permits src env start received h
   have covered := runsCovered
   have known := codeKnown covered formed started h.static
@@ -111,7 +116,8 @@ theorem piecesDescribe : PiecesDescribe := by
   have facts : RaceFreeRuns (R.started src start received) env → ∀ m prior,
       DescribedSoFar (R := R) src env start received m prior → ∃ track : ActId → FormalTracking,
         ∀ u ys, (u :: ys) <:+ m :: prior → EdgeFacts R src track u ys := fun free m prior so => by
-    obtain ⟨track, support⟩ := supported covered formed typed others rows R w permits src env start received h free m prior so
+    obtain ⟨track, support⟩ := supported covered formed typed (ways covered formed typed) references referents
+      passes written R w permits src env start received h free m prior so
     refine ⟨track, fun u ys sub => ?_⟩
     have so' := soFar_suffix so sub
     exact { toEdgeSupport := support u ys sub
