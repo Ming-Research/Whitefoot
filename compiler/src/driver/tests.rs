@@ -11,6 +11,7 @@ mod call_spellings;
 mod cancellation_lock_order;
 mod checked_payloads;
 mod conformance_walk;
+mod contract_read_names;
 mod decided_conditions;
 mod doc_edit_differential;
 mod doc_edits;
