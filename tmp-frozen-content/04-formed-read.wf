@@ -1,0 +1,10 @@
+fn formed(p: &Frozen<u64>) -> result: u64 reads(p.inner) {
+  let r = &p^.inner;
+  return r^;
+}
+
+fn main() -> result: unit pure {
+  let k = frozen_new::<u64>(value: 7_u64);
+  let x = formed(p: &k);
+  return unit;
+}

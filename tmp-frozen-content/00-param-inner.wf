@@ -1,9 +1,0 @@
-fn get(p: &Frozen<u64>) -> result: u64 reads(p.inner) {
-  return p^.inner;
-}
-
-fn main() -> result: unit pure {
-  let k = frozen_new::<u64>(value: 7_u64);
-  let x = get(p: &k);
-  return unit;
-}
