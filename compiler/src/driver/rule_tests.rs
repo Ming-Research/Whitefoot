@@ -1950,3 +1950,61 @@ fn a_caret_after_a_value_elsewhere_has_a_repair_that_compiles() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// [TYPE-7, DIAG-5] a run of `Box` elements is no `Box`: a body that writes
+/// `^` after one is refused, and no repair offers it a `Box`'s field.
+#[test]
+fn a_caret_after_a_run_of_boxes_in_a_body_offers_no_box_field() {
+    let look = "fn look(v: &[Box<u64>]) -> result: unit pure {\n  return unit;\n}\n";
+    let segments = |body: &str| {
+        format!(
+            "fn probe(s: &Segments<Box<u64>>) -> result: unit reads(s) contract {{\n  requires 0_u64 < s^.len;\n  requires 0_u64 < s^[0_u64].len;\n}} {{\n{body}  return unit;\n}}\n"
+        )
+    };
+    let range = |body: &str| {
+        format!(
+            "fn probe(xs: &[Box<u64>]) -> result: unit reads(xs) {{\n{body}  return unit;\n}}\n"
+        )
+    };
+    let paged = |body: &str| {
+        format!(
+            "fn probe(w: &Paged<Box<u64>>) -> result: unit reads(w) contract {{\n  requires 0_u64 < w^.pages.len;\n  requires 0_u64 < w^.pages[0_u64].len;\n}} {{\n{body}  return unit;\n}}\n"
+        )
+    };
+    let mut wrong = Vec::new();
+    for (case, items) in [
+        (
+            "a segment's measure",
+            segments("  let n = s^[0_u64]^.len;\n"),
+        ),
+        (
+            "a segment's element",
+            segments("  let n = s^[0_u64]^[0_u64].inner;\n"),
+        ),
+        (
+            "a segment borrowed",
+            format!("{look}{}", segments("  look(v: &s^[0_u64]^);\n")),
+        ),
+        ("a range's measure", range("  let n = xs^^.len;\n")),
+        ("a range's element", range("  let n = xs^^[0_u64].inner;\n")),
+        (
+            "a range borrowed",
+            format!("{look}{}", range("  look(v: &xs^^);\n")),
+        ),
+        (
+            "a page's measure",
+            paged("  let n = w^.pages[0_u64]^.len;\n"),
+        ),
+    ] {
+        match judge(&spaced(&format!("{items}{MAIN}"))) {
+            Ok(()) => wrong.push(format!("{case}: accepted")),
+            Err(failure) => {
+                let text = failure.to_string();
+                if text.contains("a Box's content") || text.contains("[FORM-") {
+                    wrong.push(format!("{case}: {text}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
