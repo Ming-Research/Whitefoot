@@ -288,7 +288,7 @@ theorem checked_phase {prm : RowParams} {src : Source} {f : SourceFn} {pt : Sour
         exfalso
         obtain ⟨es, i, second⟩ := listed
         have past : es[i]? = none := by
-          unfold listStage? at stage
+          rw [listStage_eq] at stage
           simp only [zero, ite_false] at stage
           split at stage
           · split at stage
@@ -302,7 +302,7 @@ theorem checked_phase {prm : RowParams} {src : Source} {f : SourceFn} {pt : Sour
         simp only [here, Option.bind_eq_bind, Option.bind_some, stage, past, Option.bind_none] at at_
         cases at_
     have first : listStage? prm src pt.fn pi.stmt 1 = none := by
-      unfold listStage?
+      rw [listStage_eq]
       dsimp only
       split
       · split

@@ -206,9 +206,9 @@ private theorem holdRow_silent {m : PartMove} {second : Nat} :
 def StageCall (pt : SourcePt) (pi : PosInfo) (es : List Tree) (i : Nat) (second : Bool)
     (e : Tree) (scope : List (String × String)) (fuel : Nat) : Prop :=
   fuel = pi.fuel ∧ ∃ e₀, es[i]? = some e₀ ∧
-    (partMove? pi.scope (.node "return_stmt" [e₀]) = none ∧ e = e₀ ∧ scope = pi.scope ∨
-      ∃ m, partMove? pi.scope (.node "return_stmt" [e₀]) = some m ∧ second = true ∧
-        e = (rowExprs m.stmt).headD e₀ ∧ scope = m.names pt.pos ++ pi.scope)
+    ((listedItem pi.scope i e₀).move? = none ∧ e = e₀ ∧ scope = pi.scope ∨
+      ∃ m, (listedItem pi.scope i e₀).move? = some m ∧ second = true ∧
+        e = (listedItem pi.scope i e₀).evaluated m ∧ scope = (listedItem pi.scope i e₀).names pt.pos m ++ pi.scope)
 
 theorem listRow_hosts {es : List Tree} {i : Nat} {second : Bool} :
     HostEnters prm src act pt.fn (StageCall pt pi es i second) updates
@@ -279,7 +279,7 @@ theorem sourceRow_hosts (fn : src.fn? pt.fn = some f) (plain : pt.caller = none)
       · simp [expressionAt, here, stage, there, whole, guard]
       · simp [expressionAt, here, stage, there, whole, guard]
     | none =>
-      cases moves : partMove? pi.scope pi.stmt with
+      cases moves : statementMove? prm src pt.fn pi.scope pi.stmt with
       | none =>
         simp only [sourceRowOf, sourceRowWith, plain, fn, here, stage, moves]
         refine stmtRow_hosts.mono ?_ fun s is => ⟨pi, here, .inl is⟩
@@ -296,9 +296,9 @@ theorem sourceRow_hosts (fn : src.fn? pt.fn = some f) (plain : pt.caller = none)
               (other := fun e scope fuel => expressionAt prm src f pt = some (e, scope, fuel))
               (updates' := RowStatement f pt) (by
                 rintro e scope fuel ⟨call, outside, rfl, rfl⟩
-                have first := CallShape.first_expression (moved pi m here moves) call outside
+                have first := CallShape.first_expression (moved pi m here (statementMove_some moves)) call outside
                 simp [expressionAt, here, stage, moves, start, first, guard])
-              (fun s is => ⟨pi, here, .inr ⟨m, moves, is⟩⟩)
+              (fun s is => ⟨pi, here, .inr ⟨m, statementMove_some moves, is⟩⟩)
           simp only [sourceRowOf, sourceRowWith, plain, fn, here, stage, moves, ite_eq_right start]
           simpa only [plain] using row
 

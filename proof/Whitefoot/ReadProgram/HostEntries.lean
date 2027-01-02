@@ -10,7 +10,7 @@ namespace Kernel.MemberEntry
 
 /-- The expression a statement's row at a point's phase evaluates first,
 with the names and the nesting bound of its operands. A result list has a
-row for each expression, and a statement that moves a part evaluates its
+row for each expression, which holds parts under names of its own, and a statement that moves a part evaluates its
 calls in its second row, over the values its first one holds [GRAM-13,
 WIN-3]. -/
 def expressionAt (prm : RowParams) (src : Source) (f : SourceFn) (pt : SourcePt) :
@@ -19,13 +19,14 @@ def expressionAt (prm : RowParams) (src : Source) (f : SourceFn) (pt : SourcePt)
   match listStage? prm src pt.fn pi.stmt pt.phase with
   | some (es, i, second) =>
     let e ← es[i]?
-    match partMove? pi.scope (.node "return_stmt" [e]) with
+    let item := listedItem pi.scope i e
+    match item.move? with
     | none => return (e, pi.scope, pi.fuel)
     | some m =>
       guard second
-      return ((rowExprs m.stmt).headD e, m.names pt.pos ++ pi.scope, pi.fuel)
+      return (item.evaluated m, item.names pt.pos m ++ pi.scope, pi.fuel)
   | none =>
-    match partMove? pi.scope pi.stmt with
+    match statementMove? prm src pt.fn pi.scope pi.stmt with
     | none => return (← (rowExprs pi.stmt).head?, pi.scope, pi.fuel)
     | some m =>
       guard (pt.phase != 0)
