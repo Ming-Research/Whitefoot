@@ -172,7 +172,7 @@ theorem source_stands {a : ArrivalAt σ} {b : ArrivalAt σ} (cover : CoversUnder
     refine ⟨h, ?_, ?_⟩
     · unfold formalValid at valid
       rw [formals, formal] at valid
-      obtain ⟨q, at_, ok⟩ := (Option.any_eq_true _ _).1 
+      obtain ⟨q, at_, ok⟩ := (Option.any_eq_true _ _).1
         (show (b.place d.parameter).any (fun p => σ.refValid b.history p.root) = true from valid)
       have ok : σ.refValid b.history q.root = true := ok
       unfold rootSource
