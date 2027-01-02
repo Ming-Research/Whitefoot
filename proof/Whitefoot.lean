@@ -2091,8 +2091,8 @@ public import Whitefoot.EntryRegions
 public import Whitefoot.LaunchViewsProof
 public import Whitefoot.SourceLaunches
 public import Whitefoot.SourceCellHandles
-public import Whitefoot.EntryBindings
 public import Whitefoot.EntryHandleTypes
+public import Whitefoot.EntryBindings
 public import Whitefoot.EntryOccurrences
 public import Whitefoot.EntryWritePlaces
 public import Whitefoot.CreationTypes
@@ -3821,7 +3821,6 @@ public import Whitefoot.ReadProgram.InvariantWalk
 public import Whitefoot.ReadProgram.OperationNames
 public import Whitefoot.ReadProgram.ParameterNames
 public import Whitefoot.ReadProgram.ReaderLinks
-public import Whitefoot.ReadProgram.ProcessSelection
 public import Whitefoot.ReadProgram.AcceptedNames
 public import Whitefoot.ReadProgram.RecordOrigins
 public import Whitefoot.ReadProgram.SignatureLaws

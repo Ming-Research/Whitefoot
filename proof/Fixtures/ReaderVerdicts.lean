@@ -3,9 +3,9 @@ import Fixtures.ProgramReaderDefs
 /-!
 # The reader's verdict on constants, waits and names [INV-2, REL-3, REL-6, WAIT-1, FN-2]
 
-Each program has the verdict the specification gives it. The list is of whole
-programs under the check of `Accepts` alone, so it says nothing of how the reader
-finds a failure. A legal program stands beside each refused one.
+Each program has the verdict the specification gives it, apart from the
+signature PROG-3 asks of an entry (`functionChecks`). The list says nothing of
+how the reader finds a failure. A legal program stands beside each refused one.
 -/
 
 namespace Kernel.ReadProgram.Fixtures.ReaderVerdicts
@@ -16,7 +16,7 @@ open Kernel.Modules.Fixtures.Forms (inputOf)
 the failures reported beside the chapters' own. -/
 def verdictOf (a : Reader) (p : SourceProgram) : String :=
   if !a.readable p then "none"
-  else if checksPass a p then "accept"
+  else if functionChecks a p then "accept"
   else " ".intercalate ("refuse" :: ((a.invariantFailures p).map fun f => (f.form.splitOn " ").headD "").eraseDups)
 
 /-- Compare every verdict of a list and report all that differ. -/

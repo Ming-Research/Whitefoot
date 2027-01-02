@@ -144,7 +144,7 @@ def failures (p : SourceProgram) : Option (List String) :=
 def owes (p : SourceProgram) : Bool :=
   (R p).readable p && failures p == some ["REL-6"] && ((R p).invariantFailures p).length == 1
 
-def meets (p : SourceProgram) : Bool := failures p == some [] && checksPass (R p) p
+def meets (p : SourceProgram) : Bool := failures p == some [] && functionChecks (R p) p
 
 #guard owes (generic "99")
 #guard owes (sum "2")
@@ -169,7 +169,7 @@ def meets (p : SourceProgram) : Bool := failures p == some [] && checksPass (R p
 #guard judged (element "9") (.arrayParts 2 (.vacant (.vacant .nil))) == none
 #guard judged (element "9") (.agg false 0 .nil) == none
 #guard judged (element "9") (.arrayParts 0 .nil) == some 0
-#guard failures reads == some ["REL-5"] && !checksPass (R reads) reads
+#guard failures reads == some ["REL-5"] && !functionChecks (R reads) reads
 #guard failures slots == none && !(R slots).readable slots
 #guard failures beside == none && !(R beside).readable beside
 #guard failures ranged == none && !(R ranged).readable ranged

@@ -58,7 +58,7 @@ open Kernel Kernel.ReadProgram ProgramReader
   let a := R pops
   letI := a.bodyTypes pops
   let c := a.symbolic pops
-  a.readable pops && !checksPass a pops &&
+  a.readable pops && !functionChecks a pops &&
     !accepted (a.cells pops) (a.answers pops) (a.bodies pops) &&
     c.owedCalls.length == 2 && (callRejections c (a.derives pops)).isEmpty
 #guard [EntrySelectors.Trial.same,.other,.vacant].map keyEntry ==

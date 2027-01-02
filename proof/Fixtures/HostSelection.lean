@@ -81,7 +81,7 @@ def observed (p : SourceProgram) (start : EntryStart) (out : Held) : List HostRe
 def expect {α : Type} [BEq α] [Repr α] (got want : α) : IO Unit :=
   unless got == want do throw (IO.userError s!"found {repr got}")
 
-#eval expect ([listedHosts, heldState, outerPlace].map fun p => ((R p).readable p, checksPass (R p) p))
+#eval expect ([listedHosts, heldState, outerPlace].map fun p => ((R p).readable p, functionChecks (R p) p))
   [(true, true), (true, true), (true, true)]
 
 -- The second row of the list reads the second call.

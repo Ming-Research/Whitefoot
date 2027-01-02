@@ -448,7 +448,7 @@ private def skippedRead := files
   (((readSource.replace "Result<u64, std::io::ReadStop>" "u64").replace "  let x ="
     "  if destination^.len == 0_u64 {\n    return 7_u64;\n  }\n  let x =").replace "return x;" "return 9_u64;")
 
-#guard checksPass (R skippedRead) skippedRead
+#guard functionChecks (R skippedRead) skippedRead
 #guard declaredSlot 2 false (some false) orderedWrites skippedRead == some true
 #guard
   let a := R skippedRead

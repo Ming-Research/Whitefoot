@@ -371,6 +371,11 @@ theorem empty_startFormed : StartFormed secondCaseCells none {} where
       args := fun _ h => by cases h
       refs := fun _ h => by cases h }, trivial⟩
 
+theorem noFrozenObjects {start : EntryStart} (empty : start.objects = []) :
+    HandleOrigin.FrozenContents start := by
+  intro i x get
+  simp [empty] at get
+
 /-- The default environment is one the trusted base allows a program that
 calls no host function and links no definition, from a start that passes the
 check and is typed. The reader gives no body, so no parameter of one, and maps
@@ -379,8 +384,10 @@ theorem trusted {σ : StateSetting} {sp : SourceStateParams σ}
     {derives : State σ → Obligation → Bool} {history : Array Event → σ.History} {c : SourceCodeK}
     {src : SourceProgram} {start : EntryStart}
     (checked : entryChecked (readerOver σ sp derives history c) src start = true)
-    (formed : StartFormed secondCaseCells none start) :
+    (formed : StartFormed secondCaseCells none start)
+    (safe : HandleOrigin.FrozenContents start) :
     (readerOver σ sp derives history c).TrustedBase (fun _ => True) src firstCaseEnv start where
+  frozen := safe
   entry := ⟨entry_of_checked checked, formed.formed, formed.kept, by
     obtain ⟨callerTy, objectTy, typed, _⟩ := formed.typed
     refine ⟨callerTy, objectTy, typed, fun i x _ _ ty same => ?_⟩
@@ -556,7 +563,7 @@ theorem misreading_not_neverStuck : ¬ misreader.NeverStuck := by
   split at stuck
   · rename_i m reached
     exact safe program zeroDivision_accepted (fun _ => True) firstCaseEnv {}
-      (trusted zeroDivision_checked empty_startFormed) m
+      (trusted zeroDivision_checked empty_startFormed (noFrozenObjects rfl)) m
       (reaches_of_base (divisionAfter_reaches reached)) [] divisionDomainFails
       ((stepStrand_nil m []).trans (stuckFor_stop stuck))
   · cases stuck
@@ -701,6 +708,7 @@ theorem lending_startFormed {q : Place} (reached : (lendingStart (.ref q)).admit
 theorem lending_trusted :
     lendingReader.TrustedBase (fun _ => True) lendingProgram firstCaseEnv (lendingStart (.ref lentPlace)) :=
   trusted (by decide +kernel) (lending_startFormed ⟨rfl, by decide⟩)
+    (noFrozenObjects rfl)
 
 /-- The access bound in SuppliedMeets compares writes by place. At one
 and the same permitted place, taking and then replacing a byte ends the

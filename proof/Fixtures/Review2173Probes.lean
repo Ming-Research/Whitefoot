@@ -14,7 +14,7 @@ open Kernel Kernel.ReadProgram ProgramReader
 
 #guard let p := moved true
        let r := project (inputs p none 64) p
-       checksPass (R p) p && !badAtFrame ⟨r.code,argStart,argFormed⟩ r.proves (r.code.nodeOf r.calls.points.bodies)
+       functionChecks (R p) p && !badAtFrame ⟨r.code,argStart,argFormed⟩ r.proves (r.code.nodeOf r.calls.points.bodies)
 
 end Review2173
 

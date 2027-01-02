@@ -18,6 +18,7 @@ use super::{DeclarationKey, ItemHome, ItemKey};
 
 mod admission;
 mod correspondence;
+mod entry;
 mod inventory;
 mod lookup;
 mod prelude;
@@ -257,6 +258,7 @@ struct Tables {
 
 enum BuildStop {
     Issue(Box<ResolutionIssue>),
+    Entry(usize, super::EntryFunctionIssue),
     Compiler(ResolutionCompilerFailure),
 }
 
@@ -269,7 +271,17 @@ impl From<ResolutionCompilerFailure> for BuildStop {
 /// Resolves every active-specification declaration and lexical use in canonical syntax.
 #[must_use]
 pub fn resolve(syntax: CanonicalSyntaxUnit) -> ResolutionOutcome {
-    match build_tables(&syntax) {
+    resolve_with_entries(syntax, &[])
+}
+
+/// [`resolve`] of a unit whose `entries` must each name a function they may
+/// run [MOD-9], which must have the process signature [PROG-3].
+#[must_use]
+pub(crate) fn resolve_with_entries(
+    syntax: CanonicalSyntaxUnit,
+    entries: &[crate::EntryRequest<'_>],
+) -> ResolutionOutcome {
+    match build_tables(&syntax, entries) {
         Ok(tables) => ResolutionOutcome::Complete(ResolvedSyntaxUnit {
             syntax,
             scopes: tables.scopes,
@@ -288,11 +300,19 @@ pub fn resolve(syntax: CanonicalSyntaxUnit) -> ResolutionOutcome {
             syntax,
             issue: *issue,
         },
+        Err(BuildStop::Entry(entry, issue)) => ResolutionOutcome::EntryIssue {
+            syntax,
+            entry,
+            issue,
+        },
         Err(BuildStop::Compiler(failure)) => ResolutionOutcome::CompilerFailure { syntax, failure },
     }
 }
 
-fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
+fn build_tables(
+    syntax: &CanonicalSyntaxUnit,
+    entries: &[crate::EntryRequest<'_>],
+) -> Result<Tables, BuildStop> {
     let topology = &syntax.finalized.topology;
     let scopes = ScopeBuild::build(topology, syntax.finalized.parsed.classified.source_bundle())?;
     // [DIAG-1] fixes this order: complete unit-wide REL-3 admission precedes
@@ -607,8 +627,23 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
             &postcondition_entry_uses,
             &lexical_uses,
         )?;
-        // [MOD-6] public signatures close over accessible vocabulary.
-        if let Some(issue) = check_public_closure(
+        let program_entries = entry::Entries {
+            syntax,
+            scopes: &scopes,
+            declarations: &declarations,
+            metas: &declaration_metas,
+            index: &declaration_index,
+            uses: &lexical_uses,
+        };
+        // [MOD-9] the function an entry names is judged in resolution, before
+        // signature closure.
+        if let Some((entry, issue)) = program_entries.misnamed(entries)? {
+            return Err(BuildStop::Entry(entry, issue));
+        }
+        // Signature closure [DIAG-4]: public signatures close over accessible
+        // vocabulary [MOD-14] and entries have the process signature [PROG-3].
+        // The first rejection in source order is the stage's.
+        let private_name = check_public_closure(
             topology,
             &scopes,
             classified,
@@ -618,7 +653,13 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
                     .iter()
                     .flat_map(|record| record.provisional_uses.iter()),
             ),
-        )? {
+        )?;
+        let wrong_entry = program_entries.check(entries)?;
+        if let Some(issue) = private_name
+            .into_iter()
+            .chain(wrong_entry)
+            .min_by_key(|issue| EventKey::from_origin(issue.origin()))
+        {
             return Err(BuildStop::Issue(Box::new(issue)));
         }
         // [MOD-7] every paired definition repeats its interface declaration.

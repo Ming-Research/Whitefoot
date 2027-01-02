@@ -46,7 +46,7 @@ def rootedParameter (root : String) : SourceProgram :=
 def nameRun (root : String) (p : SourceProgram) :=
   let g := inputs p (some (.decl ⟨[root],[]⟩ "run")) 64
   let r := project g p
-  (checksPass (reader g p.stdRoot) p, r.built.constantNames.map (fun x => (r.input.consts x).isSome),
+  (functionChecks (reader g p.stdRoot) p, r.built.constantNames.map (fun x => (r.input.consts x).isSome),
     match Kernel.runFrom r.code {} 500 (startWith r.code {}) with
     | .ended [.owned (.int _ _ n)] _ => toString n
     | .ended .. => "other"

@@ -30,7 +30,7 @@ def suffixBytes :=
     (header ++ "writes(destination[start..end]) waits")) readSource
 
 #guard readBytes.records != suffixBytes.records
-#guard hostRecords readBytes && checksPass (R readBytes) readBytes
+#guard hostRecords readBytes && functionChecks (R readBytes) readBytes
 #guard !hostRecords suffixBytes
 #guard !(R suffixBytes).readable suffixBytes
 

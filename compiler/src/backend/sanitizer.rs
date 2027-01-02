@@ -93,12 +93,12 @@ mod tests {
 
     #[test]
     fn every_emitted_definition_is_admitted_to_the_selected_sanitizer() {
-        let source = b"fn main() -> result: u8 pure {\n  return 7_u8;\n}\n";
+        let source = b"fn work() -> result: u8 pure {\n  return 7_u8;\n}\n";
         let module = compile(
             &[SourceInput::new("entry.wf", source)],
             CompilerLimits::default(),
         )
-        .expect("a u8 entry compiles");
+        .expect("a u8 library function compiles");
         assert!(!module.contains("sanitize_"), "{}", module.as_str());
         for sanitizer in [Sanitizer::Address, Sanitizer::Thread] {
             let text = module.clone().sanitized(sanitizer).into_string();

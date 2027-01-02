@@ -3,7 +3,7 @@ import Fixtures.ProgramReader
 namespace ProgramReader.ContractBoundaries
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 
-def verdict (p : SourceProgram) := ((R p).readable p, checksPass (R p) p)
+def verdict (p : SourceProgram) := ((R p).readable p, functionChecks (R p) p)
 
 -- [FN-4, REL-6] The actual must admit every argument the formal admits.
 -- The binding itself owes the check even if the body never invokes run.
@@ -26,7 +26,7 @@ def stronger := application " contract {
   requires x < 4_u64;
 }"
 #guard (R stronger).readable stronger
-#guard !checksPass (R stronger) stronger
+#guard !functionChecks (R stronger) stronger
 
 def limited (limit : String) := application " contract {
   requires x < 4_u64;

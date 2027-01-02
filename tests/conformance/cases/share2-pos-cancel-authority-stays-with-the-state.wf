@@ -3,7 +3,7 @@ fn note(state: &std::time::CancelState, seen: &Bool) -> result: unit reads(state
   return unit;
 }
 
-fn main(h: Shared<std::time::CancelState>) -> result: Bool pure waits {
+fn test(h: Shared<std::time::CancelState>) -> result: Bool pure waits {
   let seen = False();
   atomic s = &h {
     let copied = s^.fired;

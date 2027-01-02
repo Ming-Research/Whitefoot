@@ -50,6 +50,11 @@ def unitFunctions (p : Modules.Program) : List (DeclRef × FileId × DeclView) :
       ((p.view f).decls.filter fun d => d.kind == .func && d.body).map fun d => (.decl m d.name, f, d)
   | _ => []
 
+/-- Check the actual build selection before filtering generic bodies.
+An absent selection and a rejected signature have different reports. -/
+def signatureReports (g : Given) (p : Modules.Program) : List (Modules.Stage × Modules.Rejection) :=
+  Modules.entrySignatureReports g.modules p g.entry
+
 /-- The function the execution starts at: a bundle's `main`, or the function
 the build selects in a module program [PROG-3, MOD-9]. It is an ordinary
 function of the bound unit with a body and without generic parameters, and
@@ -59,6 +64,26 @@ def entryOf (g : Given) (p : Modules.Program) : Option DeclRef :=
     | .bundle _ => some (.decl ⟨p.ownRoot, []⟩ "main")
     | .graph _ => g.entry
   chosen.filter fun r => (unitFunctions p).any fun (s, _, d) => s == r && !d.generic
+
+/-- The reference retained for the root instance has been submitted
+to signature closure, even when the graph has no entry for it. -/
+theorem entryOf_candidate {g : Given} {p : Modules.Program} {r : DeclRef}
+    (h : entryOf g p = some r) : r ∈ Modules.entryCandidates p g.entry := by
+  unfold entryOf at h
+  have chosen := (Option.filter_eq_some_iff.mp h).1
+  cases main : p.main with
+  | bundle records =>
+    simp only [main, Option.some.injEq] at chosen
+    rw [← chosen]
+    simp [Modules.entryCandidates, Modules.namedEntries, Modules.entryFunction, main]
+  | graph root =>
+    simp only [main] at chosen
+    simp only [Modules.entryCandidates, main, List.mem_append]
+    by_cases member : r ∈ (Modules.namedEntries p).map (Modules.entryFunction p.ownRoot)
+    · exact .inl member
+    · apply Or.inr
+      apply List.mem_filter.mpr
+      exact ⟨by simp [chosen], by simp [member]⟩
 
 /-- Where the walk of the calls starts: the entry, and each function of the
 bound unit that takes no argument in `<…>`. -/

@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.ReadProgram.InventoryNames
-public import Whitefoot.ReadProgram.ProcessSelection
+public import Whitefoot.ReadProgram.ReaderLinks
 public import Whitefoot.ReadProgram.AcceptedSignatures
 
 @[expose] public section
@@ -30,16 +30,7 @@ theorem acceptedConstantNames (_ok : (reader g std).Accepts p) :
       ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&'] :=
   programConstNames (project g p).built (project g p).outer (project g p).code.base.params
 
-theorem acceptedProcessModes (ok : (reader g std).Accepts p)
-    {sig : EntrySig ((reader g std).setting p)} (entry : (reader g std).entrySig p = some sig)
-    {b : Body Ty} (first : (project g p).calls.points.bodies.prog[0]? = some b) :
-    (project g p).mapping.name 0 = "main" ∧
-    sig.params.map (fun x => (x.1,x.2.2)) = b.params.map (fun x => (x.1,x.2.2 == .ref)) :=
-  Declarations.processModes (vm := (project g p).mapping) (sig := sig)
-    (projected ok).1 entry rfl (signatures_agree ok) first
-
 end Kernel.ReadProgram
 
 #print axioms Kernel.ReadProgram.acceptedNames
 #print axioms Kernel.ReadProgram.acceptedConstantNames
-#print axioms Kernel.ReadProgram.acceptedProcessModes

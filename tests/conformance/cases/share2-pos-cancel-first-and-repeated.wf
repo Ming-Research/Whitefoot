@@ -1,4 +1,4 @@
-fn main(h: Shared<std::time::CancelState>, a: Shared<u8>) -> result: Bool pure waits {
+fn test(h: Shared<std::time::CancelState>, a: Shared<u8>) -> result: Bool pure waits {
   let seen = False();
   atomic first = &h, work = &a, again = &h {
     set work^ = 1_u8;

@@ -21,7 +21,7 @@ fn main(clock: &std::time::Clock) -> result: std::time::Instant writes(clock) {
 "
 
 #guard [readBytes, closeFile, libraryOnly, hostForms].all fun p =>
-  checksPass (R p) p && (project (inputs p none 64) p).hostCallsFit
+  functionChecks (R p) p && (project (inputs p none 64) p).hostCallsFit
 
 /-- What the check says of the first operands of each host call, as `change`
 makes them, with the declaration it finds. -/

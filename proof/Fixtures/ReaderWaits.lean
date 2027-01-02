@@ -77,9 +77,9 @@ def endings (p : SourceProgram) : List Bool :=
       let .host _ _ true := t.kind | none
       return t.waits
 
-#guard failures (called true) == [] && checksPass (R (called true)) (called true)
+#guard failures (called true) == [] && functionChecks (R (called true)) (called true)
 #guard failures (called false) == ["WAIT-1 main"]
-#guard failures (spawned true) == [] && checksPass (R (spawned true)) (spawned true)
+#guard failures (spawned true) == [] && functionChecks (R (spawned true)) (spawned true)
 #guard failures (spawned false) == ["WAIT-1 main"]
 #guard failures (through true) == []
 #guard (failures (through false)).length == 1

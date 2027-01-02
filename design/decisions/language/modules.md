@@ -22,7 +22,7 @@ One graph record, `modules.wfg`, registers each module once and lists its exact 
 - rejected: an agent proposed granting every earlier module as a dependency; the owner rejected it, because order shows direction but not the exact intended graph, so each used module still needs a listed edge.
 
 ### decision graph-entries-name-their-functions
-The graph's directory is the package root, and each `entry` of the graph names a public function, with an optional `no_heap`, all entries sharing one module graph [MOD-1, MOD-9].
+The graph directory is the package root. Its entries share one graph and name public functions with optional `no_heap`. Own entries and the selected unnamed function satisfy PROG-3 [MOD-1, MOD-9].
 - rejected: an agent proposed a root binding that the writer names; the owner rejected it, because the graph file already locates its own root.
 - rejected: an agent proposed searching for the root from the working directory; the owner rejected it, because the graph file already locates its own root.
 - rejected: an agent proposed one heap mode for the whole graph; the owner rejected it, because a heap-free kernel and heap-using tools must reuse libraries without one program's environment being imposed on another.

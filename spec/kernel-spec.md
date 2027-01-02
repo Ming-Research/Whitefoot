@@ -553,11 +553,12 @@ Rejection: none.
 It has no interface record, so no declaration of it is public [MOD-6]; it may name every standard library module, as a module whose graph row lists them all [MOD-5, MOD-10]; and every other module rule applies to it unchanged.
 Rejection: none.
 
-[PROG-3] Execution starts by an ordinary call to the build-selected function with arguments matching its ordinary signature: a source bundle's function `main`, or a module program's entry [MOD-9]; the implementation establishes the arguments' declared types, ownership and requirements before making that call, exactly as any caller must [FN-1, REL-6].
-A program may use any admitted signature, among them one that takes the invocation's inputs [PRE-2]; the heap is ambient and has no source spelling [STOR-8].
+[PROG-3] The build-selected entry is the source bundle's `main` or the selected entry of a module program [MOD-9]. A source bundle that declares a function named `main` declares it as an ordinary nongeneric entry. An entry takes either no parameters or one value parameter of type `std::process::Inputs` and returns one value of type `std::process::ExitStatus` [PRE-2]. Execution starts by an ordinary call to the entry. The implementation establishes the arguments' declared types, ownership and requirements before making that call, exactly as any caller must [FN-1, REL-6].
+The heap is ambient and has no source spelling [STOR-8].
 The ordinary call ABI, result transfer and scope-exit rules apply to Whitefoot and linked definitions alike, and an implementation engine may wait or schedule internally only while preserving this same boundary [BUILD-1].
 Resource unavailability before that call and trusted-computing-base termination remain outside the source outcome guarantee [SCOPE-3].
-Rejection: none.
+The entry signature is judged in the signature closure stage [DIAG-4].
+Rejection: [PROG-3] at the declaration, the entry function, payload its signature and the required signature.
 
 [PROG-4] A heap declaration is written at most once in a program, only in a source bundle, and only as the first item of its first source record, where it states that the program uses no heap; what it withdraws is [PROG-5]'s.
 A module program states that requirement on an entry instead [MOD-9], and none of its records writes a heap declaration.
@@ -650,6 +651,7 @@ This rule is judged in the semantic stage [DIAG-4].
 Rejection: [MOD-8] at the declaration, the declared function without a definition, payload its module.
 
 [MOD-9] Each named entry of a graph takes a fresh entry name and names, by its full path, one public, ordinary, nongeneric function of a registered module of the graph's package.
+Each named entry of the program's own graph and the function selected as an unnamed entry [BUILD-1] satisfy the entry signature in [PROG-3].
 An entry's path's last component is the function's name, and its other components name the function's module [MOD-1]. The build calls the selected function under [PROG-3], and may select an unnamed entry instead [BUILD-1]. A bound package's entries are judged for a fresh name and a registered module alone, and select nothing in a program that binds the package [MOD-11].
 An entry's `no_heap` states the no-heap requirement over that entry's execution closure [MOD-17]; entries of one graph share its modules and proofs and impose no requirement on one another.
 Its fresh entry name and registered module are judged in graph formation, and the function it names in the resolution stage [DIAG-4].
@@ -1754,8 +1756,8 @@ This rule is judged in the semantic stage [DIAG-4].
 Rejection: [FN-11] at the extent of the unreachable statement's production, or at the function declaration with the extent of its body's closing brace, payload which of the two conditions fails.
 
 [FN-7] A program's entry is an ordinary function, which the build selects and calls with ordinary arguments [PROG-3].
-Its name, signature, results, contracts and source callers follow the rules of every function, with no rule of their own for an entry, and the language reserves no entry name. A module program names its entries in its graph [MOD-9].
-Selecting the entry, building and binding its arguments, and reading its normal result belong to the build invocation and select no source verdict.
+Its effects, contracts and source calls follow the ordinary function rules. A module program names its entries in its graph [MOD-9]. Outside entry selection the name `main` has no special meaning.
+Building and binding the arguments and reading the normal result belong to the build invocation.
 Rejection: none.
 
 [FN-10] A call marked as a guaranteed self-tail transfer [GRAM-5] transfers to the enclosing function without keeping the current activation or growing the stack for the transfer, and it is admitted exactly when these three conditions hold:
@@ -2392,10 +2394,10 @@ It writes each changed source in place as its canonical rendering [FORM-2].
 When a later round establishes a rejection whose disposition is neither redundant nor decided, the request writes the rounds already done and reports that rejection.
 Rejection: none.
 
-[BUILD-1] The build binds the source records and graph records a check reads into one unit by their logical paths, supplies the definitions and the invocation that the source does not state, and carries out the formatting request; none of these rejects a source program or changes a verdict.
+[BUILD-1] The build binds the source records and graph records a check reads into one unit by their logical paths, selects the entry, supplies the definitions and the invocation that the source does not state, and carries out the formatting request. [MOD-9] and [PROG-3] judge the selected entry; the binding, the supply and the formatting change no verdict.
 A source bundle's record [PROG-2] holds one logical path and one exact source-byte sequence. A logical path is an ASCII relative path made from one or more nonempty components separated by exactly one `/` byte, with no leading, trailing or repeated `/`; each component holds only ASCII letters, ASCII digits, `.`, `_` or `-`, and no component is `.` or `..`. Path spelling is preserved exactly and compared case-sensitively. Record order is exactly the order in the bound invocation; no path sort, host enumeration order or other reordering is applied. Within the bound unit a source record is identified by its zero-based ordinal, its exact logical path and its exact source bytes.
 These are input-envelope failures, not source-language rejections: an empty record sequence, an invalid logical path, or two records with the same logical path; an absent registered directory, a missing `module.wfm`, a symbolic link at the package root or on the path of a module directory or record, a record name that is not a logical path component, and two entries of one directory that differ only in letter case [MOD-2]; and a package location that reaches no directory, a package root without its graph record, and a symbolic link at a package root [MOD-11].
-Build and link supply the definitions of ordinary declarations, those of a host module's functions included [MOD-8, PRE-2], and select the invocation [PROG-3]; what their implementation language and linkage do not change is [SCOPE-1, SCOPE-3]'s. A build may select any ordinary nongeneric function of a registered module as an unnamed entry and calls it under [PROG-3] [MOD-9]. The build interprets returned values and performs any invocation teardown outside the source call; neither adds a source effect or changes acceptance.
+Build and link supply the definitions of ordinary declarations, those of a host module's functions included [MOD-8, PRE-2], and select the invocation [PROG-3]; what their implementation language and linkage do not change is [SCOPE-1, SCOPE-3]'s. A build may select an ordinary nongeneric function of a registered module as an unnamed entry under [MOD-9, PROG-3]. The build interprets returned values and performs any invocation teardown outside the source call; neither adds a source effect or changes acceptance.
 A formatting request replaces each source whose bytes differ from its canonical rendering [FORM-2] with that rendering; it is a writer's tool outside acceptance and changes no verdict.
 Rejection: none.
 

@@ -14,6 +14,7 @@ mod conformance_walk;
 mod decided_conditions;
 mod doc_edit_differential;
 mod doc_edits;
+mod entry_signatures;
 mod joined_references;
 mod kernel_corpus;
 mod later_arms;
@@ -755,75 +756,98 @@ fn a_composition_reports_its_first_rejected_module_verdict() {
     assert_eq!(outcome("app"), base);
 }
 
-/// [MOD-9] an entry selects a function its module's own inventory
-/// declares: a PRE-1 function is no entry even when the first registered
-/// module is selected, whose row a prelude function's checked record
-/// shares, and a named entry's rejection is located at its `entry_decl`.
+/// The module is reusable with either graph. Selecting a different function
+/// changes the process boundary without changing any source record.
 #[test]
-fn an_entry_selects_its_modules_own_function_and_is_located_when_refused() {
-    let graph = crate::form_module_graph(
-            SourceInput::new(
-                "modules.wfg",
-                b"pkg::a: [std::process];\npkg: [pkg::a, std::process];\n\nentry main = pkg::main;\n\nentry hidden = pkg::a::seven;\n",
-            ),
-            CompilerLimits::default(),
-        )
-        .expect("the graph forms");
-    let records: [(&str, &[u8]); 4] = [
-            (
-                "a/module.wfm",
-                b"public fn value() -> result: u8 pure doc \"Seven.\";\n",
-            ),
-            (
-                "a/a.wf",
-                b"fn value() -> result: u8 pure {\n  return 7_u8;\n}\n\nfn seven() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 7_u8);\n}\n",
-            ),
-            ("module.wfm", ROOT_INTERFACE),
-            (
-                "main.wf",
-                b"fn main() -> status: std::process::ExitStatus pure {\n  let code = pkg::a::value();\n  return std::process::exit_status(code: code);\n}\n",
-            ),
-        ];
-    let inputs = module_inputs(&graph, &records);
+fn process_signature_follows_the_graph_and_the_unnamed_selection() {
     let limits = CompilerLimits::default();
-    super::check_module_entry(&graph, &inputs, super::ModuleEntry::Named("main"), limits)
-        .expect("the named entry composes");
-    super::check_module_entry(
-        &graph,
-        &inputs,
-        super::ModuleEntry::Function {
-            module: "pkg::a",
-            function: "seven",
-        },
-        limits,
-    )
-    .expect("an unnamed entry may select a private function");
-    let prelude = super::check_module_entry(
-        &graph,
-        &inputs,
-        super::ModuleEntry::Function {
-            module: "pkg::a",
-            function: "exit_status",
-        },
-        limits,
-    )
-    .expect_err("a PRE-1 function is no function of pkg::a");
-    assert_eq!(prelude.rule_id(), Some("MOD-9"));
-    let named =
-        super::check_module_entry(&graph, &inputs, super::ModuleEntry::Named("hidden"), limits)
-            .expect_err("a named entry runs a public function");
-    assert_eq!(named.rule_id(), Some("MOD-9"));
-    let location = named.location().expect("a named entry is written");
-    assert_eq!(
-        (location.path(), location.line(), location.column()),
-        ("modules.wfg", 6, 1)
-    );
-    assert!(
-        named
-            .to_string()
-            .starts_with("modules.wfg:6:1: error[MOD-9]: EntryFunctionPrivate\n  source: entry hidden = pkg::a::seven;\n"),
-        "{named}"
-    );
+    let directory = CacheDirectory::new("process-signature");
+    let cache = directory.open();
+    let records: [(&str, &[u8]); 2] = [
+        (
+            "module.wfm",
+            b"public fn run() -> result: std::process::ExitStatus pure doc \"Runs.\";\n\npublic fn main() -> result: unit pure doc \"Helper.\";\n",
+        ),
+        (
+            "body.wf",
+            b"fn run() -> result: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n\nfn main() -> result: unit pure {\n  return unit;\n}\n",
+        ),
+    ];
+    for extra in ["", "\nentry other = pkg::main;\n"] {
+        let text = format!("pkg: [std::process];\n\nentry app = pkg::run;\n{extra}");
+        let graph =
+            crate::form_module_graph(SourceInput::new("modules.wfg", text.as_bytes()), limits)
+                .expect("the graph forms");
+        let inputs = module_inputs(&graph, &records);
+        for result in [
+            super::check_module_program(&graph, &inputs, limits),
+            super::check_module_program_with_cache(&graph, &inputs, limits, &cache),
+        ] {
+            if extra.is_empty() {
+                result.expect("an unselected main is ordinary");
+            } else {
+                let failure = result.expect_err("every own named entry must fit");
+                assert_eq!(failure.rule_id(), Some("PROG-3"));
+            }
+        }
+        // Keep the selected function fixed across the graph edit. A cached
+        // composition must notice that another declaration in this very
+        // module became a named entry, even though its records are identical.
+        for entry in [
+            super::ModuleEntry::Named("app"),
+            super::ModuleEntry::Function {
+                module: "pkg",
+                function: "run",
+            },
+        ] {
+            let direct = super::check_module_entry(&graph, &inputs, entry, limits);
+            let verdict = |cache| {
+                super::entry_verdict(&graph, &inputs, entry, limits, cache, &[])
+                    .expect("a composition verdict")
+            };
+            let fresh = verdict(None);
+            let cached = verdict(Some(&cache));
+            let warm = verdict(Some(&cache));
+            assert_eq!(fresh.outcome(), cached.outcome());
+            assert_eq!(fresh.outcome(), warm.outcome());
+            assert!(warm.reused());
+            if extra.is_empty() {
+                direct.expect("the only named entry fits");
+                assert!(matches!(
+                    fresh.outcome(),
+                    super::CheckOutcome::Accepted { .. }
+                ));
+            } else {
+                let failure = direct.expect_err("the sibling entry returns unit");
+                assert_eq!(failure.rule_id(), Some("PROG-3"));
+                assert!(matches!(fresh.outcome(),
+                    super::CheckOutcome::Rejected { rule, .. } if rule.as_deref() == Some("PROG-3")));
+            }
+        }
+        if extra.is_empty() {
+            let entry = super::ModuleEntry::Function {
+                module: "pkg",
+                function: "main",
+            };
+            let failure = super::check_module_entry(&graph, &inputs, entry, limits)
+                .expect_err("the selected unnamed function must fit");
+            assert_eq!(failure.rule_id(), Some("PROG-3"));
+            let verdict = |cache| {
+                super::entry_verdict(&graph, &inputs, entry, limits, cache, &[])
+                    .expect("a composition verdict")
+            };
+            let fresh = verdict(None);
+            assert_eq!(fresh.outcome(), verdict(Some(&cache)).outcome());
+            let warm = verdict(Some(&cache));
+            assert_eq!(fresh.outcome(), warm.outcome());
+            assert!(warm.reused());
+            let super::CheckOutcome::Rejected { failure, rule, .. } = warm.outcome() else {
+                panic!("a selected unit entry was accepted");
+            };
+            assert_eq!(rule.as_deref(), Some("PROG-3"));
+            assert!(failure.contains("fn main() -> result: unit pure"));
+        }
+    }
 }
 
 /// [MOD-8] after an interface edit, the impact report lists every
@@ -1647,7 +1671,7 @@ fn source_envelope_storage_and_representation_failures_preserve_their_details() 
 
 #[test]
 fn the_executable_caller_proves_the_selected_functions_contract() {
-    let source = b"fn main() -> result: unit pure contract {\n  requires 0_u64 <= 1_u64;\n} {\n  return unit;\n}\n";
+    let source = b"fn main() -> status: std::process::ExitStatus pure contract {\n  requires 0_u64 <= 1_u64;\n} {\n  return std::process::exit_status(code: 0_u8);\n}\n";
     let llvm = compile(
         &[SourceInput::new("entry-contract.wf", source)],
         CompilerLimits::default(),
@@ -1660,7 +1684,7 @@ fn the_executable_caller_proves_the_selected_functions_contract() {
 
 #[test]
 fn an_uninhabited_function_is_a_library_without_an_unproved_executable_call() {
-    let source = b"fn main() -> result: unit pure contract {\n  requires 1_u64 <= 0_u64;\n} {\n  return unit;\n}\n";
+    let source = b"fn main() -> status: std::process::ExitStatus pure contract {\n  requires 1_u64 <= 0_u64;\n} {\n  return std::process::exit_status(code: 0_u8);\n}\n";
     let llvm = compile(
         &[SourceInput::new("uninhabited-entry.wf", source)],
         CompilerLimits::default(),
@@ -3295,7 +3319,7 @@ fn prelude_functions_and_unit_results_use_the_normal_call_path() {
     for source in [
         b"fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n"
             .as_slice(),
-        b"fn main() -> result: unit pure {\n  return unit;\n}\n",
+        b"fn work() -> result: unit pure {\n  return unit;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  work();\n  return std::process::exit_status(code: 0_u8);\n}\n",
     ] {
         let llvm = compile(
             &[SourceInput::new("entry.wf", source)],
