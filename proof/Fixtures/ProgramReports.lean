@@ -73,6 +73,31 @@ fn main() -> result: unit pure {
 #guard branchReport (boxBranch false) == (Result.refused, [("branches", ["OP-5"])])
 #guard branchReport (boxBranch true) == (Result.accepted, [])
 
+-- Every element of the filled array is 0, so a subscript nothing bounds
+-- further still reads 0. A write of one element leaves the others unknown to
+-- this fact, and so does a fill with a value that is no literal.
+private def filledBranch (fill before : String) := bundle ("fn pick(x: u64) -> at: u64 pure contract {
+  ensures at < 4_u64;
+} {
+  return 3_u64;
+}
+
+fn main() -> result: unit pure {
+  let at = pick(x: 1_u64);
+" ++ before ++ "  let values = array_filled::<u64, 4>(value: " ++ fill ++ ");
+" ++ (if fill == "0_u64" && before != "" then "  set values[1_u64] = at;
+" else "") ++ "  let seen = values[at];
+  if seen == 0_u64 {
+    return unit;
+  }
+  return unit;
+}
+")
+
+#guard branchReport (filledBranch "0_u64" "") == (Result.refused, [("branches", ["OP-5"])])
+#guard branchReport (filledBranch "0_u64" "  let other = at;\n") == (Result.accepted, [])
+#guard branchReport (filledBranch "at" "") == (Result.accepted, [])
+
 private def scaled (hi : Nat) (proof : Bool) : SourceProgram :=
   let src := "fn probe(x: u64, y: u64) -> result: unit pure contract {\n  requires x <= 100_u64;\n  requires y <= 100_u64;\n  requires x <= y;\n} {\n  for (i in 3_u64.." ++ toString hi ++ "_u64) {\n    let scaled_x = i * x;\n    let scaled_y = i * y;\n    invariant scaled: scaled_x <= scaled_y" ++
     (if proof then " {\n      use i times (x <= y);\n    }" else ";") ++
