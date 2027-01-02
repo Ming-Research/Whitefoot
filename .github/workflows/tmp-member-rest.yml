@@ -80,13 +80,13 @@ jobs:
           curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - uses: actions/cache/restore@v6
+      # What run 53240044553 built of this side before the comparison program itself failed.
+      - uses: actions/download-artifact@v8
         with:
-          path: proof/.lake
-          key: fast-proof-v3-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ env.tree }}
-          restore-keys: |
-            fast-proof-v3-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
-            proof-lake-v2-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+          run-id: 53240044553
+          github-token: ${{ github.token }}
+          name: imports-${{ matrix.side }}
+          path: proof/.lake/build
       - name: Write the comparison program
         working-directory: proof
         run: |
@@ -132,7 +132,7 @@ jobs:
 
           /-- A module program with every file of its directory, or a bundle of the one file, with the
           standard library beside it where `library` says so. -/
-          def readInput (path : String) (library : Bool) : IO (Given × SourceProgram) := do
+          def readInput (path : String) (library : Bool) : IO (Kernel.ReadProgram.Given × SourceProgram) := do
             let file : System.FilePath := path
             let (stdDirs, std) ← if library then filesBelow "../lib/std" Kernel.Modules.Reader.stdDir else pure ([], [])
             let dir := file.parent.getD "."
@@ -196,12 +196,6 @@ jobs:
         run: perl "$RUNNER_TEMP/run-check.pl" imports lake build Whitefoot:shared
         env:
           WHITEFOOT_CHECK_TIMEOUT: 16000
-      - uses: actions/upload-artifact@v7
-        with:
-          name: imports-${{ matrix.side }}
-          path: proof/.lake/build
-          compression-level: 1
-          retention-days: 2
       - name: Build it
         working-directory: proof
         run: perl "$RUNNER_TEMP/run-check.pl" build lake build sitecompare
