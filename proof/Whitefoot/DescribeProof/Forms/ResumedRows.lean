@@ -38,7 +38,8 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 /-- The row and the edges a statement has at its phase 1 are those of the
 statement its row evaluated last. -/
-theorem Here.resumed_read (h : Here R src m prior s f strand fn s0 st0 inputs) (one : f.point.phase = 1) :
+theorem Here.resumed_read (h : Here R src m prior s f strand fn s0 st0 inputs) (one : f.point.phase = 1)
+    (other : s0.stmt.prod ≠ "return_stmt") :
     ∃ pi rd fuel written, pi.stmt = RootTypes.rowStmt fn f.point.pos s0 ∧
       ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written := by
   have listed : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none := by
@@ -49,8 +50,8 @@ theorem Here.resumed_read (h : Here R src m prior s f strand fn s0 st0 inputs) (
     obtain ⟨pi, is, read⟩ := statement_row_exact (sp := R.stateParams src) h.caller h.fn_ h.stands listed moved
     exact ⟨pi, _, _, _, is.trans (RootTypes.rowStmt_none moved).symm, read⟩
   | some pm =>
-    obtain ⟨pi, rd, fuel, written, is, read⟩ := moved_row_exact (sp := R.stateParams src) h.caller h.fn_ h.stands
-      listed moved (by rw [one]; decide) (by rw [one]; decide)
+    obtain ⟨pi, rd, fuel, written, is, read⟩ := moved_row_exact (pm := pm) (sp := R.stateParams src) h.caller h.fn_ h.stands
+      listed (by simp [statementMove?, stagedList?, other, moved]) (by rw [one]; decide) (by rw [one]; decide)
     exact ⟨pi, rd, fuel, written, is.trans (RootTypes.rowStmt_some moved).symm, read⟩
 
 /-- A delivery to no initializer has no edge, and neither has one of no

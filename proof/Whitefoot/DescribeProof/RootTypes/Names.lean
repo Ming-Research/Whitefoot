@@ -428,39 +428,39 @@ but that no slot of theirs has a version where a moved part's type as a place
 is not known. A first row forms the slots from the places it reads, so a state
 that has one is of a move whose parts have types (`MovesParts`). -/
 structure HeldAt (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (q : SPos)
-    (m : PartMove) (st : State σ) : Prop where
+    (m : PartMove) (st : State σ) (phase : Nat) : Prop where
   atoms : HeldAtoms m.held
   typed : ∀ x ∈ m.held, (q, atomExpr (heldAtom x.2)) ∈ typedExprs f
-  same : HeldRead prm sp src f q m ∨ ∀ x ∈ m.held, st.rootVer (binderName x.1 q) = none
+  same : HeldRead prm sp src f q m ∨ ∀ x ∈ m.held, st.rootVer (binderName (saveKey (saveIndex prm src f q phase) x.1) q) = none
 
 /-- The roots of the names of a walk have the types `B` gives the names: a
 binding's or its referent's by the source, and a slot's where it has a
 version. -/
-theorem rooted_by (W : Words f) (here : q ∈ fnPositions f) {phase : Nat}
+theorem rooted_by (index : Option Nat) (W : Words f) (here : q ∈ fnPositions f) {phase : Nat}
     (roots : RootsTyped prm sp src f rootTy q phase st) (atoms : HeldAtoms m.held) {B : String → Option σ.Ty}
     (free : ∀ x, m.held.lookup x = none → B x = ((scopeAt f q).lookup x).bind rootTy)
-    (slots : ∀ x a, m.held.lookup x = some a → ∀ ver ty, st.rootVer (binderName x q) = some ver →
+    (slots : ∀ x a, m.held.lookup x = some a → ∀ ver ty, st.rootVer (binderName (saveKey index x) q) = some ver →
       st.tyOf ver = some ty → B x = some ty)
-    (names : ∀ x, rd.names.lookup x = (m.names q ++ scopeAt f q).lookup x) (refers : rd.referent = referentAt f q) :
+    (names : ∀ x, rd.names.lookup x = (m.savedNames q index ++ scopeAt f q).lookup x) (refers : rd.referent = referentAt f q) :
     Rooted rd B st := by
   intro x r hx
   rw [names, lookup_append] at hx
-  unfold PartMove.names at hx
-  rw [lookup_names] at hx
+  unfold PartMove.savedNames at hx
+  rw [lookup_saved_names] at hx
   cases held : m.held.lookup x with
   | some a =>
     rw [held] at hx
-    have hx : r = binderName x q := (Option.some.inj hx).symm
+    have hx : r = binderName (saveKey index x) q := (Option.some.inj hx).symm
     subst hx
     have mem : (x, a) ∈ m.held := StateProof.mem_of_lookup _ held
     refine ⟨fun ty ht => ?_, fun u hu => ?_⟩
     · obtain ⟨ver, hv, ht⟩ := rootTyOf_ver ht
       exact slots x a held ver ty hv ht
-    · have word : (binderName x q).toList.head? = some '#' := by
-        have head : x.toList.head? = some '#' := (atoms (x, a) mem).1
+    · have word : (binderName (saveKey index x) q).toList.head? = some '#' := by
+        have head := saveKey_head index (atoms (x, a) mem).1
         unfold binderName
         rw [String.toList_append, String.toList_append]
-        cases hl : x.toList with
+        cases hl : (saveKey index x).toList with
         | nil =>
           rw [hl] at head
           cases head
@@ -485,21 +485,29 @@ theorem rooted_by (W : Words f) (here : q ∈ fnPositions f) {phase : Nat}
 
 /-- The roots of the names of a walk over held values, or of a statement's own
 trees, have the types of the names. -/
-theorem rooted_names (W : Words f) (here : q ∈ fnPositions f) {phase : Nat}
+theorem rooted_names_at (index : Option Nat) (W : Words f) (here : q ∈ fnPositions f) {phase : Nat}
     (roots : RootsTyped prm sp src f rootTy q phase st) (H : HeldRead prm sp src f q m)
     (is : m ∈ heldMoves prm src f q phase ∨ m.held = [])
-    (names : ∀ x, rd.names.lookup x = (m.names q ++ scopeAt f q).lookup x) (refers : rd.referent = referentAt f q) :
+    (key : index = none ∨ index = saveIndex prm src f q phase)
+    (names : ∀ x, rd.names.lookup x = (m.savedNames q index ++ scopeAt f q).lookup x) (refers : rd.referent = referentAt f q) :
     Rooted rd (nameTy sp f q m rootTy) st := by
-  refine rooted_by W here roots H.atoms (fun _ h => nameTy_scope h) (fun x a held ver ty hv ht => ?_) names refers
+  refine rooted_by index W here roots H.atoms (fun _ h => nameTy_scope h) (fun x a held ver ty hv ht => ?_) names refers
   have mem : (x, a) ∈ m.held := StateProof.mem_of_lookup _ held
   have of : nameTy sp f q m rootTy x = operandTy sp f q (heldAtom a) := by
     unfold nameTy
     rw [held]
   rcases is with is | none_
-  · rw [of, ← roots.held m is (x, a) mem (H.typed (x, a) mem) ver hv]
+  · rw [of, ← roots.heldAt index key m is (x, a) mem (H.typed (x, a) mem) ver hv]
     exact ht
   · rw [none_] at mem
     cases mem
+
+theorem rooted_names (W : Words f) (here : q ∈ fnPositions f) {phase : Nat}
+    (roots : RootsTyped prm sp src f rootTy q phase st) (H : HeldRead prm sp src f q m)
+    (is : m ∈ heldMoves prm src f q phase ∨ m.held = [])
+    (names : ∀ x, rd.names.lookup x = (m.names q ++ scopeAt f q).lookup x) (refers : rd.referent = referentAt f q) :
+    Rooted rd (nameTy sp f q m rootTy) st := by
+  exact rooted_names_at none W here roots H is (.inl rfl) names refers
 
 /-- The blocks of an atomic statement: its one. -/
 theorem atomic_block {s : Tree} (is : s.stmt.prod = "atomic_stmt") : ∃ blk, (blocksOf s)[0]? = some blk := by
@@ -571,7 +579,7 @@ types by, and the types the roots of its names have, where the roots have the
 source's types. -/
 theorem row_walks (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {pt : SourcePt} {tree : Tree} {fuel : Nat}
     {w : Tree → Tree} (mem : (tree, rd, fuel, q, w) ∈ rowReads prm sp src f pt)
-    (held : ∀ m ∈ heldMoves prm src f pt.pos (SPt.of pt).phase, HeldAt prm sp src f pt.pos m st)
+    (held : ∀ m ∈ heldMoves prm src f pt.pos (SPt.of pt).phase, HeldAt prm sp src f pt.pos m st (SPt.of pt).phase)
     (roots : RootsTyped prm sp src f rootTy pt.pos (SPt.of pt).phase st) :
     ∃ (m : PartMove) (B : String → Option σ.Ty), w = m.written ∧ WalkTypes prm sp src f q m rd rootTy B ∧
       Rooted rd B st := by
@@ -593,9 +601,15 @@ theorem row_walks (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {
     · rcases List.mem_append.1 mem with mem | mem
       · obtain ⟨m, hm, e⟩ := List.mem_map.1 mem
         cases e
+        let index := saveIndex prm src f pt.pos (SPt.of pt).phase
         obtain ⟨atoms, _, H | none_⟩ := held m hm
-        · exact ⟨m, _, rfl, WalkReads.types ⟨fun _ => rfl, fun _ => rfl, rfl, rfl, H.atoms, H.same⟩,
-            rooted_names W here roots H (.inl hm) (fun _ => rfl) rfl⟩
+        · refine ⟨m, _, rfl, ⟨⟨index, fun _ => rfl⟩, fun _ => rfl, rfl, rfl, H.atoms,
+            fun _ h => nameTy_scope h, ?_⟩,
+            rooted_names_at index W here roots H (.inl hm) (.inr rfl) (fun _ => rfl) rfl⟩
+          intro x a hit mem t ty
+          unfold nameTy at ty
+          rw [hit] at ty
+          exact (H.same x a hit mem).trans ty
         · let B : String → Option σ.Ty := fun x =>
             match m.held.lookup x with
             | some _ => none
@@ -604,10 +618,10 @@ theorem row_walks (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {
             simp only [B, hx]
           have untyped : ∀ x a, m.held.lookup x = some a → B x = none := fun x a hx => by simp only [B, hx]
           exact ⟨m, B, rfl,
-            ⟨fun _ => rfl, fun _ => rfl, rfl, rfl, atoms, free, fun x a hx _ t ht => by
+            ⟨⟨index, fun _ => rfl⟩, fun _ => rfl, rfl, rfl, atoms, free, fun x a hx _ t ht => by
               rw [untyped x a hx] at ht
               cases ht⟩,
-            rooted_by W here roots atoms free (fun x a hx ver ty hv _ => by
+            rooted_by index W here roots atoms free (fun x a hx ver ty hv _ => by
               have gone := none_ (x, a) (StateProof.mem_of_lookup _ hx)
               rw [gone] at hv
               cases hv) (fun _ => rfl) rfl⟩
@@ -627,7 +641,7 @@ type, where the roots have the source's types. -/
 theorem row_typed (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
     (map : MapRead prm sp src f rootTy pageTy) {pt : SourcePt} {tree : Tree} {fuel : Nat} {w : Tree → Tree}
     (mem : (tree, rd, fuel, q, w) ∈ rowReads prm sp src f pt)
-    (held : ∀ m ∈ heldMoves prm src f pt.pos (SPt.of pt).phase, HeldAt prm sp src f pt.pos m st)
+    (held : ∀ m ∈ heldMoves prm src f pt.pos (SPt.of pt).phase, HeldAt prm sp src f pt.pos m st (SPt.of pt).phase)
     (roots : RootsTyped prm sp src f rootTy pt.pos (SPt.of pt).phase st) (wf : WF st) {e : Tree}
     (typed : (q, w e) ∈ typedExprs f) {fuel' : Nat} {name x : String} {acts : List (Act σ)}
     (h : exprActs prm sp src rd σ.truth fuel' name e = some (acts, x)) (formed : st.actsFormed acts = true) :

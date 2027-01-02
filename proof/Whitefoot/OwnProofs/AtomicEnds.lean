@@ -146,7 +146,7 @@ theorem sourceRow_ends (mk : SourcePt → List Passed → P) (prm : RowParams) (
     simp only [sourceRowWith, ordinary, hf, hi, stage]
     exact listRow_stays mk prm src pt act pi es i second
   | none =>
-  cases moves : partMove? pi.scope pi.stmt with
+  cases moves : statementMove? prm src pt.fn pi.scope pi.stmt with
   | none => exact row pt f pi id (by simp only [sourceRowWith, ordinary, hf, hi, stage, moves])
   | some m =>
     by_cases start : pt.phase = 0

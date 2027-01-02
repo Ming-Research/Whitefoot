@@ -123,7 +123,7 @@ theorem traced_exit_value (covered : RunsCovered) (accepts : R.Accepts src) (rea
     | some s => exact ⟨s, rfl⟩
   unfold SymEdge.exitPoints at made
   obtain ⟨out, exit, eq⟩ := Option.map_eq_some_iff.1 made
-  have record := row_exit stands e row out exit
+  have record := symEdges_exit reads hf stands e row out exit
   have give : ∀ v st, ReadyValue R src f out ty (SPt.of e.src) v →
       stateAt (R.symbolic src) (R.derives src) (SPt.of e.src) = some st →
       Delivers st v out ty e.acts e.call := by

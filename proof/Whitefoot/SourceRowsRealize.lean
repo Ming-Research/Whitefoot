@@ -1194,36 +1194,36 @@ theorem stmtRow_updated {u : TargetUpdate} (kind : pi.stmt.prod = "set_stmt")
 /-- The expression the stage of a result list evaluates, with its scope: the
 list's own, or, once the owner of a part it moves is released, the expression
 over the values its first row holds. -/
-def StageExpr (pt : SourcePt) (pi : PosInfo) (e : Tree) (second : Bool) (scope : List (String × String))
+def StageExpr (pt : SourcePt) (pi : PosInfo) (i : Nat) (e : Tree) (second : Bool) (scope : List (String × String))
     (value : Tree) : Prop :=
   (partMove? pi.scope (.node "return_stmt" [e]) = none ∧ scope = pi.scope ∧ value = e) ∨
     ∃ m, partMove? pi.scope (.node "return_stmt" [e]) = some m ∧ second = true ∧
-      scope = m.names pt.pos ++ pi.scope ∧ value = (rowExprs m.stmt).headD e
+      scope = (listedItem pi.scope i e).names pt.pos m ++ pi.scope ∧ value = (rowExprs m.stmt).headD e
 
 /-- The stage of a call of a function with no source body is the row of that
 call into the expression's own hidden binding, whose node is the relation's
 (`targetRow_supplied`, `targetRow_host`, `targetRow_control`). -/
 theorem listRow_target {es : List Tree} {i : Nat} {second : Bool} {scope : List (String × String)} {value : Tree}
-    {t : CallTarget} (at_ : es[i]? = some e) (stage : StageExpr pt pi e second scope value)
+    {t : CallTarget} (at_ : es[i]? = some e) (stage : StageExpr pt pi i e second scope value)
     (plain : callOf prm src value = none) (names : instanceOf? prm src pt.fn none value = some (t, as)) :
     ∃ next, listRow mk prm src pt act pi es i second =
       targetRow mk prm src act scope pi.fuel t as (listSlot act i) (some next) := by
   refine ⟨mk { pt with phase := afterListed es.length i } [], ?_⟩
   rcases stage with ⟨whole, rfl, rfl⟩ | ⟨m, moves, rfl, rfl, rfl⟩
-  · simp only [listRow, at_, whole, plain, names]
-  · simp only [listRow, at_, moves, plain, names, ↓reduceIte]
+  · simp only [listRow, at_, listedItem, whole, plain, names]
+  · simp only [listRow, at_, listedItem, ListedItem.evaluated, moves, plain, names, ↓reduceIte]
 
 /-- The stage of a call of a source function is the row of that call into the
 expression's own hidden binding (`callRow_ends`, `callRow_control`). -/
 theorem listRow_call {es : List Tree} {i : Nat} {second : Bool} {scope : List (String × String)} {value : Tree}
     {g : SourceFn} {named : List (String × Tree)} (at_ : es[i]? = some e)
-    (stage : StageExpr pt pi e second scope value) (calls : callOf prm src value = some (g, named)) :
+    (stage : StageExpr pt pi i e second scope value) (calls : callOf prm src value = some (g, named)) :
     ∃ next, listRow mk prm src pt act pi es i second =
       callRow mk prm src act scope pi.fuel g named [listSlot act i] (some next) := by
   refine ⟨mk { pt with phase := afterListed es.length i } [], ?_⟩
   rcases stage with ⟨whole, rfl, rfl⟩ | ⟨m, moves, rfl, rfl, rfl⟩
-  · simp only [listRow, at_, whole, calls]
-  · simp only [listRow, at_, moves, calls, ↓reduceIte]
+  · simp only [listRow, at_, listedItem, whole, calls]
+  · simp only [listRow, at_, listedItem, ListedItem.evaluated, moves, calls, ↓reduceIte]
 
 /-- The hidden binding of a result list's expression is one of its
 activation's. -/

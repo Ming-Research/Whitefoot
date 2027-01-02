@@ -39,10 +39,9 @@ theorem target_scope {bound : List (String × Owned)} (reads : StateReading src 
       (rd.names = scopeAt fn pt.pos ∨
         (barePlace p = true ∧ handleScope (scopeAt fn pt.pos) rd.names p = true)) := by
   have noMoves : heldMoves prm src fn pt.pos (SPt.of pt).phase = [] := by
-    have ended : endedOwners (scopeAt fn pt.pos) stmt.stmt = [] := by simp [endedOwners, rowExprs, atomic] <;> rfl
     have stage : listStage? prm src fn.name stmt.stmt (SPt.of pt).phase = none := by
-      rw [listStage?, atomic] <;> rfl
-    simp only [heldMoves, here, stage, partMove?, ended, Option.toList_none]
+      rw [listStage_eq, atomic] <;> rfl
+    simp only [heldMoves, here, stage, statementMove_none (Opening.whole_atomic atomic), Option.toList_none]
   unfold rowReads at member
   rw [here] at member
   dsimp only at member
@@ -80,8 +79,8 @@ theorem atomic_edge (stands : stmtAt fn.body pt.pos = some stmt) (phase : pt.pha
     (kind : stmt.stmt.prod = "atomic_stmt") {e : SymEdge σ} (edge : e ∈ symEdgesOf prm sp src fn pt) :
     (e.call = none ∧ e.start = none) ∧ ∀ x p, (x, p) ∈ atomicTargets stmt.stmt → handleScope (scopeAt fn pt.pos)
       (boundIn stmt.stmt 0 (pt.pos ++ [0]) ++ scopeAt fn pt.pos) p = true := by
-  have listed : listStage? prm src fn.name stmt.stmt pt.phase = none := by simp [listStage?, kind]
-  simp only [symEdgesOf, stands, listed, Opening.whole_atomic kind] at edge
+  have listed : listStage? prm src fn.name stmt.stmt pt.phase = none := by simp [listStage_eq, kind]
+  simp only [symEdgesOf, stands, listed, statementMove_none (Opening.whole_atomic kind)] at edge
   obtain ⟨name, pos, ph, caller⟩ := pt
   dsimp only at phase edge
   subst ph

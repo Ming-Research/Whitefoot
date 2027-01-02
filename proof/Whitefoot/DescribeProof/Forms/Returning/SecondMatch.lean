@@ -100,7 +100,7 @@ theorem Here.second_test_step (h : Here R src m prior s f strand fn s0 st0 input
   rcases second_test opening kids runs declared with ⟨kind, test, found⟩ | ⟨kind, test⟩
   · have arms := row_arms reads h.mem h.stands (by rw [rowStmt_some moves]; exact test)
     rw [rowStmt_some moves] at arms
-    refine ⟨h.opening_match premises plain others row rfl read (by rw [stmt]; exact kind)
+    refine ⟨opening_of_takes <| h.opening_match premises plain others row rfl read (by rw [stmt]; exact kind)
       (by rw [stmt]; exact arms) ?_ (placeReads now _ _ _ inputs _ _ _ _ _ _ row.atReads)
       (placeForms now _ _ _ inputs _ _ _ _ _ _ row.atReads fuel (Nat.le_refl _)) begun,
       first_lands prod rfl (.inl (.inl (by rw [stmt, test]; rfl)))⟩
@@ -108,7 +108,7 @@ theorem Here.second_test_step (h : Here R src m prior s f strand fn s0 st0 input
     rw [stmt] at is
     rw [Option.some.inj (is.expr.symm.trans found)]
     exact ⟨runs.call, declared, runs.object⟩
-  · refine ⟨h.opening_chained premises row rfl read (by rw [stmt]; exact kind) ?_ begun,
+  · refine ⟨opening_of_takes <| h.opening_chained premises row rfl read (by rw [stmt]; exact kind) ?_ begun,
       first_lands prod rfl (.inl (.inr (by rw [stmt, test]; rfl)))⟩
     intro e mem
     rw [stmt, kids.rows] at mem

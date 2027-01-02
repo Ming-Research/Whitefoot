@@ -57,7 +57,12 @@ theorem tested_back (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns
   | some pm =>
     rw [rowStmt_some move] at test ⊢
     have root := root_of (stmt_derived reads hf hs)
-    have mem : pm ∈ heldMoves prm src fn pos 1 := by simp [heldMoves, hs, unstaged_one, move]
+    have other : s0.stmt.prod ≠ "return_stmt" := by
+      intro kind
+      have ret := (Formed.partMove_prod move).trans kind
+      simp [testKind?, valueForm?, ret] at test
+    have mem : pm ∈ heldMoves prm src fn pos 1 := by
+      simp [heldMoves, hs, unstaged_one, statementMove?, stagedList?, other, move]
     have held := held_reads (body_derived reads hf) hs mem
     refine ⟨pm, second_back root (fun x hx => ⟨(held x hx).1, (held x hx).2.1⟩) move fun is k hk place => ?_⟩
     obtain ⟨v, _, inside, kind⟩ := value_part ((Formed.partMove_prod move).trans is) test
@@ -244,7 +249,7 @@ theorem condition_back {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src fn pt)
   refine ⟨same, first, ?_⟩
   rw [same] at hs test
   have still : prodAt fn.body pt.pos ≠ some "loop_stmt" := by simpa [prodAt, hs] using other.1
-  have stage : listStage? prm src fn.name s0.stmt pt.phase = none := by simp [listStage?, other.2.2]
+  have stage : listStage? prm src fn.name s0.stmt pt.phase = none := by simp [listStage_eq, other.2.2]
   unfold evalPhase at first
   rw [hs, Option.bind_some] at first
   unfold symEdgesOf at he
@@ -252,6 +257,9 @@ theorem condition_back {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src fn pt)
   dsimp only at he
   rw [stage] at he
   dsimp only at he
+  have raw : statementMove? prm src fn.name (scopeAt fn pt.pos) s0.stmt =
+      partMove? (scopeAt fn pt.pos) s0.stmt := by simp [statementMove?, stagedList?, other.2.2]
+  rw [raw] at he
   cases moves : partMove? (scopeAt fn pt.pos) s0.stmt with
   | none =>
     rw [moves] at he first

@@ -48,7 +48,7 @@ structure HeldSite (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
   found : m.strand? s = some strand
   source : ∃ fn pi stmt move, (R.source src).fn? f.point.fn = some fn ∧ posInfo fn f.point.pos = some pi ∧
     HeldStatement (R.params src) (R.source src) f.point pi stmt ∧ partMove? names stmt = some move ∧
-    pi.scope = names ∧ pi.fuel = fuel ∧ move.held = held
+    pi.scope = names ∧ pi.fuel = fuel ∧ (move.saved (heldIndex (R.params src) (R.source src) f.point pi)).held = held
   path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
     (holdAll (R.params src) (R.source src) f.readAct names fuel f.point.pos held next) m.store []
   stop : ∃ why, execRow strand.reach

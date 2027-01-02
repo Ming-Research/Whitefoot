@@ -92,7 +92,7 @@ theorem Here.resumed_outcome (h : Here R src m prior s f strand fn s0 st0 inputs
     obtain ⟨_, eq⟩ := RootTypes.node_of right (by decide)
     rw [eq]
     rfl
-  refine h.returning_statement premises free ex expressions writes read statement one (.inr (.inl rfl))
+  refine h.returning_statement premises free ex expressions writes read (.inl statement) one (.inr (.inl rfl))
     (.inr original) jumps fun source ret row begun => ?_
   obtain ⟨copy, steps⟩ := propagating_after_row (prm := R.params src) (src := R.source src) (fn := fn)
     (name := fn.name) (pos := f.point.pos) (caller := none) (act := f.readAct) kind form noValue kids ordinary found

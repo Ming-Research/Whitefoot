@@ -58,7 +58,13 @@ theorem stageNames_own {f : SourceFn} (own : NamesOwn f.params) (pos : SPos) (es
   unfold stageNames
   split
   · exact scopeAt_own own pos
-  · exact scope_append (held_own _ pos) (scopeAt_own own pos)
+  · dsimp only
+    split
+    · exact scopeAt_own own pos
+    · refine scope_append ?_ (scopeAt_own own pos)
+      intro e mem
+      obtain ⟨⟨x, _⟩, _, rfl⟩ := List.mem_map.1 mem
+      exact own_binder (listedKey i x) pos
 
 /-- The listed call at a row that calls a function is a continuation's, and its
 acts evaluate the arguments in a scope of the function's own names. -/

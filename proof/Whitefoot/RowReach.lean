@@ -1471,6 +1471,7 @@ private theorem listRow_reach (S : Names T act N) (rd : ReleasesNamed prm) {pt :
   split
   · exact .outside _
   · rename_i e found
+    dsimp only [listedItem]
     cases moves : partMove? pi.scope (.node "return_stmt" [e]) with
     | none =>
       dsimp only
@@ -1485,13 +1486,24 @@ private theorem listRow_reach (S : Names T act N) (rd : ReleasesNamed prm) {pt :
         | split
     | some m =>
       have named := (SourceNames.partMove_plain plain (SourceNames.single (clean e (List.mem_of_getElem? found))) moves).2.1
-      have inner := heldScope at_ m named hs
-      dsimp only
+      have inner : ScopeOf N ((listedItem pi.scope i e).names pt.pos m ++ pi.scope) := by
+        intro entry mem
+        rcases List.mem_append.mp mem with mem | mem
+        · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp mem
+          exact at_.here _ (binder_open (named a ha) [i])
+        · exact hs entry mem
+      simp only [listedItem, moves] at inner
+      dsimp only [ListedItem.evaluated]
+      split
+      case isFalse =>
+        let item : ListedItem := ⟨i, e, some m⟩
+        have ended : NamesOf N (item.saving m).ended := partMove_ended (m := m) hs moves
+        exact holdRow_reach (pt := pt) (pi := pi) (m := item.saving m) S rd at_ hs
+          (SourceNames.listedSaving item (m := m) named) ended item.resume
       repeat' first
         | exact .outside _
         | with_reducible exact reach_callRow S inner (oneDest slot)
         | with_reducible exact reach_targetRow S inner slot
-        | exact holdRow_reach S rd at_ hs named (partMove_ended hs moves) _
         | exact reach_apply (by assumption) slot
         | exact .write slot (by assumption) (finishQuiet rfl rfl rfl trivial trivial)
         | (refine reach_withAtom S.toBindings inner ?_; intro _ _)
@@ -1527,19 +1539,20 @@ theorem sourceRow_reach (S : Names T act N) (rd : ReleasesNamed prm) (fns : Sour
           simp only [sourceRowWith, caller, fn, info, stage]
           exact listRow_reach S rd names tidy.scope (SourceCopies.listStage_clean tidy.stmt stage) hs
         | none =>
-        cases moves : partMove? pi.scope pi.stmt with
+        cases moves : statementMove? prm src pt.fn pi.scope pi.stmt with
         | none =>
           simp only [sourceRowWith, caller, fn, info, stage, moves]
           exact stmtRow_reach S rd names tidy.stmt hs (names.init pi info)
         | some m =>
-          obtain ⟨moved, held, _⟩ := SourceNames.partMove_plain tidy.scope tidy.stmt moves
+          have original := statementMove_some moves
+          obtain ⟨moved, held, _⟩ := SourceNames.partMove_plain tidy.scope tidy.stmt original
           by_cases start : pt.phase = 0
           · simp only [sourceRowWith, caller, fn, info, stage, moves, ite_eq_left start]
-            exact holdRow_reach S rd names hs held (partMove_ended hs moves) _
+            exact holdRow_reach S rd names hs held (partMove_ended hs original) _
           · have row := stmtRow_reach (Got := Got) (mk := mk) (src := src) S rd
               (pt := { pt with phase := if pt.phase = afterPartMove then 0 else pt.phase })
               (pi := { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }) names moved
-              (heldScope names m held hs) (fun kind => names.init pi info ((partMove_prod moves).symm.trans kind))
+              (heldScope names m held hs) (fun kind => names.init pi info ((partMove_prod original).symm.trans kind))
             simp only [sourceRowWith, caller, fn, info, stage, moves, ite_eq_right start]
             simpa only [caller] using row
 

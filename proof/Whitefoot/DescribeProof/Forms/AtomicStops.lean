@@ -56,9 +56,9 @@ private theorem reads_on_edge (H : Here R src m prior s f strand fn s0 st inputs
   obtain ⟨e, he⟩ := List.exists_mem_of_ne_nil _ some_
   obtain ⟨acts, begins, _, transfer⟩ := listed e he
   have stage : listStage? (R.params src) (R.source src) fn.name s0.stmt f.point.phase = none := by
-    simp [listStage?, kind]
+    simp [listStage_eq, kind]
   have test : testKind? s0.stmt = none := by simp [testKind?, valueForm?, kind]
-  simp only [symEdgesOf, H.stands, stage, Opening.whole_atomic kind] at he
+  simp only [symEdgesOf, H.stands, stage, statementMove_none (Opening.whole_atomic kind)] at he
   simp only [stmtEdges, first, early0, test, kind, Option.getD_none, ↓reduceIte] at he
   split at he
   · rename_i b bs handles binds gs entry _ read _ _ _
@@ -92,13 +92,13 @@ theorem atomic_stops (h : DescribePremises w permits src env start received)
       exact List.mem_cons_self)
   obtain ⟨pi, info, stmt, scope, fuels, _⟩ := position_info (pt := f.point) H.stands
   have stage : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none := by
-    simp [listStage?, kind]
+    simp [listStage_eq, kind]
   have stood := Stood.start (m := m) (prior := prior) (s := s) (f := f) (st0 := st) (strand := strand) h.validity
   have result : Does strand.reach (fun _ _ _ => True) (R.SiteReached src)
       (Code.rowAt (R.code src) f.point f.act) m.store [] := by
     rw [row, ← H.own] at stood ⊢
     simp only [sourceRowOf, sourceRowWith, H.caller, H.fn_, info, stmt, scope, stage,
-      Opening.whole_atomic kind] at stood ⊢
+      statementMove_none (Opening.whole_atomic kind)] at stood ⊢
     simp only [stmtRow, first, early0, stmt, kind, scope, fuels, ↓reduceIte] at stood ⊢
     split at stood
     · rename_i why err

@@ -116,4 +116,9 @@ def HeldStatement (prm : RowParams) (src : Source) (pt : SourcePt) (pi : PosInfo
   | none => pt.phase = 0 ∧ stmt = pi.stmt
   | some (es, i, second) => second = false ∧ ∃ e, es[i]? = some e ∧ stmt = .node "return_stmt" [e]
 
+/-- A saving row keeps the original statement for operand typing and
+uses its active result ordinal for the physical bindings. -/
+def heldIndex (prm : RowParams) (src : Source) (pt : SourcePt) (pi : PosInfo) : Option Nat :=
+  (listStage? prm src pt.fn pi.stmt pt.phase).map fun data => data.2.1
+
 end Kernel

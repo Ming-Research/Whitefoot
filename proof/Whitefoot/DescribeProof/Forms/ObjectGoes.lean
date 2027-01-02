@@ -546,20 +546,22 @@ theorem making_of {w : Witness R} {permits : HostPermits} (h : DescribePremises 
 /-- The row after a statement's own, of the statement that own row executes. -/
 theorem second_row (H : Here R src m prior s f strand fn s0 st0 inputs)
     (open_ : OpenAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written gone)
-    (act : ActId)
+    (other : s0.stmt.prod ≠ "return_stmt") (act : ActId)
     (jumps : ∀ pi', pi'.stmt = pi.stmt → Unread (stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo
       { fn := f.point.fn, pos := f.point.pos, phase := 1 } act fn pi')) :
     Unread (Code.rowAt (R.code src) { fn := f.point.fn, pos := f.point.pos, phase := 1 } act) := by
   refine unread_coded rfl (by simp [runLeavePhase, loopLaunchPhase]) ?_
   obtain ⟨pi0, info, stmt, scope, fuels, next⟩ := position_info H.stands
   have listed : listStage? (R.params src) (R.source src) f.point.fn s0.stmt 1 = none := by simp [listStage?]
+  have ordinary : statementMove? (R.params src) (R.source src) f.point.fn (scopeAt fn f.point.pos) s0.stmt =
+      partMove? (scopeAt fn f.point.pos) s0.stmt := by simp [statementMove?, stagedList?, other]
   rcases open_.either with ⟨_, _, _, same, moved⟩ | ⟨mv, _, moved, _, _, same, _⟩
   · have row : sourceRowOf (R.params src) (R.source src) posInfo
         { fn := f.point.fn, pos := f.point.pos, phase := 1 } act =
         stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo
           { fn := f.point.fn, pos := f.point.pos, phase := 1 } act fn pi0 := by
       unfold sourceRowOf sourceRowWith
-      simp only [H.fn_, info, stmt, scope, listed, moved]
+      simp only [H.fn_, info, stmt, scope, listed, ordinary, moved]
     rw [row]
     exact jumps pi0 (stmt.trans same.symm)
   · have row : sourceRowOf (R.params src) (R.source src) posInfo
@@ -568,7 +570,7 @@ theorem second_row (H : Here R src m prior s f strand fn s0 st0 inputs)
           { fn := f.point.fn, pos := f.point.pos, phase := 1 } act fn
           { pi0 with stmt := mv.stmt, scope := mv.names f.point.pos ++ scopeAt fn f.point.pos } := by
       unfold sourceRowOf sourceRowWith
-      simp only [H.fn_, info, stmt, scope, listed, moved]
+      simp only [H.fn_, info, stmt, scope, listed, ordinary, moved]
       rw [ite_eq_right (show 1 ≠ 0 by decide), ite_eq_right (show 1 ≠ afterPartMove by decide)]
     rw [row]
     exact jumps _ same.symm

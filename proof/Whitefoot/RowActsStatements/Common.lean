@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.SyntaxProof.DeliveryBasics
 public import Whitefoot.PathStands
+public import Whitefoot.SourceRootTypes
 public import Whitefoot.DescribeStatements.Common
 
 /-!
@@ -188,7 +189,7 @@ def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
         fixed := knownReference f }
     (s, rd, fuel, pt.pos, id) ::
       ((heldMoves prm src f pt.pos (SPt.of pt).phase).map fun m =>
-        (m.stmt, { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) },
+        (m.stmt, { rd with names := m.savedNames pt.pos (saveIndex prm src f pt.pos (SPt.of pt).phase) ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) },
           fuel, pt.pos, m.written)) ++
       if pt.phase == 0 && s.prod == "atomic_stmt" && !(atomicTargets s).isEmpty then
         [(s, guardReadsAt sp f pt.pos s rd, fuel, pt.pos ++ [0, 0], id)]
