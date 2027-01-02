@@ -21,7 +21,7 @@ struct Mark {
 
 struct Zeroes {
   cells: Array<u64, 2>;
-  invariant(it): forall zero(k in 0_u64..2_u64): it^.cells[k] == 0_u64;
+  invariant(it): forall zero(k in 0_u64..2_u64): it.cells[k] == 0_u64;
 }
 
 fn look(part: &[Index]) -> result: unit pure {

@@ -573,15 +573,12 @@ theorem Like.out (h : Machine.Alike a b) (k : Like (fun j k => j = k) a.trace.to
   · unfold history at same ⊢
     rw [ht, hu, List.filter_append, List.filter_append, same, host_of_shapes he]
 
-/-- A source's step from one of two alike machines, both reached, is taken
-from the other. -/
-theorem steps [Code C P] {c : C} {env env' : Env}
-    (ra : Reaches c env (Machine.start c) a) (rb : Reaches c env (Machine.start c) b)
+/-- A source's step from one of two alike machines, neither of which lists a
+name twice, is taken from the other. -/
+theorem stepsOf [Code C P] {c : C} {env' : Env} (da : a.Distinct) (db : b.Distinct)
     (h : Machine.Alike a b) {src : StepSource} (step : stepAt c env' a src = some m) :
     ∃ n, stepAt c env' b src = some n ∧ Machine.Alike m n ∧ EventsAlike (stepEvents a m) (stepEvents b n) ∧
       (history a.trace = history b.trace → history m.trace = history n.trace) := by
-  have da := distinct_of_reaches ra
-  have db := distinct_of_reaches rb
   have same : a.exhausted env' = b.exhausted env' := by
     rw [← Unrecorded.exhausted a, ← Unrecorded.exhausted b]
     exact any_of_perm (perm_unrecorded da db h.strands) _
@@ -591,6 +588,15 @@ theorem steps [Code C P] {c : C} {env env' : Env}
   · rw [ha] at step
     cases step
     exact ⟨n, hb, k.out h⟩
+
+/-- A source's step from one of two alike machines, both reached, is taken
+from the other. -/
+theorem steps [Code C P] {c : C} {env env' : Env}
+    (ra : Reaches c env (Machine.start c) a) (rb : Reaches c env (Machine.start c) b)
+    (h : Machine.Alike a b) {src : StepSource} (step : stepAt c env' a src = some m) :
+    ∃ n, stepAt c env' b src = some n ∧ Machine.Alike m n ∧ EventsAlike (stepEvents a m) (stepEvents b n) ∧
+      (history a.trace = history b.trace → history m.trace = history n.trace) :=
+  stepsOf (distinct_of_reaches ra) (distinct_of_reaches rb) h step
 
 end AlikeProof
 

@@ -288,7 +288,7 @@ fn nested(count: u64, a: u64, b: u64) -> result: u64 pure contract {
 
 const CONSTRUCTED: &str = r#"struct Zeroes {
   cells: Array<u64, 1>;
-  invariant(c): forall zero(k in 0_u64..c^.cells.len): c^.cells[k] == 0_u64;
+  invariant(c): forall zero(k in 0_u64..c.cells.len): c.cells[k] == 0_u64;
 }
 
 fn built(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
@@ -319,7 +319,7 @@ fn built(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writ
 
 const CONSTRUCTED_ALONE: &str = r#"struct Zeroes {
   cells: Array<u64, 1>;
-  invariant(c): forall zero(k in 0_u64..c^.cells.len): c^.cells[k] == 0_u64;
+  invariant(c): forall zero(k in 0_u64..c.cells.len): c.cells[k] == 0_u64;
 }
 
 fn built(count: u64, out: &[u64]) -> result: u64 writes(out) contract {
@@ -338,7 +338,7 @@ fn built(count: u64, out: &[u64]) -> result: u64 writes(out) contract {
 /// statements of the body share no storage.
 pub(super) const CONSTRUCTED_AFTER: &str = r#"struct Zeroes {
   cells: Array<u64, 1>;
-  invariant(c): forall zero(k in 0_u64..c^.cells.len): c^.cells[k] == 0_u64;
+  invariant(c): forall zero(k in 0_u64..c.cells.len): c.cells[k] == 0_u64;
 }
 
 fn settled(value: u64) -> result: u64 pure contract {

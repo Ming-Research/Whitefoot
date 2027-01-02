@@ -433,6 +433,7 @@ import Fixtures.ReturnArgumentStops
 import Fixtures.ReturnReads
 import Fixtures.ReturnSlotModes
 import Fixtures.OverlapStatesTesting
+import Fixtures.FirstWrites
 import Fixtures.MemberPrefixDomain
 import Fixtures.OverlapFacts
 import Fixtures.OverlapFacts.Early
@@ -726,6 +727,9 @@ import Fixtures.ReadRecordsTesting
 import Fixtures.ReadRecordsRoundTesting
 import Fixtures.ReadBodies
 import Fixtures.ReadBodyLaunches
+import Fixtures.StandingLaunch
+import Fixtures.MemberBorrows
+import Fixtures.LoopIterations
 import Fixtures.PreparedReferenceShapesTesting
 import Fixtures.ReadBodyRows
 import Fixtures.ReturnedPartsTesting
@@ -819,6 +823,7 @@ import Fixtures.ReferentWritesTesting
 import Fixtures.ReferentVersionsTesting
 import Fixtures.VersionCutsTesting
 import Fixtures.ArgumentCuts
+import Fixtures.ArgumentValues
 import Fixtures.ReturnedWriteCuts
 import Fixtures.MeasureOnlyReturn
 import Fixtures.PrefixDescription
@@ -890,5 +895,7 @@ import Fixtures.Review2400Lookup
 import Fixtures.Review2400Trace
 import Fixtures.ForwardedPrograms
 import Fixtures.DeclarationFormsTesting
+import Fixtures.LoopNodeAnswers
+import Fixtures.KeptReferences
 import Fixtures.ContractBoundaries
 import Fixtures.WholeValuesTesting

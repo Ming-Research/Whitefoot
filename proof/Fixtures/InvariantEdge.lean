@@ -31,7 +31,7 @@ theorem relationB_sound (constants : ∀ x, σ.constant x = none) {T : State σ}
     {a : ArrivalAt σ} {v : SValuation} {prior : SValuation → Prop} {row : List RowEntry} {alive : String → Prop}
     (wf : T.WellFormed = true) (pinned : Pinned T a prior v) (ok : relationB T ctx r a v = true) :
     ReadsAvailable σ T a [.rel r] prior ∧ ReadsHeld σ T a (T.readsFor [.rel r]) ∧
-      ClauseSelections T (Stated.rel r).names (Stated.rel r).readUses (TracksSelection row alive T) := by
+      ∀ u, ClauseSelections T (Stated.rel r).names (Stated.rel r).readUses (SelectionTyped row alive T u) := by
   unfold relationB at ok
   simp only [Bool.and_eq_true, List.all_eq_true, Option.isNone_iff_eq_none] at ok
   obtain ⟨formed, names, roots, uses⟩ := ok
@@ -72,7 +72,7 @@ theorem relationB_sound (constants : ∀ x, σ.constant x = none) {T : State σ}
     · obtain ⟨t', mem', eq⟩ := List.any_eq_true.1 (roots t mem)
       rw [rel_term_beq_eq _ _ eq]
       exact each t' mem'
-  · intro u mem _ _ is
+  · intro _ u mem _ _ is
     rw [(uses u mem).1] at is
     cases is
 
@@ -122,10 +122,10 @@ theorem invariantTo_sound {α : Type} {history : HistoryOf σ} {later : SValuati
         obtain ⟨_, support, out, taken, pinned⟩ :=
           actsFrom_sound constants rules.laws wf formed.1.1 r.pinned r.separate run
         have wf' := (Identities.acts_ok rules.laws acts st wf formed.1.1).2
-        obtain ⟨available, held, tracked⟩ :=
+        obtain ⟨available, held, typed⟩ :=
           relationB_sound (row := body.row) (alive := fun _ => False) constants wf' pinned checked
         have path := StatePath.invariant inside [] z.point q z.arrival b prior out acts st t inv site r.path atP atQ
-          taken support into formed.1.2 available held tracked fun _ no => absurd no List.not_mem_nil
+          taken support into formed.1.2 available held (fun u _ _ => typed u) fun _ no => absurd no List.not_mem_nil
         exact ⟨_, path, .invariant q z.point acts inv site st z.arrival b prior out into atP r.run taken formed.1.2
           available held (path_seen rules path)⟩
 

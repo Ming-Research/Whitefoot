@@ -16,6 +16,8 @@ abbrev UnitRows (R : WalkState T → Row SourcePt → Prop) (t : WalkState T) (e
 
 structure Ends (tc : TypeCells T) (R : WalkState T → Row SourcePt → Prop) extends Rules tc (UnitRows R) where
   finish : ∀ t ctl, R t (.finish ctl)
+  copies : ∀ t home names read (ctl : List (String × Held) → Control SourcePt),
+    R t (readRefs home names read fun vs => .finish (ctl vs))
 
 omit [Journal T] in
 theorem growsHandles (x : SourceTypes T) (tc : TypeCells T) (prm src sc fuel ps) [DecidableEq T] :

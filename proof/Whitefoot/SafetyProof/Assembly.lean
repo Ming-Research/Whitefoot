@@ -16,6 +16,7 @@ public import Whitefoot.OwnProofs.ReadsTyped
 public import Whitefoot.ConcurrencyProof.StrandSteps
 public import Whitefoot.ConcurrencyProof.EntryRoutes
 public import Whitefoot.SafetyProof.PrefixFrames
+public import Whitefoot.CodeProgress
 public import Whitefoot.CallProof.Progress
 public import Whitefoot.SafetyProof.Calls
 public import Whitefoot.StateCallLengths
@@ -423,7 +424,7 @@ def Boundary (m : Event) (st : Strand SourcePt) (f : Frame SourcePt) (u : Row So
         (i.sourceStore m) (u.storeBefore st.reach f.point (i.sourceStore m)) f rest (m.counts f.origin).started
         (execRow st.reach u (i.sourceStore m) []) = true) ∨
     ∃ below tail name, rest = below :: tail ∧
-      OrderedReturn d.nodes i.code m st f below ∧
+      OrderedReturn (R.bodies i.src) d.nodes i.code m st f below ∧
       d.memberEnd f.point = some name
 
 /-- Per-step inputs for #2370 and #2327. The selected pair is for the
@@ -729,7 +730,7 @@ def HandBackValues {R : Reader} (i : Input R) (w : Witness R) : Prop :=
     OrderedFrame i.code i.env m s st f → st.frames = f :: below :: tail →
     w.memberEnd f.point = some name → f.point.caller = some (.member a) →
     i.code.code.hasMember a = true → f.point.phase = memberReturnPhase →
-    MemberControl.resumes w.nodeOf f below = true →
+    MemberControl.returnsTo i.code.code (R.bodies i.src) w.nodeOf f below = true →
     (a.bound.filter fun x => (Place.binding f.act x).outsideCopies) = n :: ns →
     ∃ fn j b, w.nodeOf.memberEnd f.point = some (fn, j) ∧ (R.bodies i.src)[fn]? = some b ∧
       ∀ x ∈ n :: ns, ∀ v, m.store.root? (.binding f.act x) = some v →
@@ -742,11 +743,13 @@ structure OrderedLaunchParts : Prop where
   statements : OnLaunch false fun i _ => StatementsAreDefined (P := SourcePt) i.code i.env
   guards : OnLaunch false fun i _ => GuardsAreDefined (P := SourcePt) i.code i.env
 
-theorem OrderedLaunchParts.readTapes (p : OrderedLaunchParts) :
-    OnLaunch false fun {R} i w =>
-      ReadsWithReturns i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src)
-        w.nodeOf w.types (R.functions i.src) (R.layout i.src).site := by
-  intro R i w h free launched mode
+/-- The same reads suffice before the first launch and after it. -/
+theorem orderedReadTapes {R : Reader} (i : Input R) (w : Witness R)
+    (h : ChapterPremises w i.src i.env i.start i.base.entry.2.formed)
+    (free : RaceFreeRuns i.code i.env) (mode : Schedule i false)
+    (returns : HandBackValues i w) (rows : RowValues i w) (guards : GuardValues i w) :
+    ReadsWithReturns i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src)
+      w.nodeOf w.types (R.functions i.src) (R.layout i.src).site := by
   refine ⟨w.ownVal, w.keyOrigins, ?_, h.ownership.keys free⟩
   intro m s st f fs reach live lookup active pending frames
   have limit : NoneTaken m := mode m reach
@@ -759,16 +762,15 @@ theorem OrderedLaunchParts.readTapes (p : OrderedLaunchParts) :
         ⟨below, tail, name, stack, ends, marked⟩
     · have tried := h.ownership.attempts free m s st f fn j c a node ⟨running, limit⟩ point found
       exact .inl ⟨fn, j, c, a, node, point, found,
-        p.row i w h free launched mode m s st f fn j c a node ⟨running, limit⟩ active point found tried.1⟩
+        rows m s st f fn j c a node ⟨running, limit⟩ active point found tried.1⟩
     · have member := h.calls.members.1 f.point name marked
-      have returned : MemberControl.resumes w.nodeOf f below = true ∧
+      have returned : MemberControl.returnsTo i.code.code (R.bodies i.src) w.nodeOf f below = true ∧
           HandBackReads (R.cells i.src) (R.bodies i.src) w.types.runs st.reach f.act m.store
             (Code.rowAt i.code f.point f.act) := by
         rcases ends with ⟨empty, ends⟩ | ⟨a, role, placed, phase, resumes, plain, n, ns, u, es, names, steps⟩
-        · rw [empty] at ends
-          exact ⟨ends, .inl empty⟩
+        · exact ⟨ends, .inl empty⟩
         · obtain ⟨fn, j, b, _, body, values⟩ :=
-            p.handBack i w h free launched mode m s st f below tail name a n ns
+            returns m s st f below tail name a n ns
               ⟨running, limit⟩ (by rw [frames, stack]) marked role placed phase resumes names
           have handed := DescribeProof.Loop.handedOfSteps (w := a) steps
           obtain ⟨declared, answers⟩ := handed.readsAt plain h free reach values
@@ -781,8 +783,7 @@ theorem OrderedLaunchParts.readTapes (p : OrderedLaunchParts) :
           rw [eq]
           exact answers
       obtain ⟨resumes, reads⟩ := returned
-      simp only [MemberControl.resumes, Bool.and_eq_true, Option.isNone_iff_eq_none] at resumes
-      refine .inr ⟨resumes.1.1.1, reads, ?_⟩
+      refine .inr ⟨MemberControl.returnsTo_noNode resumes, reads, ?_⟩
       intro fn j g body site
       have absent : (R.layout i.src).site f.point = none := member.1
       rw [absent] at site
@@ -796,7 +797,7 @@ theorem OrderedLaunchParts.readTapes (p : OrderedLaunchParts) :
     refine ⟨fn, j, c, a, node, point, found, begins, ?_⟩
     refine ReadsTyped.test_answers (accs := guardReads (keyWidths (w.ownVal m f)) c a node)
       (fun q k acc ok => ?_) _ [] header.2
-    have read := p.guard i w h free launched mode m s st f fs o hd seen next fn j c a node
+    have read := guards m s st f fs o hd seen next fn j c a node
       ⟨reach, limit⟩ live lookup active pending frames atomic words others point found begins q k acc ok
     simp only [guardRealizes] at ok
     obtain ⟨sa, index, matched⟩ := any_witness ok
@@ -805,6 +806,29 @@ theorem OrderedLaunchParts.readTapes (p : OrderedLaunchParts) :
     have kind := (matched_kind (Bool.and_eq_true_iff.mp matched).1).1
     rw [write] at kind
     cases kind
+
+/-- Assemble the four conclusions for one witness, including a run
+that stopped before any launch. -/
+theorem orderedFactsOfReads {R : Reader} (i : Input R) (w : Witness R)
+    (h : ChapterPremises w i.src i.env i.start i.base.entry.2.formed)
+    (free : RaceFreeRuns i.code i.env) (mode : Schedule i false)
+    (returns : HandBackValues i w) (rows : RowValues i w) (guards : GuardValues i w)
+    (statements : StatementsAreDefined (P := SourcePt) i.code i.env)
+    (tests : GuardsAreDefined (P := SourcePt) i.code i.env) :
+    LaunchedRunFacts w i.src i.env i.start i.base.entry.2.formed := by
+  have reads := orderedReadTapes i w h free mode returns rows guards
+  exact ⟨typingStopsWithReturns typedRowsEnd h.rows.typed reads,
+    valuesWithReturns typedRowsEnd h.rows.typed reads (h.calls.realizes free) rfl, statements, tests⟩
+
+#print axioms orderedFactsOfReads
+
+theorem OrderedLaunchParts.readTapes (p : OrderedLaunchParts) :
+    OnLaunch false fun {R} i w =>
+      ReadsWithReturns i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src)
+        w.nodeOf w.types (R.functions i.src) (R.layout i.src).site := by
+  intro R i w h free launched mode
+  exact orderedReadTapes i w h free mode (p.handBack i w h free launched mode)
+    (p.row i w h free launched mode) (p.guard i w h free launched mode)
 
 theorem OrderedLaunchParts.parts (p : OrderedLaunchParts) (rows : TypedRowsEnd) : LaunchParts false where
   typing := fun i w h free launched mode =>

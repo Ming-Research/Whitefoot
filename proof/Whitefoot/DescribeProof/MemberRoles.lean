@@ -151,7 +151,7 @@ private def Changes (tag : SourcePt → T) (B : T → Prop) (before : List (ActI
   u.ended.isSome = true ∨
     ∃ M z, u = Machine.setStrand M z ∧ z.id = id ∧ Move B before (rolesBy tag z.mode z.frames)
 
-private theorem orderedPoint (o : StrandId) : ∀ (es : List (SourcePt × List (String × Held))) (d : Nat),
+theorem orderedPoint (o : StrandId) : ∀ (es : List (SourcePt × List (String × Held))) (d : Nat),
     ∀ g ∈ ReplayEffects.orderedFrames o d es, ∃ e ∈ es, g.point = e.1
   | [], _, _, h => by cases h
   | (entry, args) :: rest, d, g, h => by

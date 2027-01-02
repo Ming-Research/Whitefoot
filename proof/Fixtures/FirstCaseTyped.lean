@@ -164,7 +164,7 @@ begins an atomic statement, find no fault over the node's accesses. -/
 def typedAt (act : ActId) (kw : KeyWidths) (pt : SourcePt) (fn j : Nat) : Bool :=
   match nodeAtIns cells firstCaseBodies firstCaseNoFacts firstCaseIns fn j with
   | some (c, a, node) =>
-    (codeWalk types cells code pt act).sound (nodeTape kw c (types.runs fn) a node) &&
+    (codePlan types cells code pt act).sound cells c.body (types.runs fn) (nodeTape kw c (types.runs fn) a node) &&
       (!node.beginsAtomic || (headerWalk types cells code pt).sound (guardTape kw c (types.runs fn) a node))
   | none => false
 
@@ -193,7 +193,7 @@ theorem points_typed (act : ActId) (kw : KeyWidths) :
 theorem typed_at {pt : SourcePt} {fn j : Nat} {c : Ctx String} {a : AState String} {node : Node String}
     (act : ActId) (kw : KeyWidths) (point : firstCaseNodeOf pt = some (fn, j))
     (there : nodeAt? cells firstCaseBodies firstCaseNoFacts fn j = some (c, a, node)) :
-    (codeWalk types cells code pt act).sound (nodeTape kw c (types.runs fn) a node) = true ∧
+    (codePlan types cells code pt act).sound cells c.body (types.runs fn) (nodeTape kw c (types.runs fn) a node) = true ∧
       (node.beginsAtomic = true → (headerWalk types cells code pt).sound (guardTape kw c (types.runs fn) a node) = true) := by
   obtain ⟨e, found, is⟩ := Option.map_eq_some_iff.mp
     (show (firstCaseNodes.find? (·.1 == pt)).map (·.2) = some (fn, j) from point)

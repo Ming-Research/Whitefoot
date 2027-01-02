@@ -306,20 +306,19 @@ theorem Ordered.supplied_handles (h : Ordered R sizes last)
   rw [carried_of_no_group f.point none noGroup]
   exact keep u st f a raw p ⟨run, h.untaken p⟩ marked row
 
-/-- Each frame the run executes realizes its node. -/
-theorem Ordered.rows_realize (h : Ordered R sizes last)
-    (rows : ∀ u, UpTo R.code R.env last u → RowsRealizeAt R.code R.env R.tc R.pr R.prog R.nodeOf R.val u)
-    {v : Machine (Point P)} {s : StrandId} {t : Strand (Point P)} {g : Frame (Point P)}
-    (running : (S).Running v s t g) :
+/-- Transfer the check of one frame without requiring rows on other paths. -/
+theorem Faces.realizes {u : Machine P} {s : StrandId} {t : Strand (Point P)} {g : Frame (Point P)}
+    {gs : List (Frame (Point P))} {st : Strand P} {f : Frame P} {rest : List (Frame P)}
+    (k : Faces R sizes u s t g gs st f rest)
+    (limit : NoneTaken u) (rows : RowsRealizeAt R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) :
     ∃ fn j, (S).nodeOf g.point = some (fn, j) ∧
-      stepRealizes R.tc ((S).val v g) R.prog (S).nodeOf R.pr fn j v.store g.act (rowStoreBefore (S).code v t g)
-        t.frames ((S).result v t g) = true ∧
-      joinsTakeUnboundStarts v g ((S).result v t g) = true ∧
+      stepRealizes R.tc ((S).val (view u) g) R.prog (S).nodeOf R.pr fn j (view u).store g.act (rowStoreBefore (S).code (view u) t g)
+        t.frames ((S).result (view u) t g) = true ∧
+      joinsTakeUnboundStarts (view u) g ((S).result (view u) t g) = true ∧
       appliesNoWindow (S).code g t.frames.tail = true ∧
       ∀ p q, R.pr fn j (.apart p q) = true → ∃ b, R.prog[fn]? = some b ∧
-        apartGround R.tc (R.pr fn j) b ((S).val v g) v.store g.act p q = true := by
-  obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
-  rcases RowsRealizeAt.turn (rows u p.upTo) ⟨k.running, h.untaken p⟩ k.frames with
+        apartGround R.tc (R.pr fn j) b ((S).val (view u) g) (view u).store g.act p q = true := by
+  rcases RowsRealizeAt.turn rows ⟨k.running, limit⟩ k.frames with
     ⟨fn, j, at_, ok, joins, grounds⟩ | ⟨below, tail, eq, ends⟩
   · obtain ⟨c, a, node, inBody⟩ := reads_node ok
     have check := checked_of_read R.code k.stand inBody ok
@@ -344,6 +343,21 @@ theorem Ordered.rows_realize (h : Ordered R sizes last)
   · subst eq
     exact (ends_silent k.top ends).elim
 
+/-- Each frame the run executes realizes its node. -/
+theorem Ordered.rows_realize (h : Ordered R sizes last)
+    (rows : ∀ u, UpTo R.code R.env last u → RowsRealizeAt R.code R.env R.tc R.pr R.prog R.nodeOf R.val u)
+    {v : Machine (Point P)} {s : StrandId} {t : Strand (Point P)} {g : Frame (Point P)}
+    (running : (S).Running v s t g) :
+    ∃ fn j, (S).nodeOf g.point = some (fn, j) ∧
+      stepRealizes R.tc ((S).val v g) R.prog (S).nodeOf R.pr fn j v.store g.act (rowStoreBefore (S).code v t g)
+        t.frames ((S).result v t g) = true ∧
+      joinsTakeUnboundStarts v g ((S).result v t g) = true ∧
+      appliesNoWindow (S).code g t.frames.tail = true ∧
+      ∀ p q, R.pr fn j (.apart p q) = true → ∃ b, R.prog[fn]? = some b ∧
+        apartGround R.tc (R.pr fn j) b ((S).val v g) v.store g.act p q = true := by
+  obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
+  exact k.realizes (last := last) (h.untaken p) (rows u p.upTo)
+
 omit [PointReading P] in
 /-- What the entry's caller gives does not depend on the points. -/
 theorem entry_read (e : EntryRealized R.code R.tc R.prog R.nodeOf) :
@@ -362,16 +376,29 @@ theorem entry_read (e : EntryRealized R.code R.tc R.prog R.nodeOf) :
       (Machine.start R.code : Machine P).store rfl rfl] at args
     exact args
 
+omit [DecidableEq Ty] in
+theorem projected_creations {goes : Machine (Point P) → StepSource → Machine (Point P) → Prop}
+    {v : Machine (Point P)}
+    (source : ∀ s t g, (run R (ofExtra sizes) (order last) goes).Running v s t g →
+      ∃ u st f rest gs, v = view u ∧ NoneTaken u ∧ Faces R sizes u s t g gs st f rest ∧
+        CreationsWalkAt R.code R.env R.tc R.prog R.nodeOf u) :
+    (run R (ofExtra sizes) (order last) goes).creationsWalkAt v := by
+  intro s t g store evs kind w x d q running ran
+  obtain ⟨u, st, f, rest, gs, rfl, limit, k, walks⟩ := source s t g running
+  obtain ⟨ctl, row, eq⟩ := k.ran (last := last) (store := store) (evs := evs) (ctl := .create kind w x d q) ran
+  obtain ⟨q', rfl⟩ := control_create eq
+  obtain ⟨ty, origin, facts⟩ :=
+    walks s st f store evs kind w x d q' ⟨k.running, limit⟩ row
+  exact ⟨ty, (k.creation_type kind).trans origin, facts⟩
+
 theorem Ordered.creations (h : Ordered R sizes last)
     (walks : ∀ u, UpTo R.code R.env last u → CreationsWalkAt R.code R.env R.tc R.prog R.nodeOf u) (v : Machine (Point P)) :
     (S).creationsWalkAt v := by
-  intro s t g store evs kind w x d q running ran
-  obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
-  obtain ⟨ctl, row, eq⟩ := k.ran (store := store) (evs := evs) (ctl := .create kind w x d q) ran
-  obtain ⟨q', rfl⟩ := control_create eq
-  obtain ⟨ty, origin, facts⟩ :=
-    walks u p.upTo s st f store evs kind w x d q' ⟨k.running, h.untaken p⟩ row
-  exact ⟨ty, (k.creation_type kind).trans origin, facts⟩
+  apply projected_creations (R := R) (sizes := sizes) (last := last)
+    (goes := schedule R sizes last (Piece R sizes last))
+  intro s t g running
+  obtain ⟨u, st, f, rest, gs, eq, p, k⟩ := h.source running
+  exact ⟨u, st, f, rest, gs, eq, h.untaken p, k, walks u p.upTo⟩
 
 omit [DecidableEq Ty] in
 /-- What the environment gives a step depends on the origin of its frame. -/
@@ -395,18 +422,32 @@ theorem controlValues_control (clock : Numbering) (env : Env) (c : Ctx Ty) (val 
     rfl
   | _ => rfl
 
+omit [DecidableEq Ty] in
+theorem projected_hosts {goes : Machine (Point P) → StepSource → Machine (Point P) → Prop}
+    {v : Machine (Point P)}
+    (source : ∀ s t g, (run R (ofExtra sizes) (order last) goes).Running v s t g →
+      ∃ u st f rest gs, v = view u ∧ NoneTaken u ∧ Faces R sizes u s t g gs st f rest ∧
+        HostValuesFitAt R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) :
+    (run R (ofExtra sizes) (order last) goes).hostValuesFitAt v := by
+  intro s t g store evs ctl fn j b node running active ran at_ body atBody
+  obtain ⟨u, st, f, rest, gs, rfl, limit, k, host⟩ := source s t g running
+  obtain ⟨ctl, row, rfl⟩ := k.ran (last := last) (store := store) (evs := evs) (ctl := ctl) ran
+  have val : (run R (ofExtra sizes) (order last) goes).val (view u) g = R.val u f := k.val_eq (last := last)
+  rw [val]
+  refine (controlValues_control (ofExtra sizes) R.env _ _ R.prog node store R.nodeOf u
+    (f := { f with act := f.readAct }) k.origin_eq k.act f.point _ ctl).trans ?_
+  refine host s st f store evs ctl fn j b node ⟨k.running, limit⟩ ?_ row (k.node.symm.trans at_) body atBody
+  rw [k.same] at active
+  exact active
+
 theorem Ordered.hostValues (h : Ordered R sizes last)
     (host : ∀ u, UpTo R.code R.env last u → HostValuesFitAt R.code R.env R.tc R.pr R.prog R.nodeOf R.val u)
     (v : Machine (Point P)) : (S).hostValuesFitAt v := by
-  intro s t g store evs ctl fn j b node running active ran at_ body atBody
-  obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
-  obtain ⟨ctl, row, rfl⟩ := k.ran (store := store) (evs := evs) (ctl := ctl) ran
-  rw [k.val_eq]
-  refine (controlValues_control (ofExtra sizes) R.env _ _ R.prog node store R.nodeOf u
-    (f := { f with act := f.readAct }) k.origin_eq k.act f.point _ ctl).trans ?_
-  refine host u p.upTo s st f store evs ctl fn j b node ⟨k.running, h.untaken p⟩ ?_ row (k.node.symm.trans at_) body atBody
-  rw [k.same] at active
-  exact active
+  apply projected_hosts (R := R) (sizes := sizes) (last := last)
+    (goes := schedule R sizes last (Piece R sizes last))
+  intro s t g running
+  obtain ⟨u, st, f, rest, gs, eq, p, k⟩ := h.source running
+  exact ⟨u, st, f, rest, gs, eq, h.untaken p, k, host u p.upTo⟩
 
 theorem Ordered.answers (h : Ordered R sizes last)
     (holds : ∀ u, UpTo R.code R.env last u → NoneTaken u → ProvesHoldsAt R.code R.env R.tc R.pr R.nodeOf R.val u) : (S).provesHolds := by

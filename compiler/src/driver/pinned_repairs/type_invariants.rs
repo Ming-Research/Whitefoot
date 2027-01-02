@@ -338,7 +338,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rejected: br#"struct Filled {
   cells: Array<u64, 3>;
   most: u64;
-  invariant(f): forall under(k in 0_u64..f^.cells.len): f^.cells[k] <= f^.most;
+  invariant(f): forall under(k in 0_u64..f.cells.len): f.cells[k] <= f.most;
 }
 
 const it: Filled = Filled(cells:[1_u64, 5_u64, 3_u64], most: 4_u64);
@@ -358,7 +358,7 @@ fn main() -> status: std::process::ExitStatus pure {
             br#"struct Filled {
   cells: Array<u64, 3>;
   most: u64;
-  invariant(f): forall under(k in 0_u64..f^.cells.len): f^.cells[k] <= f^.most;
+  invariant(f): forall under(k in 0_u64..f.cells.len): f.cells[k] <= f.most;
 }
 
 const it: Filled = Filled(cells:[1_u64, 5_u64, 3_u64], most: 5_u64);
@@ -464,7 +464,7 @@ fn main() -> status: std::process::ExitStatus pure {
   rows: Slots<Slots<u8, 8>, 4>;
   cells: Array<u8, 8>;
   at: u64;
-  invariant(f): forall small(k in 0_u64..f^.rows[f^.at].len): f^.cells[k] <= 3_u8;
+  invariant(f): forall small(k in 0_u64..f.rows[f.at].len): f.cells[k] <= 3_u8;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
@@ -475,16 +475,16 @@ fn main() -> status: std::process::ExitStatus pure {
         sentences: &[
             "]: UndischargedRelation\n",
             "\n  place: TypeInvariant\n",
-            "\n  atom: f^.at < f^.rows.len\n",
+            "\n  atom: f.at < f.rows.len\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: add an invariant that states `f.at < f.rows.len` to the type ahead of the invariant that contains `invariant(f): forall small(k in 0_u64..f^.rows[f^.at].len): f^.cells[k] <= 3_u8;`, so that every value of the type satisfies it\n",
+            "\n  mechanical_fix: add an invariant that states `f.at < f.rows.len` to the type ahead of the invariant that contains `invariant(f): forall small(k in 0_u64..f.rows[f.at].len): f.cells[k] <= 3_u8;`, so that every value of the type satisfies it\n",
         ],
         repaired: &[br#"struct Rows {
   rows: Slots<Slots<u8, 8>, 4>;
   cells: Array<u8, 8>;
   at: u64;
   invariant inside(f): f.at < f.rows.len;
-  invariant(f): forall small(k in 0_u64..f^.rows[f^.at].len): f^.cells[k] <= 3_u8;
+  invariant(f): forall small(k in 0_u64..f.rows[f.at].len): f.cells[k] <= 3_u8;
 }
 
 fn main() -> status: std::process::ExitStatus pure {

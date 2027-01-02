@@ -149,7 +149,7 @@ fn a_refusal_names_the_first_item_over_its_allowance() {
 /// an element's own range invariant, which would have three, is not carried.
 #[test]
 fn a_segments_element_is_carried_through_two_subscripts() {
-    let items = "struct Strip {\n  cells: Array<u64, 4>;\n  invariant(run): forall low(k in 0_u64..run^.cells.len): run^.cells[k] <= 9_u64;\n}\n\nstruct Rows {\n  leaves: Box<Segments<Leaf>>;\n  strips: Box<Segments<Strip>>;\n}\n\n";
+    let items = "struct Strip {\n  cells: Array<u64, 4>;\n  invariant(run): forall low(k in 0_u64..run.cells.len): run.cells[k] <= 9_u64;\n}\n\nstruct Rows {\n  leaves: Box<Segments<Leaf>>;\n  strips: Box<Segments<Strip>>;\n}\n\n";
     let form = form_of(items, "Rows");
     let found = carried(nominal(&form, "Rows"), form.types(), &form.contracts);
     let paths = found

@@ -271,6 +271,27 @@ structure Followed (R : Reader) (src : SourceProgram) (s : StrandId) (id : ActId
   values : ∀ alive, Lasting known used alive x.arrival →
     ValuesAt row alive (R.symbolic src) (R.derives src) x.point x.arrival x.inputs
 
+/-- Recover the entering valuation from the passage of this trace.
+The current back edge need not have reached a covered header yet. -/
+theorem TraceCases.enteredWith (cases_ : TraceCases R src s id fn row known used history)
+    (laws : StateLaws (R.setting src)) (states : ∀ p st, R.stateAt src p = some st → st.WellFormed = true)
+    {L : List (Passage (R.setting src))}
+    (all : ∀ x ∈ L, Followed R src s id fn row known used history x)
+    {q e : SPt} {eacts : List (Act (R.setting src))} {h : HeaderInfo} {est : State (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .header e eacts h) (enter : R.stateAt src e = some est)
+    {mid : ArrivalAt (R.setting src)} {u : SValuation} (lasts : Lasting known used alive mid)
+    (passedEntry : PassedEntry known used L e est eacts mid u) :
+    EnteredWith row alive known used L e est eacts mid u := by
+  obtain ⟨ms', a', prior', b', out', initial, passed, taken', given', cover', keeps, since⟩ :=
+    passedEntry
+  have F := all _ passed
+  have lastsEntry := lasts.back since
+  obtain ⟨formed', support', back'⟩ := cases_.acts _ _ _ _ F.within F.traced F.name est enter eacts b' out' taken'
+    ⟨_, given'⟩ q _ _ (.headerEnter h into)
+  exact ⟨ms', a', prior', b', out', initial, passed, taken', given', since, cover', keeps,
+    support'.apply laws (states _ _ enter) formed' taken'
+      (F.values alive (lastsEntry.back back') est enter) initial given' cover'⟩
+
 theorem TraceCases.overLocal (cases_ : TraceCases R src s id fn row known used history) (laws : StateLaws (R.setting src))
     (states : ∀ p st, R.stateAt src p = some st → st.WellFormed = true)
     (reads : R.Reads src) (formedCode : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
@@ -313,15 +334,7 @@ theorem TraceCases.overLocal (cases_ : TraceCases R src s id fn row known used h
         CoversUnder (R.setting src) (st.applyAll acts) mid u →
         EnteredWith row alive known used L e est eacts mid u := by
       intro next u hu cover
-      obtain ⟨ms', a', prior', b', out', initial, passed, taken', given', cover', keeps, since⟩ :=
-        entered next u hu cover
-      have F := all _ passed
-      have lastsEntry := lastsMid.back since
-      obtain ⟨formed', support', back'⟩ := cases_.acts _ _ _ _ F.within F.traced F.name est enter eacts b' out' taken'
-        ⟨_, given'⟩ q _ _ (.headerEnter h into)
-      exact ⟨ms', a', prior', b', out', initial, passed, taken', given', since, cover', keeps,
-        support'.apply laws (states _ _ enter) formed' taken'
-          (F.values alive (lastsEntry.back back') est enter) initial given' cover'⟩
+      exact cases_.enteredWith laws states all into enter lastsMid (entered next u hu cover)
     refine header_at_transfer laws formedCode states dest into state enter edge acted
       ⟨fun _ u hu cover => ?_, fun u hu cover => facts alive lastsMid acted u hu cover fun next => passed next u hu cover⟩
     rcases edge with eq | next

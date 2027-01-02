@@ -82,7 +82,7 @@ theorem PrefixReads.answers (reads : PrefixReads sites env start received m prio
 /-- The row induction supplies answers about apartness at the same turn.
 Its earlier call judgments concern steps leading to this machine.
 Like `CallProof.everyAnswer`, this reads the frame's own activation.
-Using the result for a member's source reading still needs #2253. -/
+Using the result for a member's source reading still needs #2482. -/
 theorem PrefixReads.withRows {K : Type} [TypeSys R.BodyTy] [ContractReads K]
     {prog : Prog R.BodyTy K} {r : Realization R.BodyTy SourcePt} {e : EntryCall R.BodyTy}
     {ms : Nat → Machine SourcePt} {n : Nat} {vm : ViewMap}

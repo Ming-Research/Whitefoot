@@ -694,12 +694,9 @@ def ReturningEmptyTags (R : Reader) (src : SourceProgram) (ms : List (Machine So
     R.stateAt src p = some S → ∀ inputs, R.Traced src s act ms p a inputs →
     ActsTaken (R.setting src) S pre a a1 inputs args →
     let T := S.applyAll pre
-    ∀ params result view v w A {track : String → Prop}, args v →
+    ∀ params result view v A {track : String → Prop}, args v →
       CallReturned (R.setting src) T info v a1 { a2 with history := view } params result →
-    ReturnArgs (R.setting src) T info v params → ResultEntry (R.setting src) info result →
     CoversUnder (R.setting src) T a1 v → AliveWith (R.setting src) T v a1 A track →
-    KeepsInputs T v w → FromCall T info a1 a2 result.held args w →
-    CoversUnder (R.setting src) (callContinuation (R.setting src) T info) a2 w →
     EmptyTags T v a1 a2
 
 theorem call_binding (reads : R.Reads src) {ms : List (Machine SourcePt)} {s : StrandId} {act : ActId}
@@ -724,7 +721,7 @@ theorem returning_empty_tags {w : Witness R} {permits : HostPermits} {received :
     ReturningEmptyTags R src ms := by
   intro s act p q a a1 args a2 ended pre info post S into state inputs _ taken
   dsimp only
-  intro params result view v u A track hv back _ _ cover al _ _ _
+  intro params result view v A track hv back cover al
   intro r ver x base ks t ty mem own at_ valid still content typed ref known d above _
   have binding := call_binding h.reads ended into taken ⟨v, hv, cover⟩ own
   obtain rfl := Option.some.inj (at_.symm.trans binding)
@@ -738,7 +735,9 @@ theorem returning_empty_tags {w : Witness R} {permits : HostPermits} {received :
       mem binding holds valid still
     exact heads.support_tags base.toPlace List.mem_cons_self d above
 
-/-- What holds before any post-call act. -/
+/-- The actual return determines the stores. At the continuation each
+covered valuation only needs its own predecessor, even if the held
+result under consideration differs from the actual one. -/
 theorem Ordinary.continuation_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src) (types : P → TypesStep R src)
     (keep : ReturnsKeep R src (m :: prior)) (sources : ArgumentsHeld R src (m :: prior))
@@ -754,9 +753,9 @@ theorem Ordinary.continuation_points (know : FormalsApart.RunsKnown R src) (acce
     (returned : ∀ v, args v → CoversUnder (R.setting src) (S.applyAll pre) a1 v →
       CallReturned (R.setting src) (S.applyAll pre) info v a1 { a2 with history := view } params result ∧
       ReturnArgs (R.setting src) (S.applyAll pre) info v params)
-    (entry : ResultEntry (R.setting src) info result)
+    (value : Held)
     (ih : HoldsInState R src (AtPoint P) p a inputs) :
-    ∀ u, FromCall (S.applyAll pre) info a1 a2 result.held args u →
+    ∀ u, FromCall (S.applyAll pre) info a1 a2 value args u →
       CoversUnder (R.setting src) (callContinuation (R.setting src) (S.applyAll pre) info) a2 u →
       AtPoint P (callContinuation (R.setting src) (S.applyAll pre) info) u a2 := by
   have laws := know.laws
@@ -769,14 +768,14 @@ theorem Ordinary.continuation_points (know : FormalsApart.RunsKnown R src) (acce
     (ih S at_) v hv cv
   have binding : ∀ r, referentBinding r = none → a1.place r = some (Place.binding act r) :=
     fun _ own => call_binding know.reads ended into taken ⟨v, hv, cv⟩ own
-  obtain ⟨callBack, given⟩ := returned v hv cv
+  obtain ⟨callBack, _⟩ := returned v hv cv
   obtain ⟨A, al, written⟩ := Ordinary.call_written know accepts plain into at_ taken (fun u hu cu => (ih S at_ u hu cu).1) hv cv
     callBack (sources s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv)
   have kept := survives_call keep trace ended into at_ taken returned hv cv binding al written startAt.2
   have valid := validity s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv
   refine ⟨?_, fun hp => typed_call laws grown call keeps (kept.typed cv al callBack.1.2.1 valid hp)⟩
   have empty := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken
-    params result view v u A hv callBack given entry cv al keeps hu cu
+    params result view v A hv callBack cv al
   have restored := restore_places (b := a2) grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
     (fun r x z g root formal own place before still content => by
       obtain rfl := Option.some.inj (place.symm.trans (binding r own))
@@ -803,7 +802,7 @@ theorem Ordinary.return_points {w : Witness R} {permits : HostPermits} {received
   have formed := FormalsApart.formed_nexts know.formed state
   subst eq
   cases back with
-  | mk _ _ pre post info S _ _ _ _ _ _ _ params result view into at_ taken returned entry _ _ rest =>
+  | mk _ _ pre post info S _ _ _ _ _ _ _ params result view into at_ taken returned _ _ _ rest =>
     rw [into] at made formed
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
@@ -818,6 +817,6 @@ theorem Ordinary.return_points {w : Witness R} {permits : HostPermits} {received
     refine AtPoint.quiet well more.wf.wellFormed more.quiet (fun _ _ => rfl) before cw
       (Ordinary.transfer_points know accepts plain types (continuation_listed into at_) called rest ?_ w hw before)
     exact Ordinary.continuation_points know accepts plain types keep sources validity resume trace ended into at_ taken
-      returned entry ih
+      returned result.held ih
 
 end Kernel.DescribeProof.HeldReferences

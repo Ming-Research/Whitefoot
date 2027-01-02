@@ -323,7 +323,7 @@ fn main() -> status: ExitStatus pure {
         ),
         rule: "TYPE-7",
         sentences: &[
-            "\n  mechanical_fix: a Box's content is its field inner [TYPE-9]; an owned place is named as itself\n",
+            "\n  mechanical_fix: delete the `^` and write `a`: `^` applies only to a reference\n",
         ],
         repaired: &[br#"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
@@ -333,6 +333,324 @@ fn main() -> status: ExitStatus pure {
   let a = 42_i32;
   let v = a;
   return exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [TYPE-7] `^` after a range type invariant's binder, a value.
+    RepairPair {
+        name: "type7-neg-range-invariant-binder-dereference.wf",
+        rejected: include_bytes!(
+            "../../../../tests/conformance/cases/type7-neg-range-invariant-binder-dereference.wf"
+        ),
+        rule: "TYPE-7",
+        sentences: &[
+            "]: MissingDereference\n",
+            "\n  mechanical_fix: delete the `^` and write `r.cells[k]`: `^` applies only to a reference\n",
+        ],
+        repaired: &[include_bytes!(
+            "../../../../tests/conformance/cases/rel3-pos-range-invariant-binder-is-a-value.wf"
+        )],
+    },
+    // [TYPE-7] `^` after a `Box` in a clause.
+    RepairPair {
+        name: "caret-box-in-a-clause.wf",
+        rejected: br#"fn probe(owner: Box<u64>) -> result: unit pure contract {
+  requires owner^ <= 5_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "TYPE-7",
+        sentences: &[
+            "]: MissingDereference\n",
+            "\n  mechanical_fix: write `owner.inner`: a Box's content is its field inner [TYPE-9], and `^` applies only to a reference\n",
+        ],
+        repaired: &[br#"fn probe(owner: Box<u64>) -> result: unit pure contract {
+  requires owner.inner <= 5_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [TYPE-7] `^` after a `Box` that is read.
+    RepairPair {
+        name: "caret-box-read.wf",
+        rejected: br#"fn probe(owner: Box<u64>) -> result: u64 pure {
+  let loaded = owner^;
+  return loaded;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "TYPE-7",
+        sentences: &[
+            "]: MissingDereference\n",
+            "\n  mechanical_fix: write `owner.inner`: a Box's content is its field inner [TYPE-9], and `^` applies only to a reference\n",
+        ],
+        repaired: &[br#"fn probe(owner: Box<u64>) -> result: u64 pure {
+  let loaded = owner.inner;
+  return loaded;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [TYPE-7] `^` after a value a reference is formed of.
+    RepairPair {
+        name: "caret-value-borrowed.wf",
+        rejected: br#"fn look(value: &u64) -> result: u64 reads(value) {
+  return value^;
+}
+
+fn probe(n: u64) -> result: u64 pure {
+  let seen = look(value: &n^);
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "TYPE-7",
+        sentences: &[
+            "]: MissingDereference\n",
+            "\n  mechanical_fix: delete the `^` and write `n`: `^` applies only to a reference\n",
+        ],
+        repaired: &[br#"fn look(value: &u64) -> result: u64 reads(value) {
+  return value^;
+}
+
+fn probe(n: u64) -> result: u64 pure {
+  let seen = look(value: &n);
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [TYPE-7] `^` after a `Box` a reference is formed of.
+    RepairPair {
+        name: "caret-box-borrowed.wf",
+        rejected: br#"fn look(value: &u64) -> result: u64 reads(value) {
+  return value^;
+}
+
+fn probe(owner: Box<u64>) -> result: u64 pure {
+  let seen = look(value: &owner^);
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "TYPE-7",
+        sentences: &[
+            "]: MissingDereference\n",
+            "\n  mechanical_fix: write `owner.inner`: a Box's content is its field inner [TYPE-9], and `^` applies only to a reference\n",
+        ],
+        repaired: &[br#"fn look(value: &u64) -> result: u64 reads(value) {
+  return value^;
+}
+
+fn probe(owner: Box<u64>) -> result: u64 pure {
+  let seen = look(value: &owner.inner);
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [TYPE-7] `^` after a field a reference is formed of.
+    RepairPair {
+        name: "caret-field-borrowed.wf",
+        rejected: br#"struct Pair {
+  x: u64;
+}
+
+fn look(value: &u64) -> result: u64 reads(value) {
+  return value^;
+}
+
+fn probe(pair: Pair) -> result: u64 pure {
+  let seen = look(value: &pair.x^);
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "TYPE-7",
+        sentences: &[
+            "]: MissingDereference\n",
+            "\n  mechanical_fix: delete the `^` and write `pair.x`: `^` applies only to a reference\n",
+        ],
+        repaired: &[br#"struct Pair {
+  x: u64;
+}
+
+fn look(value: &u64) -> result: u64 reads(value) {
+  return value^;
+}
+
+fn probe(pair: Pair) -> result: u64 pure {
+  let seen = look(value: &pair.x);
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [TYPE-7] `^` after a `Box` field a reference is formed of.
+    RepairPair {
+        name: "caret-box-field-borrowed.wf",
+        rejected: br#"struct Held {
+  cell: Box<u64>;
+}
+
+fn look(value: &u64) -> result: u64 reads(value) {
+  return value^;
+}
+
+fn probe(held: Held) -> result: u64 pure {
+  let seen = look(value: &held.cell^);
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "TYPE-7",
+        sentences: &[
+            "]: MissingDereference\n",
+            "\n  mechanical_fix: write `held.cell.inner`: a Box's content is its field inner [TYPE-9], and `^` applies only to a reference\n",
+        ],
+        repaired: &[br#"struct Held {
+  cell: Box<u64>;
+}
+
+fn look(value: &u64) -> result: u64 reads(value) {
+  return value^;
+}
+
+fn probe(held: Held) -> result: u64 pure {
+  let seen = look(value: &held.cell.inner);
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [TYPE-7] `^` after a run of `Box` elements in a clause.
+    RepairPair {
+        name: "caret-box-run-clause.wf",
+        rejected: br#"fn probe(xs: &[Box<u64>]) -> result: unit pure contract {
+  requires 0_u64 < xs^^.len;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "TYPE-7",
+        sentences: &[
+            "]: MissingDereference\n",
+            "\n  mechanical_fix: delete the `^` and write `xs^.len`: `^` applies only to a reference\n",
+        ],
+        repaired: &[br#"fn probe(xs: &[Box<u64>]) -> result: unit pure contract {
+  requires 0_u64 < xs^.len;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [TYPE-7] `^` after a segment of `Box` elements in a clause.
+    RepairPair {
+        name: "caret-box-segment-clause.wf",
+        rejected: br#"fn probe(s: &Segments<Box<u64>>) -> result: unit pure contract {
+  requires 0_u64 < s^.len;
+  requires 0_u64 < s^[0_u64]^.len;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "TYPE-7",
+        sentences: &[
+            "]: MissingDereference\n",
+            "\n  mechanical_fix: delete the `^` and write `s^[0_u64].len`: `^` applies only to a reference\n",
+        ],
+        repaired: &[br#"fn probe(s: &Segments<Box<u64>>) -> result: unit pure contract {
+  requires 0_u64 < s^.len;
+  requires 0_u64 < s^[0_u64].len;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [TYPE-7] `^` after a page of `Box` elements in a clause.
+    RepairPair {
+        name: "caret-box-page-clause.wf",
+        rejected: br#"fn probe(w: &Paged<Box<u64>>) -> result: unit pure contract {
+  requires 0_u64 < w^.pages.len;
+  requires 0_u64 < w^.pages[0_u64]^.len;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "TYPE-7",
+        sentences: &[
+            "]: MissingDereference\n",
+            "\n  mechanical_fix: delete the `^` and write `w^.pages[0_u64].len`: `^` applies only to a reference\n",
+        ],
+        repaired: &[br#"fn probe(w: &Paged<Box<u64>>) -> result: unit pure contract {
+  requires 0_u64 < w^.pages.len;
+  requires 0_u64 < w^.pages[0_u64].len;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
 }
 "#],
     },

@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ReferenceLedgerProof
+public import Whitefoot.HandBack
 public import Whitefoot.ConcurrencyProof.CellRows
 public import Whitefoot.OwnProofs.Store
 
