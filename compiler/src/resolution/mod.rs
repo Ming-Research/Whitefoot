@@ -1681,6 +1681,17 @@ impl ResolvedSyntaxUnit {
     }
 }
 
+/// Why an entry names no function it may run [MOD-9].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EntryFunctionIssue {
+    /// Its module declares no function of that name.
+    Missing,
+    /// A named entry's function is private to its module.
+    Private,
+    /// A named entry's function is generic.
+    Generic,
+}
+
 /// Failure-atomic outcome of active-specification lexical resolution.
 #[derive(Debug)]
 pub enum ResolutionOutcome {
@@ -1692,6 +1703,16 @@ pub enum ResolutionOutcome {
         syntax: CanonicalSyntaxUnit,
         /// Deterministic resolver issue.
         issue: ResolutionIssue,
+    },
+    /// A program entry names no function it may run [MOD-9]. The entry is
+    /// written in the graph or the build's selection, outside `syntax`.
+    EntryIssue {
+        /// Canonical syntax retained for diagnostics or caller policy.
+        syntax: CanonicalSyntaxUnit,
+        /// The entry's position among those the unit was resolved with.
+        entry: usize,
+        /// Why it names no such function.
+        issue: EntryFunctionIssue,
     },
     /// A trusted compiler invariant failed.
     CompilerFailure {

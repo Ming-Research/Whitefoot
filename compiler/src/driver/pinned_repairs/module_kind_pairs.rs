@@ -612,6 +612,27 @@ public fn main() -> status: ExitStatus pure doc "Runs the program.";
         )]],
     },
     ModulePair {
+        name: "probe-entry-function-generic",
+        case: "mod9-neg-private-entry",
+        rejected: &[(
+            "module.wfm",
+            br#"alias ExitStatus = std::process::ExitStatus;
+
+public fn main<T: drop>() -> status: ExitStatus pure doc "Runs the program.";
+"#,
+        )],
+        library: &[],
+        rule: "MOD-9",
+        sentences: &["]: EntryFunctionGeneric\n"],
+        repaired: &[&[(
+            "module.wfm",
+            br#"alias ExitStatus = std::process::ExitStatus;
+
+public fn main() -> status: ExitStatus pure doc "Runs the program.";
+"#,
+        )]],
+    },
+    ModulePair {
         name: "mod5-neg-private-field-selection",
         case: "mod5-neg-private-field-selection",
         rejected: &[],

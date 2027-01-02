@@ -4,10 +4,10 @@
 //! signature.
 
 use super::{
-    BuildCache, CheckOutcome, CompilationFailure, CompilerLimits, EntryRequest, MODULE_VERDICTS,
-    ModuleCheck, ResolutionOutcome, Selection, SourceInput, canonical_program, content_digest,
-    decode_outcome, encode_outcome, module_syntax, record_acceptances, resolution_failure,
-    resolve_with_entries, validated_acceptance,
+    BuildCache, CheckOutcome, CompilationFailure, CompilerLimits, EntryRequest, EntrySource,
+    MODULE_VERDICTS, ModuleCheck, ResolutionOutcome, Selection, SourceInput, canonical_program,
+    content_digest, decode_outcome, encode_outcome, entry_function_failure, module_syntax,
+    record_acceptances, resolution_failure, resolve_with_entries, validated_acceptance,
 };
 use crate::ResolutionRule;
 
@@ -84,7 +84,8 @@ pub(super) fn signature_material(
 ) -> Vec<u8> {
     let mut material = format!("entry-signatures 1\nlimits {limits:?}\n").into_bytes();
     for entry in entries {
-        material.extend_from_slice(format!("entry {} {}\n", entry.public, entry.name).as_bytes());
+        let named = matches!(entry.source, EntrySource::Graph(_));
+        material.extend_from_slice(format!("entry {named} {}\n", entry.name).as_bytes());
     }
     material.extend_from_slice(&check.material);
     material
@@ -107,16 +108,17 @@ pub(super) fn record(
     }
 }
 
-/// Whether a module check that also judged `entries` failed at one of their
-/// signatures: no judgment of the module itself cites PROG-3.
+/// Whether a module check that also judged `entries` failed at one of them:
+/// no judgment of the module itself cites MOD-9 or PROG-3.
 pub(super) fn misfit(entries: &[EntryRequest<'_>], failure: &CompilationFailure) -> bool {
-    !entries.is_empty() && failure.rule_id() == Some("PROG-3")
+    !entries.is_empty() && matches!(failure.rule_id(), Some("MOD-9" | "PROG-3"))
 }
 
-/// [PROG-3] judges the signatures of the entries of a module whose own
-/// verdict is held, or reuses the answer recorded for the same records and
-/// entries. It stops with signature closure, before any semantic judgment. A
-/// module without a held verdict has them judged within its check instead.
+/// [MOD-9, PROG-3] judges the functions that the entries of a module name,
+/// and their signatures, when the module's own verdict is held, or reuses the
+/// answer recorded for the same records and entries. It stops with signature
+/// closure, before any semantic judgment. A module without a held verdict has
+/// them judged within its check instead.
 /// This failure comes before a held rejection of a later stage [DIAG-4]; a
 /// fault of an earlier stage is no answer here and is left to the held
 /// verdict.
@@ -146,6 +148,9 @@ pub(super) fn judge(
     match resolve_with_entries(canonical, entries) {
         ResolutionOutcome::SourceIssue { issue, .. } if issue.rule() == ResolutionRule::Prog3 => {
             return Err(resolution_failure(&issue, &bundle));
+        }
+        ResolutionOutcome::EntryIssue { entry, issue, .. } => {
+            return Err(entry_function_failure(&entries[entry], issue, &bundle));
         }
         // An earlier rejection is the held verdict's to report.
         ResolutionOutcome::SourceIssue { .. } | ResolutionOutcome::CompilerFailure { .. } => {}
@@ -206,7 +211,7 @@ pub(super) fn named_entries(
         .map(|entry| EntryRequest {
             module: entry.module(),
             name: entry.function(),
-            public: true,
+            source: EntrySource::Graph(entry.written()),
             no_heap: entry.no_heap(),
         })
         .collect()

@@ -258,6 +258,7 @@ struct Tables {
 
 enum BuildStop {
     Issue(Box<ResolutionIssue>),
+    Entry(usize, super::EntryFunctionIssue),
     Compiler(ResolutionCompilerFailure),
 }
 
@@ -273,8 +274,8 @@ pub fn resolve(syntax: CanonicalSyntaxUnit) -> ResolutionOutcome {
     resolve_with_entries(syntax, &[])
 }
 
-/// [`resolve`] of a unit in which `entries` are functions that must have the
-/// process signature [PROG-3, MOD-9].
+/// [`resolve`] of a unit whose `entries` must each name a function they may
+/// run [MOD-9], which must have the process signature [PROG-3].
 #[must_use]
 pub(crate) fn resolve_with_entries(
     syntax: CanonicalSyntaxUnit,
@@ -298,6 +299,11 @@ pub(crate) fn resolve_with_entries(
         Err(BuildStop::Issue(issue)) => ResolutionOutcome::SourceIssue {
             syntax,
             issue: *issue,
+        },
+        Err(BuildStop::Entry(entry, issue)) => ResolutionOutcome::EntryIssue {
+            syntax,
+            entry,
+            issue,
         },
         Err(BuildStop::Compiler(failure)) => ResolutionOutcome::CompilerFailure { syntax, failure },
     }
@@ -621,6 +627,19 @@ fn build_tables(
             &postcondition_entry_uses,
             &lexical_uses,
         )?;
+        let program_entries = entry::Entries {
+            syntax,
+            scopes: &scopes,
+            declarations: &declarations,
+            metas: &declaration_metas,
+            index: &declaration_index,
+            uses: &lexical_uses,
+        };
+        // [MOD-9] the function an entry names is judged in resolution, before
+        // signature closure.
+        if let Some((entry, issue)) = program_entries.misnamed(entries)? {
+            return Err(BuildStop::Entry(entry, issue));
+        }
         // Signature closure [DIAG-4]: public signatures close over accessible
         // vocabulary [MOD-14] and entries have the process signature [PROG-3].
         // The first rejection in source order is the stage's.
@@ -635,15 +654,7 @@ fn build_tables(
                     .flat_map(|record| record.provisional_uses.iter()),
             ),
         )?;
-        let wrong_entry = entry::Entries {
-            syntax,
-            scopes: &scopes,
-            declarations: &declarations,
-            metas: &declaration_metas,
-            index: &declaration_index,
-            uses: &lexical_uses,
-        }
-        .check(entries)?;
+        let wrong_entry = program_entries.check(entries)?;
         if let Some(issue) = private_name
             .into_iter()
             .chain(wrong_entry)

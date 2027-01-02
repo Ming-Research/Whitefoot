@@ -1248,6 +1248,7 @@ report_kind_fn!(report_composition_kind, COMPOSITION_KINDS, CompositionIssue;
     PendingDeclaration { declaration };
     EntryFunctionMissing { function };
     EntryFunctionPrivate { function };
+    EntryFunctionGeneric { function };
     HeapInClosure { path };
 );
 

@@ -391,17 +391,19 @@ fn entry_syntax_gate_ignores_unrelated_oversized_records() {
 /// [MOD-9] an entry selects a function its module's own inventory
 /// declares: a PRE-1 function is no entry even when the first registered
 /// module is selected, whose row a prelude function's checked record
-/// shares, and a named entry's rejection is located at its `entry_decl`.
+/// shares. A graph with a private named entry is rejected at its
+/// `entry_decl`, whichever function the build selects.
 #[test]
 fn an_entry_selects_its_modules_own_function_and_is_located_when_refused() {
-    let graph = crate::form_module_graph(
-            SourceInput::new(
-                "modules.wfg",
-                b"pkg::a: [std::process];\npkg: [pkg::a, std::process];\n\nentry main = pkg::main;\n\nentry hidden = pkg::a::seven;\n",
-            ),
+    let form = |entries: &str| {
+        let text = format!("pkg::a: [std::process];\npkg: [pkg::a, std::process];\n\n{entries}");
+        crate::form_module_graph(
+            SourceInput::new("modules.wfg", text.as_bytes()),
             CompilerLimits::default(),
         )
-        .expect("the graph forms");
+        .expect("the graph forms")
+    };
+    let graph = form("entry main = pkg::main;\n");
     let records: [(&str, &[u8]); 4] = [
             (
                 "a/module.wfm",
@@ -442,19 +444,23 @@ fn an_entry_selects_its_modules_own_function_and_is_located_when_refused() {
     )
     .expect_err("a PRE-1 function is no function of pkg::a");
     assert_eq!(prelude.rule_id(), Some("MOD-9"));
-    let named =
-        crate::check_module_entry(&graph, &inputs, crate::ModuleEntry::Named("hidden"), limits)
-            .expect_err("a named entry runs a public function");
-    assert_eq!(named.rule_id(), Some("MOD-9"));
-    let location = named.location().expect("a named entry is written");
-    assert_eq!(
-        (location.path(), location.line(), location.column()),
-        ("modules.wfg", 6, 1)
-    );
-    assert!(
-        named
-            .to_string()
-            .starts_with("modules.wfg:6:1: error[MOD-9]: EntryFunctionPrivate\n  source: entry hidden = pkg::a::seven;\n"),
-        "{named}"
-    );
+    let graph = form("entry main = pkg::main;\n\nentry hidden = pkg::a::seven;\n");
+    let inputs = module_inputs(&graph, &records);
+    for entry in ["hidden", "main"] {
+        let named =
+            crate::check_module_entry(&graph, &inputs, crate::ModuleEntry::Named(entry), limits)
+                .expect_err("a named entry runs a public function");
+        assert_eq!(named.rule_id(), Some("MOD-9"));
+        let location = named.location().expect("a named entry is written");
+        assert_eq!(
+            (location.path(), location.line(), location.column()),
+            ("modules.wfg", 6, 1)
+        );
+        assert!(
+            named
+                .to_string()
+                .starts_with("modules.wfg:6:1: error[MOD-9]: EntryFunctionPrivate\n  source: entry hidden = pkg::a::seven;\n"),
+            "{named}"
+        );
+    }
 }

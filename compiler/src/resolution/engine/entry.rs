@@ -1,15 +1,16 @@
-//! [PROG-3] the process signature of a program's entries, judged in the
-//! signature closure stage [DIAG-4] from the written headers and the
-//! resolved names alone.
+//! A program's entries, judged from the written headers and the resolved
+//! names alone: the function each names in the resolution stage [MOD-9], and
+//! its process signature in the signature closure stage [PROG-3, DIAG-4].
 
 use crate::syntax::NodeId;
 use crate::syntax::terminal::FixedTerminal;
 use crate::syntax::views::{SyntaxView, SyntaxViewFailure};
-use crate::{CanonicalSyntaxUnit, EntryRequest, Production};
+use crate::{CanonicalSyntaxUnit, EntryRequest, EntrySource, Production};
 
 use super::super::{
-    DeclarationRecord, LexicalUseRecord, LexicalUseRole, ResolutionCompilerFailure,
-    ResolutionIssue, ResolutionIssueKind, ResolutionRule, ResolvedTarget,
+    DeclarationRecord, EntryFunctionIssue, LexicalUseRecord, LexicalUseRole,
+    ResolutionCompilerFailure, ResolutionIssue, ResolutionIssueKind, ResolutionRule,
+    ResolvedTarget,
 };
 use super::{DeclarationIndex, DeclarationMeta, EventKey, FunctionForm, ScopeBuild};
 
@@ -18,6 +19,18 @@ const REQUIRED: &str =
 
 fn malformed(_: SyntaxViewFailure) -> ResolutionCompilerFailure {
     ResolutionCompilerFailure::InvalidCanonicalTree
+}
+
+fn function_node(meta: &DeclarationMeta) -> Result<NodeId, ResolutionCompilerFailure> {
+    meta.owner
+        .ok_or(ResolutionCompilerFailure::InvalidRoleShape)
+}
+
+fn is_generic(tree: &SyntaxView<'_>, function: NodeId) -> Result<bool, ResolutionCompilerFailure> {
+    Ok(tree
+        .first_child_with(function, Production::Generics)
+        .map_err(malformed)?
+        .is_some())
 }
 
 pub(super) struct Entries<'a> {
@@ -30,6 +43,35 @@ pub(super) struct Entries<'a> {
 }
 
 impl Entries<'_> {
+    /// [MOD-9] the first entry that names no function it may run, by its
+    /// position. A source bundle may declare no `main`, and the function an
+    /// unnamed entry selects may be private.
+    pub(super) fn misnamed(
+        &self,
+        entries: &[EntryRequest<'_>],
+    ) -> Result<Option<(usize, EntryFunctionIssue)>, ResolutionCompilerFailure> {
+        if entries.is_empty() {
+            return Ok(None);
+        }
+        let tree = SyntaxView::new(self.syntax).map_err(malformed)?;
+        for (position, entry) in entries.iter().enumerate() {
+            let issue = match (entry.source, self.declaration(entry)) {
+                (EntrySource::Bundle, _) | (EntrySource::Build, Some(_)) => None,
+                (_, None) => Some(EntryFunctionIssue::Missing),
+                (EntrySource::Graph(_), Some(meta)) if !meta.public => {
+                    Some(EntryFunctionIssue::Private)
+                }
+                (EntrySource::Graph(_), Some(meta)) => {
+                    is_generic(&tree, function_node(meta)?)?.then_some(EntryFunctionIssue::Generic)
+                }
+            };
+            if let Some(issue) = issue {
+                return Ok(Some((position, issue)));
+            }
+        }
+        Ok(None)
+    }
+
     /// The first entry in source order whose signature does not fit.
     pub(super) fn check(
         &self,
@@ -74,18 +116,8 @@ impl Entries<'_> {
         let Some(meta) = self.declaration(entry) else {
             return Ok(None);
         };
-        let function = meta
-            .owner
-            .ok_or(ResolutionCompilerFailure::InvalidRoleShape)?;
-        let generic = tree
-            .first_child_with(function, Production::Generics)
-            .map_err(malformed)?
-            .is_some();
-        // A named selection must first resolve to a public nongeneric
-        // function. MOD-9 locates that failure on the graph entry.
-        if entry.public && (generic || !meta.public) {
-            return Ok(None);
-        }
+        let function = function_node(meta)?;
+        let generic = is_generic(tree, function)?;
         let parameters = match tree
             .first_child_with(function, Production::ParamList)
             .map_err(malformed)?
