@@ -269,7 +269,7 @@ theorem checked_part (g : ReadProgram.Given) (p : SourceProgram) (word : Bool)
         (rowOf r.built.inv (contentType word 0)).shared.filled →
       ¬ FrozenTypeCases table number valid (contentType word 0) := by
   intro a r s prog
-  refine ⟨ProgramReader.accepts pass, trusted g p word permits historyOK ok, ?_, ?_⟩
+  refine ⟨Kernel.ReadProgram.accepts pass, trusted g p word permits historyOK ok, ?_, ?_⟩
   · simp only [check, observeStart, Prod.mk.injEq, Bool.and_eq_true] at ok
     have storage := ok.1.1
     obtain ⟨b, get, test⟩ := (Option.any_eq_true _ _).mp storage

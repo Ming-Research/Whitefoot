@@ -13,7 +13,7 @@ open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 /-- The report without the process signature of the entry, which is judged
 apart (`functionVerdict`): the programs below are of one function each, with a
 `main` that returns no exit status. -/
-def functionReport (g : Given) (p : SourceProgram) : Result × Reading × List Failed :=
+def functionReport (g : Kernel.ReadProgram.Given) (p : SourceProgram) : Result × Reading × List Failed :=
   let (result, r, failed) := report g p
   if isAccept (functionVerdict (programReader p g.entry g.fuel) p) then
     let rest := failed.filter (·.name != modulesCheck)
@@ -36,9 +36,9 @@ def accepted := bundle "fn main() -> result: unit pure {\n  return unit;\n}\n"
 #guard shape accepted == (Result.accepted, true, true, [])
 
 -- The whole report refuses that `main` at PROG-3 and accepts a process entry.
-private def whole (g : Given) (p : SourceProgram) :=
+private def whole (g : Kernel.ReadProgram.Given) (p : SourceProgram) :=
   let (result, _, failed) := report g p
-  (result, failed.map fun (f : Failed) => (f.name, f.found.flatMap (·.rules)))
+  (result, failed.map fun (f : Failed) => (f.name, f.found.flatMap Finding.rules))
 
 #guard whole (inputs accepted none 64) accepted == (Result.refused, [("modules", ["PROG-3"])])
 #guard whole (inputs processGraph (selecting "first").entry 64) processGraph == (Result.accepted, [])
