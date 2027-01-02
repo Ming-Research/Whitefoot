@@ -281,13 +281,15 @@ def HeldCells (prm : RowParams) (src : Source) (f : SourceFn) : Prop :=
 
 /-- A descriptor is read from the owner, before the final selector.
 Its subscript translates element offsets after the extent is known.
-A segment number itself has no individual slot. -/
+A segment number itself has no individual slot. The selector is no key of a
+map and names no measure. -/
 def DescriptorCellsRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop :=
   ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ p d, borrowedOutright x.2 = some p →
     descriptorBorrow? (prm.storage src) p = some d →
     ∃ t tc, sp.exprTy f x.1 (placeExpr d.base) = some t ∧ σ.rangeCells = some tc ∧
       prm.storage src d.base = some (tc.selectorCells t) ∧
-      (d.selector = .segment → p.kids.getLast?.bind (prm.subscript src) = none)
+      (d.selector = .segment → p.kids.getLast?.bind (prm.subscript src) = none) ∧
+      ∀ s, p.kids.getLast? = some s → prm.key src s = none ∧ prm.measure src s = none
 
 /-- The rows and the setting select the same places.
 

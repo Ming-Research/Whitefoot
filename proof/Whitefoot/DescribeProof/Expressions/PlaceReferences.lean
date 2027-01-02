@@ -1,7 +1,9 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.RunParent
+public import Whitefoot.DescribeProof.Expressions.OwnNames
 public import Whitefoot.DescribeProof.Expressions.RunOperands
+public import Whitefoot.DescribeProof.Expressions.RunSources
 public import Whitefoot.DescribeProof.Expressions.PlacePremises
 public import Whitefoot.DescribeProof.HeldReferences.Spots
 
@@ -146,6 +148,30 @@ theorem selected_among {S : Store} {idx : String → Option Int} {ty : σ.Ty} {h
 
 end Carrying
 
+/-- Acts of operands that end nothing keep the arrival, also those that follow the
+place's own. -/
+private theorem unended_operands {σ : StateSetting} {names : List (String × String)} {S : State σ} {steps : List (Act σ)}
+    {a b : ArrivalAt σ} {inputs out : SValuation → Prop} (taken : ActsTaken σ S steps a b inputs out)
+    (empties : EmptiesAll names steps) (safe : ∀ step ∈ steps, step.mayEnd = false) (some_ : ∃ w, out w) :
+    b = a ∧ ∀ step ∈ steps, steady step = true := by
+  induction steps generalizing S a inputs with
+  | nil => cases taken; exact ⟨rfl, fun _ mem => by cases mem⟩
+  | cons step steps ih =>
+    obtain ⟨c, mid, first, rest⟩ := taken_split [step] (ys := steps) taken
+    obtain ⟨same, still⟩ := ih rest (fun x mem => empties x (List.mem_cons_of_mem _ mem))
+      (fun x mem => safe x (List.mem_cons_of_mem _ mem))
+    obtain ⟨_, _, _, _, _, one⟩ := PassedLive.one_covered first (PassedLive.taken_from rest some_)
+    obtain ⟨plain, leaves | ⟨_, _, _, _, rfl⟩⟩ := empties step List.mem_cons_self
+    case inr => cases safe _ List.mem_cons_self
+    have inside : Formed.crosses step = false := by
+      cases step <;> first | rfl | cases plain
+    have named : steady step = true := by
+      cases step <;> first | rfl | cases plain | cases leaves
+    refine ⟨same.trans (act_store one leaves inside), fun x mem => ?_⟩
+    rcases List.mem_cons.1 mem with rfl | mem
+    · exact named
+    · exact still x mem
+
 section Known
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
@@ -189,11 +215,8 @@ theorem GivenCut.link_or_move (given : OperandPremises env start received m prio
     · have quiet := quiet_of still leaves
       cases step <;> first | rfl | cases quiet
     · exact False.elim (absent ⟨x, moved, name, lookup, mem⟩)
-  obtain ⟨name, fuel, init, act, found, _⟩ := cut.last
-  have args : Formed.ArgumentActs between := fun step mem =>
-    (Formed.argument_walks rd fuel).place name p _ found step
-      (List.mem_append_right _ (List.mem_append_left _ mem))
-  obtain ⟨same, still⟩ := unended_arrival taken args safe ⟨w, holds⟩
+  obtain ⟨same, still⟩ := unended_operands taken
+    (fun step mem => cut.cut.stands.empties step (List.mem_append_left _ mem)) safe ⟨w, holds⟩
   obtain ⟨_, _, prem⟩ := given.premises
   have edge := cut.cut.stands.edge
   rw [List.append_assoc between] at edge
@@ -212,6 +235,27 @@ structure RefKnown (σ : StateSetting) (st : State σ) (c : ArrivalAt σ) (v : S
   paths : st.holdersOf ref = [] → SpotPaths σ st v c ref h ty
   within : ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
     t.capture ≠ .plain → heldWithin σ st v t (t.capture.source (st.canon ref)) = true
+
+/-- A known binding supplies the same selection at the producer cut as
+at a later division. References without such a binding use their producer. -/
+theorem ReferencesLive.selected (live : ReferencesLive R src m prior s f fn rd q written)
+    {p : Tree} {at_ : PlaceAt} {ref : String} {after later : List (Act (R.setting src))}
+    {st : State (R.setting src)} {c : ArrivalAt (R.setting src)} {out : SValuation → Prop}
+    (cut : GivenCut R src m prior s f fn rd q written p at_ ref after later st c out)
+    (v : SValuation) (holds : out v) (covers : CoversUnder (R.setting src) st c v)
+    (h : Held) (tr ty : (R.setting src).Ty)
+    (content : contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h)
+    (typed : st.tyOf (st.canon ref) = some tr) (refers : (R.setting src).referent tr = some ty) :
+    SelectedSource (R.setting src) st v c.store ref h ty ∧ TargetKept (R.setting src) st v ref := by
+  by_cases empty : st.holdersOf ref = []
+  · exact live.produced cut (.inl empty) v holds covers h tr ty content typed refers
+  cases known : st.placesKnown ref with
+  | false => exact live.produced cut (.inr known) v holds covers h tr ty content typed refers
+  | true =>
+    have valid := live.valid cut.cut v holds covers
+    unfold referenceValid at valid
+    rw [PassedLive.holder_not_temporary empty, Bool.false_and, Bool.false_and, Bool.or_false] at valid
+    exact live.held _ _ _ _ cut.cut.stands.edge v holds covers ref h tr ty content typed refers known valid empty
 
 /-- A reference that no step follows and that is to no number of selected entries lies
 within the places its target names, at the target's address. -/
@@ -297,6 +341,7 @@ theorem number_read_of (P : ThroughPremises R src m prior s f fn rd q written)
 of other producers. The entry evidence belongs to the same transfer. -/
 private theorem starts_at (given : OperandPremises env start received m prior s f K fn rd q written)
     (runTargets : RunTargets R src m prior s f fn rd q written)
+    (live : ReferencesLive R src m prior s f fn rd q written)
     (starts : SpotStarts R src m prior s f fn rd q written)
     (cut : GivenCut R src m prior s f fn rd q written p at_ ref after later st c out)
     (v : SValuation) (holds : out v) (covers : CoversUnder (R.setting src) st c v)
@@ -307,155 +352,46 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
     (t : RefTarget) (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t]) :
     ∀ x ∈ h.typedPlaces ty, ∃ ver base, st.rootVer t.root = some ver ∧ st.tyOf ver = some base ∧
       ∃ u ∈ rootSpots (R.setting src) st v c t.root, LedFrom (R.setting src) c.store u.1 u.2 x.1 x.2 := by
-  obtain ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, full, placed, prefixTaken,
-      edge, wf, formed, last, made, eq⟩ :=
+  obtain ⟨name, fuel, init, act, rest, ops, st0, b, held, a, inputs, found, main, empties, left, full, placed, prefixTaken,
+      edge, _, _, last, _, eq⟩ :=
     cut.producer given holds
-  have evals : Formed.ArgumentActs init := fun x mem =>
-    (Formed.argument_walks rd fuel).place name p _ found x
-      (List.mem_append_left _ (List.mem_append_left _ mem))
-  by_cases direct : BoundInterval st0 init b a held act
-  · obtain ⟨x, len, root, path, result, mode, lo, hi, parent, e, rfl, bound⟩ := direct
-    have nameEq : x = ref := Option.some.inj main
-    subst x
-    subst st
-    obtain ⟨_, _, prem⟩ := given.premises
-    have entry : HeldReferences.HasEntry (st0.applyAll init) := by
-      obtain ⟨initial, _, before, tail, _, listed, state, _⟩ := edge
-      rw [List.append_assoc] at listed
-      rw [state]
-      exact HeldReferences.transfer_entry (FormalsApart.runsKnown given.covered given.formed prem) prem.accepts listed
-    obtain ⟨_, _, source⟩ := KnownReferents.FixedSource.interval formed
-    unfold State.tyOf at type
-    rw [source.canon, source.node] at type
-    have resultEq : result = tr := Option.some.inj type
-    subst result
-    cases parent with
-    | none =>
-      obtain ⟨_, selected, _, _, _, origin⟩ :=
-        RunOrigins.direct_taken prem.laws entry formed made covers content refers
-      exact RunOrigins.at_selected selected origin one
-    | some parent =>
-      obtain ⟨same, u, batch, admitted, before, fresh, taken, afterAct, value⟩ :=
-        IntervalInput.formRange prem.laws wf formed made covers content
-      subst c
-      obtain ⟨names, tail, ready, kept⟩ := given.run_operands_at edge admitted before
-      have valid : PassedLive.ParentValid (st0.applyAll init) a u parent :=
-        PassedLive.parent_valid List.mem_cons_self fresh taken
-      have foundPlace := found
-      have supplied : Later (st0.applyAll init) (st0.applyAll init) u (u.supply batch) := .supply wf fresh
-      obtain ⟨_, selected, _, _, _, origin⟩ :=
-        RunOrigins.parent_taken prem.laws formed taken afterAct value (ty := ty) (fun b es ks found => by
-          rw [evalAll_supply u _ batch fresh] at found
-          obtain ⟨known, typed, target, picked, rootEq, _, current⟩ :=
-            RunOrigins.interval_parent prem.laws wf ready kept formed refers found
-          rw [← rootEq]
-          refine RunOrigins.later ?_ supplied
-          obtain ⟨initial, checked⟩ := full.formed prem.accepts prem.reads prem.laws
-          rw [← List.append_assoc] at checked
-          have makes := interval_parent_made (parent := parent) prem.laws initial
-            (RootTypes.formed_append checked).1 foundPlace cut.cut.through main rfl
-          rw [List.append_assoc] at full
-          exact given.divided_paths (act := .formRange ref len root path tr (.interval mode lo hi (some parent)) e)
-            full prefixTaken evals makes List.mem_cons_self (bound parent rfl) prem.laws wf ready.plain
-            valid known current admitted before found typed refers picked)
-      exact RunOrigins.at_selected selected origin one
-  · by_cases slice : BoundSlice st0 init b a held act
-    · obtain ⟨x, len, parent, mode, lo, hi, result, e, rfl, available⟩ := slice
-      have nameEq : x = ref := Option.some.inj main
-      subst x
-      subst st
-      obtain ⟨_, _, prem⟩ := given.premises
-      have source := KnownReferents.FixedSource.slice formed
-      unfold State.tyOf at type
-      rw [source.canon, source.node] at type
-      have resultEq : result = tr := Option.some.inj type
-      subst result
-      obtain ⟨makes, runs⟩ := cut.slice_operands given runTargets found main full placed prefixTaken
-        ref len parent mode lo hi tr e rfl
-      rw [List.append_assoc] at full
-      refine RunOrigins.at_selected one ?_ one
-      refine (RunOrigins.slice_output prem.laws wf formed made covers content refers one ?_).2
-      intro u admitted before _ valid target selected
-      obtain ⟨_, _, ready, _⟩ := given.run_operands_at edge admitted before
-      obtain ⟨places, ⟨_, current⟩, rangeType⟩ :=
-        RunOrigins.slice_input prem.laws formed (runs u admitted before) selected
-      constructor
-      · intro base es ks value
-        have typed := rangeType base es ks value
-        exact given.divided_paths (act := .slice ref len parent mode lo hi tr e)
-          full prefixTaken evals makes List.mem_cons_self available prem.laws wf ready.plain valid
-          places current admitted before value typed refers selected
-      · intro base ks storage value typed
-        obtain ⟨_, parentType, parentRef⟩ := Option.bind_eq_some_iff.1 typed
-        exact given.divided_paths (act := .slice ref len parent mode lo hi tr e)
-          full prefixTaken evals makes List.mem_cons_self available prem.laws wf ready.plain valid
-          places current admitted before value parentType parentRef selected
-    · by_cases projected : ProjectedSlice st0 init b a held act v
-      · obtain ⟨pre, parent, source, path, partTy, len, result, mode, lo, hi, resultTy, e,
-          rfl, rfl, available, partOrdinary, fits⟩ := projected
-        have nameEq : result = ref := Option.some.inj main
-        subst result
-        subst st
-        obtain ⟨_, _, prem⟩ := given.premises
-        have output := KnownReferents.FixedSource.slice formed
-        unfold State.tyOf at type
-        rw [output.canon, output.node] at type
-        have resultEq : resultTy = tr := Option.some.inj type
-        subst resultTy
-        refine RunOrigins.at_selected one ?_ one
-        refine (RunOrigins.slice_output prem.laws wf formed made covers content refers one ?_).2
-        intro u admitted before back _ target selected
-        obtain ⟨d, mid, first, step⟩ := taken_split pre prefixTaken
-        have produced := from_one step u admitted
-        rw [List.append_assoc, List.append_assoc] at full
-        have earlier := onEdge_after full first
-        obtain ⟨well, ok⟩ := earlier.formed prem.accepts prem.reads prem.laws
-        have partOk := (RootTypes.formed_cons ok).1
-        obtain ⟨_, _, _, _, _, took, _⟩ := id produced
-        have sameArrival := HeldReferences.quiet_same rfl took
-        subst d
-        rw [RootTypes.applyAll_append] at before selected back fits ⊢
-        have checks := partOk
-        simp only [Act.formedIn, Bool.and_eq_true] at checks
-        have hasSource := has_of_isVal checks.1.1.1.1.2
-        have present := has_of_sub (perform_quiet prem.laws (wellFormed_iff.mp well) _ partOk rfl).1.adds.nodes hasSource
-        obtain ⟨_, sourceType⟩ := tyOf_of_has hasSource
-        have known : Known (st0.applyAll pre) source := RootTypes.known_of_ty (x := source) sourceType
-        unfold State.canon at present
-        rw [← FormsProof.act_names prem.laws well partOk rfl known] at present
-        have atPart := back source present fits
-        constructor
-        · intro base es ks value
-          exact False.elim (RunOrigins.part_not_range prem.laws well partOk value)
-        · intro base ks storage value typed
-          obtain ⟨_, parentType, parentRef⟩ := Option.bind_eq_some_iff.1 typed
-          have node := (KnownReferents.FixedSource.part partOk).1
-          change ((st0.applyAll pre).perform (.refPart parent source path partTy)).tyOf
-            (((st0.applyAll pre).perform (.refPart parent source path partTy)).canon parent) = _ at parentType
-          unfold State.tyOf at parentType
-          rw [node.canon, node.node] at parentType
-          have refersPart : (R.setting src).referent partTy = some storage := by
-            have same : partTy = _ := Option.some.inj parentType
-            rw [same]
-            exact parentRef
-          refine RunOrigins.projected_part prem.laws well partOk partOrdinary atPart
-            produced before value refersPart selected ?_
-          intro z input cover valid places parentTarget _ current g rt baseTy sourceValue sourceTy refer picked
-          obtain ⟨_, _, ready, _⟩ := given.run_operands_at earlier input cover
-          rcases available with holders | ⟨makes, resolved⟩
-          · exact RunOrigins.held prem.laws well ready.plain valid holders places
-              sourceValue sourceTy refer picked current
-          · have preEvals : Formed.ArgumentActs pre :=
-              fun x mem => evals x (List.mem_append_left _ mem)
-            exact given.divided_paths (act := .refPart parent source path partTy)
-              full first preEvals makes List.mem_cons_self (.inr resolved) prem.laws well ready.plain
-              valid places current input cover sourceValue sourceTy refer picked
-      · exact starts cut v holds covers ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, direct, slice,
-          projected, prefixTaken, edge, last, eq⟩ h tr ty content type refers ordinary t one
+  by_cases run : IntervalSourceAct act ref ∨ SliceSourceAct act ref
+  case neg =>
+    exact starts cut v holds covers ⟨name, fuel, init, act, rest, ops, st0, b, held, a, inputs, found, main,
+      empties, left, fun is => run (.inl is), fun is => run (.inr is), prefixTaken, edge, last, eq⟩
+      h tr ty content type refers ordinary t one
+  refine RunOrigins.at_selected one ?_ one
+  obtain ⟨_, _, prem⟩ := given.premises
+  have since : OnEdge R src m prior s f ((init ++ [act]) ++ (rest ++ (ops ++ later))) st0 b held := by
+    rw [← List.append_assoc rest, left]
+    exact full
+  obtain ⟨wf, checked⟩ := since.formed prem.accepts prem.reads prem.laws
+  rw [← List.append_assoc] at checked
+  have align := align_producer prem.laws wf (RootTypes.formed_append checked).1 main
+  have through := cut.cut.through
+  cases fuel with
+  | zero => unfold placeActs at found; cases found
+  | succ fuel =>
+  obtain ⟨x, r, steps, kids, _, ways⟩ := place_cases found
+  rcases ways with ⟨_, _, _, none_, _⟩ | ⟨_, _, _, tail, _, _, _, read, _, goes, _⟩ |
+    ⟨above, step, more, run1, acts, made, tail, rfl, each, range, borrowed, ran, _, whole, _, goes, _⟩
+  · cases through.symm.trans none_
+  · obtain ⟨_, rfl⟩ := align [] (.read (name ++ " reference") r []) tail read (goes.symm.trans through)
+    rcases run with ⟨_, _, _, _, _, _, _, _, _, bad⟩ | ⟨_, _, _, _, _, _, _, bad⟩ <;> cases bad
+  have named : name ++ " run" = ref := Option.some.inj (goes.symm.trans through)
+  rw [named] at ran
+  obtain ⟨pre, final, rfl, gives⟩ := run_last ran
+  obtain ⟨rfl, rfl⟩ := align pre final tail whole gives
+  have mem := (walkedOn_steps given cut.cut.is cut.cut.walked kids).2 above step more rfl range
+  have origin := origin_range cut.cut.walked.2 cut.cut.is kids
+  have same : st = st0.applyAll (init ++ [act]) := by rw [State.applyAll_append]; exact eq
+  subst same
+  exact run_origins given runTargets live fuel (RootTypes.RunStart.of_place found kids each) range borrowed mem origin ran
+    full placed (prefixTaken.append last) holds covers content type refers one
 
-/-- What a reference was found to be where it was given it still is, where storage it refers
-to is still there, or where no step follows it and it is to no number of selected entries. -/
-theorem through_known (given : OperandPremises env start received m prior s f K fn rd q written)
+/-- Carry a selection across operand evaluation. A nonempty suffix rules out a count,
+as does a storage type when the endpoints follow the reference directly. -/
+theorem through_operand (given : OperandPremises env start received m prior s f K fn rd q written)
     (runTargets : RunTargets R src m prior s f fn rd q written)
     (P : ThroughPremises R src m prior s f fn rd q written)
     (cut : ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out) (holds : out v)
@@ -463,18 +399,8 @@ theorem through_known (given : OperandPremises env start received m prior s f K 
     (content : contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h)
     (type : st.tyOf (st.canon ref) = some refTy) (refers : (R.setting src).referent refTy = some ty)
     (still : ∃ e ∈ heldPlaces h, (c.store.root? e.root).isSome = true)
-    (ordinary : at_.path = [] → after = [] ∧ ∀ w, ¬ NumberRef (R.setting src) st v c.store ref w) :
+    (ordinary : ∀ S, ReferentThere (R.setting src) S ty h → at_.path = [] → ∀ w, ¬ HoldsNumber S h w) :
     RefKnown (R.setting src) st c v ref h ty := by
-  by_cases empty : at_.path = []
-  · obtain ⟨rfl, nonNumber⟩ := ordinary empty
-    have gcut := cut.whole empty
-    obtain ⟨selected, kept⟩ := P.live.selected gcut v holds covers h refTy ty content type refers
-    exact ⟨P.live.valid cut v holds covers, P.live.typed cut v holds covers h refTy ty content type refers, selected, kept,
-      fun _ t one x hx => by
-        obtain ⟨_, _, _, _, path⟩ := starts_at given runTargets P.starts gcut v holds covers h refTy ty content type refers
-          (fun _ => nonNumber) t one x hx
-        exact path,
-      fun _ one other => (whole_target P gcut empty holds covers content type refers nonNumber one other).1⟩
   obtain ⟨e, mem, there⟩ := still
   have valid := P.live.valid cut v holds covers
   have there_ := P.live.typed cut v holds covers h refTy ty content type refers
@@ -496,14 +422,15 @@ theorem through_known (given : OperandPremises env start received m prior s f K 
     rw [names] at type
     exact (A.carried.type has_).symm.trans type
   obtain ⟨selected1, kept1⟩ := P.live.selected gcut v1 holds1 covers1 h refTy ty content1 type1 refers
-  have lies := fun t one other => P.within gcut v1 holds1 covers1 h t content1 one other fun nowhere => absurd nowhere empty
+  have noNumber := ordinary c1.store (P.live.typed gcut.cut v1 holds1 covers1 h refTy ty content1 type1 refers)
+  have lies := fun t one other => P.within gcut v1 holds1 covers1 h t content1 one other noNumber
   have paths : (st1.applyAll between).holdersOf ref = [] →
       SpotPaths (R.setting src) (st1.applyAll between) v c ref h ty := by
     intro unheld t one x hx
     rw [filter_carried A.carried known has_] at one
     obtain ⟨ver, base, hv, hb, u, hu, led⟩ :=
-      starts_at given runTargets P.starts gcut v1 holds1 covers1 h refTy ty content1 type1 refers
-        (fun nil => absurd nil empty) t one x hx
+      starts_at given runTargets P.live P.starts gcut v1 holds1 covers1 h refTy ty content1 type1 refers
+        (fun nil w n => noNumber nil w ⟨Option.some.inj (content1.symm.trans n.content), n.table⟩) t one x hx
     have present := spot_present there_ x hx
     obtain ⟨y, hy, link⟩ := P.links (between := between) gcut cut taken v1 v holds1 covers1 holds covers A
       unheld h refTy ty content1 type1 refers t one ver base hv hb x hx present u hu led
@@ -530,6 +457,31 @@ theorem through_known (given : OperandPremises env start received m prior s f K 
     rw [capture]
     simp [Capture.operands, Capture.parent?]
   | _ => exact has_
+
+/-- What a reference was found to be where it was given it still is, where storage it refers
+to is still there, or where no step follows it and it is to no number of selected entries. -/
+theorem through_known (given : OperandPremises env start received m prior s f K fn rd q written)
+    (runTargets : RunTargets R src m prior s f fn rd q written)
+    (P : ThroughPremises R src m prior s f fn rd q written)
+    (cut : ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out) (holds : out v)
+    (covers : CoversUnder (R.setting src) st c v)
+    (content : contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h)
+    (type : st.tyOf (st.canon ref) = some refTy) (refers : (R.setting src).referent refTy = some ty)
+    (still : ∃ e ∈ heldPlaces h, (c.store.root? e.root).isSome = true)
+    (ordinary : at_.path = [] → after = [] ∧ GivenCut R src m prior s f fn rd q written p at_ ref after later st c out ∧
+      ∀ w, ¬ NumberRef (R.setting src) st v c.store ref w) :
+    RefKnown (R.setting src) st c v ref h ty := by
+  by_cases empty : at_.path = []
+  · obtain ⟨rfl, gcut, nonNumber⟩ := ordinary empty
+    obtain ⟨selected, kept⟩ := P.live.selected gcut v holds covers h refTy ty content type refers
+    exact ⟨P.live.valid cut v holds covers, P.live.typed cut v holds covers h refTy ty content type refers, selected, kept,
+      fun _ t one x hx => by
+        obtain ⟨_, _, _, _, path⟩ := starts_at given runTargets P.live P.starts gcut v holds covers h refTy ty content type refers
+          (fun _ => nonNumber) t one x hx
+        exact path,
+      fun _ one other => (whole_target P gcut empty holds covers content type refers nonNumber one other).1⟩
+  exact through_operand given runTargets P cut holds covers content type refers still
+    fun _ _ nil => absurd nil empty
 
 /-- The version of the root a plain target lies below, and what a parameter captured, lead
 alike to a place the walk went by. -/
@@ -636,6 +588,40 @@ theorem RefFound.stands (F : RefFound R src m prior s f fn rd q written p at_ re
   rw [← cut.is]
   exact row
 
+/-- A length judgment at a single selected place rules out any alternative
+that would read the extent of a run instead. -/
+theorem single_length {σ : StateSetting} {S : State σ} {ref : String} {t' : RefTarget}
+    (mem : t' ∈ S.targetsOf S.nodes.length ref) (single : t'.capture.isRun = false)
+    (length : (S.lengthAt ⟨.through ref, []⟩).isSome = true) :
+    S.startsInRun (.through ref) = false := by
+  unfold State.lengthAt at length
+  dsimp only at length
+  have some_ : (S.targetsOf S.nodes.length ref).isEmpty = false := by
+    cases targets : S.targetsOf S.nodes.length ref with
+    | nil =>
+      rw [targets] at mem
+      cases mem
+    | cons _ _ => rfl
+  have notAll : (S.targetsOf S.nodes.length ref).all (·.capture.isRun) = false := by
+    cases all : (S.targetsOf S.nodes.length ref).all (·.capture.isRun) with
+    | false => rfl
+    | true =>
+      have one := List.all_eq_true.1 all t' mem
+      rw [single] at one
+      cases one
+  rw [some_, notAll] at length
+  simp only [Bool.false_eq_true, ↓reduceIte] at length
+  cases none_ : (S.targetsOf S.nodes.length ref).all (!·.capture.isRun) with
+  | false =>
+    rw [none_] at length
+    cases length
+  | true =>
+    show (S.targetsOf S.nodes.length ref).any (·.capture.isRun) = false
+    rw [List.any_eq_false]
+    intro x inside_
+    have one := List.all_eq_true.1 none_ x inside_
+    simpa using one
+
 /-- The judgments of a place below a reference that a later act goes to by the reference
 read the value the walk found there. -/
 theorem through_judged (given : OperandPremises env start received m prior s f K fn rd q written)
@@ -668,7 +654,9 @@ theorem through_judged (given : OperandPremises env start received m prior s f K
     is := F.is
     walked := F.walked
     through := F.goes
-    acts := ⟨name, fuel, first, st0, b, held, found, makes, by rw [← List.append_assoc]; exact edge0, F.placed, taken1, isS⟩
+    acts := ⟨name, fuel, first, [], rest, [], st0, b, held, found, makes, EmptiesAll.nil, by rw [List.append_nil, List.nil_append],
+      by rw [List.append_nil, ← List.append_assoc]; exact edge0, F.placed, by rw [List.append_nil]; exact taken1,
+      by rw [List.append_nil]; exact isS⟩
     use
     stands }
   obtain ⟨ty1, typed1⟩ := thr.typed given
@@ -714,33 +702,7 @@ theorem through_judged (given : OperandPremises env start received m prior s f K
         | owned _ => exact source.elim
         | ref _ _ => exact source.ref_kind
         | range _ _ _ => cases selected1
-      unfold State.lengthAt at length
-      dsimp only at length
-      have some_ : (S.targetsOf S.nodes.length ref).isEmpty = false := by
-        cases targets : S.targetsOf S.nodes.length ref with
-        | nil =>
-          rw [targets] at mem
-          cases mem
-        | cons _ _ => rfl
-      have notAll : (S.targetsOf S.nodes.length ref).all (·.capture.isRun) = false := by
-        cases all : (S.targetsOf S.nodes.length ref).all (·.capture.isRun) with
-        | false => rfl
-        | true =>
-          have one := List.all_eq_true.1 all t' mem
-          rw [single] at one
-          cases one
-      rw [some_, notAll] at length
-      simp only [Bool.false_eq_true, ↓reduceIte] at length
-      cases none_ : (S.targetsOf S.nodes.length ref).all (!·.capture.isRun) with
-      | false =>
-        rw [none_] at length
-        cases length
-      | true =>
-        show (S.targetsOf S.nodes.length ref).any (·.capture.isRun) = false
-        rw [List.any_eq_false]
-        intro x inside_
-        have one := List.all_eq_true.1 none_ x inside_
-        simpa using one
+      exact single_length mem single length
     · exact .inl empty
   have reads : ReadsAt S c1 v1 { root := none, through := some ref, path := front } e U :=
     reads_at prem.laws covers1 is1 (ownedAt_get got1) (fun r d root => by cases root)
@@ -779,29 +741,25 @@ theorem through_judged (given : OperandPremises env start received m prior s f K
   exact length_through prem.laws wf runs covers1 content1 refers1 one resolves (K1.kept _ one) goes (ownedAt_get got1)
     version ((pathTy_canonical S.canon front ty).trans leads) typedU long based (by rw [bound]; rfl)
 
-/-- The judgments of a place below a reference that a later act goes to by the parameter's
-referent it refers to read the value the walk found there. -/
-theorem root_judged (given : OperandPremises env start received m prior s f K fn rd q written)
-    (P : ThroughPremises R src m prior s f fn rd q written)
-    (F : RefFound R src m prior s f fn rd q written p at_ ref name fuel acts later st0 T b c held out v h refTy ty)
-    {r : String} (root : at_.root = some r) {d : FormalReads} (formal : T.formal? r = some d) {front : SPath}
+/-- The judgments of a place below a parameter's referent that a later act goes to read the
+value that the path from what the parameter captured leads to. -/
+theorem formal_judged (given : OperandPremises env start received m prior s f K fn rd q written)
+    (P : ThroughPremises R src m prior s f fn rd q written) {r : String} {front : SPath}
     (cut : JudgedCut R src m prior s f rd acts later st0 b held T c out (.root r) front S rest c1 mid)
+    (stands : StandCut R src m prior s f rd rest later S c1 mid) (placed : NamesPlaced rd.names f.readAct T c out)
+    (holds : out v) (covers : CoversUnder (R.setting src) T c v) {d : FormalReads} (formal : T.formal? r = some d)
+    {ver : String} (at_ver : T.rootVer r = some ver) (type_ver : T.tyOf ver = some ty) {h' : Held}
+    (capture : c.capture d = some h')
     (offsets : ∀ y ∈ SPath.subscripts front, OffsetTyped T v y) {e : Place} {U : Owned} {t : (R.setting src).Ty}
-    (selected : selectedPlace (R.setting src) c.store (contentIndex (evalAll (R.setting src) v T)) ty h
+    (selected : selectedPlace (R.setting src) c.store (contentIndex (evalAll (R.setting src) v T)) ty h'
       (front.canonical T.canon) = some e) (got : ownedAt c.store e = some U)
     (leads : pathTy (R.setting src) ty front = some t) :
     Judged (R.setting src) f.readAct S T c1 c v mid (.root r) front U t := by
   obtain ⟨_, _, prem⟩ := given.premises
-  have stands := F.stands cut
-  have placed := F.placed_after
-  obtain ⟨typeR, _, captured⟩ := P.known F.cut root v F.holds F.covers h refTy ty F.content F.type F.refers
-  obtain ⟨h', capture, same⟩ := captured d formal
-  obtain ⟨ver, at_ver, type_ver⟩ := Option.bind_eq_some_iff.1 typeR
-  have covers := F.covers
   have cutIs := cut.is
   subst cutIs
   obtain ⟨wf, _, _, formals, captures, v1, holds1, covers1, folds, A⟩ := operands_after given cut.edge cut.taken cut.empties
-    placed F.holds covers
+    placed holds covers
   have formal1 : S.formal? r = some d := (formals r).symm.trans formal
   have at1 : S.rootVer r = some ver := by
     rcases A.roots r with same' | ⟨_, own, _⟩
@@ -811,7 +769,6 @@ theorem root_judged (given : OperandPremises env start received m prior s f K fn
       cases own
   have type1 : S.tyOf ver = some ty := (A.carried.type (A.carried.version at1)).symm.trans type_ver
   have capture1 : c1.capture d = some h' := (captures d).symm.trans capture
-  rw [selected_same same] at selected
   have selected1 := selected_back A cut.known selected
   have got1 := owned_filled A.store got
   have named1 : formalPlace (R.setting src) S v1 c1 r front = some e := by
@@ -884,6 +841,25 @@ theorem root_judged (given : OperandPremises env start received m prior s f K fn
       rfl
     · exact .inl (by simp)
 
+/-- So do those of a place below a reference that a later act goes to by the parameter's
+referent it refers to. -/
+theorem root_judged (given : OperandPremises env start received m prior s f K fn rd q written)
+    (P : ThroughPremises R src m prior s f fn rd q written)
+    (F : RefFound R src m prior s f fn rd q written p at_ ref name fuel acts later st0 T b c held out v h refTy ty)
+    {r : String} (root : at_.root = some r) {d : FormalReads} (formal : T.formal? r = some d) {front : SPath}
+    (cut : JudgedCut R src m prior s f rd acts later st0 b held T c out (.root r) front S rest c1 mid)
+    (offsets : ∀ y ∈ SPath.subscripts front, OffsetTyped T v y) {e : Place} {U : Owned} {t : (R.setting src).Ty}
+    (selected : selectedPlace (R.setting src) c.store (contentIndex (evalAll (R.setting src) v T)) ty h
+      (front.canonical T.canon) = some e) (got : ownedAt c.store e = some U)
+    (leads : pathTy (R.setting src) ty front = some t) :
+    Judged (R.setting src) f.readAct S T c1 c v mid (.root r) front U t := by
+  obtain ⟨typeR, _, captured⟩ := P.known F.cut root v F.holds F.covers h refTy ty F.content F.type F.refers
+  obtain ⟨h', capture, same⟩ := captured d formal
+  obtain ⟨ver, at_ver, type_ver⟩ := Option.bind_eq_some_iff.1 typeR
+  rw [selected_same same] at selected
+  exact formal_judged given P cut (F.stands cut) F.placed_after F.holds F.covers formal at_ver type_ver capture offsets
+    selected got leads
+
 /-- What acceptance settled of a step of a place through a reference holds of the value the
 walk took the step of. -/
 theorem ref_step (given : OperandPremises env start received m prior s f K fn rd q written)
@@ -900,7 +876,7 @@ theorem ref_step (given : OperandPremises env start received m prior s f K fn rd
   have some_ : at_.path ≠ [] := by
     rw [split_]
     simp
-  obtain ⟨act, mem, ⟨base, path⟩, reach, more, place⟩ := F.use.2.1.resolve_left some_
+  obtain ⟨⟨base, path⟩, reach, used⟩ := F.use.2.1.resolve_left some_
   obtain ⟨same, by_root, by_ref⟩ := paths_path reach
   have same : path = at_.path := same
   subst same
@@ -933,9 +909,11 @@ theorem ref_step (given : OperandPremises env start received m prior s f K fn rd
   cases step with
   | field _ => trivial
   | payload u g =>
-    exact step_payload given settles F.found reach F.edge F.same F.taken ⟨act, mem, more, place⟩ split_ typedU judges
+    exact step_payload given settles F.found (front := front) (.own reach) F.edge F.same F.taken used
+      split_ (List.nil_append _).symm typedU judges
   | index i =>
-    exact step_index given F.found reach F.edge F.same F.taken ⟨act, mem, more, place⟩ offsets split_ typedU judges
+    exact step_index given F.found (front := front) (.own reach) F.edge F.same F.taken used.one offsets
+      split_ (List.nil_append _).symm typedU judges
 
 end Steps
 

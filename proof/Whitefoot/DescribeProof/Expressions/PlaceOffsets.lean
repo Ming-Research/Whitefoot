@@ -395,10 +395,11 @@ theorem run_ends {e : Tree} {run : RunBorrow} (is : e.prod = "expr") (borrowed :
   · rw [written_expr, ← hi']
     exact plain _ (List.mem_cons_of_mem _ List.mem_cons_self)
 
-/-- The type the reading gives a run's borrow is a reference's. -/
+/-- The type the reading gives a run's borrow is a reference's, to elements that are no
+selection of a map's entries. -/
 theorem run_referent {e : Tree} {run : RunBorrow} {ty : σ.Ty} (is : e.prod = "expr") (borrowed : borrowedRun e = some run)
     (mem : (q, m.written e) ∈ typedExprs f) (type : sp.exprTy f q (m.written e) = some ty) :
-    ∃ target, σ.referent ty = some target := by
+    ∃ target el, σ.referent ty = some target ∧ σ.element target = some el ∧ σ.entryElement target = none := by
   obtain ⟨_, _, prod, _⟩ := run_seen reads hf atoms is borrowed mem
   obtain ⟨o, p, kids, found⟩ := borrowed_shape borrowed
   clear borrowed
@@ -412,8 +413,9 @@ theorem run_referent {e : Tree} {run : RunBorrow} {ty : σ.Ty} (is : e.prod = "e
   have mem : (q, m.written (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))) ∈ typedExprs f := mem
   have type : sp.exprTy f q (m.written (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))) = some ty := type
   rw [written_expr, written_single, inner] at mem type
-  obtain ⟨target, _, refers, _⟩ := reads.types.runs f hf _ mem run' ty found' type
-  exact ⟨target, refers⟩
+  obtain ⟨target, _, refers, _, some_, _, ordinary⟩ := reads.types.runs f hf _ mem run' ty found' type
+  obtain ⟨el, elements⟩ := Option.isSome_iff_exists.1 some_
+  exact ⟨target, el, refers, elements, ordinary⟩
 
 end Reading
 

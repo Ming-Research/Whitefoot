@@ -54,6 +54,13 @@ def EvaluatingFrame (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) :
 def StoreCounts (s : Store) : Prop :=
   ∀ p h, s.get? p = some h → h.counted
 
+/-- Separation concerns the row's reading alone. It does not assert
+anything about the contents of the store at a later cut. -/
+def ProjectedApart (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) : Prop :=
+  ∀ root, referentBinding root ≠ none → ∀ p, (R.reading src m prior s f).place root = some p →
+    ∀ name : String, p.root ≠ .binding f.readAct ("%" ++ name ++ " base")
+
 /-- What each case may use, whatever walks: the premises `ExpressionsTakeActs`
 has, at the machine `m`, but for what the walker takes itself (`rowWalking`
 has the writes); and that `rd`, with the position `q` its types are read at and
@@ -66,6 +73,9 @@ structure OperandPremises (env : Env) (start : EntryStart) (received : start.For
   premises : ∃ (w : Witness R) (permits : HostPermits), StaticPremises w permits src env start received
   so : DescribedSoFar (R := R) src env start received m prior
   storeCounts : StoreCounts m.store
+  /-- Only the entry lookup. Intervening actions are checked separately. -/
+  projectedEmpty : ∀ name : String, m.store.root? (.binding f.readAct ("%" ++ name ++ " base")) = none
+  projectedApart : ProjectedApart R src m prior s f
   covered : RunsCovered
   formed : AcceptedCodeFormed
   typed : SourceRootsTyped

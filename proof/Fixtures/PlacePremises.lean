@@ -45,6 +45,17 @@ inductive Observation where
   | formed (result : Observed) (store : Store)
   | length (word : Held) (store : Store)
 
+/-- Visit sibling operands left to right, but finish the places inside
+an endpoint before recording the enclosing range. As in `Tree.own`,
+a nested statement has its own row. -/
+private def operandPlaces : Nat → Tree → List Tree
+  | 0, _ | _, .leaf _ => []
+  | fuel + 1, .node prod kids =>
+    let nested := fun (k : Tree) => k.prod == "stmt" ||
+      ((prod == "if_stmt" || prod == "value_if") && (k.prod == "if_stmt" || k.prod == "value_if"))
+    let inside := kids.flatMap fun k => if nested k then [] else operandPlaces fuel k
+    if prod == "place" then inside ++ [.node prod kids] else inside
+
 /-- Replay the place expressions in source order. Use the store after the
 endpoints for the next occurrence. A temporary's count consumes the result
 of the formation, without evaluating its endpoints a second time. -/
@@ -56,7 +67,7 @@ def observe (r : Followed) (f : Frame SourcePt) (fn : SourceFn) (store : Store) 
   let (s, rd, fuel, _, _) ← rows[if second then 1 else 0]?
   let mut now := store
   let mut events : List Observation := []
-  for p in s.own.filter (·.prod == "place") do
+  for p in operandPlaces ((s.tokens.length + 1) * 128) s do
     let mut last : Option Held := none
     for part in runsWithin p do
       let run ← runBorrow? part
@@ -91,6 +102,7 @@ structure Cut (d : TypeDecls) where
   v : SValuation
   /-- The valuation with the names the act makes. -/
   next : SValuation
+  readingAct : Option ActId := none
   seen : Option Observed := none
   countWord : Option Held := none
   occurrence : Option (ActId × Nat × SourcePt × Nat) := none
@@ -135,20 +147,22 @@ def cutsOf (later : SValuation) (known : List (String × ReferentPlace)) :
 /-- The final interval follows the endpoint givers, with at most the
 projection of the storage from a reference between them and the interval.
 `cutsOf` has checked the taking of that projection. -/
-def formationPrefix (cuts : List (Cut d)) : Bool := Id.run do
-  let before := cuts.takeWhile fun c => !formsRun c.act
-  let some last := cuts[before.length]? | return false
+def formationPrefix (before : List (Cut d)) (last : Cut d) : Bool := Id.run do
+  -- The outer lower endpoint can precede an entire inner slice.
+  -- Identify both givers in the row prefix by their unique names.
   let some (lo, hi, parent) := last.act.interval? | return false
   let some name := mainName last.act | return false
+  for x in [lo, hi] do
+    if (before.filter fun c => mainName c.act == some x).length != 1 then return false
   let start := before.dropWhile fun c => mainName c.act != some lo
   let upper := start.dropWhile fun c => mainName c.act != some hi
   if start.isEmpty || upper.isEmpty || lo == hi then return false
   let rest := upper.tail.dropWhile fun c => takesHeld c.act
   match rest with
-  | [] => return parent != some (name ++ " base")
+  | [] => return parent != some ("%" ++ name ++ " base")
   | [c] =>
     let .refPart x .. := c.act | return false
-    return x == name ++ " base" && parent == some x && !Formed.rooting c.act &&
+    return x == "%" ++ name ++ " base" && parent == some x && !Formed.rooting c.act &&
       c.st.roots == last.st.roots
   | _ => return false
 
@@ -158,15 +172,12 @@ def pairRow (f : Frame SourcePt) (visit : Nat) (cuts : List (Cut d)) (events : L
     Option (List (Cut d)) := do
   let mut result : List (Cut d) := []
   let mut index : Nat := 0
-  let mut segment : List (Cut d) := []
   for c in cuts do
-    segment := segment ++ [c]
     let site := some (f.act, visit, f.point, index)
     if formsRun c.act then
       let some (.formed seen store) := events[index]? | none
-      guard (formationPrefix segment && store.roots == c.a.store.roots && store.acts == c.a.store.acts)
-      result := result ++ [{ c with seen := some seen, occurrence := site }]
-      segment := []
+      guard (formationPrefix result c && store.roots == c.a.store.roots && store.acts == c.a.store.acts)
+      result := result ++ [{ c with seen := some seen, occurrence := site, readingAct := some f.readAct }]
       index := index + 1
     else if let .lengthOf .. := c.act then
       let some (.length word store) := events[index]? | none
@@ -230,7 +241,8 @@ def cutsAtVisits (text : String) (visits : Option (List RangeVisit)) :
         let bad := match seen with
           | [] => false
           | first :: rest =>
-            (pairRow f i cuts rest).isSome || (pairRow f i cuts (first :: seen)).isSome ||
+            (pairRow f i cuts rest).isSome || (pairRow f i cuts seen.dropLast).isSome ||
+            (pairRow f i cuts (first :: seen)).isSome ||
             (pairRow f i ([] : List (Cut r.d)) seen).isSome ||
             match seen with
             | [.formed .., .length ..] => (pairRow f i cuts seen.reverse).isSome
@@ -645,6 +657,19 @@ def arm : Act cx := .arm "op" [] 0 "site"
 -- A write between them may give the enum another variant.
 #guard leftOf [arm, .write "op" [] (.value "z") "op1"] == (1, false)
 
+/-- What `PayloadsSettled` asks of the acts between the place's own and the one that takes it. -/
+def quietBetween (between : List (Act cx)) : Bool := between.all fun act => !act.opensPayload branch.base
+
+/-- Its conclusion that the variant is settled by the end of the place's own acts. `settled`
+is a prefix of the acts it is given, so its length says where it ends. -/
+def settledBy (upTo between : List (Act cx)) : Bool :=
+  (branch.settled 0 (upTo ++ between)).length <= upTo.length
+
+-- An endpoint's read may lie between, as where a run is formed below the payload.
+#guard quietBetween [.read "i" "x" []] && settledBy [arm] [.read "i" "x" []]
+-- An arm between opens the payload, and the variant is then settled only after the place.
+#guard !quietBetween [arm] && !settledBy [] [arm] && !settledBy [.read "i" "x" []] [arm]
+
 /-! ### An ended parameter
 
 The version of a parameter's referent is asked for only where an act goes to it. Here `x^`
@@ -743,10 +768,21 @@ def trial (src : String) (visits : Option (List RangeVisit) := none) : Except St
       let points := h.typedPlaces ty
       let starts := rootSpots σ st c.next c.a t.root
       let .range base slots keys := h | throw "not a range"
+      -- The acts give the root and the path here, which lead to the place the run starts in.
+      if let .formRange .. := c.act then
+        let some at_ := c.next.place t.root | throw s!"no root at {ref}"
+        let steps : Option Path := if t.path.isEmpty then some [] else do
+          let w ← contentValue memo t.ver
+          let whole ← st.tyOf t.ver
+          (walkPath σ (contentIndex memo) w whole t.path).map (·.1)
+        unless steps.any (fun q => base.toPlace == at_.below q && base.toPlace != at_.below (q ++ [0])) do
+          throw s!"the run at {ref} starts elsewhere"
       let extent := contentIn memo (ref ++ " length")
       let matchesSize := fun (n : Nat) => sameHeld extent (some (.owned (.int 64 false (Int.ofNat n))))
       unless matchesSize slots.length && !matchesSize (slots.length + 1) do throw s!"wrong extent at {ref}"
       let agrees := fun result => ({ c with seen := c.seen.map fun o => { o with result } } : Cut d).namesRun
+      if !base.keyed && agrees (.range (base.advance 1) slots keys) then
+        throw s!"wrong start offset matched at {ref}"
       unless c.namesRun && !agrees (Cut.rebase h) && !agrees (.range base slots (base.toPlace :: keys)) &&
           points.length == slots.length && ((st.rootVer t.root).bind st.tyOf).isSome &&
           points.all (fun x => starts.any fun u => ledB σ c.a.store u.1 u.2 x.1 x.2) do
@@ -757,7 +793,7 @@ def trial (src : String) (visits : Option (List RangeVisit) := none) : Except St
       let route := match c.act with
         | .formRange _ _ _ path _ (.interval _ _ _ parent) _ =>
           if parent.isSome then "parent" else s!"path {path.length}"
-        | .slice _ _ x .. => if x == ref ++ " base" then "projected" else "slice"
+        | .slice _ _ x .. => if x == "%" ++ ref ++ " base" then "projected" else "slice"
         | _ => "unexpected"
       kinds := kinds ++ [s!"{route} size {slots.length}"]
     if let .lengthOf name _ := c.act then
@@ -784,11 +820,110 @@ def passedTrace := ["path 0 size 4", "parent size 3", "length 3", "parent size 2
   { fn := "main", pos := [7], count := 2 }]))
 #eval expectRun "projected range" (· == ["path 0 size 2", "projected size 2"]) (trial below
   (some [{ fn := "main", pos := [3] }, { fn := "main", pos := [5] }]))
+/-- Keep the indirect base of `below`. The two projections are either
+siblings in the same expression or one computes the other's endpoint. -/
+private def twoParts (expr : String) : String :=
+  below.replace "let c = &x^.cells[1_u64..3_u64];" ("let c = " ++ expr ++ ";") |>.replace
+    "let e = c^[0_u64];" "let e = c;"
+
+private def siblings := twoParts "x^.cells[0_u64..1_u64].len == x^.cells[1_u64..3_u64].len"
+private def endpoint := twoParts "x^.cells[0_u64..x^.cells[1_u64..3_u64].len].len"
+
+private def bothSites : List RangeVisit :=
+  [{ fn := "main", pos := [3] }, { fn := "main", pos := [5], count := 4 }]
+
+/-- Hold the valuation and placement fixed. A missing placement would
+also give an empty lookup, so compare the binding itself first. -/
+private def projectionLookup {d : TypeDecls} (c : Cut d) (ref : String) : Bool := Id.run do
+  let some act := c.readingAct | return false
+  let p := Place.binding act ref
+  if c.a.place ref != some p then return false
+  let x := c.st.canon ref
+  let some (.ref ..) := contentIn (evalAll (tracedOf d) c.v c.st) x | return false
+  if !(c.st.holdersOf ref).isEmpty || !c.st.temporaryReference x then return false
+  let word : Held := .owned (.int 64 false 17)
+  let some changed := c.a.store.put p (some word) | return false
+  let other := Place.binding act (ref ++ " other")
+  let some elsewhere := c.a.store.put other (some word) | return false
+  let lookup := fun (a : ArrivalAt (tracedOf d)) => (a.place ref).bind a.store.get?
+  let comparesLookup := fun (store : Store) =>
+    let copy := { c.a with store }
+    (lookup c.a).isNone && !(lookup copy).isNone && sameHeld (lookup copy) (some word)
+  let copy := { c.a with store := changed }
+  return comparesLookup changed && !comparesLookup c.a.store && !comparesLookup elsewhere &&
+    !heldReferenceValid c.st c.a c.v ref && !heldReferenceValid c.st copy c.v ref &&
+    referenceValid c.st c.a c.v ref && !referenceValid c.st copy c.v ref
+
+private def projectionNames (text : String) : Except String (List (String × String)) := do
+  let ⟨_, cuts, stops⟩ ← cutsAtVisits text (some bothSites)
+  unless stops.isEmpty do throw s!"untaken projections: {stops}"
+  let mut names := []
+  for c in cuts do
+    if let .slice name _ ref .. := c.act then
+      unless projectionLookup c ref do throw s!"wrong projected binding at {ref}"
+      names := names ++ [(name, ref)]
+  return names
+
+private def separateBases : List (String × String) → Bool
+  | [(a, x), (b, y)] => x != y && x == "%" ++ a ++ " base" && y == "%" ++ b ++ " base"
+  | _ => false
+
+#eval expectRun "two projected lengths in one row"
+  (· == ["path 0 size 2", "projected size 1", "length 1", "projected size 2", "length 2"])
+  (trial siblings (some bothSites))
+#eval expectRun "a projected length as the upper endpoint"
+  (· == ["path 0 size 2", "projected size 2", "length 2", "projected size 2", "length 2"])
+  (trial endpoint (some bothSites))
+#eval expectRun "separate reserved bases in one row" separateBases (projectionNames siblings)
+#eval expectRun "separate reserved bases in a nested expression" separateBases (projectionNames endpoint)
+
 -- The last held value is the part the call takes, after the place is complete.
 #eval expectRun "held offsets" (· == ["#held0", "#held1", "path 0 size 2", "#held2", "#held3"]) (trial beside
   (some [{ fn := "main", pos := [4], phase := afterPartMove }]))
 #eval expectRun "empty range" (· == ["path 0 size 2", "parent size 0", "length 0"]) (trial emptyPart
   (some [{ fn := "main", pos := [1] }, { fn := "main", pos := [2], count := 2 }]))
+
+/-! ### Parts of an empty run
+
+No element shows where an empty run lies. Its base is compared alone, after a copy, a second
+binding in a branch or a loop, and a call. -/
+
+def emptyParent := program "" ["  let v = array_filled::<u64, 3>(value: 1_u64);",
+  "  let a = &v[1_u64..1_u64];", "  let b = &a^[0_u64..0_u64];", "  let n = b^[0_u64..0_u64].len;"]
+
+def emptyCopy := program "" ["  let v = array_filled::<u64, 3>(value: 1_u64);",
+  "  let a = &v[1_u64..1_u64];", "  let c = a;", "  let b = &c^[0_u64..0_u64];", "  let n = b^.len;"]
+
+def emptyField := program stockDecl ["  let s = make_stock(first: 7_u64);", "  let q = &s.shelf;",
+  "  let a = &q^.items[1_u64..1_u64];", "  let b = &a^[0_u64..0_u64];", "  let n = b^.len;"]
+
+def emptyPassed := program
+  "fn part(p: &[u64]) -> made: u64 reads(p) {\n  let b = &p^[0_u64..0_u64];\n  let n = b^.len;\n  return n;\n}\n\n"
+  ["  let v = array_filled::<u64, 3>(value: 1_u64);", "  let k = part(p: &v[1_u64..1_u64]);"]
+
+def emptyChanged (loop : Bool) := program "" ([
+  "  let v = array_filled::<u64, 4>(value: 1_u64);", "  let r = &v[1_u64..1_u64];"] ++
+  if loop then ["  for (i in 0_u64..2_u64) {", "    let m = r^[0_u64..0_u64].len;",
+    "    set r = &v[2_u64..2_u64];", "  }"]
+  else ["  if v.len == 4_u64 {", "    set r = &v[2_u64..2_u64];", "  }",
+    "  let m = r^[0_u64..0_u64].len;"])
+
+def straight (at_ : List (Nat × Nat)) : Option (List RangeVisit) :=
+  some (at_.map fun (i, count) => { fn := "main", pos := [i], count })
+
+#eval expectRun "part of an empty run" (· == ["path 0 size 0", "parent size 0", "parent size 0", "length 0"])
+  (trial emptyParent (straight [(1, 1), (2, 1), (3, 2)]))
+#eval expectRun "part of a copied empty run" (· == ["path 0 size 0", "parent size 0", "length 0"])
+  (trial emptyCopy (straight [(1, 1), (3, 1), (4, 1)]))
+#eval expectRun "part of an empty run of a field" (· == ["path 2 size 0", "parent size 0", "length 0"])
+  (trial emptyField (straight [(2, 1), (3, 1), (4, 1)]))
+#eval expectRun "part of a passed empty run" (· == ["path 0 size 0", "parent size 0", "length 0"])
+  (trial emptyPassed (some [{ fn := "main", pos := [1] }, { fn := "part", pos := [0] }, { fn := "part", pos := [1] }]))
+#eval expectRun "part of an empty run bound again in a branch"
+  (· == ["path 0 size 0", "path 0 size 0", "slice size 0", "length 0"]) (trial (emptyChanged false))
+#eval expectRun "part of an empty run bound again in a loop"
+  (· == ["path 0 size 0", "slice size 0", "length 0", "path 0 size 0", "slice size 0", "length 0", "path 0 size 0"])
+  (trial (emptyChanged true))
 
 /-- Replacing a parameter and then overwriting the replacement's owner
 leaves a copy referring to the original array. The slice has no projection. -/
@@ -804,7 +939,7 @@ def sliceSnapshots (text : String) : Except String (List (String × Bool × Bool
   unless stops.isEmpty do throw s!"not taken: {stops}"
   let reports ← cuts.mapM fun c => do
     let .slice name _ ref .. := c.act | return none
-    if ref == name ++ " base" then return none
+    if ref == "%" ++ name ++ " base" then return none
     let some t := c.target? | throw "slice has no selected parent"
     let some ver := c.st.rootVer t.root | throw "slice has no current version"
     let current := contentValue c.memo ver
@@ -858,13 +993,19 @@ def refusedRanges (text : String) : Option (List (String × SPos)) := do
   return (sites.map fun site => (site.point.fn, site.point.pos)).eraseDups
 
 /- `work` does not require four elements of `part`, and the header of the loop keeps
-no length of the run `r` is bound to. Every other range is shown to lie in its base. -/
+no length of the run `r` is bound to. Every other range is shown to lie in its base. That
+includes the parts of the empty runs: `0..0` lies in a run of any length, so neither the
+header nor a parameter with no requirement takes it away. -/
 #eval expectRun "ranges not shown to lie in their base" (· == [("passed", some [("work", [1])]), ("below", some []),
   ("beside", some []), ("empty", some []), ("consecutive", some []), ("local", some []), ("formal", some []),
-  ("copy", some []), ("branch", some []), ("loop", some [("main", [2, 0, 0])]), ("array", some [])])
+  ("copy", some []), ("branch", some []), ("loop", some [("main", [2, 0, 0])]), ("array", some []),
+  ("empty parent", some []), ("empty copy", some []), ("empty field", some []), ("empty passed", some []),
+  ("empty branch", some []), ("empty loop", some [])])
   (.ok ([("passed", passed), ("below", below), ("beside", beside), ("empty", emptyPart), ("consecutive", consecutive),
     ("local", field), ("formal", parameter), ("copy", copyField), ("branch", changed false), ("loop", changed true),
-    ("array", copiedArray)].map fun (label, src) => (label, refusedRanges src)))
+    ("array", copiedArray), ("empty parent", emptyParent), ("empty copy", emptyCopy), ("empty field", emptyField),
+    ("empty passed", emptyPassed), ("empty branch", emptyChanged false), ("empty loop", emptyChanged true)].map
+      fun (label, src) => (label, refusedRanges src)))
 
 /- Two fields lead from `s` to the array, and `1..3` takes two elements. -/
 #eval expectRun "a field's range" (· == ["path 2 size 2", "length 2"]) (trial field)

@@ -89,17 +89,19 @@ theorem FrameParametersValid.formBoth {R : Reader} {src : SourceProgram} {m : Ma
 namespace ReferentVersions
 
 /-- A captured element has a value, even if its type and the length
-of the run are the only information available to the caller. -/
+of the run are the only information available to the caller. The sequence of
+them holds no variant, so its tag is 0. -/
 def FilledSlots (h : Held) (x : Option Owned) : Prop :=
-  ∀ b es ks, h = .range b es ks → ∀ (i : Nat) p, es[i]? = some p →
-    ∀ w, x = some w → (w.at? [i]).isSome = true
+  ∀ b es ks, h = .range b es ks → ∀ w, x = some w →
+    w.tag? = some 0 ∧ ∀ (i : Nat) p, es[i]? = some p → (w.at? [i]).isSome = true
 
 theorem filled_capture {s : Store} {h : Held} {ty : σ.Ty} {mode : Option RangeMode} {p : Place}
     (hc : captureTyped σ ty mode s p h = true) : FilledSlots h (captureContents s h) := by
-  intro b es ks eq i q slot w val
+  intro b es ks eq w val
   subst h
   change some (projectRange s es) = some w at val
   cases val
+  refine ⟨rfl, fun i q slot => ?_⟩
   simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true, List.all_eq_true] at hc
   obtain ⟨_, _, _, each⟩ := hc
   obtain ⟨_, _, hw, _⟩ := each q (List.mem_of_getElem? slot)

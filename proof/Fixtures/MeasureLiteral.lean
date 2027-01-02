@@ -223,6 +223,8 @@ theorem laws (b : Bool) : StateLaws (setting b) where
   referent_not_reference := by intros; rfl
   part_plain := by intros; rfl
   int_no_element := by intros; rfl
+  int_no_range := by intro _ _ _ h; cases h
+  range_element := by intro _ _ _ _ h; cases h
   int_no_field := by intros; rfl
   int_no_payload := by intros; rfl
   referent_plain := by intro _ _ h; cases h
@@ -231,6 +233,9 @@ theorem laws (b : Bool) : StateLaws (setting b) where
   parts_distinct := by intro _ _ _ _ _ _ _ h; rw [no_part] at h; cases h
   part_present := by intro _ _ _ _ _ _ h; rw [no_part] at h; cases h
   part_inside := by intro _ _ _ _ _ _ h; rw [no_part] at h; cases h
+  plain_tags := by
+    intro _ _ _ _
+    exact ⟨fun ⟨_, _, h⟩ => (by cases h), fun h => (by cases h)⟩
   slots_typed := by intro _ _ _ _ _ _ h; cases h
   entries_typed := by intro _ _ _ _ _ _ h; cases h
   slot_inside := by intro _ _ _ _ _ _ h; cases h

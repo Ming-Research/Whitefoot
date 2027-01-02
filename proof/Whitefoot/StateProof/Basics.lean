@@ -731,6 +731,10 @@ theorem fits_congr {v v' : SValuation} {memo memo' : List (String × Option Held
     funext base parent ty p
     unfold RefTarget.inSlot
     rw [hpast]
+  have hst : t.startsAt σ (contentIndex memo) = t.startsAt σ (contentIndex memo') := by
+    funext base parent ty b
+    unfold RefTarget.startsAt
+    rw [hpast]
   have hled : t.led σ (contentIndex memo) = t.led σ (contentIndex memo') := by
     funext base w ty p
     have hw : ∀ w ty, walkPath σ (contentIndex memo) w ty t.path = walkPath σ (contentIndex memo') w ty t.path :=
@@ -742,7 +746,7 @@ theorem fits_congr {v v' : SValuation} {memo memo' : List (String × Option Held
     List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _ hy)))
   unfold RefTarget.fits
   dsimp only
-  rw [hp, hpr, ht t.ver List.mem_cons_self, hs, hl, hin, hled, hver, hchoice]
+  rw [hp, hpr, ht t.ver List.mem_cons_self, hs, hl, hin, hst, hled, hver, hchoice]
   cases hcap : t.capture with
   | interval mode l u parent =>
     rw [hcap] at hop

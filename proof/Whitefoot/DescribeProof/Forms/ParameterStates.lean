@@ -32,7 +32,7 @@ theorem at_point {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (r
     (laws : StateLaws (R.setting src)) {p : SPt} {st : State (R.setting src)}
     (state : R.stateAt src p = some st) {fn : SourceFn} (mem : fn ∈ (R.source src).fns)
     (named : p.fn = fn.name) : ParameterRoots st := by
-  let G := sourceFixes (R.stateParams src)
+  let G := sourceFixes (R.params src) (R.source src) (R.stateParams src)
   have all : ∀ f ∈ (R.source src).fns, p.fn = f.name → HoldsAt (G f) st := by
     refine (RootTypes.code_induction (acceptedCodeFormed R src accepts reads)
       (fun q s => ∀ f ∈ (R.source src).fns, q.fn = f.name → HoldsAt (G f) s)

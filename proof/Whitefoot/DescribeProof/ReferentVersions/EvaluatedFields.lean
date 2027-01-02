@@ -149,6 +149,7 @@ theorem FieldsAt.interval {lo hi : String} {mode : RangeMode} (plain : t.project
     (fit : t.fits σ v memo tyOf (.range b es keys) = true) (member : p ∈ es) :
     FieldsAt σ ty t.path base p := by
   simp only [RefTarget.fits, cap, atBase, type] at fit
+  replace fit := (Bool.and_eq_true_iff.mp fit).2
   split at fit
   · have slots := (of_decide_eq_true (Bool.and_eq_true_iff.mp fit).1).2.2
     apply FieldsAt.slot (idx := contentIndex memo) (parent := t.projection.bind (contentIn memo)) plain

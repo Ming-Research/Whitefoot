@@ -129,34 +129,34 @@ theorem stmt_seen (hs : stmtAt f.body q = some s) (other : s.stmt.prod ∉ RootT
   rw [Listed.no_guard node (RootTypes.no_when root.derived other)]
   exact he
 
-theorem scope_names (q : SPos) : RowNames sp f q noMove (scopeReads prm sp src f q) :=
+theorem scope_names (q : SPos) : RowNames prm src sp f q noMove (scopeReads prm sp src f q) :=
   ⟨⟨none, fun _ => rfl⟩, .nil, fun _ _ h => referent_clear reads hf h, fun _ _ h => by
     obtain ⟨_, hit, same, _⟩ := selectedReferent_source h
     rw [← same]; exact place_clear reads hf hit,
    fun _ _ _ h => measure_base (prm := prm) (src := src) h,
-   fun _ ⟨_, point⟩ => Points.known point⟩
+   fun _ whole => whole_known whole⟩
 
 theorem held_names (q : SPos) (atoms : HeldAtoms m.held) :
-    RowNames sp f q m (heldReads m q (scopeReads prm sp src f q)) :=
+    RowNames prm src sp f q m (heldReads m q (scopeReads prm sp src f q)) :=
   ⟨⟨none, fun _ => rfl⟩, atoms, fun _ _ h => referent_clear reads hf h, fun _ _ h => by
     obtain ⟨_, hit, same, _⟩ := selectedReferent_source h
     rw [← same]; exact place_clear reads hf hit,
    fun _ _ _ h => measure_base (prm := prm) (src := src) h,
-   fun _ ⟨_, point⟩ => Points.known point⟩
+   fun _ whole => whole_known whole⟩
 
 theorem item_names (i : Nat) (q : SPos) (atoms : HeldAtoms m.held) :
-    RowNames sp f q m { scopeReads prm sp src f q with
+    RowNames prm src sp f q m { scopeReads prm sp src f q with
       names := m.savedNames q (some i) ++ scopeAt f q
       exprTy := fun e => sp.exprTy f q (m.written e) } :=
   ⟨⟨some i, fun _ => rfl⟩, atoms, fun _ _ h => referent_clear reads hf h, fun _ _ h => by
     obtain ⟨_, hit, same, _⟩ := selectedReferent_source h
     rw [← same]; exact place_clear reads hf hit,
    fun _ _ _ h => measure_base (prm := prm) (src := src) h,
-   fun _ ⟨_, point⟩ => Points.known point⟩
+   fun _ whole => whole_known whole⟩
 
 theorem guard_names (hs : stmtAt f.body q = some s) (is : s.stmt.prod = "atomic_stmt")
-    (w : RowNames sp f q m rd) (empty : m.held = []) :
-    RowNames sp f (q ++ [0, 0]) m (guardReadsAt sp f q s.stmt rd) := by
+    (w : RowNames prm src sp f q m rd) (empty : m.held = []) :
+    RowNames prm src sp f (q ++ [0, 0]) m (guardReadsAt sp f q s.stmt rd) := by
   obtain ⟨index, names⟩ := w.names
   refine ⟨⟨index, fun y => ?_⟩, w.atoms, fun r R h => ?_, fun r rp h => ?_, w.measure, w.fixed⟩
   · unfold guardReadsAt

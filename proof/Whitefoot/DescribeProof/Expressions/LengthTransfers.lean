@@ -120,12 +120,12 @@ theorem joined {x} (hx : x ∈ fnJoined prm sp src f) : TransferShape x.1.2 := b
     have mem : (e,vs,last,hdr) ∈ (fnDistinct prm sp src f).filter
         (fun (a,_,_,pass) => a.dst == q && pass.isNone) := by rw [eq]; exact List.mem_cons_self
     cases h
-    exact distinct_located (List.mem_filter.mp mem).1
+    exact (distinct_located (List.mem_filter.mp mem).1)
   · split at h
     · cases h
       intro pair hp
       obtain ⟨⟨_,_,_,_⟩,mem,rfl⟩ := List.mem_map.mp hp
-      exact distinct_located (List.mem_filter.mp mem).1
+      exact (distinct_located (List.mem_filter.mp mem).1)
     · cases h
 
 theorem ending {x} (hx : x ∈ (exitEdges prm sp src f).filterMap SymEdge.exitPoints) : Table x.1 := by
@@ -193,7 +193,7 @@ theorem lists {sig : EntrySig σ} (entry : sp.entry f = some sig) :
     intro n hn x hx
     obtain ⟨part, hp, rfl⟩ := List.mem_map.1 hn
     obtain ⟨_, _, found⟩ := List.mem_filterMap.1 hp
-    obtain ⟨y, hy, rfl⟩ := back_origin _ [] part.2.1.2 x hx
+    obtain ⟨y, hy, rfl⟩ := back_origin (fnReads prm sp src f) [] part.2.1.2 x hx
     exact (at_header found).2 y hy
   · have starts : (buildFn prm sp src f settled).starts =
         (liveEdges prm sp src f).filterMap fun e => e.start.map (SPt.of e.src, ·) := by
@@ -240,5 +240,13 @@ theorem transfer {R : Reader} {prog : SourceProgram} (reads : R.Reads prog)
       · exact plain I.2 (List.mem_singleton.1 hx)
   · exact plain (code.2.1 n hn y hy) e
   · exact plain (code.2.2 s hs) e
+
+theorem before_slice {R : Reader} {prog : SourceProgram} (reads : R.Reads prog)
+    {p : SPt} {st : State (R.setting prog)} {first rest : List (Act (R.setting prog))}
+    {act : Act (R.setting prog)}
+    (mem : (p, some st, first ++ act :: rest) ∈ (R.symbolic prog).transfers (R.derives prog))
+    (hit : ProjectionStages.isSlice act = true) : ProjectionStages.Blocks first := by
+  have stages := (transfer reads mem (fun _ => true) (fun _ h => nomatch h)).1
+  exact stages first act rest hit (List.filter_eq_self.mpr fun _ _ => rfl)
 
 end Kernel.DescribeProof.LengthEdges

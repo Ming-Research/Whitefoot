@@ -78,9 +78,9 @@ variable (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
 include reads hf entry formed
 
 theorem plain_of_not_range (no : f.rangeParams.any (referentName · == R) = false) :
-    (sourceFixes sp f).capture R = .plain := by
+    (sourceFixes prm src sp f).capture R = .plain := by
   unfold Fixes.capture
-  cases h : (sourceFixes sp f).known.lookup R with
+  cases h : (sourceFixes prm src sp f).known.lookup R with
   | none => rfl
   | some d =>
     have mem := lookup_some_mem h
@@ -100,7 +100,7 @@ theorem plain_of_not_range (no : f.rangeParams.any (referentName · == R) = fals
 /-- An unprojected borrow is either of a binding or of a single referent
 that the reading allows to be borrowed whole. -/
 theorem borrow_plain (here : q ∈ fnPositions f) (takes : Takes f q p R) (allow : borrowsRun f q p = false) :
-    (sourceFixes sp f).capture R = .plain := by
+    (sourceFixes prm src sp f).capture R = .plain := by
   apply plain_of_not_range reads hf entry formed
   obtain ⟨y, b, hb, ⟨_, rfl⟩ | ⟨step, hk, refer, got⟩⟩ := takes
   · apply Bool.eq_false_iff.2

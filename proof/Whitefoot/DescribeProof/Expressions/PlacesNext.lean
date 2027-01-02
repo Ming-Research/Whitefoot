@@ -4,6 +4,13 @@ public import Whitefoot.DescribeProof.Expressions.ElementsKnown
 public import Whitefoot.DescribeProof.Expressions.LengthsCounted
 public import Whitefoot.DescribeProof.Expressions.PlaceMeasures
 public import Whitefoot.DescribeProof.Expressions.PlaceThrough
+public import Whitefoot.DescribeProof.Expressions.RunFormalRoots
+public import Whitefoot.DescribeProof.Expressions.RunKnownRoots
+public import Whitefoot.DescribeProof.Expressions.RunProjected
+public import Whitefoot.DescribeProof.Expressions.RunRanges
+public import Whitefoot.DescribeProof.Expressions.RunRoots
+public import Whitefoot.DescribeProof.Expressions.RunSlices
+public import Whitefoot.DescribeProof.Expressions.RunSpots
 
 /-!
 # The step for places from its named premises (part L8, #2200)
@@ -37,9 +44,9 @@ theorem cut_facts (given : OperandPremises env start received m prior s f K fn r
   own := fun cut direct r root use v holds covers kp reached w here =>
     own_base given (measures_of_reading given) P.settles cut direct r root use v holds covers kp reached w here
   through := fun cut _ _ goes use _ holds covers ordinary _ reached content =>
-    ref_base given P.held.run (measures_of_reading given) P.settles P.through cut goes use holds covers ordinary reached content
+    ref_base given P.held (measures_of_reading given) P.settles P.through cut goes use holds covers ordinary reached content
   number := fun cut _ _ goes empty use _ holds covers n =>
-    number_read_of P.through ((cut.through goes use).whole empty) empty holds covers n
+    number_read_of P.through (cut.whole goes use empty) empty holds covers n
   formal := by
     intro p at_ later st c out cut ref r d goes root formal to use v holds covers kp reached _ _
     obtain ⟨_, _, prem⟩ := given.premises
@@ -52,12 +59,52 @@ theorem cut_facts (given : OperandPremises env start received m prior s f K fn r
         cases goes'
         exact ⟨_, content⟩
     obtain ⟨refTy, ty, base⟩ :=
-      ref_base given P.held.run (measures_of_reading given) P.settles P.through cut goes use holds covers (fun empty w n => by
-        have none_ := (number_read_of P.through ((cut.through goes use).whole empty) empty holds covers n).1.1
+      ref_base given P.held (measures_of_reading given) P.settles P.through cut goes use holds covers (fun empty w n => by
+        have none_ := (number_read_of P.through (cut.whole goes use empty) empty holds covers n).1.1
         rw [root] at none_
         cases none_) reached content
     exact formal_base P.through prem.laws cut goes use holds covers reached content base root formal to
-  runs := P.runs
+  runs := by
+    intro name fuel run e bs at1 ls lo us hi ty made form later st b c0 c held out0 out above h z u
+      parts borrowed mem origin is edge placed base of_ below says rowBase ends row stand input
+    by_cases direct : at1.through = none
+    · exact parts.of_root given (measures_of_reading given) P.settles P.divided is borrowed mem origin edge placed base of_
+        says ends row stand input direct
+    obtain ⟨ref, goes⟩ := Option.ne_none_iff_exists'.1 direct
+    by_cases held : ∃ rb es ks, h = .range rb es ks
+    · obtain ⟨rb, es, ks, rfl⟩ := held
+      exact parts.of_run given P.held P.through.live P.through.captures P.through.parameters is borrowed mem origin edge
+        placed base of_ says ends row stand input
+    have single : ∀ rb es ks, h ≠ .range rb es ks := fun rb es ks same => held ⟨rb, es, ks, same⟩
+    by_cases known : made.parent = none ∧ ∃ r, at1.root = some r
+    · obtain ⟨none_, r, root⟩ := known
+      cases formal : ((st.applyAll bs).applyAll (ls ++ us)).formal? r with
+      | none =>
+        exact parts.of_known given (measures_of_reading given) P.settles P.held P.through P.divided is borrowed mem origin
+          edge placed base of_ says rowBase ends row stand input none_ goes root formal
+      | some d =>
+        exact parts.of_formal given (measures_of_reading given) P.settles P.held P.through P.versions is borrowed mem origin
+          edge placed base of_ says rowBase ends row stand input single none_ goes root formal
+    cases place : made.place with
+    | none =>
+      -- The acts slice the reference, or what they project of it.
+      obtain ⟨parent, from_, shape⟩ : ∃ parent, made.parent = some parent ∧
+          ((at1.path = [] ∧ form = [.slice name (name ++ " length") parent made.mode lo hi ty (.sub (.name hi) (.name lo))]) ∨
+            (at1.path ≠ [] ∧ at1.root = none ∧ ∃ tr, form = [.refPart ("%" ++ name ++ " base") parent at1.path tr,
+              .slice name (name ++ " length") ("%" ++ name ++ " base") made.mode lo hi ty (.sub (.name hi) (.name lo))])) :=
+        parts.sliced place
+      rcases shape with ⟨empty, shape⟩ | ⟨steps, unknown, _, shape⟩
+      · exact parts.of_bare given P.held P.through P.versions P.tagged is borrowed mem origin edge placed base says ends
+          row from_ empty shape single stand input
+      · exact parts.of_projected given (measures_of_reading given) P.settles P.held P.through P.versions P.tagged
+          is borrowed mem origin edge placed base below says rowBase ends row from_ steps unknown shape stand input
+    | some named =>
+      -- The source fixes one place, which the acts name below its root.
+      have none_ := parts.undivided given P.through.live is borrowed mem origin edge placed base says ends row input single
+        place
+      have nowhere : at1.root = none := Option.eq_none_iff_forall_ne_some.2 fun r root => known ⟨none_, r, root⟩
+      exact parts.of_spot given (measures_of_reading given) P.settles P.held P.through P.divided P.versions is borrowed mem
+        origin edge placed base of_ says rowBase ends row stand input none_ nowhere place
   elements := fun is walked found goes makes edge placed taken content _ =>
     elements_known given P.held is walked found goes makes edge placed taken content
 

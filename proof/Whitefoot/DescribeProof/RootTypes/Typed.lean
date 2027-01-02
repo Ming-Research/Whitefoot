@@ -438,7 +438,7 @@ theorem run_steps (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
     rw [run_base forms]
     show Tree.node p.prod ((Tree.node "pbase" [.leaf x] :: above) ++ [s]).dropLast = _
     rw [List.dropLast_concat]
-  obtain ⟨target, baseTy_, h1, h2, h3, h4⟩ := reads.types.runs f hf _ borrowed run ty forms borrow
+  obtain ⟨target, baseTy_, h1, h2, h3, h4, _⟩ := reads.types.runs f hf _ borrowed run ty forms borrow
   rw [base] at h2 based
   have agrees : ∀ v, selectedTy sp rootTy pageTy f q (.node p.prod (.node "pbase" [.leaf x] :: above)) =
       some v → v = some baseTy_ := by

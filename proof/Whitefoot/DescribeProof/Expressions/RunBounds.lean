@@ -74,6 +74,22 @@ theorem interval_upper_asked
 
 /-- The length can be equal to the upper endpoint, including at the
 empty suffix of a nonempty array. No act following the cut is assumed. -/
+theorem upper_within (laws : StateLaws σ) (sound : DerivesSound σ derives)
+    (folds : StoresFold a) (judged : judgeRange derives st root path (.interval mode lo hi parent) = [])
+    (upper : OperandHolds σ st v hi (.owned (.int 64 false u))) {base : σ.Ty} {atBase : PathBase} {steps : SPath}
+    (source : (match parent with
+      | some ref => (⟨.through ref, []⟩ : ActPath)
+      | none => ⟨.root root, path⟩) = ⟨atBase, steps⟩)
+    (whole : steps ≠ [] ∨ st.startsInRun atBase = false) {n : Int}
+    (based : LengthBased σ st a v ⟨atBase, steps⟩ n base) : u ≤ n := by
+  obtain ⟨r, len, asked⟩ := interval_upper_asked judged
+  rw [source] at len
+  have bound := based.bound laws sound folds
+    (fun bits sign z ok => laws.count_words.unmeasured bits sign z base "len" ok)
+    whole upper (madeName_of (by decide)) (madeName_of (by decide)) len asked
+  exact of_decide_eq_true bound
+
+/-- So the storage is at least as long as the run's upper endpoint. -/
 theorem Storage.of_judged (laws : StateLaws σ) (sound : DerivesSound σ derives)
     (folds : StoresFold a) (judged : judgeRange derives st root path (.interval mode lo hi parent) = [])
     (upper : OperandHolds σ st v hi (.owned (.int 64 false u)))
@@ -86,14 +102,7 @@ theorem Storage.of_judged (laws : StateLaws σ) (sound : DerivesSound σ derives
       | none => ⟨.root root, path⟩) = ⟨atBase, steps⟩)
     (whole : steps ≠ [] ∨ st.startsInRun atBase = false)
     (based : ∀ n, σ.measure base "len" w = some n → LengthBased σ st a v ⟨atBase, steps⟩ n base) :
-    Storage tc a.store b base el mode u w := by
-  refine ⟨kind, element, stored, typed, ?_⟩
-  intro n long
-  obtain ⟨r, len, asked⟩ := interval_upper_asked judged
-  rw [source] at len
-  have bound := (based n long).bound laws sound folds
-    (fun bits sign z ok => laws.count_words.unmeasured bits sign z base "len" ok)
-    whole upper (madeName_of (by decide)) (madeName_of (by decide)) len asked
-  exact of_decide_eq_true bound
+    Storage tc a.store b base el mode u w :=
+  ⟨kind, element, stored, typed, fun n long => upper_within laws sound folds judged upper source whole (based n long)⟩
 
 end Kernel.DescribeProof

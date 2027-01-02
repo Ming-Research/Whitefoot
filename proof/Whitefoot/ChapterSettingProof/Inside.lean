@@ -203,6 +203,84 @@ theorem part_inside (ty el : MT) (a : Owned) (s : ObservationStep) (p : Path)
   | _ => cases part
 
 
+/-- A value with fields is a struct, and a value with elements and the storage of its slots
+hold no variant either, so the tag of each is 0. -/
+theorem plain_tags (L : I.Lawful) (ty el : MT) (a : Owned) (typed : I.chapterSetting.typed a ty = true) :
+    ((∃ f i, I.chapterSetting.field ty f = some (i, el)) → a.tag? = some 0) ∧
+    (I.chapterSetting.element ty = some el → ∀ (k : Nat) (r : Path) (i : Nat) (s : Path),
+      I.chapterSetting.toRelSetting.slotPath ty k = r ++ i :: s → (a.at? r).bind Owned.tag? = some 0) := by
+  refine ⟨?_, ?_⟩
+  · rintro ⟨f, i, field⟩
+    have field : I.field ty f = some (i, el) := field
+    cases ty with
+    | owned t =>
+      obtain ⟨fields, no, ⟨d, hd, _⟩, _⟩ := field_spec field
+      cases t with
+      | named id ts cs fs =>
+        obtain ⟨hp, tag, ps, rfl⟩ := named_aggregate typed (parts_no_handle (by rw [fields]; rfl))
+        have typed' : I.typed (.agg hp tag ps) (.owned (.named id ts cs fs)) = true := typed
+        have fit := proper_of_typed typed'
+        unfold proper at fit
+        simp only [elem_none fields, struct_variants L.plain hd no, List.isEmpty_nil, ↓reduceIte,
+          Bool.and_eq_true] at fit
+        exact congrArg some (eq_of_beq fit.1.1.2)
+      | _ => cases hd
+    | _ => cases field
+  · intro element k r i s split_
+    have element : I.element ty = some el := element
+    cases ty with
+    | owned t =>
+      obtain ⟨elements, inner, elem, _⟩ := element_spec element
+      have unkeyed : I.cells.keyed t = false := by
+        unfold ChapterInput.element at element
+        dsimp only at element
+        split at element
+        · cases element
+        · next no => exact Bool.eq_false_iff.2 no
+      cases t with
+      | named id ts cs fs =>
+        obtain ⟨hp, tag, ps, rfl⟩ := named_aggregate typed (parts_no_handle (by rw [elements, Bool.or_true]))
+        have typed' : I.typed (.agg hp tag ps) (.owned (.named id ts cs fs)) = true := typed
+        have fit := proper_of_typed typed'
+        unfold proper at fit
+        simp only [elem, unkeyed, Bool.false_and, Bool.and_eq_true] at fit
+        obtain ⟨⟨top, _⟩, fit⟩ := fit
+        have split_ : [Layout.slots, k] = r ++ i :: s := split_
+        cases r with
+        | nil => simpa only [Owned.at?, Option.bind_some, Owned.tag?, Option.some.injEq] using eq_of_beq top
+        | cons x r =>
+          obtain ⟨rfl, rest⟩ := List.cons.inj split_
+          cases r with
+          | nil =>
+            split at fit
+            · cases fit
+            · simp only [Bool.and_eq_true] at fit
+              exact congrArg some (eq_of_beq fit.1.1.2)
+            · cases fit
+          | cons y r =>
+            have none_ := (List.cons.inj rest).2
+            simp at none_
+      | run paged e =>
+        have no : true = false := typed_no_run (I := I) (ty := .owned (.run paged e)) typed
+        cases no
+      | int b s =>
+        have none_ : L3.slotType I.inv (.int b s) = none :=
+          scalar_elem (fun _ _ _ _ is_ => by cases is_) fun _ _ is_ => by cases is_
+        cases none_.symm.trans elem
+      | float b =>
+        have none_ : L3.slotType I.inv (.float b) = none :=
+          scalar_elem (fun _ _ _ _ is_ => by cases is_) fun _ _ is_ => by cases is_
+        cases none_.symm.trans elem
+      | unit =>
+        have none_ : L3.slotType I.inv .unit = none :=
+          scalar_elem (fun _ _ _ _ is_ => by cases is_) fun _ _ is_ => by cases is_
+        cases none_.symm.trans elem
+      | param k =>
+        have none_ : L3.slotType I.inv (.param k) = none :=
+          scalar_elem (fun _ _ _ _ is_ => by cases is_) fun _ _ is_ => by cases is_
+        cases none_.symm.trans elem
+    | _ => cases element
+
 private theorem runtime_cells {t : Ty} (h : (measuresOf I.inv t).contains .capExact = true) :
     I.measureCell (.owned t) "cap" = some .capExact ∧
     I.measureCell (.owned t) "len" = some .lenExact ∧

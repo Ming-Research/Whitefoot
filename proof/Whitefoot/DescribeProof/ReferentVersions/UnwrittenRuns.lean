@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.Expressions.PlacePremises
 public import Whitefoot.DescribeProof.Expressions.RunSnapshots
 public import Whitefoot.DescribeProof.ReferentVersions.RunCases
 public import Whitefoot.DescribeProof.ReferentVersions.WrittenRows
@@ -14,7 +15,8 @@ writes nothing of has what the parameter's referent held at the entry
 arrival that entered the loop, which the run passed. With the contents of the
 written and the lasting parameters, each parameter's version at a cut has a
 content of its type and its occupied slots there (`slice_version`), also after
-the parameter ended or was given another reference.
+the parameter ended or was given another reference. `versions_held` says it of the
+cuts of a frame's edges, as the step for places takes it.
 -/
 
 @[expose] public section
@@ -444,6 +446,16 @@ theorem slice_version {p : SPt} {st : State (R.setting src)} {a b : ArrivalAt (R
   have values := cases_.values know h.accepts origin listed taken (cases_.lasts listed b) v given cover
   exact version_of_contents know.laws cover values
     (unwritten_cut h covered free so filled row hg cuts origin name listed taken given cover) formal
+
+/-- So at each cut of the edges a frame of the activation is on, which is what a run formed
+below a parameter asks (`DescribeProof.VersionsHeld`). -/
+theorem versions_held {f : Frame SourcePt} (at_ : f.readAct = act) (name : (SPt.of f.point).fn = g.name) :
+    VersionsHeld R src m prior s f := by
+  intro acts st c out edge v holds covers r d formal
+  obtain ⟨st0, a0, before, after, inputs, transfer, rfl, origin, taken⟩ := edge
+  rw [List.append_assoc] at transfer
+  exact slice_version h covered free so filled row hg cuts (.inr ⟨f, at_, rfl, origin⟩) name transfer taken holds covers
+    formal
 
 end Runs
 

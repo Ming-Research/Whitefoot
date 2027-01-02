@@ -220,6 +220,40 @@ theorem elem_none {t : Ty} (h : (rowOf I.inv t).parts.hasFields = true) : I.cell
        | named d ts cs fs => cases ts <;> rfl
        | _ => rfl)
 
+/-- A row of fields owned that is not the named row of a type is a struct's. -/
+theorem fields_struct {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} {d : Decl}
+    (h : (rowOf I.inv (.named id ts cs fs)).parts = .fieldsOwned) (found : I.inv.find? id = some d) :
+    d.kind = .struct := by
+  rw [rowOf] at h
+  split at h
+  · rename_i r named
+    unfold namedRow at named
+    split at named <;> (try split at named) <;> cases named <;> exact absurd h (by decide)
+  · rw [found] at h
+    dsimp only at h
+    unfold classRow at h
+    split at h
+    · exact absurd h (by decide)
+    · assumption
+
+/-- A type that holds no payloads has no variants. -/
+theorem struct_variants (plain : StructsPlain I) {t : Ty} {d : Decl} (decl : I.inv.declOf t = some d)
+    (no : (rowOf I.inv t).parts ≠ .payloadFieldsOwned) : I.cells.variants t = [] := by
+  cases t with
+  | named id ts cs fs =>
+    show L3.payloadTypes I.inv (.named id ts cs fs) = []
+    cases cell : (rowOf I.inv (.named id ts cs fs)).parts with
+    | fieldsOwned =>
+      have found : I.inv.find? id = some d := decl
+      have empty := plain id d found (fields_struct cell found)
+      have none_ : d.variantsByTag id = [] := by
+        unfold Decl.variantsByTag
+        split <;> simp [empty]
+      simp [L3.payloadTypes, cell, decl, none_]
+    | payloadFieldsOwned => exact absurd cell no
+    | _ => simp [L3.payloadTypes, cell]
+  | _ => cases decl
+
 theorem element_none {t : Ty} (h : (rowOf I.inv t).parts.hasFields = true) : I.element (.owned t) = none := by
   show (if _ then none else (I.cells.elem t).bind partMode) = none
   rw [elem_none h]
@@ -366,6 +400,47 @@ theorem int_no_element (b : Nat) (s : Bool) : I.chapterSetting.element (I.chapte
   show (if _ then none else (I.cells.elem (.int b s)).bind partMode) = none
   rw [none_]
   split <;> rfl
+
+theorem int_no_range (tc : TypeCells MT) (b : Nat) (s : Bool) (cells : I.chapterSetting.rangeCells = some tc) :
+    tc.rangeKind (I.chapterSetting.int b s) = none := by
+  cases (show some I.cells.overModes = some tc from cells)
+  show L3.rowRange I.inv (.int b s) = none
+  have plain : ∀ t : Ty, t = .int b s → (rowOf I.inv t).origin = .noOrigin := by
+    intro t eq
+    unfold rowOf
+    split <;> first | rfl | cases eq | simp_all
+  unfold L3.rowRange
+  rw [plain _ rfl]
+
+theorem range_element (tc : TypeCells MT) (base cell target : MT) (cells : I.chapterSetting.rangeCells = some tc)
+    (baseKind : tc.keyed base = false ∨ tc.rangeKind base ≠ none) (stored : tc.elem base = some cell)
+    (of_ : I.chapterSetting.element target = some cell) : I.chapterSetting.element base = some cell := by
+  cases (show some I.cells.overModes = some tc from cells)
+  cases base with
+  | ref _ | unread _ => cases stored
+  | owned t =>
+    have plain : I.cells.keyed t = false := by
+      rcases baseKind with plain | kind
+      · exact plain
+      have origin : (rowOf I.inv t).origin ≠ .noOrigin := by
+        intro eq
+        refine kind ?_
+        show L3.rowRange I.inv t = none
+        unfold L3.rowRange
+        rw [eq]
+      have all := rowOf_all (P := fun r => decide (r.origin = .noOrigin) || !(r.parts == .entriesOwned))
+        (by decide +kernel) I.inv t
+      show ((rowOf I.inv t).parts == .entriesOwned) = false
+      simpa only [decide_eq_false origin, Bool.false_or, Bool.not_eq_true'] using all
+    obtain ⟨e, elem, rfl⟩ := Option.map_eq_some_iff.1 (show (I.cells.elem t).map MT.owned = some cell from stored)
+    cases target with
+    | ref _ | unread _ => cases of_
+    | owned u =>
+      obtain ⟨_, e', _, mode⟩ := element_spec (show I.element (.owned u) = some (.owned e) from of_)
+      cases (partMode_some mode).1
+      show (if I.cells.keyed t then none else (I.cells.elem t).bind partMode) = _
+      rw [plain, elem]
+      exact mode
 
 theorem int_no_field (b : Nat) (s : Bool) (f : String) :
     I.chapterSetting.field (I.chapterSetting.int b s) f = none := by

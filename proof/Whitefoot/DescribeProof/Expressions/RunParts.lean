@@ -1,8 +1,8 @@
 module
 
-public import Whitefoot.DescribeProof.Expressions.RunForms
-public import Whitefoot.DescribeProof.Expressions.Evaluated
+public import Whitefoot.DescribeProof.Expressions.ActParts
 public import Whitefoot.DescribeProof.Expressions.RunTaken
+public import Whitefoot.DescribeProof.Forms.Held
 
 /-!
 # The acts of a run and where its walk may stop (part L8, #2200)
@@ -24,82 +24,12 @@ open FormsProof StateProof StateProof.Growing StateProof.ValueActs
 
 variable {σ : StateSetting}
 
-/-! ## The acts -/
-
-/-- The acts that form a run, from what its source says of the base (`runActs`). -/
-inductive RunForm (rd : ActReads σ) (name : String) (run : RunBorrow) (made : RunSource) (lo hi : String) (ty : σ.Ty) :
-    List (Act σ) → Prop
-  | known (root : String) (path : SPath) : made.place = some (root, path) →
-      RunForm rd name run made lo hi ty
-        [.formRange name (name ++ " length") root path ty (.interval made.mode lo hi made.parent)
-          (.sub (.name hi) (.name lo))]
-  | part (parent : String) : made.place = none → made.parent = some parent → made.below = [] →
-      RunForm rd name run made lo hi ty
-        [.slice name (name ++ " length") parent made.mode lo hi ty (.sub (.name hi) (.name lo))]
-  | below (parent : String) (baseTy : σ.Ty) : made.place = none → made.parent = some parent → made.below ≠ [] →
-      rd.exprTy (borrowOf run.base) = some baseTy →
-      RunForm rd name run made lo hi ty
-        [.refPart (name ++ " base") parent made.below baseTy,
-          .slice name (name ++ " length") (name ++ " base") made.mode lo hi ty (.sub (.name hi) (.name lo))]
-
 theorem RunForm.rootless {rd : ActReads σ} {name : String} {run : RunBorrow} {made : RunSource} {lo hi : String}
     {ty : σ.Ty} {form : List (Act σ)} (h : RunForm rd name run made lo hi ty form) : Formed.Rootless form := by
   cases h with
   | known => exact Formed.rootless_one rfl
   | part => exact Formed.rootless_one rfl
   | below => exact Formed.rootless_cons rfl (Formed.rootless_one rfl)
-
-/-- The acts of a run, part by part: its base's, its endpoints' and those that form it. -/
-structure RunActsOf (rd : ActReads σ) (name : String) (fuel : Nat) (run : RunBorrow) (e : Tree) (bs : List (Act σ))
-    (q : PlaceAt) (ls : List (Act σ)) (lo : String) (us : List (Act σ)) (hi : String) (ty : σ.Ty) (made : RunSource)
-    (form : List (Act σ)) : Prop where
-  base : placeActs rd name fuel run.base = some (bs, q)
-  lower : atomActs rd (name ++ " lower") fuel run.lo = some (ls, lo)
-  upper : atomActs rd (name ++ " upper") fuel run.hi = some (us, hi)
-  type : rd.exprTy e = some ty
-  source : runSource rd run q ty = some made
-  forms : RunForm rd name run made lo hi ty form
-
-theorem run_cases {rd : ActReads σ} {name : String} {fuel : Nat} {run : RunBorrow} {e : Tree} {acts : List (Act σ)}
-    {made : RunSource} (found : runActs rd name (fuel + 1) run e = some (acts, made)) :
-    ∃ bs q ls lo us hi ty form, RunActsOf rd name fuel run e bs q ls lo us hi ty made form ∧
-      acts = bs ++ ls ++ us ++ form := by
-  unfold runActs at found
-  obtain ⟨⟨bs, q⟩, base, found⟩ := Option.bind_eq_some_iff.1 found
-  obtain ⟨⟨ls, lo⟩, lower, found⟩ := Option.bind_eq_some_iff.1 found
-  obtain ⟨⟨us, hi⟩, upper, found⟩ := Option.bind_eq_some_iff.1 found
-  obtain ⟨ty, type, found⟩ := Option.bind_eq_some_iff.1 found
-  obtain ⟨src, source, found⟩ := Option.bind_eq_some_iff.1 found
-  cases place : src.place with
-  | some rp =>
-    obtain ⟨root, path⟩ := rp
-    simp only [place] at found
-    obtain ⟨form, forms, found⟩ := Option.bind_eq_some_iff.1 found
-    cases forms
-    cases found
-    exact ⟨bs, q, ls, lo, us, hi, ty, _, ⟨base, lower, upper, type, source, .known root path place⟩, rfl⟩
-  | none =>
-    cases parent : src.parent with
-    | none =>
-      simp only [place, parent] at found
-      obtain ⟨form, forms, found⟩ := Option.bind_eq_some_iff.1 found
-      cases forms
-    | some ref =>
-      simp only [place, parent] at found
-      by_cases empty : src.below.isEmpty = true
-      · rw [ite_eq_left empty] at found
-        obtain ⟨form, forms, found⟩ := Option.bind_eq_some_iff.1 found
-        cases forms
-        cases found
-        exact ⟨bs, q, ls, lo, us, hi, ty, _, ⟨base, lower, upper, type, source,
-          .part ref place parent (List.isEmpty_iff.1 empty)⟩, rfl⟩
-      · rw [ite_eq_right empty] at found
-        obtain ⟨form, forms, found⟩ := Option.bind_eq_some_iff.1 found
-        obtain ⟨baseTy, typed, forms⟩ := Option.map_eq_some_iff.1 forms
-        cases forms
-        cases found
-        exact ⟨bs, q, ls, lo, us, hi, ty, _, ⟨base, lower, upper, type, source,
-          .below ref baseTy place parent (fun none_ => empty (List.isEmpty_iff.2 none_)) typed⟩, rfl⟩
 
 /-! ## Where a run's walk may stop -/
 
@@ -223,7 +153,7 @@ theorem RunForm.counted (forms : RunForm rd name run made lo hi ty form)
       counted_slice laws (Bool.and_eq_true_iff.1 formed).1 step after) holds
   | below parent baseTy _ _ _ _ =>
     obtain ⟨_, _, _, last⟩ := taken_split
-      [.refPart (name ++ " base") parent made.below baseTy] taken
+      [.refPart ("%" ++ name ++ " base") parent made.below baseTy] taken
     exact counted_output last (fun _ step =>
       counted_slice laws (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 formed).2).1 step after) holds
 

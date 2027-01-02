@@ -40,21 +40,10 @@ theorem calm_names {a : Act σ} (h : KnownReferents.Calm F a) : NamesWrite a := 
   | _ => exact trivial
 
 theorem walks_names {as : List (Act σ)} (h : KnownReferents.Walks F as) : ∀ a ∈ as, NamesWrite a := by
-  induction h with
-  | nil => exact fun _ h => by cases h
-  | calm c _ ih =>
-    intro a ha
-    rcases List.mem_cons.1 ha with rfl | ha
-    · exact calm_names c
-    · exact ih a ha
-  | pair c p _ ih =>
-    intro a ha
-    rcases List.mem_cons.1 ha with rfl | ha
-    · exact calm_names c
-    rcases List.mem_cons.1 ha with rfl | ha
-    · obtain ⟨_, _, _, _, rfl, _⟩ := p
-      exact trivial
-    · exact ih a ha
+  intro a ha
+  rcases h.kinds a ha with c | ⟨_, _, _, _, rfl⟩
+  · exact calm_names c
+  · exact trivial
 
 end Walk
 
@@ -76,7 +65,7 @@ variable {R : Reader} {src : SourceProgram} {g : SourceFn} {p : SPt} {st : State
 theorem listed_names (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) {acts : List (Act (R.setting src))}
     (listed : (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src)) : ∀ a ∈ acts, NamesWrite a :=
-  walks_names (KnownReferents.transfer_walks (G := KnownReferents.sourceFixes (R.stateParams src)) reads
+  walks_names (KnownReferents.transfer_walks (G := KnownReferents.sourceFixes (R.params src) (R.source src) (R.stateParams src)) reads
     (KnownReferents.source_walks R src accepts reads laws) hg listed name)
 
 /-- A root the source writes at is no parameter's referent. -/
@@ -84,12 +73,12 @@ theorem write_beside (accepts : R.Accepts src) (reads : R.Reads src) (laws : Sta
     (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) {pre post : List (Act (R.setting src))}
     (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) {root : String}
     (own : ∀ y, root ≠ referentName y) : (st.applyAll pre).formal? root = none := by
-  obtain ⟨wf, good⟩ := KnownReferents.good_along (G := KnownReferents.sourceFixes (R.stateParams src)) accepts
+  obtain ⟨wf, good⟩ := KnownReferents.good_along (G := KnownReferents.sourceFixes (R.params src) (R.source src) (R.stateParams src)) accepts
     reads laws (KnownReferents.source_sound accepts reads laws) (KnownReferents.source_walks R src accepts reads laws)
     hg p st (pre ++ post) pre post listed name rfl
   obtain ⟨sig, entry, _⟩ := reads.entry g hg
   rw [KnownReferents.formal_known wf, good.known]
-  cases found : (KnownReferents.sourceFixes (R.stateParams src) g).known.lookup root with
+  cases found : (KnownReferents.sourceFixes (R.params src) (R.source src) (R.stateParams src) g).known.lookup root with
   | none => rfl
   | some d =>
     exact absurd (KnownReferents.known_param reads hg entry (EntryRows.entry_formed accepts reads hg entry) _

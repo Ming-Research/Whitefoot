@@ -75,7 +75,7 @@ include reads hf formal
 
 theorem leaving_walk (local_ : Locals est) (dest : DestinationOK f pt q) {pos : SPos} {phase : Nat}
     {passed : List Passed} (mem : ((pos, phase), passed) ∈ (q.map (throughCompletion f.body pt.pos pt.phase)).toList) :
-    Walks (sourceFixes sp f) ((leavingRootsBy posInfo f pt.pos pt.phase pos phase est).map (Act.leave (σ := σ))) := by
+    Walks (sourceFixes prm src sp f) ((leavingRootsBy posInfo f pt.pos pt.phase pos phase est).map (Act.leave (σ := σ))) := by
   refine leaves_walk reads hf formal (leaving_local reads hf local_ ?_)
   obtain ⟨a, ha, eq⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 mem)
   rcases dest with dest | ⟨five, same⟩
@@ -90,15 +90,15 @@ theorem leaving_walk (local_ : Locals est) (dest : DestinationOK f pt q) {pos : 
     · cases eq
       exact .inr ⟨rfl, five, rfl⟩
 
-theorem edge_walk (local_ : Locals est) (dest : ReachesSite f q) (w : Walks (sourceFixes sp f) acts) :
-    EdgeList (sourceFixes sp f) (mkEdge f pt est k q acts none owns) := by
+theorem edge_walk (local_ : Locals est) (dest : ReachesSite f q) (w : Walks (sourceFixes prm src sp f) acts) :
+    EdgeList (sourceFixes prm src sp f) (mkEdge f pt est k q acts none owns) := by
   intro e he
   obtain ⟨⟨⟨pos, phase⟩, passed⟩, mem, rfl⟩ := List.mem_map.1 he
   exact ⟨w.append (leaving_walk reads hf formal local_ (.inl dest) mem), (fun _ e => nomatch e), fun _ e => nomatch e⟩
 
 theorem call_edge_walk (local_ : Locals est) (dest : DestinationOK f pt q)
-    (w : Walks (sourceFixes sp f) acts) (u : Walks (sourceFixes sp f) after) :
-    EdgeList (sourceFixes sp f) (mkEdge f pt est k q acts (some { info, after, applies }) owns) := by
+    (w : Walks (sourceFixes prm src sp f) acts) (u : Walks (sourceFixes prm src sp f) after) :
+    EdgeList (sourceFixes prm src sp f) (mkEdge f pt est k q acts (some { info, after, applies }) owns) := by
   intro e he
   obtain ⟨⟨⟨pos, phase⟩, passed⟩, mem, rfl⟩ := List.mem_map.1 he
   refine ⟨w, fun c eq => ?_, fun _ e => nomatch e⟩
@@ -108,7 +108,7 @@ theorem call_edge_walk (local_ : Locals est) (dest : DestinationOK f pt q)
 omit formal in
 theorem released_walk (fn : pt.fn = f.name) (gone : List String)
     (apart : ∀ r ∈ gone, ∀ y, r ≠ referentName y) (n : String → String) :
-    Walks (sourceFixes sp f) ((releasedRoots prm pt gone).map fun r => Act.write (σ := σ) r [] .consumed (n r)) := by
+    Walks (sourceFixes prm src sp f) ((releasedRoots prm pt gone).map fun r => Act.write (σ := σ) r [] .consumed (n r)) := by
   refine walks_all fun a ha => ?_
   obtain ⟨_, mem, rfl⟩ := List.mem_map.1 ha
   obtain ⟨_, each⟩ := reads.places.releases pt

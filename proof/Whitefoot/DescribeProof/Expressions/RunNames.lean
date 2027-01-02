@@ -351,62 +351,6 @@ theorem atom_makes {rd : ActReads σ} {name x : String} {fuel : Nat} {a : Tree} 
   obtain ⟨init, last, rest, rfl, main, _⟩ := atom_last gives
   exact ⟨last, List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self), main⟩
 
-/-! ## What a run's source is -/
-
-/-- The four ways a run is formed of its base's place (`runSource`). -/
-theorem source_cases {rd : ActReads σ} {run : RunBorrow} {q : PlaceAt} {ty : σ.Ty} {made : RunSource}
-    (found : runSource rd run q ty = some made) :
-    ∃ baseTy tc mode, rd.exprTy (.node "expr" [.node "atom" [run.base]]) = some baseTy ∧ σ.rangeCells = some tc ∧
-      tc.rangeKind baseTy = some mode ∧ made.mode = mode ∧
-      (((σ.referent ty).any (σ.sameTy baseTy) = true ∧ q.path = [] ∧ made.below = [] ∧
-          (∃ parent, q.through = some parent ∧ made.parent = some parent) ∧
-          ∀ root path, made.place = some (root, path) → ∃ rp, q.referent = some rp ∧
-            rp.path.contains (.index "*") = false ∧ root = rp.root ∧ path = rp.path) ∨
-        ((σ.referent ty).any (σ.sameTy baseTy) = false ∧
-          ((∃ root, q.root = some root ∧ made.place = some (root, q.path) ∧ made.parent = none) ∨
-            (q.root = none ∧ made.parent = none ∧ ∃ rp, q.referent = some rp ∧
-              rp.path.contains (.index "*") = false ∧ rp.run = false ∧ made.place = some (rp.root, rp.path ++ q.path)) ∨
-            (q.root = none ∧ made.place = none ∧ made.below = q.path ∧
-              ∃ parent, q.through = some parent ∧ made.parent = some parent)))) := by
-  unfold runSource at found
-  obtain ⟨baseTy, typed, found⟩ := Option.bind_eq_some_iff.1 found
-  obtain ⟨tc, cells, found⟩ := Option.bind_eq_some_iff.1 found
-  obtain ⟨mode, kind, found⟩ := Option.bind_eq_some_iff.1 found
-  dsimp only at found
-  split at found
-  · next same =>
-    obtain ⟨_, empty, found⟩ := Option.bind_eq_some_iff.1 found
-    obtain ⟨parent, through, found⟩ := Option.bind_eq_some_iff.1 found
-    cases found
-    have empty : q.path = [] := by
-      unfold guard at empty
-      split at empty
-      · next is => exact List.isEmpty_iff.1 is
-      · cases empty
-    refine ⟨baseTy, tc, mode, typed, cells, kind, rfl, .inl ⟨same, empty, rfl, ⟨parent, through, rfl⟩, ?_⟩⟩
-    intro root path place
-    obtain ⟨rp, known, is⟩ := Option.map_eq_some_iff.1 place
-    cases is
-    obtain ⟨referent, plain⟩ := Option.filter_eq_some_iff.1 known
-    exact ⟨rp, referent, by simpa using plain, rfl, rfl⟩
-  · next other =>
-    have other : (σ.referent ty).any (σ.sameTy baseTy) = false := by simpa using other
-    split at found
-    · next root known =>
-      cases found
-      exact ⟨baseTy, tc, mode, typed, cells, kind, rfl, .inr ⟨other, .inl ⟨root, known, rfl, rfl⟩⟩⟩
-    · next none_ =>
-      split at found
-      · next rp known =>
-        cases found
-        obtain ⟨known, whole⟩ := Option.filter_eq_some_iff.1 known
-        obtain ⟨referent, plain⟩ := Option.filter_eq_some_iff.1 known
-        exact ⟨baseTy, tc, mode, typed, cells, kind, rfl, .inr ⟨other, .inr (.inl ⟨none_, rfl, rp, referent,
-          by simpa using plain, by simpa using whole, rfl⟩)⟩⟩
-      · obtain ⟨parent, through, found⟩ := Option.bind_eq_some_iff.1 found
-        cases found
-        exact ⟨baseTy, tc, mode, typed, cells, kind, rfl, .inr ⟨other, .inr (.inr ⟨none_, rfl, rfl, parent, through, rfl⟩)⟩⟩
-
 /-! ## The names of a place are those its acts give -/
 
 /-- The first step's offset, where it has one, is a name one of the acts gives. -/

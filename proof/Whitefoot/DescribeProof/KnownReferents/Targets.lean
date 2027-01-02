@@ -41,8 +41,10 @@ def TargetClear (A : String → Prop) (t : RefTarget) : Prop :=
 def Stores (P : RefTarget → Prop) (st T : State σ) : Prop :=
   ∀ n ∈ T.nodes, n ∈ st.nodes ∨ ∀ t ∈ targetsIn n.kind, P t
 
-/-- Each target the state stores is of a root `A` allows. -/
-def Clear (A : String → Prop) (st : State σ) : Prop := ∀ n ∈ st.nodes, ∀ t ∈ targetsIn n.kind, TargetClear A t
+/-- Each stored target satisfies the predicate `A`. -/
+def AllTargets (A : RefTarget → Prop) (st : State σ) : Prop := ∀ n ∈ st.nodes, ∀ t ∈ targetsIn n.kind, A t
+
+abbrev Clear (B : String → Prop) (st : State σ) := AllTargets (TargetClear B) st
 
 theorem Stores.refl (st : State σ) : Stores P st st := fun _ h => .inl h
 
@@ -51,7 +53,7 @@ theorem Stores.trans {a b c : State σ} (h : Stores P a b) (h' : Stores P b c) :
   · exact h n hn
   · exact .inr hn
 
-theorem Stores.clear {st T : State σ} (h : Stores (TargetClear A) st T) (c : Clear A st) : Clear A T := fun n hn => by
+theorem Stores.clear {st T : State σ} (h : Stores P st T) (c : AllTargets P st) : AllTargets P T := fun n hn => by
   rcases h n hn with hn | hn
   · exact c n hn
   · exact hn
@@ -471,6 +473,12 @@ theorem stores_constRead (st : State σ) (name c : String) : Stores P st (st.con
       ((stores_addFact _ _ _ _ _ _).trans (stores_addFact _ _ _ _ _ _)))
   · exact root.trans (stores_readInto _ _ _ _)
 
+theorem one_target {t u : RefTarget} (mem : u ∈ targetsIn (.val (.ref [t])))
+    (h : P t) : P u := by
+  have mem : u ∈ [t] := mem
+  cases List.mem_singleton.1 mem
+  exact h
+
 theorem stores_formRef (st : State σ) (name root : String) (path : SPath) (ty : σ.Ty) (extent : Option Term)
     (h : ∀ t : RefTarget, t.root = root → t.capture = .plain → P t) :
     Stores P st (st.formRef name root path ty extent) := by
@@ -828,10 +836,8 @@ theorem stores_headerBases (st : State σ) (h : HeaderInfo) : Stores P st (heade
     · exact .refl s
   · exact .refl s
 
-/-- A header stores the targets of its summaries, each plain or saved. -/
-theorem stores_summaries (derives : State σ → Obligation → Bool) (st : State σ) (h : HeaderInfo)
-    (summed : ∀ x ∈ h.summaries, ∀ l ∈ x.2, ∀ t : RefTarget, t.root = l.root →
-      t.capture = .plain ∨ t.capture = .saved l → P t) : Stores P st (header σ derives st h) := by
+theorem stores_header_of (derives : State σ → Obligation → Bool) (st : State σ) (h : HeaderInfo)
+    (summed : ∀ x ∈ h.summaries, ∀ l ∈ x.2, P (h.target (headerBases st h) x.1 l)) : Stores P st (header σ derives st h) := by
   have summaries : Stores P st (headerSummaries st h) := by
     unfold headerSummaries
     dsimp only
@@ -842,12 +848,7 @@ theorem stores_summaries (derives : State σ → Obligation → Bool) (st : Stat
     · refine (stores_foldl _ _ fun s key _ => stores_plain _ _ _ _).trans
         ((stores_value _ _ _ _ fun u hu => ?_).trans ((stores_plain _ _ _ _).trans (stores_setRoot _ _ _)))
       obtain ⟨l, hl, rfl⟩ := List.mem_map.1 hu
-      refine summed _ mem l hl _ rfl ?_
-      change (if l.plain then Capture.plain else .saved l) = .plain ∨
-        (if l.plain then Capture.plain else .saved l) = .saved l
-      split
-      · exact .inl rfl
-      · exact .inr rfl
+      exact summed _ mem l hl
     · exact .refl s
   have values : Stores P st (headerValues σ derives st h) := by
     unfold headerValues
@@ -877,6 +878,16 @@ theorem stores_summaries (derives : State σ → Obligation → Bool) (st : Stat
     obtain ⟨c, i⟩ := a
     exact stores_addMapped _ _ _ _ _ _
   · exact .refl _
+
+theorem stores_summaries (derives : State σ → Obligation → Bool) (st : State σ) (h : HeaderInfo)
+    (summed : ∀ x ∈ h.summaries, ∀ l ∈ x.2, ∀ t : RefTarget, t.root = l.root →
+      t.capture = .plain ∨ t.capture = .saved l → P t) : Stores P st (header σ derives st h) := by
+  refine stores_header_of derives st h fun x mem l hl => summed x mem l hl _ rfl ?_
+  change (if l.plain then Capture.plain else .saved l) = .plain ∨
+    (if l.plain then Capture.plain else .saved l) = .saved l
+  split
+  · exact .inl rfl
+  · exact .inr rfl
 
 theorem stores_header (derives : State σ → Obligation → Bool) (st : State σ) (h : HeaderInfo)
     (summed : ∀ x ∈ h.summaries, ∀ l ∈ x.2, A l.root) : Stores (TargetClear A) st (header σ derives st h) :=
@@ -962,12 +973,12 @@ theorem stores_join (j : String) {fork : State σ} {inputs : List (State σ)} (s
   · exact placed.trans (stores_same (JoinStages.joinBounds_nodes _ _ _ _ _ _))
 
 /-- A join's references are its inputs'. -/
-theorem clear_join (j : String) {fork : State σ} {inputs : List (State σ)} (first : Clear A fork)
-    (each : ∀ s ∈ inputs, Clear A s) : Clear A (join σ j fork inputs) := by
+theorem clear_join (j : String) {fork : State σ} {inputs : List (State σ)} (first : AllTargets P fork)
+    (each : ∀ s ∈ inputs, AllTargets P s) : AllTargets P (join σ j fork inputs) := by
   by_cases none_ : inputs = []
   · subst none_
     exact (stores_foldl _ _ fun s v _ => stores_verParts fork _ s v).clear first
-  · obtain ⟨s, stores⟩ := stores_join (P := TargetClear A) j (fork := fork) none_
+  · obtain ⟨s, stores⟩ := stores_join (P := P) j (fork := fork) none_
     refine stores.clear fun n hn => ?_
     rcases JoinStages.mem_unionNodes hn with h | ⟨t, ht, h⟩
     · exact first n h
@@ -975,9 +986,7 @@ theorem clear_join (j : String) {fork : State σ} {inputs : List (State σ)} (fi
 
 /-! ## A function's entry -/
 
-/-- A function's entry stores the targets of its reference parameters. -/
-theorem stores_entry (sig : EntrySig σ) (own : ∀ p ∈ sig.params, p.2.2 = true → ∀ t : RefTarget,
-      t.root = referentName p.1 → (t.capture = .plain ∨ ∃ m, t.capture = .formal m) → P t) :
+theorem stores_paramTargets (sig : EntrySig σ) (own : ∀ p ∈ sig.params, p.2.2 = true → P (paramTarget σ sig p.1)) :
     Stores P {} (stateAtEntry σ sig) := by
   have roots : Stores P {} (entryRoots σ sig) := by
     unfold entryRoots
@@ -992,13 +1001,7 @@ theorem stores_entry (sig : EntrySig σ) (own : ∀ p ∈ sig.params, p.2.2 = tr
           (T := State.setRoot _ (referentName x) (entryVerName (referentName x))) rfl) (Stores.trans
             (stores_value _ _ _ _ fun u hu => ?_)
             (stores_placed _ (entryVerName x) (.ver (.value ("&" ++ x))) ty rfl rfl))
-        obtain rfl : u = _ := List.mem_singleton.1 hu
-        refine own _ mem ref _ rfl ?_
-        change ((formalReads σ sig x).mode.map Capture.formal).getD .plain = .plain ∨
-          ∃ m, ((formalReads σ sig x).mode.map Capture.formal).getD .plain = .formal m
-        cases (formalReads σ sig x).mode with
-        | none => exact .inl rfl
-        | some m => exact .inr ⟨m, rfl⟩
+        exact one_target hu (own _ mem ref)
       · exact .refl s
     · exact stores_placed s (entryVerName x) (.ver .base) ty rfl rfl
   unfold stateAtEntry
@@ -1010,6 +1013,20 @@ theorem stores_entry (sig : EntrySig σ) (own : ∀ p ∈ sig.params, p.2.2 = tr
     exact stores_addMapped _ _ _ _ _ _
   · obtain ⟨c, i⟩ := a
     exact stores_addMapped _ _ _ _ _ _
+
+theorem all_entry (sig : EntrySig σ) (own : ∀ p ∈ sig.params, p.2.2 = true → P (paramTarget σ sig p.1)) :
+    AllTargets P (stateAtEntry σ sig) :=
+  (stores_paramTargets sig own).clear fun _ h => by cases h
+
+theorem stores_entry (sig : EntrySig σ) (own : ∀ p ∈ sig.params, p.2.2 = true → ∀ t : RefTarget,
+      t.root = referentName p.1 → (t.capture = .plain ∨ ∃ m, t.capture = .formal m) → P t) :
+    Stores P {} (stateAtEntry σ sig) := by
+  refine stores_paramTargets sig fun p mem ref => own p mem ref _ rfl ?_
+  change ((formalReads σ sig p.1).mode.map Capture.formal).getD .plain = .plain ∨
+    ∃ m, ((formalReads σ sig p.1).mode.map Capture.formal).getD .plain = .formal m
+  cases (formalReads σ sig p.1).mode with
+  | none => exact .inl rfl
+  | some m => exact .inr ⟨m, rfl⟩
 
 theorem clear_entry (sig : EntrySig σ) (own : ∀ p ∈ sig.params, p.2.2 = true → A (referentName p.1)) :
     Clear A (stateAtEntry σ sig) :=

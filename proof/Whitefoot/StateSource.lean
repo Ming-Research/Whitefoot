@@ -454,7 +454,9 @@ def atomActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tr
 named `name` of the type of the borrow `e`, with what it is formed from: its
 base's, both endpoints' values, then the formation [REF-4]. A base below what a
 reference names, whose place the code does not know, is named first by a
-reference of its own, which no name of the source stands for. -/
+reference of its own. The reserved `%` prefix separates its name from
+the activation's bindings, and the operand name distinguishes nested
+projections and siblings. -/
 def runActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → RunBorrow → Tree → Option (List (Act σ) × RunSource)
   | 0, _, _ => none
   | fuel + 1, run, e => do
@@ -470,8 +472,8 @@ def runActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Run
       | none, some parent =>
         if src.below.isEmpty then some [.slice name (name ++ " length") parent src.mode lo hi ty extent]
         else (rd.exprTy (borrowOf run.base)).map fun baseTy =>
-          [.refPart (name ++ " base") parent src.below baseTy,
-            .slice name (name ++ " length") (name ++ " base") src.mode lo hi ty extent]
+          [.refPart ("%" ++ name ++ " base") parent src.below baseTy,
+            .slice name (name ++ " length") ("%" ++ name ++ " base") src.mode lo hi ty extent]
       | none, none => none
     return (as ++ ls ++ us ++ form, src)
 
@@ -929,7 +931,8 @@ theorem take_drop_sub {a b path : SPath} {k : Nat} (h : a ⊆ path.take k) (t : 
 
 /-- Correct the owner at each binding in turn. The suffix below a
 dereference belongs to the current formation. Only the preceding path
-comes from the earlier reference. Intervals contribute no wildcard step. -/
+comes from the earlier reference. Intervals contribute no wildcard step. An
+arm's binder refers to a payload, which is no descriptor. -/
 def bindingOwner (storage : Tree → Option SelectorCells) (f : SourceFn) :
     Nat → String → (path : SPath) → Option ({p : SPath // p ⊆ path} × Bool)
   | 0, _, _ => none
@@ -943,7 +946,7 @@ def bindingOwner (storage : Tree → Option SelectorCells) (f : SourceFn) :
     let prior := if through then
         ((scopeAt f pos).lookup y.text).bind fun base => bindingOwner storage f n base (path.take split)
       else none
-    let d := descriptorBorrow? storage p
+    let d := if payload.isEmpty then descriptorBorrow? storage p else none
     guard (prior.isSome || d.isSome)
     let head := prior.map Prod.fst |>.getD ⟨path.take split, fun _ h => h⟩
     let tail : {t : SPath // t ⊆ path.drop split} := match d.map DescriptorBorrow.selector with
@@ -958,7 +961,7 @@ def bindingOwner (storage : Tree → Option SelectorCells) (f : SourceFn) :
 def selectedReferent (storage : Tree → Option SelectorCells) (f : SourceFn) (pos : SPos) (r : String) :
     Option ReferentPlace :=
   (referentPlaceAt f pos r).map fun rp =>
-    match bindingOwner storage f (fnPositions f).length r rp.path with
+    match bindingOwner storage f ((fnPositions f).length + 1) r rp.path with
     | none => rp
     | some (path,elements) => { rp with path := path.val, run := true, elements }
 

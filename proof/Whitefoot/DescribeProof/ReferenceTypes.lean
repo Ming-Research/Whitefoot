@@ -268,11 +268,11 @@ theorem holds_reference (accepts : R.Accepts prog) (reads : R.Reads prog) (laws 
   obtain ⟨_, sig, entry, _, placed, _⟩ := RootTypes.part_placed R prog accepts reads laws hf
   have formed := RootTypes.entry_formed placed entry
   have at_ : (SPt.of pt).fn = fn.name := by rw [SPt.of_plain caller]; exact named
-  obtain ⟨wf, good⟩ := good_states (G := sourceFixes (R.stateParams prog)) accepts reads laws
+  obtain ⟨wf, good⟩ := good_states (G := sourceFixes (R.params prog) (R.source prog) (R.stateParams prog)) accepts reads laws
     (source_sound accepts reads laws) (source_walks R prog accepts reads laws) _ st state fn hf at_
   have plain : st.formal? n = none := by
     rw [formal_known wf, good.known]
-    cases found : (sourceFixes (R.stateParams prog) fn).known.lookup n with
+    cases found : (sourceFixes (R.params prog) (R.source prog) (R.stateParams prog) fn).known.lookup n with
     | none => rfl
     | some d =>
       have same := (known_param reads hf entry formed _ (lookup_some_mem found)).2

@@ -52,7 +52,7 @@ theorem known_along_source
     {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
     (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (name : p.fn = g.name) :
     Extend.WF (st.applyAll pre) ∧ (st.applyAll pre).known = knownOf R src g := by
-  obtain ⟨wf, good⟩ := KnownReferents.good_along (G := KnownReferents.sourceFixes (R.stateParams src)) accepts
+  obtain ⟨wf, good⟩ := KnownReferents.good_along (G := KnownReferents.sourceFixes (R.params src) (R.source src) (R.stateParams src)) accepts
     reads laws (KnownReferents.source_sound accepts reads laws)
     (KnownReferents.source_walks R src accepts reads laws) hg p st (pre ++ post) pre post listed name rfl
   exact ⟨wf, good.known⟩

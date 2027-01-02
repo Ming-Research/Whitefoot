@@ -106,23 +106,28 @@ structure CutFacts : Prop where
         formalPlace (R.setting src) st v c r at_.path = some kp.place ∧
           ∀ h ty, c.capture d = some h → (st.rootVer r).bind st.tyOf = some ty →
             ReferentThere (R.setting src) c.store ty h
-  /-- The acts that form a run name it, after its base and its endpoints. -/
+  /-- The acts that form a run name it, after its base and its endpoints, where some
+  valuation stands there. -/
   runs : ∀ {name fuel run e bs at1 ls lo us hi ty made form later st b c0 c held out0 out above h z u},
     RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form → borrowedRun e = some run →
     (q, written e) ∈ typedExprs fn → RowOrigin R src f fn rd q written e → e.prod = "expr" →
     OnEdge R src m prior s f (bs ++ ((ls ++ us) ++ (form ++ later))) st b held →
     NamesPlaced rd.names f.readAct st b held → ActsTaken (R.setting src) st bs b c0 held out0 →
     (above = run.base.kids.drop 1 ∨ above = reachedSteps (run.base.kids.drop 1)) →
+    belowSteps above = reachedSteps (run.base.kids.drop 1) →
     (∀ v, out0 v → CoversUnder (R.setting src) (st.applyAll bs) c0 v →
       BaseSays (R.params src) (R.source src) f.readAct at1 above (st.applyAll bs) c0 v h) →
+    (∃ recorded, InRow R src m prior s f recorded ((ls ++ us) ++ (form ++ later)) (st.applyAll bs) c0 out0) →
     ActsTaken (R.setting src) (st.applyAll bs) (ls ++ us) c0 c out0 out →
     (∃ recorded, InRow R src m prior s f recorded (form ++ later) ((st.applyAll bs).applyAll (ls ++ us)) c out) →
     EndsStand rd run lo hi z u ((st.applyAll bs).applyAll (ls ++ us)) c out →
+    (∃ v, out v ∧ CoversUnder (R.setting src) ((st.applyAll bs).applyAll (ls ++ us)) c v) →
     NamedOf ((st.applyAll bs).applyAll (ls ++ us)) form lo hi c out h ∧
       ∀ r, z.toNat ≤ u.toNat → RunMade ((R.params src).subscript (R.source src) run.step) c.store z u h r →
         RunFormed ((st.applyAll bs).applyAll (ls ++ us)) form name r c out
   /-- A place through a reference to a run starts in it, at each cut of the acts after
-  those that give the reference; and a place the code knows it to be is of a run. -/
+  those that give the reference; and a place the code knows it to be, with every
+  subscript, is of a run. -/
   elements : ∀ {p name fuel before as at_ later st b c held out ref rb es ks i tail}, p.prod = "place" →
     WalkedOn R src f fn rd q written p → placeActs rd name fuel p = some (before ++ as, at_) → at_.through = some ref →
     ActsMake before ref → OnEdge R src m prior s f (before ++ (as ++ later)) st b held →
@@ -133,7 +138,7 @@ structure CutFacts : Prop where
     at_.path = .index i :: tail →
     (∀ t ∈ at_.paths, RunsAt (st.applyAll before) as c out es t.base) ∧
       ((∃ v, out v ∧ CoversUnder (R.setting src) (st.applyAll before) c v) → at_.root = none →
-        ∀ rp, at_.referent = some rp → rp.run = true)
+        ∀ rp, at_.referent = some rp → rp.path.contains (.index "*") = false → rp.run = true)
 
 end Cuts
 
@@ -206,7 +211,7 @@ theorem base_uses {σ : StateSetting} {rd : ActReads σ} {name : String} {fuel :
     exact ⟨List.cons_ne_nil _ _, fun x hx => by rw [List.mem_singleton.1 hx]; exact mem⟩
   obtain ⟨_, _, _, _, _, _, _, ways⟩ := source_cases parts.source
   have forms := parts.forms
-  rcases ways with ⟨_, none_, _⟩ | ⟨_, ⟨r, root, place, _⟩ | ⟨root, _, rp, is, _, plain, _⟩ | ⟨_, none_, below, parent, goes, is⟩⟩
+  rcases ways with ⟨_, none_, _⟩ | ⟨_, ⟨r, root, place, _⟩ | ⟨root, _, rp, is, named, plain, _⟩ | ⟨_, none_, below, parent, goes, is⟩⟩
   · exact absurd none_ steps
   · cases forms with
     | known root' path' place' =>
@@ -219,7 +224,7 @@ theorem base_uses {σ : StateSetting} {rd : ActReads σ} {name : String} {fuel :
     | below _ _ none_ =>
       rw [place] at none_
       cases none_
-  · have run_ := known root rp is
+  · have run_ := known root rp is named
     rw [plain] at run_
     cases run_
   · cases forms with
@@ -287,14 +292,16 @@ theorem runCut_of (given : OperandPremises env start received m prior s f K fn r
     (borrowed : borrowedRun e = some run) (mem : (q, written e) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written e) {st : State (R.setting src)}
     {b : ArrivalAt (R.setting src)} {held : SValuation → Prop}
     (edge : K.Edge (bs ++ ((ls ++ us) ++ (form ++ later))) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
-    {above : List Tree} (of_ : above = run.base.kids.drop 1 ∨ above = reachedSteps (run.base.kids.drop 1)) :
+    {above : List Tree} (of_ : above = run.base.kids.drop 1 ∨ above = reachedSteps (run.base.kids.drop 1))
+    (below : belowSteps above = reachedSteps (run.base.kids.drop 1)) :
     RunCut K rd name run above at1 bs ls lo us hi form later st b held := by
-  intro h c0 out0 z u c out row evs taken0 says taken edge2 stands stand
+  rintro h c0 out0 z u c out row evs taken0 says ⟨row0, evs0, stands0⟩ taken edge2 stands stand
   -- A continuation can start with an independent constraint. Without
   -- a covered input the walk needs no identification of a parent.
   by_cases input : ∃ v, out v ∧ CoversUnder (R.setting src) ((st.applyAll bs).applyAll (ls ++ us)) c v
-  · obtain ⟨named, formed⟩ := facts.runs parts borrowed mem origin is (given.edge edge) placed taken0 of_ says taken
-      (given.inRow edge2 stands) stand
+  · have rootless : Formed.Rootless bs := (Formed.walks_rootless rd fuel).place _ _ _ parts.base
+    obtain ⟨named, formed⟩ := facts.runs parts borrowed mem origin is (given.edge edge) placed taken0 of_ below says
+      (given.inRow (K.edge_after rootless edge taken0) stands0) taken (given.inRow edge2 stands) stand input
     exact asks_of_named given is borrowed mem parts.lower parts.upper edge stand named formed
   · exact parts.forms.uncovered input _ h z u
 
@@ -339,7 +346,8 @@ theorem placeNeeds_of (given : OperandPremises env start received m prior s f K 
   obtain ⟨wf, formed⟩ := (given.edge edge1).formed prem.accepts prem.reads prem.laws
   refine ⟨base_uses parts,
     form_apart prem.laws (listed_wild listed) wf parts formed,
-    fun _ of_ => runCut_of given facts parts rfl borrows mem (origin_range walked.2 is kids) edge2 placed of_, ?_⟩
+    fun _ of_ below =>
+      runCut_of given facts parts rfl borrows mem (origin_range walked.2 is kids) edge2 placed of_ below, ?_⟩
   intro rb es ks c0 out0 c out taken0 taken1 _ content
   have whole : st.applyAll (bs ++ ((ls ++ us) ++ form)) = (st.applyAll bs).applyAll ((ls ++ us) ++ form) :=
     State.applyAll_append _ _ _
@@ -371,8 +379,8 @@ theorem runNeeds_of (given : OperandPremises env start received m prior s f K fn
     rw [← same]
     exact edge
   obtain ⟨wf, formed⟩ := (given.edge edge1).formed prem.accepts prem.reads prem.laws
-  exact ⟨base_uses parts, form_apart prem.laws (listed_wild listed) wf parts formed, fun above of_ =>
-    runCut_of (later := [] ++ later) given facts parts is borrowed mem origin edge1 placed of_⟩
+  exact ⟨base_uses parts, form_apart prem.laws (listed_wild listed) wf parts formed, fun above of_ below =>
+    runCut_of (later := [] ++ later) given facts parts is borrowed mem origin edge1 placed of_ below⟩
 
 /-! ## The parts of the step -/
 
@@ -491,7 +499,7 @@ theorem runs_found (given : OperandPremises env start received m prior s f K fn 
   refine Evaluated.map (g := fun h => h) (g' := fun h => h) ran ?_ fun x y same => ?_
   · rintro st1 _ v h ⟨⟨rb, es, ks, rfl⟩, content⟩
     refine ⟨content, fun t type => ?_⟩
-    obtain ⟨target, refers⟩ := run_referent prem.reads hf held_ is borrowed mem' ((types e).symm.trans type)
+    obtain ⟨_, _, refers, _⟩ := run_referent prem.reads hf held_ is borrowed mem' ((types e).symm.trans type)
     exact range_typed prem.laws refers rb es ks
   · rw [same]
     exact .refl _

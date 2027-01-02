@@ -130,12 +130,12 @@ variable {R : Reader} {src : SourceProgram}
 
 /-- The parameters the source fixes of a function, as its states know them. -/
 abbrev knownOf (R : Reader) (src : SourceProgram) (f : SourceFn) : List (String × FormalReads) :=
-  (KnownReferents.sourceFixes (R.stateParams src) f).known
+  (KnownReferents.sourceFixes (R.params src) (R.source src) (R.stateParams src) f).known
 
 theorem known_state (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     {p : SPt} {st : State (R.setting src)} (state : R.stateAt src p = some st) {f : SourceFn}
     (hf : f ∈ (R.source src).fns) (name : p.fn = f.name) : Extend.WF st ∧ st.known = knownOf R src f := by
-  obtain ⟨wf, good⟩ := KnownReferents.good_states (G := KnownReferents.sourceFixes (R.stateParams src)) accepts reads
+  obtain ⟨wf, good⟩ := KnownReferents.good_states (G := KnownReferents.sourceFixes (R.params src) (R.source src) (R.stateParams src)) accepts reads
     laws (KnownReferents.source_sound accepts reads laws) (KnownReferents.source_walks R src accepts reads laws)
     p st state f hf name
   exact ⟨wf, good.known⟩

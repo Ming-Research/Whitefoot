@@ -19,7 +19,7 @@ theorem segment_places {σ : StateSetting} {src : Source} {prm : RowParams} {sp 
     (reads : PlacesRead src prm sp) :
     ∃ t tc, sp.exprTy f x.1 (placeExpr d.base) = some t ∧ σ.rangeCells = some tc ∧
       tc.segmented t = true ∧ d.sub = tc.subscript t ∧ p.kids.getLast?.bind (prm.subscript src) = none := by
-  obtain ⟨t,tc,base,cells,storage,plain⟩ := reads.descriptors f hf x mem p d borrow desc
+  obtain ⟨t,tc,base,cells,storage,plain,_⟩ := reads.descriptors f hf x mem p d borrow desc
   obtain ⟨c,hit,sub,kind⟩ := descriptor_cells desc
   cases hit.symm.trans storage
   rw [segment] at kind
