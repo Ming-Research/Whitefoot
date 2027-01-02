@@ -57,7 +57,7 @@ impl State<'_> {
                 if pending.len() > before {
                     continue;
                 }
-                self.formed(next, forms)?
+                self.exact_of_parts(next, forms)?
             };
             // One integer is one value, whatever the type it is written at.
             let form = match self.integer(form) {
@@ -93,7 +93,11 @@ impl State<'_> {
     }
 
     /// The form of `value`, its parts having theirs in `forms`.
-    fn formed(&mut self, value: ValueId, forms: &ExactForms) -> Result<ValueId, StateFailure> {
+    fn exact_of_parts(
+        &mut self,
+        value: ValueId,
+        forms: &ExactForms,
+    ) -> Result<ValueId, StateFailure> {
         let along = |path: &[Step]| -> Path {
             path.iter()
                 .map(|step| step.with(&|value| forms[&value]))
