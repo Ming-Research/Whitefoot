@@ -120,7 +120,7 @@ theorem projected_not_named (reads : R.Reads src) (mem : fn ∈ (R.source src).f
       rw [binderName, String.toList_append, closed, ← List.append_assoc, List.getLast?_concat]
     rw [same, last] at suffix
     exact (by decide : some ']' ≠ some 'e') suffix
-  rcases named with bind | ⟨y, same⟩ | ⟨_, _, _, same⟩ | ⟨_, _, _, _, same⟩
+  rcases named with bind | ⟨y, same⟩ | ⟨_, _, _, same⟩ | ⟨_, _, _, _, _, same, _⟩
   · rcases RootTypes.binding_root reads mem bind with param | ⟨_, _, same, _⟩
     · refine RootTypes.param_char reads mem param (c := '%') (by decide) ?_
       rw [String.toList_append, String.toList_append]
