@@ -1,0 +1,13 @@
+fn main() -> status: std::process::ExitStatus pure {
+  let w = ring_new::<u8, 3>();
+  place_back(window: &w, value: 1_u8);
+  place_back(window: &w, value: 2_u8);
+  let f0 = take_front(window: &w);
+  place_back(window: &w, value: 3_u8);
+  place_back(window: &w, value: 4_u8);
+  set w[1_u64] = 9_u8;
+  let b0 = take_back(window: &w);
+  let b1 = take_back(window: &w);
+  let b2 = take_back(window: &w);
+  return std::process::exit_status(code: b2);
+}

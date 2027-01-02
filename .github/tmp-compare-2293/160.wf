@@ -1,0 +1,10 @@
+fn main() -> status: std::process::ExitStatus pure {
+  let w = slots_new::<u8, 1>();
+  place_back(window: &w, value: 7_u8);
+  let c = 1_u8;
+  if c == 1_u8 {
+    set w[0_u64] = 9_u8;
+  }
+  let x = take_back(window: &w);
+  return std::process::exit_status(code: x);
+}
