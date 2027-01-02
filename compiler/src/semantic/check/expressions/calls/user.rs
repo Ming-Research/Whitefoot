@@ -1332,9 +1332,14 @@ impl<'unit> Checker<'_, 'unit> {
                 }
                 let root = function.parameters[parameter].declaration;
                 let written = row.writes.iter().any(|path| path.root != root);
-                let owned = function.parameters.iter().any(|one| !one.mode.is_reference() && !one.mode.is_range());
+                let mut owned = false;
+                for one in &function.parameters {
+                    if !one.mode.is_reference() && !one.mode.is_range() {
+                        owned |= !self.types.is_copy_type(check_context, one.ty)?;
+                    }
+                }
                 eprintln!(
-                    "WFU unnamed{} otherwrite={written} byvalue={owned} fn={} callee={} place={} call={call}",
+                    "WFU unnamed{} otherwrite={written} moved={owned} fn={} callee={} place={} call={call}",
                     if open { "-open" } else { "" },
                     function.name,
                     signature.name,
