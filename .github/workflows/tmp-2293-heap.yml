@@ -48,7 +48,7 @@ jobs:
               path = os.path.join(tmp, "Heap_%d.lean" % turn)
               open(path, "w").write("".join(out))
               start = time.time()
-              r = subprocess.run(["/usr/bin/time", "-f", "TIME %e s, %M KiB", "timeout", "900", "lake", "env", "lean", "-j1", path], capture_output=True, text=True)
+              r = subprocess.run(["/usr/bin/time", "-f", "TIME %e s, %M KiB", "timeout", "600", "lake", "env", "lean", "-j1", path], capture_output=True, text=True)
               errors = [l for l in (r.stdout + r.stderr).splitlines() if "error" in l or l.startswith("TIME")]
               print(turn, want, r.returncode, " | ".join(errors)[:600], flush=True)
           P
