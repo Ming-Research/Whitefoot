@@ -111,3 +111,95 @@ The counter takes any two index positions as equal, so it can miss a read below
 another index than the one the enclosing function names. Another 1955 files and
 107 module programs were not accepted when compiled this way, rejecting cases
 among them, and are not counted.
+
+## A reference passed on after its place is gone
+
+The condition above compares the arguments of one call. A function can also
+write through one parameter in one statement and pass another on in a later
+call, whose callee reads it in its contract alone (#2486):
+
+```
+fn f(x: &u8) -> result: unit pure contract {
+  requires x^ <= 255_u8;
+} {
+  return unit;
+}
+
+fn g(r: &u8, y: &Option<u8>) -> result: unit writes(y) {
+  set y^ = None<u8>();
+  f(x: r);
+  return unit;
+}
+```
+
+`g` names `r` nowhere, so its caller may pass `&o.Some.value` and `&o`. When
+`f` begins, the fact its requirement records is of a payload that no longer
+exists, against [SAFE-2].
+
+Measured on 2027-01-01 at main d4852c92d5 plus temporary probes. The programs,
+the counter and the workflow are in this branch's history at the commits given.
+
+### Programs
+
+Each accepted program was built and run with `--sanitize address`, with `--par`
+and with neither, and ended with 0 each time (commits eff09526a2 and 29aae1ed1d,
+runs 53227004912 and 53227997768).
+
+| Program | Result |
+| --- | --- |
+| `option`: the program above | accepted |
+| `box`: `g` replaces the `Box` whose content `r` names | accepted |
+| `frozen_requires`, `frozen_ensures`: `g` replaces the handle, and `f` ends the object's last one | accepted |
+| `nested_box`: as `box`, with `r` a `Box` inside the replaced one and `&r^.inner[1_u64]` passed on | accepted |
+| `box_moved`: `g(r: &h.inner, z: move h)` | accepted |
+| `between`: `p(q, w)` forms `&q^.inner`, replaces `w` and calls such a `g`, with `&h` for both | accepted |
+| `between_g_named`: the same, `g` stating the clause | accepted |
+| `option_named`, `box_named`, `frozen_named`, `box_moved_named`, `between_named`: each function on the way states the clause | rejected at [EFF-5] where the overlapping places are passed |
+| `option_invariant`, `box_invariant`: `g` states the relation in a local `invariant` and calls nothing | accepted |
+
+In `between` the counter reports the call in `g` and not the call of `g` in
+`p`: the contract of `g` names nothing, so nothing tells `p` of the read. A
+condition only on functions that themselves write or take ownership would miss
+a function between the write and the contract read.
+
+### Attempts to use the fact
+
+| Attempt | Result |
+| --- | --- |
+| a requirement `x^ <= 5_u8` of `f`, not stated by `g` | rejected at [REL-6]: nothing bounds `r^` |
+| index an array by `x^` in `f`, with the row of `f` not naming `x` | rejected at [EFF-2] |
+
+`g` can prove of a place it does not name only what holds of every value of the
+type, and a body that reads the place names it in its row, as does each caller
+up to one that compares it. So the fact admits no operation a run could make
+wrong, and no program here reached released storage. This is an argument from
+the rules, not a proof. [DIAG-2] lets a discharged fact reach the backend as an
+assumption; the one assumption the compiler emits is of a window's index.
+
+### How many programs pass on an unnamed contract read
+
+Contract reads of a call below a reference parameter of the enclosing function
+that no path of its row or contract is at or above. The first three rows are of
+commit 29aae1ed1d, run 53227997768. The others read the sources at the commits
+`.github/measure-programs.pin` names, at commit eff09526a2, run 53227004912.
+
+| Source | Calls | with such a contract read | reads not named |
+| --- | --- | --- | --- |
+| test programs and conformance cases, one file each (2794 accepted) | 20241 | 935 | 34, in 28 files |
+| module programs under `tests/` (81 accepted) | 303 | 27 | 0 |
+| standard library | 504 | 108 | 0 |
+| Firn, in part | 2062 | 131 | 0 |
+| Halo, in part | 1254 | 37 | 0 |
+| Snowghost, in part | 5426 | 568 | 0 |
+
+A call counts once for its function, callee and text. Another 3240 files and 113
+module programs were not accepted, rejecting cases among them, and are not
+counted. Firn, Halo and Snowghost do not compile whole under this language, so
+only the calls checked before the rejections are counted.
+
+Of the 34 reads, 23 in 21 files are of a window's capacity by `place_back` or
+`clear`, in functions whose row names the window's length, `try_place` of
+`tests/programs/fixed_run_library.wf` among them. A capacity changes only where
+the whole cell is written [EFF-1], so a caller that compared the length with
+another argument's write has compared the capacity. The other 11 reads are in
+seven conformance cases.
