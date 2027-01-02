@@ -239,10 +239,30 @@ def readingCheck : String := "readable"
 /-- The name of the check that the symbolic code leaves out no step. -/
 def completenessCheck : String := "complete"
 
+/-- The values of an aggregate with no vacant part. -/
+def presentParts : Parts → Option (List Owned)
+  | .nil => some []
+  | .vacant _ => none
+  | .full v rest => (presentParts rest).map (v :: ·)
+
+/-- The one value a path reads of a value whatever elements its subscripts
+select, and none where two elements would give different values. The access
+itself owes that a subscript is in range. -/
+def settledRead {σ : StateSetting} : Owned → σ.Ty → SPath → Option Owned
+  | w, _, [] => some w
+  | w, ty, .index _ :: rest => do
+    let u ← σ.element ty
+    let elements ← presentParts (← w.arraySlots)
+    let first :: others ← elements.mapM fun v => settledRead v u rest | none
+    if others.all (· == first) then some first else none
+  | w, ty, step :: rest => do
+    let (p, u) ← walkPath σ (fun _ => none) w ty [step]
+    settledRead (← w.at? p) u rest
+
 /-- The integer read from a construction whose value operands are all
 literals. Ask the same operation table as TableCall.gives. No result is
-assumed for a reference operand, a function without a row, an unknown
-index or a version after a write. -/
+assumed for a reference operand, a function without a row, an index that
+could select another value or a version after a write. -/
 def constructionFact {σ : StateSetting} (st : State σ) (x : String) : Option Stated := do
   let some ⟨_, .val (.read ver path), _⟩ := st.node? x | none
   let some ⟨_, .ver (.value result), _⟩ := st.node? ver | none
@@ -252,8 +272,7 @@ def constructionFact {σ : StateSetting} (st : State σ) (x : String) : Option S
     let some ⟨_, .val (.lit w), t⟩ := st.node? name | none
     some (t, w)
   let (_, w) ← σ.rowStored call.op args
-  let (p, _) ← walkPath σ (fun _ => none) w ty path
-  let .int bits signed z ← w.at? p | none
+  let .int bits signed z ← settledRead w ty path | none
   return .rel (.cmp .eq (.name x) (.lit bits signed z))
 
 /-- Branch relations already name state values. Translating them as clauses
