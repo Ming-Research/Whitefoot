@@ -40,6 +40,8 @@ theorem landed_unjoined {σ : StateSetting} {pt : SourcePt} {e : SymEdge σ} (la
 
 theorem Here.second_noncall (h : Here R src m prior s f strand fn s0 st0 inputs)
     (premises : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
     (expressions : ExpressionsTake R src env start m prior) (writes : WritesTake R src env start m prior)
     (none_ : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
     (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move) (second : f.point.phase = afterPartMove)
@@ -50,7 +52,6 @@ theorem Here.second_noncall (h : Here R src m prior s f strand fn s0 st0 inputs)
         (secondReads R src fn f.point move) fuel move.written →
       Begun R src m prior s f st0 inputs strand fn ⟨fn.name, f.point.pos, 0, none⟩ pi []
         (R.reading src m prior s f) inputs →
-      HeldSpent R src m s f strand move ∧
       Takes R src m prior s f st0 inputs strand fn ⟨fn.name, f.point.pos, 0, none⟩ pi
         (secondReads R src fn f.point move) fuel m.store [] ∧
       ∀ e ∈ stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨fn.name, f.point.pos, 0, none⟩
@@ -64,7 +65,7 @@ theorem Here.second_noncall (h : Here R src m prior s f strand fn s0 st0 inputs)
   have code : Code.rowAt (R.code src) f.point f.act = stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo
       ⟨fn.name, f.point.pos, 0, none⟩ f.readAct fn pi := by
     rw [source, rowEq f.act, ← h.own]
-  obtain ⟨spent, ran, lands⟩ := opening pi fuel stmt enough row (by
+  obtain ⟨ran, lands⟩ := opening pi fuel stmt enough row (by
     refine ⟨h.along, ?_⟩
     have stood := Stood.start (m := m) (prior := prior) (s := s) (f := f) (st0 := st0) (strand := strand) premises.validity
     rw [code] at stood
@@ -81,7 +82,7 @@ theorem Here.second_noncall (h : Here R src m prior s f strand fn s0 st0 inputs)
   have actual : TakeLanded fn f.point e := ⟨landed.1.trans h.named.symm, landed.2⟩
   have empty := taking_slots premises.contexts.names.source premises.reads h.mem h.fn_ h.stands
     (fun is => ret ((Formed.partMove_prod moves).trans is)) (by rw [rowStmt_some moves]; exact passed) actual f.act
-  refine .inl (went_held h premises ?_ (fun e mem call => image e mem call (landed_unjoined (lands e mem call))) bound (fun x mem => held_plain numbered mem) (spent t events c ok))
+  refine .inl (went_held h premises ?_ (fun e mem call => image e mem call (landed_unjoined (lands e mem call))) bound (fun x mem => held_plain numbered mem) (h.held_spent premises free reach moves ok))
   refine ⟨e, mem, call, exit, opens, landed.2.1, made, own, extra, roots, aside, a, out, going, ?_⟩
   intro v holds covers
   rw [h.own, empty]

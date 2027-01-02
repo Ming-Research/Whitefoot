@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.DescribeProof.HeldCalls
 public import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
 public import Whitefoot.DescribeProof.HostParts
 public import Whitefoot.DescribeProof.ListCallsFill

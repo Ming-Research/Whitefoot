@@ -13,8 +13,8 @@ public import Whitefoot.DescribeProof.UpdateResult
 # Which form takes a body's result (part L8, #2187)
 
 The edge of a call and the row that made it agree on where the results go
-(`Delivered`). The scope ends after them are the names that held moved
-operands, and the row consumed each (`held_unselected`). A result that waits in
+(`Delivered`). The scope ends after them are the names that held operands,
+and no reference goes into one (`part_unselected`). A result that waits in
 the statement's own slot changes nothing at the arrival, since no root and no
 reference of the state has such a name (`CallerBack.holds`).
 -/
@@ -157,7 +157,7 @@ theorem statement_result (h : DescribePremises w permits src env start received)
     · have out : root ∈ leavingRootsBy posInfo fn g.point.pos 0 e.dst.pos e.dst.phase [] := out
       rw [dst, inside] at out
       cases out
-    · obtain ⟨y, pos, rfl, away⟩ := part_unselected h free (newest_reached beforeCall.execution) here rowed row.row trivial part
+    · obtain ⟨y, pos, rfl, away⟩ := part_unselected h free (newest_reached beforeCall.execution) here row.row part
       exact ⟨y, pos, rfl, away⟩
   have all : AllLeave gone := fun x mem => by
     obtain ⟨_, _, eq, _⟩ := each x mem
@@ -367,13 +367,9 @@ theorem listed_result (h : DescribePremises w permits src env start received) (c
   obtain ⟨none_, out, took, taken⟩ := take_list_result h known free covered so ready arrives stage
     (by rw [frame, resumes]) row live source listed at_ kept post argued
     (Others.keeps_arrivals (h.lands free beforeCall.execution) covered beforeCall) here land reads
-    (fun x move name found moves held _ => by
-      have ran := row.row
-      have own := here.source_of_non_goto ran fun _ eq => by cases eq
-      rw [own] at ran
-      exact listed_unselected h.reads here.mem here.fn_ here.named here.caller here.stands stage found moves
-        (M := made) (s := s) (ExitHistory.recording (h.runsAt free reach).source) (statement_straight here) ran trivial
-        name held)
+    (fun _ _ name _ moves held _ => by
+      rw [← here.own]
+      exact HeldReferents.names_unselected h free reach here.ready here.at_ row.row moves name held)
     follow
   intro S
   rw [none_]

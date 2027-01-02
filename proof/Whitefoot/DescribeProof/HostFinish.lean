@@ -315,7 +315,7 @@ theorem host_receives {R : Reader} {src : SourceProgram} {env : Env} {start : En
       cases out
     · rw [own]
       obtain ⟨x, pos, rfl, away⟩ := part_unselected h free (newest_reached (soFar_before so row.before).execution)
-        here rowed row.row trivial part
+        here row.row part
       exact ⟨x, pos, rfl, away⟩
   have all : Formed.AllLeave gone := fun a mem => by
     obtain ⟨_, _, eq, _⟩ := each a mem

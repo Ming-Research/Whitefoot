@@ -28,7 +28,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 theorem second_success_receives {x : String} {expr : Tree} {scope : List (String × String)} {fuel : Nat}
     {callee : String} {ts : List String} {u : Store} {own : List RowEvent} {r value : Owned}
     (op : CalledInPlace R src made s g callee ts u own r)
-    (spent : SecondSpent made s g move own)
+    (moved : partMove? (scopeAt fn g.point.pos) s0.stmt = some move)
     (statement : statementRead (R.params src) (R.source src) fn g.point = some (move.stmt, scope, fuel))
     (item : (rowExprs move.stmt).head? = some expr)
     (shape : Code.rowAt (R.code src) g.point g.act =
@@ -56,19 +56,17 @@ theorem second_success_receives {x : String} {expr : Tree} {scope : List (String
     (empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
       (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = [])
     : Receives R src m prior s f made earlier g e actual initial a args := by
-  refine second_receives h free known ex ready arrives row here kept writes mem lift live call at_ empty ?_
+  refine second_receives h free known ex ready arrives row here kept writes moved mem lift live call at_ empty ?_
   intro ev result targs called b S vs origin entry typed held _
   obtain ⟨_, _, _, same⟩ := called.same op
   subst result
-  have off := spent.after_operation here.at_ row.row here.fn_ statement item shape op
-    (quiet_settling _ _ _ _ _ _ _ _ _)
   obtain ⟨info, taken, arg⟩ := second_arguments_before_leaves
     (first := successPrefix g.point.pos 0 x c.info.result) (extra := [outcomeName g.point.pos])
     mem lift call at_ (steps.trans (succeeding_split _ _ _ _)) (success_within _ _ _)
   have outcome : OutcomeRead (R.setting src) (R.params src) (R.source src) actual.info.resultTy
       (((R.stateParams src).declared fn.name).map (·.resultTy)) r := by rw [info]; exact read
   rw [← info] at arg
-  refine ⟨off, successPrefix g.point.pos 0 x actual.info.result, [outcomeName g.point.pos],
+  refine ⟨successPrefix g.point.pos 0 x actual.info.result, [outcomeName g.point.pos],
     success_within _ _ _, success_closed _ _ _,
     fun x mem => ⟨g.point.pos, .inr (.inl (List.mem_singleton.1 mem))⟩, ?_⟩
   rw [steps, ← info]
@@ -96,6 +94,7 @@ theorem second_success_returns {pi : PosInfo} {rd : ActReads (R.setting src)} {f
     (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
     (here : Here R src made earlier s g strand fn s0 initial inputs)
     (phase : g.point.phase = afterPartMove)
+    (moved : partMove? (scopeAt fn g.point.pos) s0.stmt = some move)
     (opened : OpenAt (R.params src) (R.stateParams src) (R.source src) fn g.point s0 pi rd fuel move.written
       (move.held.map fun x => binderName x.1 g.point.pos))
     (stmt : pi.stmt = move.stmt)
@@ -107,7 +106,6 @@ theorem second_success_returns {pi : PosInfo} {rd : ActReads (R.setting src)} {f
     (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name expr = some dc)
     (inside : dc.endsRow = false)
     (op : CalledInPlace R src made s g dc.callee ts u own r)
-    (spent : SecondSpent made s g move own)
     (statement : statementRead (R.params src) (R.source src) fn g.point = some (move.stmt, scope, n))
     (item : (rowExprs move.stmt).head? = some expr)
     (shape : Code.rowAt (R.code src) g.point g.act =
@@ -173,7 +171,7 @@ theorem second_success_returns {pi : PosInfo} {rd : ActReads (R.setting src)} {f
     rw [← ty] at outcome
     exact second_success_receives
       (c := { info, after := succeeding g.point.pos 0 x info.result, applies := dc.applies })
-      op spent statement item shape rfl outcome
+      op moved statement item shape rfl outcome
       decoded plain h free known so.execution ready arrives row current kept writes mem rfl live called at_ slots
   · rw [decoded] at failed
     cases failed
@@ -302,7 +300,7 @@ theorem second_propagation {x cond : Tree} {dc : DeclaredCall (R.setting src)}
     (passed : propagated? move.stmt = some rhs) (item : (rowExprs move.stmt).head? = some cond)
     (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name cond = some dc)
     (inside : dc.endsRow = false) (op : CalledInPlace R src made s g dc.callee targs u own r)
-    (typed : (R.setting src).typed r dc.decl.resultTy = true) (spent : SecondSpent made s g move own) :
+    (typed : (R.setting src).typed r dc.decl.resultTy = true) :
     OperationReturns R src m prior s f made earlier g store events ctl ∨
       (propagated? move.stmt = some cond ∧
         ∃ failed, (R.params src).outcome (R.source src) r = .ok (false, failed)) := by
@@ -311,7 +309,7 @@ theorem second_propagation {x cond : Tree} {dc : DeclaredCall (R.setting src)}
   obtain ⟨_, _, _, _, _, choice⟩ := id outcome
   rcases choice with ⟨_, _, value, _, _, decoded⟩ | ⟨_, _, _, _, _, _, _, _, _, _, _, decoded⟩
   · exact .inl (second_success_returns h covered formed free known parts so reads ready arrives row here
-      phase opened stmt plain kept writes isLet form noValue current binds decl inside op spent read item
+      phase moved opened stmt plain kept writes isLet form noValue current binds decl inside op read item
       shape outcome decoded)
   · exact .inr ⟨current, _, decoded⟩
 
@@ -347,7 +345,7 @@ theorem second_routes {x cond : Tree} {dc : DeclaredCall (R.setting src)}
     (item : (rowExprs move.stmt).head? = some cond)
     (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name cond = some dc)
     (inside : dc.endsRow = false) (op : CalledInPlace R src made s g dc.callee targs u own r)
-    (typed : (R.setting src).typed r dc.decl.resultTy = true) (spent : SecondSpent made s g move own) :
+    (typed : (R.setting src).typed r dc.decl.resultTy = true) :
     OperationReturns R src m prior s f made earlier g store events ctl ∨
       HeldRemainder R src move.stmt cond r := by
   unfold HeldRemainder
@@ -358,13 +356,13 @@ theorem second_routes {x cond : Tree} {dc : DeclaredCall (R.setting src)}
   cases passed : propagated? move.stmt with
   | some rhs =>
     rcases second_propagation h covered formed free known parts so reads ready arrives row here kept writes
-      ordinary phase listed moved plain kids passed item decl inside op typed spent with done | failed
+      ordinary phase listed moved plain kids passed item decl inside op typed with done | failed
     · exact .inl done
     · rw [passed] at failed
       exact .inr (.inr failed)
   | none =>
     rcases second_ordinary h covered formed free known parts so reads ready arrives row here kept writes
-      ordinary phase listed moved plain called kids ret passed item decl inside op typed spent with done | assign
+      ordinary phase listed moved plain called kids ret passed item decl inside op typed with done | assign
     · exact .inl done
     · obtain ⟨kind, ⟨p, target⟩, rhs⟩ := assign
       exact .inl (second_set_returns h covered formed free known parts so reads ready arrives row here kept

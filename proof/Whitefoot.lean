@@ -1987,7 +1987,6 @@ public import Whitefoot.OwnProofs.PartRows
 public import Whitefoot.OwnProofs.CutRow
 public import Whitefoot.OwnProofs.PartBoundaries
 public import Whitefoot.OwnProofs.EventCut
-public import Whitefoot.OwnProofs.ReferencePlaces
 public import Whitefoot.OwnProofs.AccessAdmission
 public import Whitefoot.OwnProofs.EntryWrites
 public import Whitefoot.OwnProofs.EventAccesses
@@ -2659,9 +2658,6 @@ public import Whitefoot.DescribeProof.Forms.Made
 public import Whitefoot.DescribeProof.Forms.ObjectEnd
 public import Whitefoot.DescribeProof.Forms.HandleSlot
 public import Whitefoot.DescribeProof.Forms.ObjectEdge
-public import Whitefoot.DescribeProof.Forms.HeldOffsets
-public import Whitefoot.DescribeProof.Forms.SecondOperands
-public import Whitefoot.DescribeProof.Forms.SecondValues
 public import Whitefoot.DescribeProof.Forms.ListStages
 public import Whitefoot.DescribeProof.Forms.ListObjects
 public import Whitefoot.DescribeProof.Forms.ListDelivery
@@ -2775,9 +2771,6 @@ public import Whitefoot.DescribeProof.Forms.Returning.ResumedOutcome
 public import Whitefoot.DescribeProof.Forms.Returning.ResumedReturn
 public import Whitefoot.DescribeProof.Forms.Returning.Resuming
 public import Whitefoot.DescribeProof.Forms.Returning.DirectOutcome
-public import Whitefoot.DescribeProof.Forms.Returning.SpentReturn
-public import Whitefoot.DescribeProof.Forms.Returning.SpentForms
-public import Whitefoot.DescribeProof.Forms.Returning.SpentValues
 public import Whitefoot.DescribeProof.Forms.Returning.ArgumentSlots
 public import Whitefoot.DescribeProof.Forms.Returning.SecondOutcome
 public import Whitefoot.DescribeProof.Forms.Returning.SecondPlain
@@ -2847,8 +2840,6 @@ public import Whitefoot.DescribeProof.CallWay
 public import Whitefoot.DescribeProof.EdgeLeaves
 public import Whitefoot.DescribeProof.Forms.Binding
 public import Whitefoot.DescribeProof.Forms.BoundRoots
-public import Whitefoot.DescribeProof.Forms.SpentRows
-public import Whitefoot.DescribeProof.Forms.ExchangedRows
 public import Whitefoot.DescribeProof.Forms.BorrowTarget
 public import Whitefoot.DescribeProof.Forms.Simple
 public import Whitefoot.DescribeProof.Forms.Waiting
@@ -3007,7 +2998,6 @@ public import Whitefoot.DescribeProof.WriteBackTaken
 public import Whitefoot.DescribeProof.ReturnApart
 public import Whitefoot.DescribeProof.ArgumentVersions
 public import Whitefoot.DescribeProof.BodyDelivery
-public import Whitefoot.DescribeProof.HeldCalls
 public import Whitefoot.DescribeProof.ReturnSlots
 public import Whitefoot.DescribeProof.UpdateResult
 public import Whitefoot.DescribeProof.TupleArity

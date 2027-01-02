@@ -51,7 +51,7 @@ theorem continuing_routes {R : Reader} {src : SourceProgram}
          ((g.point.phase = afterPartMove ∧ ∃ move, partMove? (scopeAt fn g.point.pos) s0.stmt = some move ∧
              stmt = move.stmt ∧ (none, move) ∈ heldRows (R.params src) (R.source src) fn g.point.pos ∧
              (∃ x, RowKids x s0.stmt) ∧
-             SecondSpent made s g move own ∧ HeldRemainder R src stmt e r) ∨
+             HeldRemainder R src stmt e r) ∨
           (g.point.phase = 0 ∧ partMove? (scopeAt fn g.point.pos) s0.stmt = none ∧ stmt = s0.stmt ∧
             ((stmt.prod = "return_stmt" ∧ stmt.kids.filter (·.prod == "expr") = [e]) ∨
              (stmt.prod = "let_stmt" ∧ propagated? stmt = some e ∧
@@ -92,17 +92,13 @@ theorem continuing_routes {R : Reader} {src : SourceProgram}
     have listed : listStage? (R.params src) (R.source src) fn.name s0.stmt g.point.phase = none := by
       rw [phase]
       exact RootTypes.second_unstaged _ _ _ _
-    have spent : SecondSpent made s g move own := by
-      intro name member suffix quiet
-      have recording := ExitHistory.recording (h.runsAt free (newest_reached (soFar_before so row.before).execution)).source
-      exact second_operation_spent h here listed op moved kids member recording quiet
     rw [← here.named] at listed
     have take := expressions R w permits src env start received h free made earlier (soFar_before so row.before)
     rcases second_routes h covered formed free known parts so reads ready arrives row here others take writes
-      ordinary phase listed moved held plain called kids item decl inside op typed spent with done | remaining
+      ordinary phase listed moved held plain called kids item decl inside op typed with done | remaining
     · exact .inl done
     · exact .inr ⟨ordinary, _, _, _, _, _, _, _, _, _, _, point, called, item, decl, inside, op, typed, form,
-        .inl ⟨phase, move, moved, rfl, held, ⟨x, kids⟩, spent, remaining⟩⟩
+        .inl ⟨phase, move, moved, rfl, held, ⟨x, kids⟩, remaining⟩⟩
 
 /-- At phase 0 the statement is read where the row is. -/
 theorem opening_first {pt : SourcePt} (phase : pt.phase = 0) : opening pt = pt := by
@@ -138,10 +134,12 @@ theorem continuing_calls {R : Reader} {src : SourceProgram}
     plain others expressions writes passes with done |
     ⟨ordinary, stmt, _, _, _, e, dc, targs, u, own, r, _, _, item, decl, inside, op, typed, form, rest⟩
   · exact done
-  rcases rest with ⟨phase, move, moved, rfl, _, ⟨x, kids⟩, spent, remaining⟩ | ⟨phase, moved, rfl, remaining⟩
+  rcases rest with ⟨phase, move, moved, rfl, _, ⟨x, kids⟩, remaining⟩ | ⟨phase, moved, rfl, remaining⟩
   · have listed : listStage? (R.params src) (R.source src) g.point.fn s0.stmt g.point.phase = none := by
       rw [phase, here.named]
       exact RootTypes.second_unstaged _ _ _ _
+    have off := second_spent_names (HeldReferents.names_unselected h free
+      (newest_reached (execution_suffix _ made earlier so.execution (row.before.trans (List.suffix_cons _ _)))) here.ready here.at_ row.row moved)
     rcases remaining with ⟨ret, one⟩ | ⟨passed, failed, decoded⟩
     · obtain ⟨pi, rd, fuel, opened, stmt, scope, read⟩ :=
         open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed moved
@@ -153,15 +151,11 @@ theorem continuing_calls {R : Reader} {src : SourceProgram}
             fuel e fun v => returningRow (R.params src) (R.source src) fn (opening g.point) g.readAct move.stmt [v] := by
         rw [atRow, opened.row, here.own, single_statement (pt := opening g.point) (pi := pi) rfl
           (by rw [stmt, ret]) (by rw [stmt, one]) path inside, stmt, scope, opened.fuels]
-      have off := second_spent_names (spent.after_operation here.at_ row.row here.fn_ read item shape op
-        (quiet_returning _ _ _ _ _ _ _))
       exact saved_return h covered formed free known parts so reads ready arrives row here plain others writes
         opened (by rw [stmt]; exact ret) (by rw [stmt]; exact one) decl inside op (by rw [stmt]; exact read)
         (by rw [stmt]; exact shape) off
     · obtain ⟨pi, rd, fuel, name, opened, stmt, isLet, form, noValue, current, binds, outcome, read, shape⟩ :=
         second_propagation_source h row.row here ordinary phase listed moved kids passed item decl inside typed
-      have off := second_spent_names (spent.after_operation here.at_ row.row here.fn_ read item shape op
-        (quiet_settling _ _ _ _ _ _ _ _ _))
       exact saved_failure h covered formed free known parts so reads ready arrives row here plain others writes
         opened (by rw [stmt]; exact isLet) (by rw [stmt]; exact form) (by rw [stmt]; exact noValue)
         (by rw [stmt]; exact current) (by rw [stmt]; exact item) (by rw [stmt]; exact binds) decl inside op
@@ -237,10 +231,7 @@ theorem second_return_ends {R : Reader} {src : SourceProgram}
     (kind : move.stmt.prod = "return_stmt") (one : move.stmt.kids.filter (·.prod == "expr") = [expr])
     {dc : DeclaredCall (R.setting src)}
     (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name expr = some dc)
-    (inside : dc.endsRow = false)
-    {ts : List String} {u : Store} {own : List RowEvent} {r : Owned}
-    (op : CalledInPlace R src m s f dc.callee ts u own r)
-    (spent : SecondSpent m s f move own) :
+    (inside : dc.endsRow = false) :
     R.EndsAt src m prior s f rs (m.afterRow s store events) := by
   have listed : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none := by
     rw [phase, here.named]
@@ -268,14 +259,13 @@ theorem second_return_ends {R : Reader} {src : SourceProgram}
     (by rw [called]; exact Option.some_ne_none _)
   have item : (rowExprs move.stmt).head? = some expr := by simp [rowExprs, kind, one]
   have same := single_walk here.at_ row here.fn_ read item shape returns
-  have eq := (same _ _ _ _ _ op).2.1
   have logged := row_logged (h.runsAt free (newest_reached ex)) here.ready here.at_ row
   refine single_ends_with_leaves (gone := gone) (c := { c with after := gone.map Act.leave })
     h covered formed known ex described walks here row member (x := x)
     (by simp only [leaving, called, exit]) (by simp [gone, leaving, called, empty]) rfl ?_ result same
   intro y hy
-  have off := second_spent_names (f := f) (move := move) (m := m) (s := s) (events := events)
-    (fun z hz => by rw [← eq]; simpa only [List.append_nil] using spent z hz [] (fun _ h => nomatch h)) y hy
+  have off := second_spent_names
+    (HeldReferents.names_unselected h free (newest_reached ex) here.ready here.at_ row moved) y hy
   exact ⟨off.1, off.2, others, logged⟩
 
 /-- The failed operation returns the enclosing error on this very row.
@@ -303,8 +293,7 @@ theorem second_failure_ends {R : Reader} {src : SourceProgram}
     (inside : dc.endsRow = false)
     {ts : List String} {u : Store} {own : List RowEvent} {r : Owned}
     (op : CalledInPlace R src m s f dc.callee ts u own r)
-    (typed : (R.setting src).typed r dc.decl.resultTy = true)
-    (spent : SecondSpent m s f move own) :
+    (typed : (R.setting src).typed r dc.decl.resultTy = true) :
     R.EndsAt src m prior s f rs (m.afterRow s store events) := by
   have listed : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none := by
     rw [phase, here.named]
@@ -326,10 +315,8 @@ theorem second_failure_ends {R : Reader} {src : SourceProgram}
     h covered formed known free so plain described walks others here row member
     (by simp only [leaving, called]; exact exit) (by simp only [gone, leaving, called])
     selected (congrArg (fun xs => xs ++ gone.map Act.leave) after) ?_ rfl ?_
-  · refine second_spent_names (f := f) (move := move) (m := m) (s := s) (events := events) ?_
-    intro z hz
-    rw [← eventsEq]
-    simpa only [List.append_nil] using spent z hz [] (fun _ h => nomatch h)
+  · exact second_spent_names
+      (HeldReferents.names_unselected h free (newest_reached so.execution) here.ready here.at_ row moved)
   · intro ts u' ev val called' _
     obtain ⟨_, sameStore, sameEvents, sameValue⟩ := called'.same op
     dsimp only
@@ -430,17 +417,10 @@ theorem opening_ends {R : Reader} {src : SourceProgram}
     exact propagation_return_ends h covered formed known free so plain described walks others here row passes
       phase isLet (form isLet) passed decl inside moved
   · obtain ⟨x, kids⟩ := second_operation_kids h.reads here.mem here.stands moved called form
-    have listed : listStage? (R.params src) (R.source src) fn.name s0.stmt f.point.phase = none := by
-      rw [phase]
-      exact RootTypes.second_unstaged _ _ _ _
-    have spent : SecondSpent m s f move own := by
-      intro name member suffix quiet
-      have recording := ExitHistory.recording (h.runsAt free (newest_reached so.execution)).source
-      exact second_operation_spent h here listed op moved kids member recording quiet
     rcases route with ⟨ret, one⟩ | ⟨rhs, passed⟩
     · exact second_return_ends h covered formed known free so.execution described walks here others row
-        phase moved ret one decl inside op spent
+        phase moved ret one decl inside
     · exact second_failure_ends h covered formed known free so plain described walks here others row
-        phase moved kids passed item decl inside op typed spent
+        phase moved kids passed item decl inside op typed
 
 end Kernel.DescribeProof.InPlaceCalls

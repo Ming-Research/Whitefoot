@@ -99,11 +99,10 @@ theorem Here.second_plain_step (h : Here R src m prior s f strand fn s0 st0 inpu
     have some_ := let_place (root_of (stmt_derived reads h.mem h.stands)) is mem place
     rw [form is] at some_
     cases some_
-  refine h.second_noncall premises expressions H.writes none_ moves second ret passed jumps ?_
+  refine h.second_noncall premises H.free H.reach expressions H.writes none_ moves second ret passed jumps ?_
   intro pi fuel stmt _ row begun
   obtain ⟨pm, read⟩ := RowRead.of_reads reads h.mem h.stands row.reads other apart
-  refine ⟨h.spent_taking premises H.free H.reach expressions H.writes none_ moves second form other passed
-    (by intro e mem; rw [kids.rows] at mem; rwa [List.mem_singleton.1 mem]) jumps, ?_, ?_⟩
+  refine ⟨?_, ?_⟩
   · refine opening_takes row bindings rfl read (grown_at reads h.mem h.stands)
       (h.listed premises.accepts reads).2.2 h.stands reads h.mem (by rw [stmt]; exact opening)
       (fun _ => spare_of premises.static plain) (slots_apart h premises.accepts reads premises.laws) ?_ ?_ begun

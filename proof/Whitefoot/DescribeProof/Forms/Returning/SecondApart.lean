@@ -136,13 +136,13 @@ theorem Here.second_apart (h : Here R src m prior s f strand fn s0 st0 inputs)
   rw [rowStmt_some moves] at test form
   obtain ⟨one, fieldsEq, path⟩ := second_binders top kind mem place moves enough
   obtain ⟨e, he, _⟩ := partMove_moves moves
-  obtain ⟨moved, rows⟩ := apart_moves derived.self kind mem place he
+  have rows := apart_rows kind he
   obtain rfl := place_operand top kind mem place he
   obtain ⟨z, held, atom, part, shape⟩ := lone_operand (a := .node "atom" [wordLeaf "move", p]) moves rows rfl
   have lookup : move.held.lookup z.1 = some (.node "atom" [wordLeaf "move", p]) := by
     obtain ⟨x, a⟩ := z
     rw [held, ← atom, List.lookup_cons, beq_self_eq_true]
-  obtain ⟨target, _⟩ := apart_operand derived.self kind mem place moved z.1
+  have target := apart_operand derived.self kind mem place z.1
   have kids : move.stmt.kids = (withRowExprs s0.stmt [.node "expr" [moveOf z.1]]).kids := congrArg Tree.kids shape
   rw [← kids] at target
   have found := place_found top kind mem place
@@ -190,10 +190,9 @@ theorem Here.second_apart_step (h : Here R src m prior s f strand fn s0 st0 inpu
   obtain ⟨test, form, target⟩ := row_apart (fn := fn) (pos := f.point.pos)
     (stmt_derived H.base.reads h.mem h.stands) kind mem place
   rw [rowStmt_some moves] at test form target
-  refine h.second_noncall H.base expressions H.writes none_ moves second ret passed jumps ?_
+  refine h.second_noncall H.base H.free H.reach expressions H.writes none_ moves second ret passed jumps ?_
   intro pi fuel stmt enough row begun
-  refine ⟨h.spent_apart H.base H.free H.reach expressions H.writes none_ moves second kind mem place form jumps,
-    h.second_apart H.base none_ moves kind mem place stmt enough row
+  refine ⟨h.second_apart H.base none_ moves kind mem place stmt enough row
       (placeReads now _ _ _ inputs _ _ _ _ _ _ row.atReads fuel (Nat.le_refl _)) begun, ?_⟩
   rw [stmt]
   exact first_lands (by simp [Formed.prodAt, h.stands, Formed.partMove_prod moves]) rfl

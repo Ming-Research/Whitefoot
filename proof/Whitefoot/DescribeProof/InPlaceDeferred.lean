@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.InPlaceSettling
 public import Whitefoot.DescribeProof.Forms.Returning.ScopeHas
 public import Whitefoot.DescribeProof.Forms.Returning.LateRows
 public import Whitefoot.DescribeProof.Forms.Returning.ExitNames
+public import Whitefoot.DescribeProof.Forms.Returning.SecondRow
 
 /-!
 # A result saved for a later return row

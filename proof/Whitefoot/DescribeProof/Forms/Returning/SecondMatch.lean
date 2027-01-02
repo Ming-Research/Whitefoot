@@ -91,11 +91,9 @@ theorem Here.second_test_step (h : Here R src m prior s f strand fn s0 st0 input
     have some_ := let_place (root_of (stmt_derived reads h.mem h.stands)) is mem place
     rw [form is] at some_
     cases some_
-  refine h.second_noncall premises expressions H.writes none_ moves second ret passed jumps ?_
+  refine h.second_noncall premises H.free H.reach expressions H.writes none_ moves second ret passed jumps ?_
   intro pi fuel stmt _ row begun
   obtain ⟨pm, read⟩ := RowRead.of_reads reads h.mem h.stands row.reads other apart
-  refine ⟨h.spent_taking premises H.free H.reach expressions H.writes none_ moves second form other passed
-    (by intro e mem; rw [kids.rows] at mem; rwa [List.mem_singleton.1 mem]) jumps, ?_⟩
   have prod : prodAt fn.body f.point.pos = some pi.stmt.prod := by simp [prodAt, h.stands, stmt, partMove_prod moves]
   rcases second_test opening kids runs declared with ⟨kind, test, found⟩ | ⟨kind, test⟩
   · have arms := row_arms reads h.mem h.stands (by rw [rowStmt_some moves]; exact test)

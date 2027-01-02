@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.AtomShapes
+public import Whitefoot.DescribeProof.Forms.BoundRoots
 public import Whitefoot.DescribeProof.Forms.ListArrival
 public import Whitefoot.DescribeProof.Forms.Returning.Group
 public import Whitefoot.DescribeProof.Forms.Returning.HeldLeave
@@ -8,15 +9,17 @@ public import Whitefoot.DescribeProof.Forms.Returning.ListRows
 public import Whitefoot.DescribeProof.Forms.Returning.Propagating
 public import Whitefoot.DescribeProof.Forms.Returning.Several
 public import Whitefoot.DescribeProof.Forms.SecondStatement
+public import Whitefoot.DescribeProof.HeldReferents
 
 /-!
 # Returning from the second row of a statement that moved a part (#2124)
 
 The second row and its edges are those of the statement at phase 0 over the
 held values, and the point's edges then let the held bindings leave
-(`Here.second_row`). So a return of such values goes on, or ends the
-activation, as one of the values the source wrote does, where no valid
-reference goes into a held binding after the row (`Here.second_return`).
+(`Here.second_row`). No valid reference goes into a held binding after the row
+(`Here.held_spent`), so a return of such values goes on, or ends the
+activation, as one of the values the source wrote does
+(`Here.second_return`).
 -/
 
 @[expose] public section
@@ -236,12 +239,20 @@ theorem Here.second_row (h : Here R src m prior s f strand fn s0 st0 inputs)
     · rw [letLeave_plain call away]
       exact ⟨call, rfl, rfl, rfl⟩
 
-/-- Of a row that keeps to this reading, no valid reference goes into a held
-binding once it ends. -/
-def HeldSpent (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt)
-    (strand : Strand SourcePt) (move : PartMove) : Prop :=
-  ∀ t events c, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c →
-    ∀ x ∈ heldNames move f.point.pos, Unselected (m.afterRow s t events).trace (.binding f.readAct x)
+/-- Once a row over the held values ends, no valid reference goes into a held
+binding. -/
+theorem Here.held_spent (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (premises : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move) {t : Store} {events : List RowEvent}
+    {c : Control SourcePt}
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c) :
+    ∀ x ∈ heldNames move f.point.pos, Unselected (m.afterRow s t events).trace (.binding f.readAct x) := by
+  intro x mem
+  obtain ⟨name, held, rfl⟩ := List.mem_map.1 mem
+  rw [after_trace]
+  exact HeldReferents.names_unselected premises free reach h.ready h.at_ ran moves name held
 
 /-- The statement has one scope at its two rows. -/
 theorem second_scope {fn : SourceFn} {pos : SPos} {s0 : Tree} (stands : stmtAt fn.body pos = some s0)
@@ -352,7 +363,7 @@ theorem Here.second_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (stays : ∀ (stmt : Tree) (fuel : Nat), stmt = move.stmt →
       ∀ e ∈ stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨fn.name, f.point.pos, 0, none⟩ stmt
         (secondReads R src fn f.point move) fuel, e.dst.phase ≠ 16)
-    (spent : HeldSpent R src m s f strand move) (jumps : PlainJump R src m f strand)
+    (jumps : PlainJump R src m f strand)
     (takes : ∀ (pi : PosInfo) (fuel : Nat), pi.stmt = move.stmt →
       Returns R src m prior s f st0 inputs strand fn pi (secondReads R src fn f.point move) fuel fn.name f.point.pos 0
         s0 →
@@ -391,7 +402,7 @@ theorem Here.second_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     exact binder_own _ _
   have ret := h.returns_at premises free ex point (by decide) (by decide) (by decide) (by decide)
     (second_scope h.stands plain) kind statement after
-    (ends_held h premises free (newest_reached ex) others away image bound fun t acc rs ran => spent t acc _ ran)
+    (ends_held h premises free (newest_reached ex) others away image bound fun _ _ _ ran => h.held_spent premises free (newest_reached ex) moves ran)
   have begun : Begun R src m prior s f st0 inputs strand fn ⟨fn.name, f.point.pos, 0, none⟩ pi []
       (R.reading src m prior s f) inputs := by
     refine ⟨h.along, ?_⟩
@@ -406,7 +417,7 @@ theorem Here.second_step (h : Here R src m prior s f strand fn s0 st0 inputs)
   have ok' := ok
   rw [code] at ok'
   exact (ran.1 t events c ok').imp
-    (fun went => went_held h premises went image bound (fun x mem => held_plain numbered mem) (spent t events c ok)) id
+    (fun went => went_held h premises went image bound (fun x mem => held_plain numbered mem) (h.held_spent premises free (newest_reached ex) moves ok)) id
 
 /-- The expressions of a return over the held values, and those the source
 wrote for them. -/
@@ -476,7 +487,7 @@ theorem Here.second_return (h : Here R src m prior s f strand fn s0 st0 inputs)
     (tails : ∀ e, move.stmt.kids.filter (·.prod == "expr") = [e] →
       tailArgs (R.params src) (R.source src) fn e = none)
     (values : ∀ e ∈ s0.stmt.kids.filter (·.prod == "expr"), borrowedOutright e = none)
-    (spent : HeldSpent R src m s f strand move) (jumps : PlainJump R src m f strand) :
+    (jumps : PlainJump R src m f strand) :
     ReturningStep R src m prior s f strand fn st0 inputs := by
   have written := second_exprs moves
     (fun e he => row_written (root_of (stmt_derived premises.reads h.mem h.stands)) he) kind rfl
@@ -497,7 +508,7 @@ theorem Here.second_return (h : Here R src m prior s f strand fn s0 st0 inputs)
     (fun tree fuel is => by
       rw [is]
       refine return_stays h.stands ret fun e only => ⟨tails e only, (calls e only).2, ?_⟩
-      exact ((returning_opening opening).1 e (by simp [rowExprs, ret, only])).1) spent jumps
+      exact ((returning_opening opening).1 e (by simp [rowExprs, ret, only])).1) jumps
     fun pi fuel stmt returns row begun => ?_
   have origins : ∀ e ∈ move.stmt.kids.filter (·.prod == "expr"),
       RowOrigin R src f fn (secondReads R src fn f.point move) f.point.pos move.written e := by

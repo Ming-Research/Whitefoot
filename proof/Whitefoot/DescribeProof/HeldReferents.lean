@@ -203,15 +203,6 @@ theorem Recorded.unselected {t : History} (old : Recorded c t) {act : ActId}
     Unselected t (.binding act y) :=
   fun b i ts base last _ q mem root => ((old b i ts base last q mem act y root).2).elim own fun unheld => unheld slot
 
-/-- No valid reference points to a held binding of the frame that runs next. -/
-theorem held_unselected (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
-    (ready : Ready m s f) {y : String} (slot : RootTypes.Slot y) :
-    Unselected m.trace (.binding f.readAct y) := by
-  rw [read_ready (h.runsAt free reach).toLandsAt ready]
-  exact (recorded h free reach).unselected (lent_apart reach ready) slot
-
 /-- Nor does one after the frame's row. -/
 theorem row_unselected (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)

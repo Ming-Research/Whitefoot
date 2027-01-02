@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Forms.ListJump
 public import Whitefoot.DescribeProof.Forms.Simple
-public import Whitefoot.DescribeProof.Forms.SpentRows
+public import Whitefoot.DescribeProof.HeldReferents
 
 /-!
 # Ordinary expressions in a staged return (#2122)
@@ -219,7 +219,7 @@ theorem ordinary_row {rd : ActReads (R.setting program)}
   have origin := (form.source here premises.reads stageAt item).origin atReads.reads
   refine value_takes premises free reach others here atReads stageAt item name inside origin gives steps ?_
     member eq dst noCall noExit closed
-  -- The held bindings the edge lets leave are emptied by the row, and what it writes keeps out of them.
+  -- No reference goes into the held bindings that the edge lets leave.
   intro t events ctl ran z mem
   cases form with
   | direct => cases mem
@@ -227,18 +227,9 @@ theorem ordinary_row {rd : ActReads (R.setting program)}
     unfold PartMove.names at mem
     rw [List.map_map] at mem
     obtain ⟨⟨y, tree⟩, there, rfl⟩ := List.mem_map.1 mem
-    obtain ⟨ret, exprs, _⟩ := stage (pt := f.point) (s0 := s0) stageAt
-    have listed := List.mem_of_getElem? item
-    rw [← exprs] at listed
-    have W := DescribeProof.RootTypes.row_written
-      (DescribeProof.RootTypes.root_of (DescribeProof.RootTypes.stmt_derived premises.reads here.mem here.stands))
-      (show e ∈ rowExprs s0.stmt by simp only [rowExprs, ret]; exact listed)
-    obtain ⟨used, noExchange⟩ := second_value moves (.returns _ (by simp [W.prod])) W gives
-    refine ⟨reading_place (binder_own _ _), binder_own _ _, ?_⟩
-    exact spent_expression premises free reach here.ready here.at_ here.reach_plain (y := binderName y f.point.pos)
-      (k := fun h => .write (listSlot f.readAct i) h (.finish (.goto { f.point with phase := afterListed es.length i })))
-      (held_lookup _ there) (used _ there) noExchange (fun v => quiet_owned_write _ _ (quiet_finish _))
-      (fun _ => closes_write here.reach_plain (.inr ⟨_, rfl, fun _ => rfl, rfl⟩)) steps ran
+    exact ⟨reading_place (binder_own _ _), binder_own _ _,
+      HeldReferents.names_unselected premises free reach here.ready here.at_ ran moves (y, binderName y f.point.pos)
+        (List.mem_map.2 ⟨(y, tree), there, rfl⟩)⟩
 
 open DescribeProof.RootTypes
 

@@ -34,7 +34,7 @@ theorem second_test_receives {truth : Bool} {site : String} {k : Nat} {q : Arriv
     (quiet : leavingRootsBy posInfo fn g.point.pos 0 g.point.pos (leavePhase k) [] = [])
     (selected : ∀ callee targs u own r, CalledInPlace R src made s g callee targs u own r →
       u = store ∧ own = events ∧ r = Owned.bool truth)
-    (spent : SecondSpent made s g move events)
+    (moved : partMove? (scopeAt fn g.point.pos) s0.stmt = some move)
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) (known : CodeKnown R src)
     (ex : Execution (R.started src start received) env (m :: prior))
@@ -51,7 +51,7 @@ theorem second_test_receives {truth : Bool} {site : String} {k : Nat} {q : Arriv
     (empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
       (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = [])
     : Receives R src m prior s f made earlier g e actual initial a args := by
-  refine second_receives h free known ex ready arrives row here kept writes mem lift live call at_ empty ?_
+  refine second_receives h free known ex ready arrives row here kept writes moved mem lift live call at_ empty ?_
   intro own value ts operation b S vs origin _ _ _ _
   obtain ⟨saved, records, valueEq⟩ := selected _ _ _ _ _ operation
   subst value
@@ -60,10 +60,8 @@ theorem second_test_receives {truth : Bool} {site : String} {k : Nat} {q : Arriv
   let first : List (Act (R.setting src)) := [.branch actual.info.result truth site]
   have shape : c.after = first := by unfold first; rw [same, branch]
   rw [shape] at within_ ⊢
-  refine ⟨?_, first, [], within_, Opening.closed_cons rfl Opening.closed_nil,
+  refine ⟨first, [], within_, Opening.closed_cons rfl Opening.closed_nil,
     (fun _ no => nomatch no), ?_⟩
-  · intro name member
-    simpa only [List.append_nil] using spent name member [] (fun _ h => nomatch h)
   obtain ⟨_, _, wf, _⟩ := call_continues_of_reads h.accepts h.reads h.laws at_.into at_.state
   have formed := (call_transfer h.accepts h.reads at_.into at_.state).2.2
   obtain ⟨canon, ty⟩ := ResultDeclaration.result_type h.laws wf formed
@@ -217,7 +215,6 @@ private theorem second_target_slots {k : Nat} {q : Arrival} {names : List String
 /-- Select the local edge by the condition, then use its lifted call
 and the original machine jump to follow the rest of the execution. -/
 theorem second_test_returns {x cond : Tree} {dc : DeclaredCall (R.setting src)}
-    {targs : List String} {u : Store} {own : List RowEvent} {r : Owned}
     (h : DescribePremises w permits src env start received)
     (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
@@ -238,9 +235,7 @@ theorem second_test_returns {x cond : Tree} {dc : DeclaredCall (R.setting src)}
     (expr : ((valueForm? move.stmt).getD move.stmt).kids.find? (·.prod == "expr") = some cond)
     (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name cond = some dc)
     (inside : dc.endsRow = false)
-    (kids : RowKids x s0.stmt)
-    (op : CalledInPlace R src made s g dc.callee targs u own r)
-    (spent : SecondSpent made s g move own) :
+    (kids : RowKids x s0.stmt) :
     OperationReturns R src m prior s f made earlier g store events ctl := by
   obtain ⟨pi, rd, fuel, opened, statement, scope, read⟩ :=
     open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed moved
@@ -278,8 +273,6 @@ theorem second_test_returns {x cond : Tree} {dc : DeclaredCall (R.setting src)}
       simp only [stmtRow, opening, Formed.early0, statement, is, bound, value, test, expr, call, object, library,
         opened.next, scope, opened.fuels, BEq.rfl, Nat.reduceBEq, Bool.false_eq_true, List.append_nil, ↓reduceIte] <;> rfl
   obtain ⟨truth, q, target, control, selected⟩ := test_walk row here.fn_ read item shape
-  have recorded := (selected _ _ _ _ _ op).2.1
-  rw [recorded] at spent
   have nonempty := opened.some_ (here.listed h.accepts h.reads).1
   rw [statement] at nonempty
   obtain ⟨acts, info, ty, edges⟩ := test_edges (name := g.point.fn) (pos := g.point.pos)
@@ -320,7 +313,7 @@ theorem second_test_returns {x cond : Tree} {dc : DeclaredCall (R.setting src)}
     called noExit (congrArg SourcePt.caller (dest.trans dst)) (by simp [phase, afterPartMove]) empty next ?_
   intro live domain a args at_ current slots
   exact second_test_receives (c := c) (site := site) (truth := truth) rfl (ty.trans type) chosen control
-    (quiet k) selected spent h free known so.execution ready arrives row current kept writes mem rfl live called at_ slots
+    (quiet k) selected moved h free known so.execution ready arrives row current kept writes mem rfl live called at_ slots
 
 /-- Dispatch on the operation selected after a partial move. The
 source arm supplies the binding names. Only the lifted call includes
@@ -346,10 +339,10 @@ theorem second_match_returns {x cond : Tree} {dc : DeclaredCall (R.setting src)}
     (passed : propagated? move.stmt = none) (item : (rowExprs move.stmt).head? = some cond)
     (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name cond = some dc)
     (inside : dc.endsRow = false) (op : CalledInPlace R src made s g dc.callee targs u own r)
-    (typed : (R.setting src).typed r dc.decl.resultTy = true) (spent : SecondSpent made s g move own) :
+    (typed : (R.setting src).typed r dc.decl.resultTy = true) :
     OperationReturns R src m prior s f made earlier g store events ctl := by
-  obtain ⟨depth, statement, shape, k, q, sel, target, control, off⟩ :=
-    second_match_target here phase moved is item decl inside op spent ordinary row.row
+  obtain ⟨depth, statement, shape, k, q, sel, target, control⟩ :=
+    second_match_target here phase moved is item decl inside op ordinary row.row
   obtain ⟨original, sameArms, arms, fits⟩ := second_match_table h here moved kids item is decl
   obtain ⟨pi, rd, fuel, opened, stmt, _, _⟩ :=
     open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed moved
@@ -396,7 +389,9 @@ theorem second_match_returns {x cond : Tree} {dc : DeclaredCall (R.setting src)}
   refine arm_receives (ph := 0) (tree := move.stmt) (c := actual)
     (localCall := { info, after := steps, applies := dc.applies }) h known plain free so.execution ready arrives
     row current kept writes statement item shape op ?_ patterns ?_ sel atArm add fresh stays quiet live built
-    call from_ dest saved (second_spent_names (move := move) (f := g) off) rfl called at_ slots
+    call from_ dest saved (second_spent_names (HeldReferents.names_unselected h free
+      (newest_reached (execution_suffix _ made earlier so.execution (row.before.trans (List.suffix_cons _ _))))
+      here.ready here.at_ row.row moved)) rfl called at_ slots
   · change ArmsRead _ _ _ _ info.resultTy
     rw [ty]
     exact arms
@@ -442,7 +437,7 @@ theorem second_ordinary {x cond : Tree} {dc : DeclaredCall (R.setting src)}
     (passed : propagated? move.stmt = none) (item : (rowExprs move.stmt).head? = some cond)
     (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name cond = some dc)
     (inside : dc.endsRow = false) (op : CalledInPlace R src made s g dc.callee targs u own r)
-    (typed : (R.setting src).typed r dc.decl.resultTy = true) (spent : SecondSpent made s g move own) :
+    (typed : (R.setting src).typed r dc.decl.resultTy = true) :
     OperationReturns R src m prior s f made earlier g store events ctl ∨
       (move.stmt.prod = "set_stmt" ∧ (∃ p, move.stmt.kids.find? (·.prod == "place") = some p) ∧
         move.stmt.kids.find? (·.prod == "expr") = some cond) := by
@@ -464,16 +459,16 @@ theorem second_ordinary {x cond : Tree} {dc : DeclaredCall (R.setting src)}
     rcases Bool.or_eq_true_iff.1 kinds with test | matched
     · refine .inl (second_test_returns h covered formed free known parts so reads ready arrives row here kept
         writes ordinary phase listed moved (.inr ⟨shaped.form kind, v, value, eq_of_beq test⟩)
-        passed item ?_ decl inside kids op spent)
+        passed item ?_ decl inside kids)
       rw [value]
       exact expr
     · exact .inl (second_match_returns h covered formed free known parts so reads ready arrives row here kept
         writes ordinary phase listed moved plain (.inr ⟨kind, shaped.form kind, v, value, eq_of_beq matched, expr⟩)
-        kids passed item decl inside op typed spent)
+        kids passed item decl inside op typed)
   | bound kind direct right expr =>
     obtain ⟨_, binds⟩ := held_let shaped kind direct right expr fn g.point.pos
     exact .inl (second_binding_returns h covered formed free known parts so reads ready arrives row here kept
-      writes ordinary phase listed moved binds passed item decl inside op spent)
+      writes ordinary phase listed moved binds passed item decl inside)
   | passed _ _ right expr =>
     unfold propagated? at passed
     rw [right, Option.bind_some, expr] at passed
@@ -482,12 +477,12 @@ theorem second_ordinary {x cond : Tree} {dc : DeclaredCall (R.setting src)}
     rcases kind with test | matched | chained | invalid
     · exact .inl (second_test_returns h covered formed free known parts so reads ready arrives row here kept
         writes ordinary phase listed moved (.inl (.inl test)) passed item
-        (by simpa [valueForm?, test] using expr) decl inside kids op spent)
+        (by simpa [valueForm?, test] using expr) decl inside kids)
     · exact .inl (second_match_returns h covered formed free known parts so reads ready arrives row here kept
-        writes ordinary phase listed moved plain (.inl ⟨matched, expr⟩) kids passed item decl inside op typed spent)
+        writes ordinary phase listed moved plain (.inl ⟨matched, expr⟩) kids passed item decl inside op typed)
     · exact .inl (second_test_returns h covered formed free known parts so reads ready arrives row here kept
         writes ordinary phase listed moved (.inl (.inr chained)) passed item
-        (by simpa [valueForm?, chained] using expr) decl inside kids op spent)
+        (by simpa [valueForm?, chained] using expr) decl inside kids)
     · simp [rowExprs, invalid] at item
   | assigned kind expr =>
     obtain ⟨p, _, read⟩ := set_second h.reads here.mem here.stands ((Formed.partMove_prod moved).symm.trans kind) moved
@@ -496,7 +491,7 @@ theorem second_ordinary {x cond : Tree} {dc : DeclaredCall (R.setting src)}
     cases init : enclosingInit fn.body g.point.pos with
     | some pair =>
       exact .inl (second_binding_returns h covered formed free known parts so reads ready arrives row here kept
-        writes ordinary phase listed moved (.give pair.1 pair.2 kind init expr) passed item decl inside op spent)
+        writes ordinary phase listed moved (.give pair.1 pair.2 kind init expr) passed item decl inside)
     | none =>
       obtain ⟨_, _, _, opened, statement, _⟩ :=
         open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed moved
@@ -507,7 +502,7 @@ theorem second_ordinary {x cond : Tree} {dc : DeclaredCall (R.setting src)}
       simp only [stmtEdges, opening, Formed.early0, test, kind, init, Option.getD_none, ↓reduceIte]
   | alone kind shape =>
     exact .inl (second_discard_returns h covered formed free known parts so reads ready arrives row here kept
-      writes ordinary phase listed moved kind shape decl inside op spent)
+      writes ordinary phase listed moved kind shape decl inside)
   | returned kind _ => exact (ret kind).elim
 
 end Kernel.DescribeProof.InPlaceCalls

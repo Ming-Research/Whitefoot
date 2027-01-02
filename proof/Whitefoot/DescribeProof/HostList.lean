@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.HeldCalls
+public import Whitefoot.DescribeProof.HeldReferents
 public import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
 public import Whitefoot.DescribeProof.HostResultHistory
 public import Whitefoot.DescribeProof.ListCallsFill
@@ -240,13 +240,9 @@ theorem host_list_delivery {R : Reader} {w : Witness R} {permits : HostPermits} 
     exact ready_own (h.runsAt free current).toLandsAt ready
   obtain ⟨none_, roots, out, took, versions⟩ :=
     listed_leaves (a2 := a2) (value := result.held) h known stage at_ here land
-      (fun x move name found moves held _ => by
-        have sourceRow := row.row
-        rw [here.source_of_non_goto row.row (fun _ eq => by cases eq)] at sourceRow
-        have off := listed_unselected h.reads here.mem here.fn_ here.named here.caller here.stands stage
-          found moves (M := made) (s := s) (ExitHistory.recording (h.runsAt free reach).source)
-          direct sourceRow trivial name held
-        rw [← here.own, row.own] at off
+      (fun _ _ name _ moves held _ => by
+        have off := HeldReferents.names_unselected h free reach here.ready here.at_ row.row moves name held
+        rw [row.own] at off
         refine host_operand_left (x := name.2) h free so.execution row granted wrote ?_ history refs off
         obtain ⟨⟨y, _⟩, _, rfl⟩ := List.mem_map.1 held
         rw [places, at_.place, ← row.own]

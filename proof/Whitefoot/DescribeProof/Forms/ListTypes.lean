@@ -4,7 +4,7 @@ public import Whitefoot.DescribeProof.Expressions.HeldOrigins
 public import Whitefoot.DescribeProof.Forms.Formals
 public import Whitefoot.DescribeProof.Forms.ListArrival
 public import Whitefoot.DescribeProof.Forms.SecondStatement
-public import Whitefoot.DescribeProof.Forms.HeldOffsets
+public import Whitefoot.DescribeProof.Forms.HeldSlots
 public import Whitefoot.DescribeProof.Forms.ListArguments
 
 /-!
@@ -29,6 +29,22 @@ variable {σ : StateSetting} {prm : RowParams} {src : Source} {sp : SourceStateP
 /-- The singleton return used by the operand rewrite. -/
 private theorem singleton_row (W : RootTypes.Written e) :
     RowKids e (.node "return_stmt" [e]) := .returns _ (by simp [W.prod])
+
+/-- The second row finds each held value under its name. -/
+private theorem held_lookup {move : PartMove} {scope : List (String × String)} (pos : SPos) {z : String × Tree}
+    (mem : z ∈ move.held) :
+    (move.names pos ++ scope).lookup z.1 = some (binderName z.1 pos) := by
+  unfold PartMove.names
+  generalize move.held = held at mem ⊢
+  induction held with
+  | nil => cases mem
+  | cons h held ih =>
+    obtain ⟨x, a⟩ := h
+    rw [List.map_cons, List.cons_append, List.lookup_cons]
+    by_cases same : z.1 = x
+    · rw [same, beq_self_eq_true]
+    · rw [beq_eq_false_iff_ne.2 same]
+      exact ih ((List.mem_cons.1 mem).resolve_left fun eq => same (congrArg Prod.fst eq))
 
 theorem ValueRow.source_call
     (form : ValueRow (actReads prm sp src fn pt) pt.pos s0.stmt e second stmt rd written value gone)

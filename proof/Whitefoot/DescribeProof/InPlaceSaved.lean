@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.InPlaceDeferred
+public import Whitefoot.DescribeProof.Forms.Returning.OutcomeNames
 
 /-!
 # Rows that save an operation's result

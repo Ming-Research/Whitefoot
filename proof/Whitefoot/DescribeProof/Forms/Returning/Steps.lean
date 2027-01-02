@@ -8,8 +8,6 @@ public import Whitefoot.DescribeProof.Forms.Returning.ListComplete
 public import Whitefoot.DescribeProof.Forms.Returning.ListRows
 public import Whitefoot.DescribeProof.Forms.Returning.Resuming
 public import Whitefoot.DescribeProof.Forms.Returning.SecondOutcome
-public import Whitefoot.DescribeProof.Forms.Returning.SpentReturn
-public import Whitefoot.DescribeProof.Forms.Returning.SpentValues
 public import Whitefoot.DescribeProof.Forms.Returning.Transfer
 public import Whitefoot.DescribeProof.Forms.Returning.Waiting
 
@@ -108,11 +106,8 @@ theorem Here.returning_step {s : StrandId} {f : Frame SourcePt} {strand : Strand
               (by rw [RootTypes.rowStmt_some moves]; exact ret) (by rw [RootTypes.rowStmt_some moves]; exact only)) jumps
         by_cases plain : callOf (R.params src) (R.source src) e = none ∧
             declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none
-        · have spent : HeldSpent R src m s f strand move :=
-            h.spent_return premises free (newest_reached ex) expressions writes none_ moves at_ kind only self plain.1
-              plain.2 ((returning_opening opening').1 e (by simp [rowExprs, ret, only])).1 jumps
-          refine h.second_return premises free ex others expressions writes none_ moves at_ kind opening' ?_ ?_
-            (values kind) spent jumps
+        · refine h.second_return premises free ex others expressions writes none_ moves at_ kind opening' ?_ ?_
+            (values kind) jumps
           all_goals
             intro e' only'
             obtain rfl : e = e' := (List.cons.inj (only.symm.trans only')).1
@@ -121,10 +116,8 @@ theorem Here.returning_step {s : StrandId} {f : Frame SourcePt} {strand : Strand
         · exact h.second_call premises.accepts premises.reads none_ moves at_ opening' (.inl ⟨ret, only⟩) plain
             (h.return_call_stops H now (by rw [at_]; decide) (e := e)
               (by rw [RootTypes.rowStmt_some moves]; exact ret) (by rw [RootTypes.rowStmt_some moves]; exact only))
-      · have spent : HeldSpent R src m s f strand move :=
-          h.spent_several premises free (newest_reached ex) expressions writes none_ moves at_ kind single jumps
-        exact h.second_return premises free ex others expressions writes none_ moves at_ kind opening'
-          (fun e only => (single (by rw [only]; rfl)).elim) (fun e only => (single (by rw [only]; rfl)).elim) (values kind) spent jumps
+      · exact h.second_return premises free ex others expressions writes none_ moves at_ kind opening'
+          (fun e only => (single (by rw [only]; rfl)).elim) (fun e only => (single (by rw [only]; rfl)).elim) (values kind) jumps
     · obtain ⟨e, passed⟩ := Option.isSome_iff_exists.1 passes
       by_cases plain : callOf (R.params src) (R.source src) e = none ∧
           declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none

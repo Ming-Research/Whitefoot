@@ -202,11 +202,4 @@ theorem second_operation_kids {R : Reader} {src : SourceProgram}
   rw [← whole] at plain
   exact plain
 
-/-- Keep the operation's events separate from the remaining statement
-events until the branch has identified its actual suffix. -/
-def SecondSpent (made : Machine SourcePt) (s : StrandId) (g : Frame SourcePt)
-    (move : PartMove) (own : List RowEvent) : Prop :=
-  ∀ name ∈ move.names g.point.pos, ∀ suffix : List RowEvent, (∀ ev ∈ suffix, ¬ Binds ev) →
-    Unselected (made.emit s ((own ++ suffix).map RowEvent.toEvKind)).trace (.binding g.readAct name.2)
-
 end Kernel.DescribeProof.InPlaceCalls
