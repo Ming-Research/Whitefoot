@@ -78,30 +78,28 @@ def invariantNames (f : SourceFn) (signature : List String) : List Failure :=
     duplicateFacts k names ++ (names.filter (live.contains ·)).map fun name =>
       { place := k, condition := 5, form := "TYPE-6 " ++ name, stage := .inventory }
 
-/-- Read the arguments of the declaration call at the formal entry. Reference
-parameters already have captures. Read by-value parameters in that same
-state and associate the actual's names by position. -/
-def declarationCall {σ : StateSetting} (formal actual : EntrySig σ) (ty : σ.Ty) :
-    State σ × CallInfo σ := Id.run do
-  let mut st := stateAtEntry σ formal
+/-- A call of a declared function at its own entry. Reference parameters
+already have captures. Read by-value parameters in that same state. -/
+def declarationCall {σ : StateSetting} (sig : EntrySig σ) (ty : σ.Ty) : State σ × CallInfo σ := Id.run do
+  let mut st := stateAtEntry σ sig
   let mut values := []
   let mut refs := []
-  for ((x,_,ref),y) in formal.params.zip actual.contract.params do
+  for ((x,_,ref),y) in sig.params.zip sig.contract.params do
     if ref then
-      refs := refs ++ [(y,(formalReads σ formal x).capture)]
+      refs := refs ++ [(y,(formalReads σ sig x).capture)]
     else
       let arg := st.unused ("argument " ++ x)
       st := st.readInto arg x []
       values := values ++ [(y,st.canon arg)]
-  return (st, { callee := actual.fn, contract := actual.contract, values, refs
-                result := st.unused "declaration result", resultTy := ty, ctx := actual.ctx
+  return (st, { callee := sig.fn, contract := sig.contract, values, refs
+                result := st.unused "declaration result", resultTy := ty, ctx := sig.ctx
                 site := "declaration call" })
 
 /-- Use the ordinary continuation's result invariants and changes of
 version. In particular, writing x can establish x^ = entry(x)^ + 1. -/
 def routeConflict {σ : StateSetting} (derives : State σ → Obligation → Bool)
     (sig : EntrySig σ) (ty : σ.Ty) : Bool :=
-  let (st,info) := declarationCall sig sig ty
+  let (st,info) := declarationCall sig ty
   if sig.ctx.written.isEmpty && info.carriedPosts.isEmpty then
     !sig.contract.ensures.isEmpty && (call6Rejection σ derives sig ty).isSome
   else if Uninhabited derives st then false else
@@ -114,19 +112,6 @@ def routeConflict {σ : StateSetting} (derives : State σ → Obligation → Boo
       let complete := select.returnClauses.zipIdx.foldl (fun (s : State σ) (clause,i) =>
         s.addMapped s!"declaration post {i}" clause.1 m .call) after
       contradictoryIn derives complete
-
-/-- REL-6 judges the actual at the formal's entry and the promises at
-the exit of just that call. No facts escape into any function body. -/
-def bindingFailures {σ : StateSetting} (derives : State σ → Obligation → Bool)
-    (formal actual : EntrySig σ) (ty : σ.Ty) : List Failure :=
-  let (st,info) := declarationCall formal actual ty
-  let (before,after) := bindingOwed formal.contract actual.contract
-  if !before.all (derives st) then [declarationFailure .requirement "REL-6" actual.fn]
-  else if after.isEmpty then [] else
-    let out := callContinuation σ st info
-    after.filterMap fun (_,obs) =>
-      if obs.all fun o => derives (exitState formal out info.result o) o then none
-      else some (declarationFailure .postcondition "REL-6" formal.fn)
 
 def signatureFailures {σ : StateSetting} (derives : State σ → Obligation → Bool)
     (sig : EntrySig σ) (ty : σ.Ty) : List Failure :=
@@ -154,25 +139,6 @@ def memberParam (x : MemberInput) (p : Modules.Param) : Option (BoundaryParam Ty
   | .ref (.run pg e) => some { name := p.name, mode := .rangeRef, type := .run pg e }
   | _ => none
 
-/-- Select the binding by the resolved interface declaration, the member
-by its name within it and the actual by FN-3 expansion. -/
-def MemberInput.targets (x : MemberInput) (b : Built) : List Callable :=
-  match Modules.boundUnit b.parts.raw with
-  | .reject _ | .input _ => []
-  | .ok u => u.modules.flatMap fun m => (moduleDecls b.parts.raw m).flatMap fun (f,d) =>
-    match d.bindsTo with
-    | none => []
-    | some (q,_) =>
-      let sc := NameScope.of b.parts.given.modules b.parts.given.types b.parts.raw m f d
-      match lookup sc (bindUse q d.site) with
-      | .ok (.target (.decl ir _) _) =>
-        if ir != .decl x.scope.m x.scope.d.name then [] else
-        d.entries.filterMap fun e => do
-          guard (e.member == x.member.name)
-          let some [.entry fn [] _] := (resolveFns sc none e.site [entryItem e]).run' [] | none
-          b.callables.find? fun c => c.inst.fn == fn && c.inst.tys.isEmpty && c.inst.fns.isEmpty
-      | _ => []
-
 /-- A member is not a source function. Its declaration call must still
 see its own read and write regions in the entry's formal reads. -/
 def memberInput (base : ChapterInput) (name : String) (es : List ReadProgram.RowEntry) : ChapterInput :=
@@ -184,9 +150,20 @@ def memberInput (base : ChapterInput) (name : String) (es : List ReadProgram.Row
         (es.filter fun e => e.entry.cat == .reads && e.entry.root == x).map (·.region)
       else base.rowPaths n x }
 
-/-- Do not drop an entry when a value parameter was used as a row root.
+/-- The const parameters of the declaration that writes the signature, each
+with its type. At an instance each is its argument instead. Without one a
+clause holds for every value, so the parameter is a value given at the entry. -/
+def MemberInput.constants (x : MemberInput) : List (String × MT) :=
+  if x.inst.isSome then [] else
+    (constBinders x.scope.d.header.generics).filterMap fun n => (constParamTy x.scope n).map fun t => (n,.owned t)
+
+/-- What a signature without a body owes by itself: the form of its row and its
+clauses, and that its clauses can hold together. What a function bound to it
+owes is asked of each binding (`bindingRejections`).
+
+Do not drop an entry when a value parameter was used as a row root.
 EFF-1 checks the mode even for a whole root with no suffix. -/
-def MemberInput.failures (x : MemberInput) (r : Parallel) (targets : List Callable) : Option (List Failure) := do
+def MemberInput.failures (x : MemberInput) (r : Parallel) : Option (List Failure) := do
   let b := r.built
   let _ := b.typeSys
   let s := x.member.sig
@@ -200,13 +177,14 @@ def MemberInput.failures (x : MemberInput) (r : Parallel) (targets : List Callab
   let faults := if (eff1Check ps row).isSome then [declarationFailure .requirement "EFF-1" name] else []
   let block ← x.block b
   if !faults.isEmpty then return faults
-  if block.requires.isEmpty && block.ensures.isEmpty && targets.isEmpty then return []
+  if block.requires.isEmpty && block.ensures.isEmpty then return []
   let [res] := s.results | none
   let ty := x.param res
   guard (!(ty matches .unread _))
   let es ← entries.mapM (readEntry b.inv params)
   let I := memberInput r.input name es
   let σ := I.chapterSetting
+  let params := x.constants ++ params
   let contract := (block.contract (params.map Prod.fst) res.name).measures σ.toRelSetting params (some ty)
   let sig : EntrySig σ := {
     fn := name, contract, params := params.map fun (n,t) => (n,t,t.isRef)
@@ -217,21 +195,17 @@ def MemberInput.failures (x : MemberInput) (r : Parallel) (targets : List Callab
   let reads := (owedAtEntry contract).filterMap fun (earlier,o) =>
     let st := stateAtEntry σ { sig with ctx := {}, contract := { contract with requires := earlier, ensures := [] } }
     if d st o then none else some (declarationFailure .requirement "REL-6" name)
-  let actuals ← targets.mapM (signatureOf b r.outer σ some)
-  let bound := actuals.flatMap fun a => bindingFailures d sig a ty
-  return signatureFailures d sig ty ++ reads ++ bound
+  return signatureFailures d sig ty ++ reads
 
-/-- FN-4 binds a raw argument even when the function never calls it.
-Use the expanded binder order (including interface groups) and the whole
-instance of the argument. Group entries are checked at their declaration. -/
-def rawBindingFailures (r : Parallel) (c : Callable) : Option (List Failure) := do
+/-- The same of each function parameter a function writes, at an instance of it.
+The members of a group are asked at their interface. -/
+def formalFailures (r : Parallel) (c : Callable) : Option (List Failure) := do
   if c.inst.fns.isEmpty then return []
   let b := r.built.parts
   let (m, f, d) ← declarationOf b.raw c.inst.fn
   let gs := d.header.generics
   if !gs.any (·.kind == "fn") then return []
   let sc := NameScope.of b.given.modules b.given.types b.raw m f d
-  let names := fnBinders sc
   let (ts, cs) ← instanceArgs b.inv (typeBinders gs).length c.inst.tys
   let fs ← instanceFns b.inv c.inst.fns
   let decl ← declarationNode b.trees f d
@@ -239,9 +213,6 @@ def rawBindingFailures (r : Parallel) (c : Callable) : Option (List Failure) := 
   let mut failures := []
   for g in gs do
     if g.kind == "fn" then
-      let k ← names.findIdx? (· == g.name)
-      let key ← c.inst.fns[k]?
-      let actual ← r.built.callables.find? (·.inst == key)
       let site ← g.site
       let sig ← g.fnSig
       let param ← (ReadRecords.children params "gparam").find? (fun t => ReadRecords.nodeSpan f t == site)
@@ -250,13 +221,13 @@ def rawBindingFailures (r : Parallel) (c : Callable) : Option (List Failure) := 
       let last ← tree.tokens.getLast?
       let input : MemberInput := ⟨sc, ⟨g.name, sig, site⟩, tree,
         ⟨.punct, ";", last.stop, last.stop + 1⟩, some (c.inst, ts, cs, fs)⟩
-      failures := failures ++ (← input.failures r [actual])
+      failures := failures ++ (← input.failures r)
   return failures
 
 def Parallel.memberFailures (r : Parallel) : Option (List Failure) := do
   let ms ← r.built.memberInputs
-  let groups ← ms.mapM fun x => x.failures r (x.targets r.built)
-  let raw ← r.built.callables.mapM (rawBindingFailures r)
+  let groups ← ms.mapM fun x => x.failures r
+  let raw ← r.built.callables.mapM (formalFailures r)
   return groups.flatten ++ raw.flatten
 
 def Parallel.contractFailures (r : Parallel) : List Failure :=
