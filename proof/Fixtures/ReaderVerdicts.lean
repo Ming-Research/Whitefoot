@@ -94,8 +94,9 @@ def several (a b : Nat) := s!"struct Two \{
 const it: Two = Two(a: {a}_u64, b: {b}_u64);
 "
 
-/-- OP-17 gives `iand` a bound by each operand and no exact value, so the one
-derivation proves `<= 1` of it and not `== 0`, at whatever bits. -/
+/-- A relation that applies an operation evaluates nothing [REL-2], so no result
+fact of the operation is in the state [OP-17] and neither relation is derived at
+known operands. The compiler refuses both too, for a constant and in a body. -/
 def masked (relation : String) (bits : Nat) := s!"struct Even \{
   bits: u64;
   invariant low(e): iand(e.bits, 1_u64) {relation};
@@ -202,8 +203,8 @@ def moduleRow (name want : String) (root size : Nat) :=
   row "two invariants" "accept" (several 9 9),
   row "two invariants, first broken" "refuse REL-6" (several 10 9),
   row "two invariants, second broken" "refuse REL-6" (several 9 10),
-  row "operation" "accept" (masked "<= 1_u64" 2),
-  row "operation not derived" "refuse REL-6" (masked "== 0_u64" 2),
+  row "bound of an operation" "refuse REL-6" (masked "<= 1_u64" 2),
+  row "value of an operation" "refuse REL-6" (masked "== 0_u64" 2),
   row "variant with a payload" "accept" (chosenWith "Left"),
   row "variant with a payload, broken" "refuse REL-6" (chosenWith "Right"),
   row "variant broken" "refuse REL-6" (chosen "Right"),
