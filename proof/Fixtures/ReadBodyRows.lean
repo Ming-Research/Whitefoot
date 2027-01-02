@@ -31,13 +31,12 @@ def captured {T : Type} (inp : Inputs T) (r : ReadBodies T) (prm : RowParams) (m
     (f : Frame SourcePt) : List ((ActId × Sym) × Nat) :=
   match (r.parts.lookup f.point.fn).bind id, inp.src.fn? f.point.fn with
   | some b, some fn =>
-    -- A statement that moves a part captures in its second row, as the statement over the held
-    -- values does in phase 0.
+    -- The two rows of a statement that moves a part share the captures of phase 0. Its first row
+    -- reads the offsets of the values it holds, and its second row those it held.
     let move := (stmtAt fn.body f.point.pos).bind fun s => partMove? (scopeAt fn f.point.pos) s.stmt
-    let asked := if move.isNone then some f.point.phase else
-      if f.point.phase == 0 then none else some (if f.point.phase == afterPartMove then 0 else f.point.phase)
+    let asked := if move.isSome && f.point.phase == afterPartMove then 0 else f.point.phase
     b.captures.filterMap fun (i, pos, phase, a) =>
-    if pos != f.point.pos || some phase != asked then none else
+    if pos != f.point.pos || phase != asked then none else
     let tmp := Place.binding f.act "#offset"
     let held := (move.map (·.names pos)).getD []
     let row : Row SourcePt := withAtom prm inp.src f.act (held ++ scopeAt fn pos) (fuelOf a) a fun h =>

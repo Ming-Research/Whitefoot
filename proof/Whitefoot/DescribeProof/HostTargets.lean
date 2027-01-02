@@ -212,17 +212,13 @@ theorem host_live {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
       (st.applyAll pre).tyOf ((st.applyAll pre).canon r) = some ty → (R.setting src).referent ty = some rty →
       LiveReference st (R.reading src made earlier s g) inputs pre a1 out v r := by
   intro x r _ _ _ ref _ _ _
-  obtain ⟨_, ret, _⟩ := given.2.2.2.2.2 v hv cov
+  obtain ⟨params, ret, _, _, _, clear⟩ := given.2.2.2.2.2 v hv cov
   have named := (Extend.callFormed_of (call_transfer h.accepts h.reads at_.into at_.state).2.2).formed
   have listed := mem_of_lookup _ ref
-  obtain ⟨_, _, _, there, type, isRef, _, referent⟩ := HeldReferences.sent_reference named ret listed
-  refine (HeldReferences.row_argument h covered acceptedCodeFormed free (soFar_before so row.before).execution
+  obtain ⟨e, he, _, there, type, isRef, rty, referent⟩ := HeldReferences.sent_reference named ret listed
+  exact (HeldReferences.row_argument h covered acceptedCodeFormed free (soFar_before so row.before).execution
     row.ready row.running row.row trivial at_.into at_.state at_.taken hv cov listed there isRef type referent
-    fun z admitted covers k inside => ?_).1
-  obtain ⟨_, ret, _, _, _, clear⟩ := given.2.2.2.2.2 z admitted covers
-  obtain ⟨e, he, _, there, _⟩ := HeldReferences.sent_reference named ret listed
-  obtain rfl := Option.some.inj (inside.symm.trans there)
-  exact clear e he
+    (clear e he)).1
 
 /-- Keep the actual parameter and its selected target together. A range
 uses the type path of each element of the same capture. -/

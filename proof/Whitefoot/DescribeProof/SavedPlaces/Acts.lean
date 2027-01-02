@@ -85,9 +85,12 @@ theorem NamedWith.quiet (laws : StateLaws σ) (wf : S.WellFormed = true)
   have place := after.2.1.trans cover.2.1.symm
   refine ⟨was.1.quiet wf well.wellFormed q output.1 took place, ?_⟩
   intro x mem
-  rcases mem_madeNext mem with ⟨_, _, _, rfl, _⟩ | ⟨_, ⟨name, eq, rfl⟩ | mem⟩
-  · cases quiet
-  · exact new name eq
+  unfold madeNext at mem
+  split at mem
+  · cases mem
+  rcases List.mem_append.1 mem with mem | mem
+  · obtain ⟨name, eq, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 mem)
+    exact new name eq
   obtain ⟨_, _, follows⟩ := lasts
   exact (was.2 x mem).quiet wf well.wellFormed q output.1 took place (follows x mem).1.1
 

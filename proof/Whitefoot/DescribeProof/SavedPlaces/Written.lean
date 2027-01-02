@@ -220,18 +220,8 @@ theorem write_names (laws : StateLaws σ) (root : String) (path : SPath) (wk : W
       NamedTarget (S.perform (.write root path wk ver)) w b x t g := fun _ _ _ _ hx spared _ there n =>
     (n.quiet wf wf (.refl S) output.1 place hx).wrote wf W coverW after
       (was.captured.quiet wf wf (.refl S) output.1) capsT put hx spared there
-  have stays : ∀ x ∈ madeNext S made (.write root path wk ver),
-      NamedValue (S.perform (.write root path wk ver)) w b x := by
-    intro x mem
-    rcases mem_madeNext mem with ⟨listed, _, _, eq, beside⟩ | ⟨quiet, _⟩
-    · cases eq
-      refine NamedValue.carry (fun g => Spares p y (some g)) wf wt adds.nodes output.1 took step
-        (follows x listed).1.1 (follows x listed).2 (typed.2 x mem) (fun g content _ _ => ?_) (was.named.2 x listed)
-      exact spares_apart (beside_outside cover al W.rootVer W.oldTy (coded.2 rfl).2 under apart beside
-        fun t el type refer known => ((follows x listed).2.selected laws content type refer known).1)
-    · exact Bool.noConfusion quiet
   refine ⟨PlacesNamed.moved (fun g => Spares p y (some g)) wf wt adds.nodes output.1 cover after took al typed.1
-    step ?_ was.named.1, stays⟩
+    step ?_ was.named.1, fun _ h => nomatch h⟩
   have hr := W.rootVer
   have ht := W.oldTy
   simp only [Act.formedIn, Bool.and_eq_true] at formed
@@ -270,7 +260,7 @@ theorem write_names (laws : StateLaws σ) (root : String) (path : SPath) (wk : W
             S.placesKnown (S.canon x) = true → ∀ z, z ∈ anchors g ∨ z ∈ heldPlaces g → z.root ≠ p.root := by
           intro g el content refer known
           obtain ⟨tg, one, settled⟩ := asks.tracked.atTarget content typeX refer known
-          exact asks.outside wf cover al hr ht under apart has one settled.hit
+          exact asks.outside wf cover al hr ht refers under apart has one settled.hit
         refine ⟨by rw [eqr, formals]; exact asks.binding, ?_⟩
         refine NamedValue.bound wt (node?_mem node).1 (has_of_sub adds.nodes has)
           ((tyOf_cases wf wt adds.nodes (.inl has)).trans typeX) ?_

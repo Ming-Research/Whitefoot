@@ -50,11 +50,11 @@ private def heldOffsetCalls : List (String × String × Nat) := [
   heldOffsetCalls.flatMap fun (what, text, _) => (compared text).map fun d => s!"{what}: {d}\n"
 
 private def heldInstance : String := withMain
-  (types ++ look ++ "fn pass<T: drop>(v: &Array<u64, 4>, s: Spots, q: Pair, x: T) -> (n: u64, x: T) reads(v) " ++
+  (types ++ look ++ "fn f<T: drop>(v: &Array<u64, 4>, s: Spots, q: Pair, x: T) -> (n: u64, x: T) reads(v) " ++
     "{ let n = look(at: &v^[s.k], h: move q.h); return n, move x; } ")
   ("let v = array_filled::<u64, 4>(value: 1_u64); let a = shared_new::<u64>(value: 1_u64); " ++
    "let q = Pair(n: 1_u64, h: move a); let s = Spots(lo: 0_u64, hi: 3_u64, k: 1_u64); " ++
-   "let (n, x) = pass::<u64>(v: &v, s: s, q: move q, x: 5_u64);")
+   "let (n, x) = f::<u64>(v: &v, s: s, q: move q, x: 5_u64);")
 
 #eval expectNone "a held offset in an instance" (comparedInstance heldInstance (Modules.Fixtures.prim "u64"))
 
