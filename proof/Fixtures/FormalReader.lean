@@ -37,11 +37,9 @@ def failing (p : SourceProgram) : List String :=
     ("certificates", (a.certified p).all fun l => ((a.judges p).certificate l).isNone),
     ("bindings", (bindingRejections (a.derives p) (a.bindings p)).isEmpty)].filter (!·.2)).map (·.1)
 
-/-- A program of this text fails exactly these conditions. A refused binding may
-be reported among the declarations' failures too. -/
+/-- A program of this text fails exactly these conditions. -/
 def reads (name text : String) (expected : List String := []) : IO Unit :=
-  let all := failing (bundle text)
-  let got := if all.contains "bindings" then all.filter (· != "invariants") else all
+  let got := failing (bundle text)
   demand (if got == expected then [] else [s!"{name}: fails {got}, not {expected}\n"])
 
 /-- The text with one part of it, which it has once, replaced. -/

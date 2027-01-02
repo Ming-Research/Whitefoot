@@ -43,10 +43,10 @@ def binds (name : String) (src : SourceProgram) (count : Nat) (expected : List (
 
 /-! ## Contracts [FN-4, REL-6] -/
 
-/-- A function bound at an entry that nothing uses. -/
-def entry (member actual : String) : SourceProgram := bundle
+/-- A function that gives `given`, bound at an entry that nothing uses. -/
+def entry (member actual : String) (given : String := "n") : SourceProgram := bundle
   ("interface Stage {\n  fn op" ++ member ++ ";\n}\n\nfn act" ++ actual ++
-    " {\n  return n;\n}\n\nbinding Acting : Stage {\n  op = act;\n}\n\nfn main() -> result: unit pure {\n  return unit;\n}\n")
+    " {\n  return " ++ given ++ ";\n}\n\nbinding Acting : Stage {\n  op = act;\n}\n\nfn main() -> result: unit pure {\n  return unit;\n}\n")
 
 /-- The same function bound at a raw argument of an application. -/
 def raw (member actual : String) : SourceProgram := bundle
@@ -58,7 +58,7 @@ def tight : String := "(n: u64) -> r: u64 pure contract {\n  requires n <= 5_u64
 def loose : String := "(n: u64) -> r: u64 pure contract {\n  requires n <= 20_u64;\n  ensures r <= 5_u64;\n  ensures r <= 20_u64;\n}"
 
 #eval binds "an entry of the same contract" (entry wide wide) 1 []
-#eval binds "an entry that requires less and promises more" (entry wide loose) 1 []
+#eval binds "an entry that requires less and promises more" (entry wide loose "0_u64") 1 []
 #eval binds "an entry that requires more" (entry wide tight) 1 [("Kernel.PlaceKind.requirement 0", "op = act;")]
 #eval binds "an entry that promises less" (entry tight wide) 1 [("Kernel.PlaceKind.postcondition 0", "op = act;")]
 #eval binds "an argument of the same contract" (raw wide wide) 1 []
@@ -141,7 +141,11 @@ def usesSmall (formal actual more : String) : SourceProgram := bundle
 
 def lastOf : String := "(w: &Slots<Small, 4>) -> r: Small writes(w) contract {\n  requires w^.len > 0_u64;\n}"
 
-#eval binds "a window operation gives no invariant of the element it hands over"
+-- The rules accept this binding: an element of a window of `Small` has its
+-- invariant (`rel6-pos-binding-small-invariant`). The model does not derive the
+-- invariant of an element that a window operation hands over, in an ordinary
+-- function either. That gap is open in #762, and the verdict here changes with it.
+#eval binds "known gap: the invariant of the element a window operation hands over is not derived"
   (usesSmall lastOf "take_back::<Slots<Small, 4>, Small>" "") 1
   [("Kernel.PlaceKind.typeInvariant 0", "fn take_back::<Slots<Small, 4>, Small>>();")]
 
