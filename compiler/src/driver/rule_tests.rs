@@ -2016,7 +2016,9 @@ fn a_caret_after_a_run_of_boxes_in_a_body_offers_no_box_field() {
             Err(failure) => {
                 let text = failure.to_string();
                 if failure.rule_id() != Some(rule) || text.contains("a Box's content") {
-                    wrong.push(format!("{case}: expected {rule} and no Box field, got {text}"));
+                    wrong.push(format!(
+                        "{case}: expected {rule} and no Box field, got {text}"
+                    ));
                 }
             }
         }
