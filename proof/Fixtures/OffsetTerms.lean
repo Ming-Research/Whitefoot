@@ -99,8 +99,17 @@ theorem ordinary (q : Query T) : q.toObligation b j st = q.translate (symTerm b 
 
 variable (I : ChapterInput) (part : ReadBodies.ReadBody Ty) (s : State I.chapterSetting) (facts : PositionFacts)
 
-theorem captured (q : Query Ty) : captureObligation I part j s facts q =
-    q.translate (fun k => facts.terms.lookup k <|> literalCapture part k <|> symTerm part.body j s k) part.body j s := rfl
+/-- Only a length that the state cannot name is taken from the type of the
+place, and every other question is the one translation. -/
+theorem captured (q : Query Ty) (lengths : (∀ i p, q ≠ .ltLen i p) ∧ ∀ i p, q ≠ .leLen i p) :
+    captureObligation I part j s facts q =
+      q.translate (fun k => facts.terms.lookup k <|> literalCapture part k <|> symTerm part.body j s k)
+        part.body j s := by
+  have none_last : ∀ o : Option Obligation, (o <|> none) = o := fun o => by cases o <;> rfl
+  cases q with
+  | ltLen i p => exact absurd rfl (lengths.1 i p)
+  | leLen i p => exact absurd rfl (lengths.2 i p)
+  | _ => exact none_last _
 
 /-- A saved argument comes before a literal and before the state's name. -/
 theorem saved {k : Sym} {t : Term} (h : facts.terms.lookup k = some t) :
@@ -114,7 +123,7 @@ theorem named {k : Sym} (no : facts.terms.lookup k = none) (none : literalCaptur
 
 theorem missing {x y : Sym} (h : captureTerm I part j s facts x = none) :
     captureObligation I part j s facts (.lt x y) = none := by
-  change cmpObligation .lt (captureTerm I part j s facts x) _ = none
+  change (cmpObligation .lt (captureTerm I part j s facts x) _ <|> none) = none
   rw [h]
   rfl
 

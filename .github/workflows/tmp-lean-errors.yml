@@ -42,4 +42,17 @@ jobs:
         working-directory: proof
         env:
           WHITEFOOT_CHECK_TIMEOUT: 9600
-        run: perl ../.github/run-check.pl lean-errors python3 -B ../.github/tmp-lean-errors.py +Whitefoot +Fixtures.RootPlaces +Fixtures.StateCounterexamples +Fixtures.HostConstantPlaces +Fixtures.ProgramStates +Fixtures.Review2428 +Fixtures.ProgramCalls
+        run: perl ../.github/run-check.pl lean-errors python3 -B ../.github/tmp-lean-errors.py +Whitefoot +Fixtures.ActChecks +Fixtures.OffsetTerms +Fixtures.RangeFactsTesting +Fixtures.ReadingProbe +Fixtures.TrustedStarts +Fixtures.Review2173Runs +Fixtures.ProgramBodiesDefs
+      - name: Values of the changed readings
+        if: always()
+        working-directory: proof
+        run: |
+          cat > Show.lean <<'X'
+          import Fixtures.ProgramBodiesDefs
+          open ProgramReader Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
+          #eval [leafCall true, leafCall false, fieldCall "a", fieldCall "b", recurse, repeatCall, constantCall,
+            contracts, constants, twice, relying false, requiring "3_u64", savedOffset].map checks
+          #eval [ParallelVariants.boxed false, ParallelVariants.boxed true].map checks
+          #eval ["Shared<u64>", "SharedRead<u64>"].map fun k => (targetModes k).1
+          X
+          perl ../.github/run-check.pl lean-show lake env lean Show.lean

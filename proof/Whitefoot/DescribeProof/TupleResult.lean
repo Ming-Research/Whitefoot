@@ -86,7 +86,7 @@ theorem owned_declaration (laws : StateLaws σ) (wf : T.WellFormed = true)
   have stored := OwnWriteTyped.declare_typed (a1 := b') laws wf decl cover rooted place content.symm stands put
     rfl rfl fresh
   exact ⟨Place.binding act root, place, (congrArg (b.store.put (Place.binding act root)) content).trans put, rfl, rfl,
-    fun _ _ => rfl, rfl, OwnWriteTaken.kept_constants put rfl, fresh, stored, by rw [content]; exact changed, rfl,
+    fun _ _ => rfl, ⟨rfl, OwnWriteTaken.kept_constants put rfl⟩, fresh, stored, by rw [content]; exact changed, rfl,
     fun _ loc => Option.some.inj (place.symm.trans loc)⟩
 
 /-- A binding takes an owned value. `t'` is the trace after, which has the

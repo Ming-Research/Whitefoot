@@ -100,11 +100,13 @@ def pair : Runs := xs.applyAll [cut "ra" "xs" [] "c0" "c2" (lit 2), cut "rb" "xs
 
 /-- `let s = &xs[1..7]; let t = &s[1..5]; let w = &t[2..3];`, element 4. -/
 def nested : Runs := xs.applyAll [cut "rs" "xs" [] "c1" "c7" (lit 6), slice "rt" "rs" "c1" "c5" 4, slice "rw" "rt" "c2" "c3" 1]
-#guard known (fill nested "rw") == but [4]
-#guard known (fill nested "rt") == but [2, 3, 4, 5]
+-- Against an element of `xs` the first range, 1..7, is not transparent [OWN-7],
+-- so a range or an element taken below it separates none of 1 to 6.
+#guard known (fill nested "rw") == but [1, 2, 3, 4, 5, 6]
+#guard known (fill nested "rt") == but [1, 2, 3, 4, 5, 6]
 /-- `set w^[0] = 9;` and `set t^[3] = 9;`. -/
 def put (ref at_ : String) : Runs := nested.applyAll [.through ref [.index at_] (.value "c9") "x1"]
-#guard known (put "rw" "c0") == but [4] && known (put "rt" "c3") == but [5]
+#guard known (put "rw" "c0") == but [1, 2, 3, 4, 5, 6] && known (put "rt" "c3") == but [1, 2, 3, 4, 5, 6]
 #guard known (put "rw" "c0") "xs" 9 == but []
 
 /-! ### Two ranges at a join -/
@@ -116,7 +118,8 @@ def either : Runs := (ite xs
 #guard known (fill either "vs") == but [0, 1, 5, 6]
 /-- `set s^[1] = 9;`. -/
 def eitherSet : Runs := either.applyAll [.through "vs" [.index "c1"] (.value "c9") "x1"]
-#guard known eitherSet == but [1, 6]
+-- The written element is compared by its range alone [OWN-7].
+#guard known eitherSet == but [0, 1, 5, 6]
 #guard known eitherSet "xs" 9 == but []
 
 /-- `let s = if m < 10 { &xs[2..5] } else { &ys[2..5] };`. -/
@@ -169,7 +172,8 @@ def known (f : Term → Term) (st : Runs) : List Nat :=
   else []
 /-- `set s^[1].lo = 9;`. -/
 def set : Runs := ws.applyAll [.through "rs" [.index "c1", .field "lo"] (.value "c9") "w1"]
-#guard known lo set == but [3] && known hi set == but []
+-- The range is not transparent, so the field below it separates nothing [OWN-7].
+#guard known lo set == but [2, 3, 4] && known hi set == but [2, 3, 4]
 /-- `setSecond(q: s);`. -/
 def filled : Runs := call ws "setSecond" "q" "rs" (.arr .pair)
 #guard known lo filled == but [2, 3, 4] && known hi filled == but [2, 3, 4]

@@ -527,7 +527,8 @@ read where it stands; then the end of each owner, which leaves its root
 without a value once what is left of it is released [WIN-3, STATE-3]. A move of
 a measure has none: a measure is a `u64`, and a value whose type may be copied
 is not moved [OP-15, OWN-16], while the row would take the place's last step for
-a field of its base. -/
+a field of its base. A part of no binding in scope has none either: a constant
+is never consumed [CONST-2]. -/
 def partMoveActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (pos : SPos) (m : PartMove) (nm : String → String) :
     Option (List (Act σ)) := do
   let holds ← m.held.mapM fun (x, a) => do

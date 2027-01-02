@@ -236,7 +236,7 @@ theorem moved_name {fuel : Nat} {name x : String} {o : Tok} {p : Tree} {acts : L
                   subst kids
                   cases found
                   cases rooted
-                  exact ⟨pr, t, r, fuel, rfl, rfl, ActReads.base_own scope own⟩
+                  exact ⟨pr, t, _, fuel, rfl, rfl, ActReads.base_own scope own⟩
           · cases found
       · cases h
     · cases h

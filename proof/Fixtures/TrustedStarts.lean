@@ -1225,8 +1225,8 @@ theorem no_call_with_constants (cs : List (String × Owned)) {K : Type} [TypeSys
     (read : o.CoverAt b false "v" [])
     (write : o.CoverAt b true "w" [.part window .last])
     (val : Valuation) (e : EntryCall Ty) :
-    ¬ e.Made b o val { before with roots := before.roots ++
-      cs.map (fun x => (.constant x.1, .owned x.2)) } (pair false).act := by
+    ¬ e.Made b o val { before with
+      roots := before.roots ++ cs.map (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held))) } (pair false).act := by
   intro made
   have lawful : LawfulCells o.tc := cells.symm ▸ actualCells_lawful (Inventory.of []) L3.segmentsLengths
   have apart := CallProof.entry_apart made lawful made.selects (fun _ _ => trivial)

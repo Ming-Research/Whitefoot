@@ -488,7 +488,7 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
       if (st.roots.all fun rv => (st.formal? rv.1).isSome || a.place rv.1 != some p ||
           decide (st.tyOf rv.2 = some ty)) && referentsApart st a p.root &&
         sameHeld (a.store.get? p) (contentIn (evalAll σ v (st.perform (.atomic root ver ty site))) ver) &&
-        newNodesB st v (.atomic root ver ty site) &&
+        (!p.root.isConstant && newNodesB st v (.atomic root ver ty site)) &&
         storeTyped σ (st.perform (.atomic root ver ty site))
           { a with place := fun r => if r = root then some p else a.place r } &&
         ((st.perform (.atomic root ver ty site)).facts.all fun fact =>
@@ -672,8 +672,8 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
       simp only [Bool.and_eq_true] at c
       obtain ⟨⟨⟨⟨⟨c1, c2⟩, c3⟩, c4⟩, c5⟩, c6⟩ := c
       obtain ⟨matches_, c1⟩ := c1
-      refine ⟨p, ⟨ite_eq_left rfl, c1, .inr rfl⟩, sameHeld_eq c2, rfl, rfl, fun r hr => ite_eq_right hr, fun _ _ => rfl, kept _ _,
-        newNodesB_sound c3, c4, fun fact hf new => ?_, ?_, List.isEmpty_iff.1 c6, ?_⟩
+      refine ⟨p, ⟨ite_eq_left rfl, c1, .inr rfl⟩, sameHeld_eq c2, rfl, rfl, fun r hr => ite_eq_right hr, fun _ _ => rfl, ⟨by simpa using c3.1, kept _ _⟩,
+        newNodesB_sound c3.2, c4, fun fact hf new => ?_, ?_, List.isEmpty_iff.1 c6, ?_⟩
       · have d := List.all_eq_true.mp c5 fact hf
         simp only [new, Bool.not_true, Bool.false_or] at d
         exact decideStated_holds d

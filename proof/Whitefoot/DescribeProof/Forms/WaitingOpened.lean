@@ -254,7 +254,7 @@ theorem waiting_opened (h : DescribePremises w permits src env start received)
           rw [rootPlace_of _ constant] at own
           subst own
           exact .inr ⟨fun _ => nofun, fun v got =>
-            constant_owned (DescribeProof.ClauseReads.reaches_of_mem so.execution List.mem_cons_self) got⟩
+            constant_owned (ClauseReads.reaches_of_mem so.execution List.mem_cons_self) got⟩
       · exact .inr outside) mid
   -- the versions
   have frame : f ∈ st.frames := by
