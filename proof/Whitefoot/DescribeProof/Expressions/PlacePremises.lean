@@ -242,7 +242,7 @@ def TargetsWithin : Prop :=
             heldWithin (R.setting src) st v t (t.capture.source (st.canon ref)) = true
 
 /-- Where a reference to a number of selected entries is given and no step follows it, its
-target is of one of two kinds (#2259). It names the storage the number is in, as the target
+target is of one of two kinds (#2471). It names the storage the number is in, as the target
 of a parameter that was passed the number does. Or it is marked as one that may name such a
 number, and the version of its root gives the same number that the reference holds
 (`NumberAt`); the acts then know no root of the reference. -/
@@ -296,7 +296,7 @@ def LengthsCounted : Prop :=
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks) → (Held.range rb es ks).counted
 
 /-- Where the length of what a reference to selected entries of a map refers to is read, the
-map stores the number of those entries (#2259). -/
+map stores the number of those entries (#2471). -/
 def EntriesCounted : Prop :=
   ∀ {recorded name ref later st c out}, InRow R src m prior s f recorded (.lengthOf name ref :: later) st c out →
     ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ p es ks,
@@ -352,7 +352,7 @@ def FirstRead {σ : StateSetting} (S : State σ) (init : List (Act σ)) (ref : S
 
 /-- At production only, the version of the selected root and a typed path
 from one of its spots to each element. GivenCut carries the actual row.
-The caller proves interval and slice origins. #2259 supplies other sources. -/
+The caller proves interval and slice origins. #2471 supplies other sources. -/
 def SpotStarts : Prop :=
   ∀ {p at_ ref after later st c out}, GivenCut R src m prior s f fn rd q written p at_ ref after later st c out →
     ∀ v, out v → CoversUnder (R.setting src) st c v →
@@ -372,7 +372,7 @@ def SpotStarts : Prop :=
     ∀ x ∈ h.typedPlaces ty, ∃ ver base, st.rootVer t.root = some ver ∧ st.tyOf ver = some base ∧
       ∃ u ∈ rootSpots (R.setting src) st v c t.root, LedFrom (R.setting src) c.store u.1 u.2 x.1 x.2
 
-/-- #2259 keeps an anchor for the path. Its holder can change. The new
+/-- #2471 keeps an anchor for the path. Its holder can change. The new
 anchor need only lead to the old one, never all the way to the element. -/
 def SpotLinks : Prop :=
   ∀ {p at_ ref between after later S a mid c out},
