@@ -353,7 +353,7 @@ theorem second_operation_uses {scope : List (String × String)} {original x e : 
 
 /-- The operation consumes each held operand in the rewritten expression.
 Only the events after the operation need a separate no-binding argument.
-This applies to both a listed item and an ordinary second row. -/
+This applies to the second row of a statement that is no list of stages. -/
 theorem operation_held_unselected
     (here : Here R src made earlier s g strand fn s0 initial inputs)
     {callee : String} {targs : List String} {u : Store} {own : List RowEvent} {v : Owned}
@@ -405,43 +405,17 @@ theorem second_operation_spent (h : DescribePremises w permits src env start rec
     exact ⟨_, rfl, rfl, rfl⟩
   have inRow : x ∈ rowExprs s0.stmt := by rw [kids.rows]; exact List.mem_cons_self
   have W := RootTypes.row_written (RootTypes.root_of (RootTypes.stmt_derived h.reads here.mem here.stands)) inRow
+  have ordinary : ¬ (stagedList? (R.params src) (R.source src) fn.name s0.stmt).isSome = true := by
+    intro active
+    obtain ⟨_, _, _, _, _, _, _, running, named, read, _⟩ := called
+    cases here.at_.symm.trans running
+    cases here.fn_.symm.trans named
+    simp only [statementRead, info, Option.bind_eq_bind, Option.bind_some, here.named, st, unlisted,
+      active, ↓reduceIte] at read <;> cases read
   refine operation_held_unselected here called moved kids W ⟨pi.fuel, ?_⟩ member recorded later
-  simp only [statementRead, info, Option.bind_eq_bind, Option.bind_some, here.named, st, unlisted, sc, moved]
+  simp only [statementRead, info, Option.bind_eq_bind, Option.bind_some, here.named, st, unlisted,
+    ite_eq_right ordinary, sc, moved]
   <;> rfl
-
-/-- At a rewritten list stage the names come from the original item's
-part move. Only the owned slot write follows the operand events. -/
-private theorem listed_spent (h : DescribePremises w permits src env start received)
-    (here : Here R src made earlier s g strand fn s0 initial inputs)
-    {xs : List Tree} {i : Nat} {second : Bool}
-    (stage : listStage? (R.params src) (R.source src) fn.name s0.stmt g.point.phase = some (xs, i, second))
-    {callee : String} {targs : List String} {u : Store} {own : List RowEvent} {v : Owned}
-    (called : CalledInPlace R src made s g callee targs u own v)
-    (recorded : made.record = true) (trace : m.trace = (made.afterRow s store events).trace)
-    (last : events = own ++ [.access { kind := .write, place := listSlot g.readAct i } none])
-    {x : Tree} {move : PartMove} {name : String × String}
-    (found : xs[i]? = some x)
-    (moved : partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [x]) = some move)
-    (member : name ∈ move.names g.point.pos) :
-    Unselected m.trace (.binding g.readAct name.2) := by
-  obtain ⟨pi, info, st, sc⟩ : ∃ pi, posInfo fn g.point.pos = some pi ∧ pi.stmt = s0.stmt ∧
-      pi.scope = scopeAt fn g.point.pos := by
-    unfold posInfo
-    rw [here.stands]
-    exact ⟨_, rfl, rfl, rfl⟩
-  obtain ⟨returns, exprs, _⟩ := EntryCalls.stage_facts stage
-  have inRow : x ∈ rowExprs s0.stmt := by
-    rw [SourceStarts.return_rows returns, ← exprs]
-    exact List.mem_of_getElem? found
-  have W := RootTypes.row_written (RootTypes.root_of (RootTypes.stmt_derived h.reads here.mem here.stands)) inRow
-  have kids : RowKids x (.node "return_stmt" [x]) := .returns _ (by simp [W.prod])
-  rw [trace, afterRow_events, last]
-  refine operation_held_unselected here called moved kids W ⟨pi.fuel, ?_⟩ member recorded ?_
-  · simp only [statementRead, info, Option.bind_eq_bind, Option.bind_some, here.named, st, stage, found,
-      Option.map_some, sc, moved] <;> rfl
-  · intro ev mem
-    obtain rfl := List.mem_singleton.1 mem
-    exact id
 
 /-- Compare a held operand at the point of its leave. The reference
 records and the exclusion of the temporary must use the same trace. -/
@@ -495,10 +469,9 @@ theorem operation_list_receives (h : DescribePremises w permits src env start re
     here.fn_ read item shape here.plain called sc
   have same : SameOn (· ≠ (listSlot f.readAct i).root) b.store m.store := sameOn_put put
   have land := (CallLanding.stage_call_lands here.caller here.stands edge call stage original).1
-  obtain ⟨_, pre, formed, _⟩ := continuation_formed h.accepts h.reads known at_
+  obtain ⟨_, pre, _, _⟩ := continuation_formed h.accepts h.reads known at_
   have cov := acts_covered h.laws at_.taken here.wellFormed pre here.admits
   have refs := eaten_references at_.taken land.arguments.operands cov.2
-  have before := caller_roots h.laws land.arguments.rootless cov.1 formed
   have reach := newest_reached ex
   have logged := ExitHistory.recordedAt (h.runsAt free reach).source
   have plain := BoundRoots.reached_plain h free reach
@@ -520,18 +493,7 @@ theorem operation_list_receives (h : DescribePremises w permits src env start re
     rw [place] at loc
     rw [← row.own]
     exact others.placed s g here.ready initial here.state y mem p loc (.inr ⟨v, old, ref⟩)
-  have bound : RefsLast initial f.readAct m.trace b := placed_refs logged same apart whole
-  obtain ⟨none, old, out, taken, versions⟩ := listed_leaves (a2 := b) h known stage at_ here land
-    (fun x move name found moved member _ => by
-      have off : Unselected m.trace (.binding f.readAct name.2) := by
-        rw [← row.own]
-        exact listed_spent h here stage called recorded trace (by rw [row.own]; exact last) found moved member
-      obtain ⟨⟨z, _⟩, _, rfl⟩ := List.mem_map.1 member
-      have loc : b.place (binderName z g.point.pos) =
-          some (Place.binding f.readAct (binderName z g.point.pos)) := by
-        rw [place, ← row.own]
-        exact reading_place (binder_own _ _)
-      exact spent_history_left before bound valid loc off) follow
+  obtain ⟨none, old, out, taken, versions⟩ := listed_leaves (a2 := b) h known stage at_ here land follow
   refine ⟨b, out, m.view, [], taken, ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, moment, ?_,
     fun _ _ _ _ mem => absurd mem List.not_mem_nil⟩
   rw [none]
@@ -556,7 +518,7 @@ theorem operation_list_receives (h : DescribePremises w permits src env start re
 /-- Finish the acts of a statement that resumes after an operation, with
 the slot comparison for its destination. The edge used for the row proof and
 the original call edge share a destination and the same scope ends. -/
-theorem operation_walk_with {own extra : List String} (h : DescribePremises w permits src env start received)
+theorem operation_walk_order {own extra : List String} (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) (known : CodeKnown R src)
     (ex : Execution (R.started src start received) env (m :: prior))
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
@@ -573,7 +535,9 @@ theorem operation_walk_with {own extra : List String} (h : DescribePremises w pe
     (held : List String)
     (spent : ∀ x ∈ held, referentBinding x = none ∧
       Unselected (made.emit s (events.map RowEvent.toEvKind)).trace (.binding g.readAct x))
-    (split : walkLeaves e c.after = (late, first ++ taken)) (whole : taken ++ late = (extra ++ roots ++ held).map Act.leave)
+    (split : walkLeaves e c.after = (late, first ++ taken))
+    {order : List String} (whole : taken ++ late = order.map Act.leave)
+    (perm : order.Perm (extra ++ roots ++ held))
     (slots : SlotsAfterLeaves R src m prior s f
       ((callContinuation (R.setting src) (initial.applyAll e.acts) c.info).applyAll first) taken b out) :
     let C := callContinuation (R.setting src) (initial.applyAll e.acts) c.info
@@ -607,18 +571,21 @@ theorem operation_walk_with {own extra : List String} (h : DescribePremises w pe
   have starts : FormalsNamed C :=
     (named.acts h.laws (StateProof.Extend.wellFormed_iff.1 here.wellFormed) pre).same origin.known
   have ends := starts.acts h.laws (StateProof.Extend.wellFormed_iff.1 cont) after.1
-  have formal : ∀ x ∈ extra ++ roots ++ held, (C.applyAll first).formal? x = none := by
+  have formal : ∀ x ∈ order, (C.applyAll first).formal? x = none := by
     intro x mem
+    have mem := perm.mem_iff.1 mem
     apply ends.own
     exact (List.mem_append.1 mem).elim (going.bound x) fun hx => (spent x hx).1
-  have priorRoot : ∀ y ∈ (C.applyAll (first ++ (extra ++ roots ++ held).map Act.leave)).roots,
+  have priorRoot : ∀ y ∈ (C.applyAll (first ++ order.map Act.leave)).roots,
       y ∈ (C.applyAll d.acts).roots := by
     intro y mem
-    rw [List.map_append, ← List.append_assoc] at mem
-    rw [going.ordered]
-    exact (left_roots mem).1
+    obtain ⟨beforeLeave, away⟩ := left_roots mem
+    rw [going.ordered, State.applyAll_append, leaves_roots, List.mem_filter]
+    refine ⟨beforeLeave, ?_⟩
+    simp only [Bool.not_eq_true']
+    exact Bool.eq_false_iff.2 fun hy => away (perm.mem_iff.2 (List.mem_append_left _ (List.contains_iff_mem.1 hy)))
   obtain ⟨point, saved⟩ := operation_store h free ex ready arrives row here kept going fromRow
-  obtain ⟨present, U, state, fewer⟩ := operation_next (roots := extra ++ roots ++ held) h.accepts h.reads known here.mem live source
+  obtain ⟨present, U, state, fewer⟩ := operation_next (roots := order) h.accepts h.reads known here.mem live source
     (dst.symm.trans point.symm) called at_ split whole
   have moment := operation_moment h free ex ready arrives row going caller point state (by
     intro x mem
@@ -626,21 +593,57 @@ theorem operation_walk_with {own extra : List String} (h : DescribePremises w pe
     exact ⟨y, priorRoot y atY, sameName⟩)
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
   obtain ⟨places, holds, leaves⟩ := operation_cleanup h free reach here kept row.row going fromRow
-    (fun x mem => present x (List.mem_append_left _ (List.mem_append_right _ mem))) held spent
+    (fun x mem => present x (perm.mem_iff.2 (List.mem_append_left _ (List.mem_append_right _ mem)))) held spent
   have survive := fun U (atU : R.stateAt src (SPt.of f.point) = some U) =>
     going.kept_versions (T := U) (by rw [← point]; exact atU)
-  refine finish_walk (own := own) (names := extra ++ roots ++ held) (roots := roots)
+  refine finish_walk (own := own) (names := order) (roots := roots)
     h.laws split whole going.along.taken same wf formal follow ?_ moment ?_ holds
     (sameOn_fewer (saved places) ?_) slots
   · exact fun U atU x mem y hy eq => survive U atU x mem y (priorRoot y hy) eq
   · rw [← row.own]
-    exact leaves
+    exact fun rest p => leaves rest (p.trans (perm.map _))
   · rintro x (constant | ⟨y, mem, p, loc, root⟩)
     · exact .inl constant
     rw [← State.applyAll_append] at mem
     have beforeLeaves := priorRoot y mem
     rw [going.ordered, State.applyAll_append] at beforeLeaves
     exact .inr ⟨y, beforeLeaves, p, loc, root⟩
+
+theorem operation_walk_with {own extra : List String} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) (known : CodeKnown R src)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    (here : Here R src made earlier s g strand fn s0 initial inputs)
+    (kept : OthersKeep R src env made earlier)
+    {e : SymEdge (R.setting src)} {c : SymCall (R.setting src)}
+    (live : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn)
+    (source : e.src = g.point) (dst : d.dst = e.dst) (caller : d.dst.caller = g.point.caller)
+    (called : e.call = some c)
+    {given : ArrivalAt (R.setting src)} {domain values : SValuation → Prop}
+    (at_ : ArgumentsAt R src made earlier s g e.callPoint e.acts c.info (walkLeaves e c.after).2 initial domain given values)
+    {taken late : List (Act (R.setting src))}
+    (held : List String)
+    (spent : ∀ x ∈ held, referentBinding x = none ∧
+      Unselected (made.emit s (events.map RowEvent.toEvKind)).trace (.binding g.readAct x))
+    (split : walkLeaves e c.after = (late, first ++ taken)) (whole : taken ++ late = (extra ++ roots ++ held).map Act.leave)
+    (slots : SlotsAfterLeaves R src m prior s f
+      ((callContinuation (R.setting src) (initial.applyAll e.acts) c.info).applyAll first) taken b out) :
+    let C := callContinuation (R.setting src) (initial.applyAll e.acts) c.info
+    GoingCut R src made earlier s g C args (some a) strand.reach d store events ctl
+      first own extra roots aside b out →
+    Opening.Closed first → a.sameBut b →
+    (∀ v, out v → CoversUnder (R.setting src) (C.applyAll first) b v →
+      versionsFollow (R.setting src) (C.applyAll first) v b = true) →
+    let T := (C.applyAll (walkLeaves e c.after).2).readMeasures
+    ∃ last vs view gone, ActsTaken (R.setting src) C (walkLeaves e c.after).2 a last args vs ∧
+      a.sameBut last ∧ R.Moment src m prior s f view gone ∧
+      TakenAt R src m prior s f T (walkLeaves e c.after).1 last vs view gone ∧
+      ∀ U, R.stateAt src (SPt.of f.point) = some U →
+        ∀ x ∈ (T.applyAll (walkLeaves e c.after).1).roots, Root.binding f.readAct x.1 ∈ gone →
+          ∃ ver, (x.1, ver) ∈ U.roots := by
+  exact operation_walk_order (own := own) (extra := extra) (roots := roots) h free known ex ready arrives
+    row here kept live source dst caller called at_ held spent split whole (.refl _) slots
 
 /-- Finish the acts of a statement that resumes after an operation, with
 the slot comparison for its destination. The edge used for the row proof and

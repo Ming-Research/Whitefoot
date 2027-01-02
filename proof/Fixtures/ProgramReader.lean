@@ -4,11 +4,17 @@ namespace ProgramReader
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ParallelLaws
 open Kernel.SafetyControls (headersPass headersAccepted isAccept eq_accept)
 
-#guard checksPass (R loneReturn) loneReturn
-#guard checksPass (R pair) pair
+-- Neither the former nullary probe nor a reference call is a program entry.
+#guard [loneReturn, reference].all fun p =>
+  !checksPass (R p) p && match moduleVerdict (R p) p with
+    | .reject r => r.rule == "PROG-3"
+    | _ => false
+
+#guard functionChecks (R loneReturn) loneReturn
+#guard functionChecks (R pair) pair
 #guard !(R emptyBody).readable emptyBody
-#guard !checksPass (R invalid) invalid
-#guard !checksPass (R bad) bad
+#guard !functionChecks (R invalid) invalid
+#guard !functionChecks (R bad) bad
 #guard [echo,times,ParallelRuntime.flat,ParallelRuntime.inner].all fun p => (R p).readable p
 #guard [("first", 1), ("second", 2), ("third", 2)].all fun (fn, n) =>
   ((selected fn).source entries |>.fn? "main").any fun f => f.body.length == n
@@ -26,7 +32,7 @@ open ArrivalValues
 #guard (problems ParallelVariants.indexed).contains (2,4,"Kernel.Sym.at 1",true,false)
 #guard mapped ParallelVariants.indexed 2 4
 #guard mapped ParallelPaths.constantIndex 2 0
-#guard [ParallelPaths.constantIndex,ParallelPaths.same,formed].all fun p => checksPass (R p) p
+#guard [ParallelPaths.constantIndex,ParallelPaths.same,formed].all fun p => functionChecks (R p) p
 
 end ProgramReader
 
@@ -35,7 +41,7 @@ open Kernel Kernel.ReadProgram ParallelLaws
 
 #guard [loneReturn,pair,echo,times,ParallelVariants.indexed,ParallelRuntime.flat,ParallelRuntime.inner].all
   fun p => (staticChecks p).all id
-#guard [echo,ParallelVariants.indexed].all fun p => checksPass (R p) p
+#guard [echo,ParallelVariants.indexed].all fun p => functionChecks (R p) p
 #guard released pair == [("main",[2],0,["y@[1]", "x@[0]"])]
 
 end ProgramReader
@@ -71,14 +77,14 @@ open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 -- verdict away [REP-1].
 #guard [""," repeatable"].map (fun w => domain (repeatableSource w)) == ["[]","[]"]
 #guard [""," repeatable"].map (fun w => (R (repeatableSource w)).readable (repeatableSource w)) == [true,false]
-#guard checksPass (R (repeatableSource "")) (repeatableSource "")
+#guard functionChecks (R (repeatableSource "")) (repeatableSource "")
 
 end ProgramReader
 
 namespace ProgramReader
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ParallelLaws
 
-#guard ([bad,invalid,loneReturn].map (fun p => (domain p,(R p).readable p, checksPass (R p) p)),
+#guard ([bad,invalid,loneReturn].map (fun p => (domain p,(R p).readable p, functionChecks (R p) p)),
   [graphProgram,graphKeep].map fun p => ["first","second","third"].map (byName p)) ==
     ([("[]", true, false), ("[]", true, false), ("[]", true, true)],
      List.replicate 2 [(true, true, some 1), (true, true, some 2), (true, true, some 1)])
@@ -90,7 +96,7 @@ open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 
 #guard [true,false].all fun generic =>
   let p := ParallelVariants.fill generic
-  !((R p).certified p).isEmpty && stepCounts p && !checksPass (R p) p
+  !((R p).certified p).isEmpty && stepCounts p && !functionChecks (R p) p
 
 end ProgramReader
 
@@ -121,7 +127,13 @@ open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 open Kernel.SafetyControls (isAccept)
 
 -- Probe the front end separately from the chapter checks.
-#guard [graphProgram,entries].map frontChecks ==
-  [(true,[true,true,true],true),(true,[false,true,true],true)]
+def adjacentEntries : SourceProgram :=
+  { entries with records := (([], "modules.wfg"), .graph,
+      bytesOf "pkg: [std::process];\n\nentry one = pkg::first;\nentry two = pkg::second;\n") ::
+      entries.records.tail }
+
+#guard frontChecks graphProgram == (true, [true,true,true], false)
+#guard frontChecks adjacentEntries == (true, [false,true,true,true,true], true)
+#guard frontChecks entries == (true, [true,true,true,true,true], true)
 
 end ProgramReader

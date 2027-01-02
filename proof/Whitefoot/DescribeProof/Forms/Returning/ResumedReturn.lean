@@ -136,7 +136,7 @@ theorem Here.resumed_return (h : Here R src m prior s f strand fn s0 st0 inputs)
     rcases made with ⟨dc, declared, enters⟩ | object
     · simp [takenNames, rowExprs, kind, single, entered_call declared enters]
     · simp [takenNames, rowExprs, kind, single, object]
-  refine h.returning_statement premises free ex expressions writes read statement one (.inr (.inl rfl))
+  refine h.returning_statement premises free ex expressions writes read (.inl statement) one (.inr (.inl rfl))
     (.inl (read.kind.symm.trans kind)) jumps fun source ret row begun => ?_
   obtain ⟨copy, steps⟩ := after_row (prm := R.params src) (src := R.source src) (fn := fn)
     (name := fn.name) (pos := f.point.pos) (caller := none) (act := f.readAct) kind

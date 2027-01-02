@@ -130,7 +130,7 @@ theorem stmt_seen (hs : stmtAt f.body q = some s) (other : s.stmt.prod ∉ RootT
   exact he
 
 theorem scope_names (q : SPos) : RowNames prm src sp f q noMove (scopeReads prm sp src f q) :=
-  ⟨fun _ => rfl, .nil, fun _ _ h => referent_clear reads hf h, fun _ _ h => by
+  ⟨⟨none, fun _ => rfl⟩, .nil, fun _ _ h => referent_clear reads hf h, fun _ _ h => by
     obtain ⟨_, hit, same, _⟩ := selectedReferent_source h
     rw [← same]; exact place_clear reads hf hit,
    fun _ _ _ h => measure_base (prm := prm) (src := src) h,
@@ -138,7 +138,17 @@ theorem scope_names (q : SPos) : RowNames prm src sp f q noMove (scopeReads prm 
 
 theorem held_names (q : SPos) (atoms : HeldAtoms m.held) :
     RowNames prm src sp f q m (heldReads m q (scopeReads prm sp src f q)) :=
-  ⟨fun _ => rfl, atoms, fun _ _ h => referent_clear reads hf h, fun _ _ h => by
+  ⟨⟨none, fun _ => rfl⟩, atoms, fun _ _ h => referent_clear reads hf h, fun _ _ h => by
+    obtain ⟨_, hit, same, _⟩ := selectedReferent_source h
+    rw [← same]; exact place_clear reads hf hit,
+   fun _ _ _ h => measure_base (prm := prm) (src := src) h,
+   fun _ whole => whole_known whole⟩
+
+theorem item_names (i : Nat) (q : SPos) (atoms : HeldAtoms m.held) :
+    RowNames prm src sp f q m { scopeReads prm sp src f q with
+      names := m.savedNames q (some i) ++ scopeAt f q
+      exprTy := fun e => sp.exprTy f q (m.written e) } :=
+  ⟨⟨some i, fun _ => rfl⟩, atoms, fun _ _ h => referent_clear reads hf h, fun _ _ h => by
     obtain ⟨_, hit, same, _⟩ := selectedReferent_source h
     rw [← same]; exact place_clear reads hf hit,
    fun _ _ _ h => measure_base (prm := prm) (src := src) h,
@@ -147,11 +157,12 @@ theorem held_names (q : SPos) (atoms : HeldAtoms m.held) :
 theorem guard_names (hs : stmtAt f.body q = some s) (is : s.stmt.prod = "atomic_stmt")
     (w : RowNames prm src sp f q m rd) (empty : m.held = []) :
     RowNames prm src sp f (q ++ [0, 0]) m (guardReadsAt sp f q s.stmt rd) := by
-  refine ⟨fun y => ?_, w.atoms, fun r R h => ?_, fun r rp h => ?_, w.measure, w.fixed⟩
+  obtain ⟨index, names⟩ := w.names
+  refine ⟨⟨index, fun y => ?_⟩, w.atoms, fun r R h => ?_, fun r rp h => ?_, w.measure, w.fixed⟩
   · unfold guardReadsAt
     dsimp only
-    rw [RootTypes.guard_scope hs is, RootTypes.lookup_append, w.names]
-    simp only [PartMove.names, empty, List.map_nil, List.nil_append, RootTypes.lookup_append]
+    rw [RootTypes.guard_scope hs is, RootTypes.lookup_append, names]
+    simp only [PartMove.savedNames, empty, List.map_nil, List.nil_append, RootTypes.lookup_append]
   · unfold guardReadsAt at h
     dsimp only at h
     split at h

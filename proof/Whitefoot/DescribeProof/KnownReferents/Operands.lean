@@ -57,7 +57,7 @@ inductive Operand (f : SourceFn) (q : SPos) (m : PartMove) : Tree → Prop
 up a referent avoid fixed bindings, also inside an atomic guard. -/
 structure RowNames (prm : RowParams) (src : Source) (sp : SourceStateParams σ) (f : SourceFn) (q : SPos)
     (m : PartMove) (rd : ActReads σ) : Prop where
-  names : ∀ x, rd.names.lookup x = (m.names q ++ scopeAt f q).lookup x
+  names : ∃ index, ∀ x, rd.names.lookup x = (m.savedNames q index ++ scopeAt f q).lookup x
   atoms : HeldAtoms m.held
   refers : ∀ r R, rd.referent r = some R → ¬(sourceFixes prm src sp f).Whole R
   place : ∀ r rp, rd.place r = some rp → ¬(sourceFixes prm src sp f).Whole rp.root
@@ -66,9 +66,10 @@ structure RowNames (prm : RowParams) (src : Source) (sp : SourceStateParams σ) 
 
 theorem RowNames.scope (w : RowNames prm src sp f q m rd) {y : String} (source : y.toList.head? ≠ some '#') :
     rd.names.lookup y = (scopeAt f q).lookup y := by
-  rw [w.names, RootTypes.lookup_append]
-  unfold PartMove.names
-  rw [RootTypes.lookup_names, RootTypes.not_held w.atoms source] <;> rfl
+  obtain ⟨index, names⟩ := w.names
+  rw [names, RootTypes.lookup_append]
+  unfold PartMove.savedNames
+  rw [RootTypes.lookup_saved_names, RootTypes.not_held w.atoms source] <;> rfl
 
 theorem lower_atom {s : Tree} {o : Tok} {rest : List Tree} (h : Each Fit s)
     (hk : s.kids = .leaf o :: a :: rest) (range : hasNode s.kids "range_tail" = true) : a.prod = "atom" := by
@@ -152,11 +153,12 @@ theorem held_path (w : RowNames prm src sp f q m rd) {a : Tree} (held : m.held.l
   intro y ss hk
   cases hk
   refine ⟨fun r hr known => ?_, fun s hs => by cases hs⟩
-  rw [w.names, RootTypes.lookup_append] at hr
-  unfold PartMove.names at hr
-  rw [RootTypes.lookup_names, held] at hr
+  obtain ⟨index, names⟩ := w.names
+  rw [names, RootTypes.lookup_append] at hr
+  unfold PartMove.savedNames at hr
+  rw [RootTypes.lookup_saved_names, held] at hr
   cases hr
-  exact absurd known (held_clear reads hf q (w.atoms _ (mem_of_lookup _ held)).1)
+  exact absurd known (held_clear reads hf q (saveKey_head index (w.atoms _ (mem_of_lookup _ held)).1))
 
 theorem read_input (w : RowNames prm src sp f q m rd) (seen : Seen f q (m.written p)) (is : (m.written p).prod = "place") :
     PathInput (sourceFixes prm src sp f) rd (Operand f q m) true p := by
@@ -174,9 +176,10 @@ theorem read_input (w : RowNames prm src sp f q m rd) (seen : Seen f q (m.writte
 their input conditions. -/
 theorem source_inputs (w : RowNames prm src sp f q m rd) : Inputs (sourceFixes prm src sp f) rd (Operand f q m) := by
   refine ⟨w.refers, w.place, fun x r hr y => ?_, w.measure, w.fixed, ?_, ?_, ?_⟩
-  · rw [w.names, RootTypes.lookup_append] at hr
-    unfold PartMove.names at hr
-    rw [RootTypes.lookup_names] at hr
+  · obtain ⟨index, names⟩ := w.names
+    rw [names, RootTypes.lookup_append] at hr
+    unfold PartMove.savedNames at hr
+    rw [RootTypes.lookup_saved_names] at hr
     cases held : m.held.lookup x with
     | none =>
       rw [held] at hr

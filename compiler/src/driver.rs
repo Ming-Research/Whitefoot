@@ -10,6 +10,10 @@ use std::collections::{BTreeMap, BTreeSet};
 mod cache;
 mod diagnostic;
 mod entry_records;
+mod entry_rejections;
+use entry_rejections::{CompositionIssue, admit_entry, entry_function_failure};
+mod entry_signatures;
+use entry_signatures::{require_module_verdicts, require_selected_verdicts};
 mod module_syntax;
 mod packages;
 mod reads;
@@ -48,11 +52,11 @@ use crate::semantic::ProofReceipts;
 use crate::target::TargetLayout;
 use crate::{
     BackendFailure, CanonicalLimits, CanonicalOutcome, CanonicalSyntaxUnit, CheckedProgram,
-    EntryRejection, EntryRequest, FinalizeLimits, FinalizeOutcome, LexLimits, LexOutcome,
+    EntryRequest, EntrySource, FinalizeLimits, FinalizeOutcome, LexLimits, LexOutcome,
     LoweringFailure, ParseLimits, ParseOutcome, RenderOutcome, RenderedSource, ResolutionOutcome,
     ResolvedSyntaxUnit, SemanticOutcome, SourceBundle, SourceInput, SourceLimits, TerminalLimits,
     TerminalOutcome, audit_canonical, check_semantics, classify_terminals, finalize, lex, parse,
-    parse_graph, render_canonical, resolve,
+    parse_graph, render_canonical, resolve_with_entries,
 };
 
 pub use crate::backend::{HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS};
@@ -506,17 +510,18 @@ impl CompilationFailure {
         }
     }
 
-    /// A composition rejection [MOD-8, MOD-9, STOR-8] located at a place
-    /// another record already resolved, such as a graph entry's line, or at
-    /// none when nothing written names it.
+    /// A rejection of an entry or its composition [MOD-8, MOD-9, STOR-8]
+    /// located at a place another record already resolved, such as a graph
+    /// entry's line, or at none when nothing written names it.
     fn composition(
+        stage: CompilationStage,
         rule: &'static str,
         issue: &CompositionIssue,
         bundle: &SourceBundle,
         at: Option<Place>,
     ) -> Self {
         Self {
-            stage: CompilationStage::Semantics,
+            stage,
             kind: CompilationFailureKind::Source,
             rule_id: Some(rule),
             record: Box::new(Record::placed(issue, bundle, at)),
@@ -905,8 +910,9 @@ pub fn compile_with_permission_ledger(
 pub enum ModuleEntry<'a> {
     /// A named entry of the graph, with its requirements.
     Named(&'a str),
-    /// Any ordinary function of a registered module, run as an unnamed entry
-    /// with no requirement: `module` is `pkg` or `pkg::a::b`.
+    /// A nongeneric function of a registered module with the signature PROG-3
+    /// fixes, public or private, run as an unnamed entry without `no_heap`:
+    /// `module` is `pkg` or `pkg::a::b`.
     Function {
         /// The module's qualified name.
         module: &'a str,
@@ -1008,8 +1014,9 @@ fn with_library_records<'input>(
 /// packages it binds against its dependencies' interfaces, in package and
 /// row order, without selecting an entry. DIAG-1 first reports every source
 /// segment rejection together; later stages return the first rejected module's
-/// failure [MOD-8, MOD-11]. Standard library modules are checked
-/// with the library.
+/// failure [MOD-8, MOD-11]. The function each named entry names and its
+/// signature are judged with the module that declares it [MOD-9, PROG-3].
+/// Standard library modules are checked with the library.
 ///
 /// `inputs` are the modules' interface and implementation records, each
 /// placed with [`SourceInput::in_module`].
@@ -1322,19 +1329,22 @@ pub fn module_verdict(
     let inputs = &with_library_records(graph, inputs);
     let target = registered_module(graph, module)?;
     let check = ModuleCheck::new(graph, inputs, target, interface_only);
-    module_verdict_using(graph, inputs, module, &check, limits, cache, None)
+    module_verdict_using(graph, inputs, (module, &check, &[]), limits, cache, None)
 }
 
+/// The module's own verdict, held or computed, once the signatures of its
+/// `entries` fit. A signature that does not is a source failure returned as
+/// an error: it is no verdict of the module, which has none of its entries.
 fn module_verdict_using(
     graph: &crate::ModuleGraph,
     inputs: &[SourceInput<'_>],
-    module: &str,
-    check: &ModuleCheck<'_>,
+    (module, check, entries): (&str, &ModuleCheck<'_>, &[EntryRequest<'_>]),
     limits: CompilerLimits,
     cache: Option<&BuildCache>,
     prepared: Option<CanonicalSyntaxUnit>,
 ) -> Result<CheckVerdict, CompilationFailure> {
     if let Some(pending) = validated_acceptance(graph, inputs, check, limits, cache)? {
+        entry_signatures::judge(graph, check, entries, limits, cache)?;
         return Ok(CheckVerdict {
             subject: module.to_owned(),
             outcome: CheckOutcome::Accepted { pending },
@@ -1347,7 +1357,7 @@ fn module_verdict_using(
         cache,
         MODULE_VERDICTS,
         (&check.material, &check.reading),
-        || match check.run_using(graph, limits, cache, prepared) {
+        || match check.run_using(graph, limits, cache, prepared, entries) {
             Ok(checked) => {
                 judged = checked;
                 let pending = judged
@@ -1356,16 +1366,23 @@ fn module_verdict_using(
                     .unwrap_or_default();
                 Ok(CheckOutcome::Accepted { pending })
             }
-            Err(failure) if failure.kind() == CompilationFailureKind::Source => {
+            Err(failure)
+                if failure.kind() == CompilationFailureKind::Source
+                    && !entry_signatures::misfit(entries, &failure) =>
+            {
                 module_rejection(graph, check, &failure, limits, cache)
             }
             Err(failure) => Err(failure),
         },
     )?;
+    if verdict.reused {
+        entry_signatures::judge(graph, check, entries, limits, cache)?;
+    }
     if let Some(cache) = cache
         && !judged.is_empty()
     {
         record_acceptances(graph, inputs, check, &judged, limits, cache);
+        entry_signatures::record(check, entries, limits, cache);
     }
     Ok(verdict)
 }
@@ -1704,13 +1721,15 @@ impl<'input> ModuleCheck<'input> {
     /// The pending declarations of an accepted module and what its check
     /// read of other modules, then the same for the interface of every
     /// module of its dependency closure, whose judgments the accepted check
-    /// also made; or the check's failure.
+    /// also made; or the check's failure. The signatures of `entries` are
+    /// judged in their place among the module's own judgments.
     fn run_using(
         &self,
         graph: &crate::ModuleGraph,
         limits: CompilerLimits,
         cache: Option<&BuildCache>,
         prepared: Option<CanonicalSyntaxUnit>,
+        entries: &[EntryRequest<'_>],
     ) -> Result<Vec<Judged>, CompilationFailure> {
         let continuation = |_: CheckedProgram, resolved: &ResolvedSyntaxUnit| {
             let reads = reads::DeclarationReads::new(resolved);
@@ -1740,6 +1759,7 @@ impl<'input> ModuleCheck<'input> {
             canonical,
             scope,
             cache.map(|cache| cache as &dyn ProofReceipts),
+            entries,
             continuation,
         )
     }
@@ -1998,54 +2018,6 @@ fn validated_acceptance(
     Ok(Some(recorded.pending))
 }
 
-/// [MOD-8] a composition holds only while every selected module's own
-/// verdict does. Each module is checked against its dependencies' interfaces
-/// alone, in row order, reusing an acceptance a cache recorded for exactly
-/// its inputs. DIAG-1 admits syntax across all selected records first; the
-/// first subsequent rejected module's failure is the composition's.
-fn require_module_verdicts(
-    graph: &crate::ModuleGraph,
-    inputs: &[SourceInput<'_>],
-    modules: &[crate::ModuleId],
-    limits: CompilerLimits,
-    cache: Option<&BuildCache>,
-) -> Result<(), CompilationFailure> {
-    let checks = modules
-        .iter()
-        .map(|module| ModuleCheck::new(graph, inputs, *module, false))
-        .collect::<Vec<_>>();
-    let prepared = module_syntax::prepare(graph, inputs, &checks, limits, cache)?;
-    for (check, canonical) in checks.iter().zip(prepared) {
-        if validated_acceptance(graph, inputs, check, limits, cache)?.is_some() {
-            continue;
-        }
-        let reading = content_digest(&check.reading);
-        let recorded = cache
-            .and_then(|cache| cache.load(MODULE_VERDICTS, &check.material))
-            .and_then(|payload| decode_outcome(&payload, &reading));
-        if matches!(recorded, Some(CheckOutcome::Accepted { .. })) {
-            continue;
-        }
-        // A rejection is left to a module check, which records it with its
-        // impact report; a build needs only its first failure.
-        let judged = check.run_using(graph, limits, cache, canonical)?;
-        if let Some(cache) = cache {
-            record_acceptances(graph, inputs, check, &judged, limits, cache);
-            let pending = judged
-                .first()
-                .map(|judged| judged.pending.clone())
-                .unwrap_or_default();
-            // A failed publication costs only a later recomputation.
-            let _ = cache.store(
-                MODULE_VERDICTS,
-                &check.material,
-                &encode_outcome(&CheckOutcome::Accepted { pending }, &reading),
-            );
-        }
-    }
-    Ok(())
-}
-
 /// A composition check's result as a verdict records it: an acceptance, or a
 /// source rejection with one task per diagnostic. Any other failure returns as it is
 /// and is never recorded.
@@ -2151,8 +2123,7 @@ fn composition_material(
     limits: CompilerLimits,
 ) -> Vec<u8> {
     let mut material = format!("{family} 3\nlimits {limits:?}\n").into_bytes();
-    push_selection(&mut material, graph, selection);
-    push_graph_facts(&mut material, graph, modules);
+    entry_signatures::push_composition(&mut material, graph, selection, modules);
     push_records(&mut material, graph, selected);
     material
 }
@@ -2254,12 +2225,13 @@ const COMPOSITION_VERDICTS: &str = "composition-verdicts";
 const ENTRY_MODULES: &str = "entry-modules";
 
 /// [MOD-8, MOD-9] checks one entry's composition, stopping before lowering,
-/// and reports its verdict: every module of the entry's closure must hold its
-/// own verdict, in row order, and then the composition must hold its
-/// definitions, instances and the entry's own requirements. With a cache, a
-/// verdict recorded for exactly the same composition is reused, and so is
-/// each module's. `known` holds complete module verdicts this caller has
-/// already computed, which are not computed again.
+/// and reports its verdict: every module of the entry's closure must hold the
+/// signatures of its entries [PROG-3] and its own verdict, in row order, and
+/// then the composition must hold its definitions, instances and the entry's
+/// own requirements. With a cache, a verdict recorded for exactly the same
+/// composition is reused, and so is each module's and each signature
+/// judgment. `known` holds complete module verdicts this caller has already
+/// computed, which are not computed again.
 ///
 /// # Errors
 ///
@@ -2290,8 +2262,14 @@ pub fn entry_verdict(
     // Program-wide syntax diagnostics retain the input unit's source ordinals,
     // so even records outside this entry fix their mapping in a cached rejection.
     let mut reading = rejection_reading(graph, inputs);
-    // A named entry's rejection quotes where the graph writes it.
-    if let Some(place) = selection.written {
+    // A rejected named entry is quoted where the graph writes it, and every
+    // one of these modules is judged, selected or not [MOD-9].
+    for place in graph
+        .entries()
+        .iter()
+        .filter(|entry| modules.contains(&entry.module()))
+        .filter_map(crate::GraphEntry::written)
+    {
         let mut fields = Fields::default();
         fields.push(&place.reading());
         reading.extend_from_slice(b"written ");
@@ -2325,13 +2303,15 @@ pub fn entry_verdict(
                 .collect::<Vec<_>>();
             let verdicts = crate::in_parallel(&work, |(check, prepared)| {
                 let name = module_name(graph, check.target);
-                match known.iter().find(|verdict| verdict.subject == name) {
-                    Some(verdict) => Ok(verdict.clone()),
+                let entries =
+                    entry_signatures::signature_requests(graph, check.target, Some(&selection));
+                let verdict = match known.iter().find(|verdict| verdict.subject == name) {
+                    Some(verdict) => entry_signatures::judge(graph, check, &entries, limits, cache)
+                        .map(|()| verdict.clone()),
                     None => module_verdict_using(
                         graph,
                         inputs,
-                        &name,
-                        check,
+                        (&name, check, &entries),
                         limits,
                         cache,
                         prepared
@@ -2339,6 +2319,16 @@ pub fn entry_verdict(
                             .expect("one owner per prepared module")
                             .take(),
                     ),
+                };
+                match verdict {
+                    Err(failure) if failure.kind() == CompilationFailureKind::Source => {
+                        Ok(CheckVerdict {
+                            subject: name,
+                            outcome: outcome_of(Err(failure), &check.selected)?,
+                            reused: false,
+                        })
+                    }
+                    verdict => verdict,
                 }
             });
             for verdict in verdicts {
@@ -2406,8 +2396,7 @@ fn composition_acceptance(
     cache: &BuildCache,
 ) -> Vec<u8> {
     let mut material = format!("composition-acceptance 3\nlimits {limits:?}\n").into_bytes();
-    push_selection(&mut material, graph, selection);
-    push_graph_facts(&mut material, graph, modules);
+    entry_signatures::push_composition(&mut material, graph, selection, modules);
     let mut records = selected
         .iter()
         .map(|input| {
@@ -2825,7 +2814,7 @@ pub fn check_module_entry(
     let inputs = &with_library_records(graph, inputs);
     let selection = entry_selection(graph, entry)?;
     let (modules, selected) = composition_inputs(graph, inputs, selection.module);
-    require_module_verdicts(graph, inputs, &modules, limits, None)?;
+    require_selected_verdicts(graph, inputs, &modules, limits, None, Some(&selection))?;
     with_checked_program(
         &selected,
         Some(graph.modules()),
@@ -2990,7 +2979,14 @@ fn build_module_entry_reporting(
                 }
             }
             entry_records::Comparison::Changed(changed) => {
-                require_module_verdicts(graph, inputs, &modules, limits, cache)?;
+                require_selected_verdicts(
+                    graph,
+                    inputs,
+                    &modules,
+                    limits,
+                    cache,
+                    Some(&selection),
+                )?;
                 verdicts_held = true;
                 if let Some(cache) = cache
                     && recorded.table().means_the_same(&changed, &selected, cache)
@@ -3018,7 +3014,7 @@ fn build_module_entry_reporting(
         }
     }
     if !verdicts_held {
-        require_module_verdicts(graph, inputs, &modules, limits, cache)?;
+        require_selected_verdicts(graph, inputs, &modules, limits, cache, Some(&selection))?;
     }
     let reported = compile_selected(
         &selected,
@@ -3068,8 +3064,7 @@ fn entry_module_material(
     toolchain: &crate::toolchain::ToolchainFacts,
 ) -> Vec<u8> {
     let mut material = format!("{ENTRY_MODULES} 3\n").into_bytes();
-    push_selection(&mut material, graph, selection);
-    push_graph_facts(&mut material, graph, modules);
+    entry_signatures::push_composition(&mut material, graph, selection, modules);
     push_emission_options(&mut material, overlap, selection);
     push_toolchain_forms(&mut material, toolchain);
     material
@@ -3144,30 +3139,14 @@ impl<'a> Selection<'a> {
         EntryRequest {
             module: self.module,
             name: self.name,
-            public: self.public,
+            source: if self.public {
+                EntrySource::Graph(self.written)
+            } else {
+                EntrySource::Build
+            },
             no_heap: self.no_heap,
         }
     }
-}
-
-/// A rejection an entry's composition finds in its checked closure, beyond
-/// the module verdicts it requires first [MOD-8, MOD-9, STOR-8].
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum CompositionIssue {
-    /// An interface declares this function and no implementation record of
-    /// its module defines it yet: the module checks, but no entry composes
-    /// until the definition exists [MOD-8].
-    PendingDeclaration { declaration: String },
-    /// The entry names no ordinary nongeneric function of its module [MOD-9].
-    EntryFunctionMissing { function: String },
-    /// A named entry runs a public function, and this one is private to its
-    /// module [MOD-9].
-    EntryFunctionPrivate { function: String },
-    /// The entry states `no_heap`, and its execution closure requires the
-    /// heap along this call path, each function named by its module's path;
-    /// the last one introduces the requirement by allocating or by holding a
-    /// `Box` or runtime-capacity value [STOR-8].
-    HeapInClosure { path: Vec<String> },
 }
 
 fn compile_selected(
@@ -3203,67 +3182,6 @@ fn compile_selected(
             )
         },
     )
-}
-
-/// Locates and renders an entry's composition rejection [MOD-8, MOD-9,
-/// STOR-8]; the checked program makes the judgment.
-fn admit_entry(
-    checked: &CheckedProgram,
-    resolved: &ResolvedSyntaxUnit,
-    selection: &Selection<'_>,
-) -> Result<(), CompilationFailure> {
-    let Err(rejection) = checked.admit_entry(resolved, selection.request()) else {
-        return Ok(());
-    };
-    let bundle = resolved.syntax().classified_bundle().source_bundle();
-    let rule = rejection.rule();
-    // A named entry's rejection is located at its `entry_decl` in the graph
-    // record; an unnamed entry is written only in the build's selection.
-    let at_entry = |issue: CompositionIssue| {
-        CompilationFailure::composition(rule, &issue, bundle, selection.written.cloned())
-    };
-    let at_declaration = |issue: CompositionIssue, declaration: &crate::DeclarationRecord| {
-        CompilationFailure::at_source(
-            CompilationStage::Semantics,
-            rule,
-            &issue,
-            bundle,
-            declaration.origin().coordinate(),
-            Anchor::Start,
-        )
-    };
-    Err(match rejection {
-        EntryRejection::PendingDeclaration(declaration) => at_declaration(
-            CompositionIssue::PendingDeclaration {
-                declaration: declaration.spelling().to_owned(),
-            },
-            declaration,
-        ),
-        EntryRejection::FunctionMissing => at_entry(CompositionIssue::EntryFunctionMissing {
-            function: selection.name.to_owned(),
-        }),
-        EntryRejection::FunctionPrivate => at_entry(CompositionIssue::EntryFunctionPrivate {
-            function: selection.name.to_owned(),
-        }),
-        EntryRejection::HeapInClosure { path, introducer } => {
-            // The path names each function by its module's path and its
-            // source name; an instance keeps its template's name, since the
-            // walk passes through it with its supplied actuals.
-            let names = path
-                .iter()
-                .filter_map(|id| checked.data.functions.get(id.0 as usize))
-                .map(|function| match bundle.module(function.module) {
-                    Some(module) => format!("{}::{}", module.qualified_name(), function.name),
-                    None => function.name.clone(),
-                })
-                .collect::<Vec<_>>();
-            let issue = CompositionIssue::HeapInClosure { path: names };
-            match introducer {
-                Some(declaration) => at_declaration(issue, declaration),
-                None => CompilationFailure::composition(rule, &issue, bundle, None),
-            }
-        }
-    })
 }
 
 /// The grammar start a formatting request derives, independent of source
@@ -3595,7 +3513,31 @@ where
     F: FnOnce(CheckedProgram, &ResolvedSyntaxUnit) -> Result<T, CompilationFailure>,
 {
     let canonical = canonical_program(inputs, modules, limits)?;
-    with_canonical_program_using(canonical, scope, receipts, continuation)
+    // A source bundle's `main` is its entry; a module program's entries are
+    // judged with the verdict of the module that declares them.
+    let main = EntryRequest {
+        module: crate::ModuleId::BUNDLE_ROOT,
+        name: "main",
+        source: EntrySource::Bundle,
+        no_heap: false,
+    };
+    let entries = match scope {
+        crate::VerdictScope::Bundle => std::slice::from_ref(&main),
+        crate::VerdictScope::Module(_) | crate::VerdictScope::Composition => &[],
+    };
+    with_canonical_program_using(canonical, scope, receipts, entries, continuation)
+}
+
+/// A rejection of a stage the resolver judges.
+fn resolution_failure(issue: &crate::ResolutionIssue, bundle: &SourceBundle) -> CompilationFailure {
+    CompilationFailure::at_source(
+        CompilationStage::Resolution,
+        issue.rule().id(),
+        issue,
+        bundle,
+        issue.origin().coordinate(),
+        Anchor::Start,
+    )
 }
 
 fn canonical_program(
@@ -3620,23 +3562,20 @@ fn with_canonical_program_using<T, F>(
     canonical: CanonicalSyntaxUnit,
     scope: crate::VerdictScope,
     receipts: Option<&dyn ProofReceipts>,
+    entries: &[EntryRequest<'_>],
     continuation: F,
 ) -> Result<T, CompilationFailure>
 where
     F: FnOnce(CheckedProgram, &ResolvedSyntaxUnit) -> Result<T, CompilationFailure>,
 {
     let bundle = canonical.classified_bundle().source_bundle().clone();
-    let resolved = match resolve(canonical) {
+    let resolved = match resolve_with_entries(canonical, entries) {
         ResolutionOutcome::Complete(complete) => complete,
         ResolutionOutcome::SourceIssue { issue, .. } => {
-            return Err(CompilationFailure::at_source(
-                CompilationStage::Resolution,
-                issue.rule().id(),
-                &issue,
-                &bundle,
-                issue.origin().coordinate(),
-                Anchor::Start,
-            ));
+            return Err(resolution_failure(&issue, &bundle));
+        }
+        ResolutionOutcome::EntryIssue { entry, issue, .. } => {
+            return Err(entry_function_failure(&entries[entry], issue, &bundle));
         }
         ResolutionOutcome::CompilerFailure { failure, .. } => {
             return Err(CompilationFailure::new(
@@ -3663,14 +3602,7 @@ where
             return Err(CompilationFailure::semantic(&issue, &resolved, &bundle));
         }
         SemanticOutcome::ResolutionIssue { issue, .. } => {
-            return Err(CompilationFailure::at_source(
-                CompilationStage::Resolution,
-                issue.rule().id(),
-                &issue,
-                &bundle,
-                issue.origin().coordinate(),
-                Anchor::Start,
-            ));
+            return Err(resolution_failure(&issue, &bundle));
         }
         SemanticOutcome::Unsupported { unsupported, .. } => {
             return Err(CompilationFailure::unsupported(&unsupported, &bundle));

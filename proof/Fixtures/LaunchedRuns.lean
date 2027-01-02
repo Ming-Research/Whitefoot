@@ -24,7 +24,7 @@ program changed in one respect. The runs show the conclusions of these programs
 alone, and not that a program meets `ChapterPremises`.
 
 The case also shows that `LaunchesNone` fails of it, so what takes that premise
-(`DescribePremises.unlaunched`, #2253) says nothing of the case.
+(`DescribePremises.unlaunched`, #2482) says nothing of the case.
 -/
 
 namespace Probe.LaunchedRuns

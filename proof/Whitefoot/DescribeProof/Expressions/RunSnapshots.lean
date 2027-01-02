@@ -55,31 +55,4 @@ theorem SliceVersion.of_entry (laws : StateLaws σ) (cover : CoversUnder σ st a
     same, parts.snapshot]
   exact filled_capture parts.held
 
-/-- Isolate the remaining case by comparing contents, not version names.
-The result applies to both a standing arrival and a call continuation. -/
-theorem slice_version_cases {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} {s : StrandId} {id : ActId} {p : SPt}
-    {row : List RowEntry} {known : List (String × FormalReads)} {used : String → Prop}
-    {S : State (R.setting src)} {start cut : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
-    {pre post : List (Act (R.setting src))}
-    (cases_ : OriginCases R src m prior s id p.fn row known used)
-    (know : RunsKnown R src) (accepts : R.Accepts src) (origin : Origin R src m prior s id p S start inputs)
-    (listed : (p, some S, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
-    (taken : ActsTaken (R.setting src) S pre start cut inputs out) (given : out v)
-    (cover : CoversUnder (R.setting src) (S.applyAll pre) cut v)
-    (formal : (S.applyAll pre).formal? r = some d) :
-    SliceVersion (S.applyAll pre) v r d ∨
-      (¬ Tracked row (fun x => used x ∧ formalValid (S.applyAll pre) cut x = true) r d) ∧
-      ∃ x, (S.applyAll pre).rootVer r = some x ∧
-        contentValue (evalAll (R.setting src) v (S.applyAll pre)) x ≠
-          contentValue (evalAll (R.setting src) v (S.applyAll pre)) (entryVerName r) := by
-  have values := cases_.values know accepts origin listed taken (cases_.lasts listed cut) v given cover
-  by_cases follow : Tracked row (fun x => used x ∧ formalValid (S.applyAll pre) cut x = true) r d
-  · exact .inl (.tracked know.laws cover values formal follow)
-  obtain ⟨x, _, _, root, _⟩ := values r d formal
-  by_cases same : contentValue (evalAll (R.setting src) v (S.applyAll pre)) x =
-      contentValue (evalAll (R.setting src) v (S.applyAll pre)) (entryVerName r)
-  · exact .inl (.of_entry know.laws cover formal root same)
-  exact .inr ⟨follow, x, root, same⟩
-
 end Kernel.DescribeProof

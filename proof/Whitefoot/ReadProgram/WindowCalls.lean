@@ -43,17 +43,9 @@ theorem body_rows {inp : ReadBodies.Inputs T} {f : SourceFn} {place : Placing T}
     part.body.rowCalls.contains j = true ↔
       ∃ n, part.body.nodes[j]? = some n ∧ n.evs.any inp.appliesRow = true := by
   unfold readBody at read
-  dsimp only at read
-  split at read
-  · split at read
-    · split at read
-      · cases read
-      split at read
-      · cases read
-      repeat obtain ⟨_,_,read⟩ := success read
-      exact numbered_rows (mapped_ok read) j
-    · cases read
-  · cases read
+  obtain ⟨⟨_,_,_⟩,_,read⟩ := success read
+  obtain ⟨_,_,read⟩ := success read
+  exact numbered_rows (mapped_ok read) j
 
 theorem part_rows {inp : ReadBodies.Inputs T} {place : Placing T} {bs : ReadBodies T}
     (ok : readBodies inp place = .ok bs) {fn : String} {part : ReadBody T}

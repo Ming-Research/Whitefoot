@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.CopyNames
 public import Whitefoot.DescribeProof.KnownReferents.Expressions
+public import Whitefoot.DescribeProof.PlacePaths
 public import Whitefoot.DescribeProof.SlotNames
 
 /-!
@@ -28,7 +29,7 @@ its tree and the scope alone (`AtomOk`).
 
 namespace Kernel.DescribeProof.RowTargets
 
-variable {P : Type} {Y : P → Prop} {act : ActId} {R M : ActId → String → Prop}
+variable {P : Type} {Y : P → Prop} {act : ActId} {R M : ActId → String → Prop} {W : Place → Prop}
 
 /-! ## Values -/
 
@@ -51,7 +52,8 @@ theorem Readable.free {a : ActId} {n : String} (h : Readable a n) (later : a ≠
 
 def RootFree (p : Place) : Prop := ∀ a n, p.root = .binding a n → Readable a n
 
-def RootOk (M : ActId → String → Prop) (p : Place) : Prop := ∀ a n, p.root = .binding a n → Readable a n ∧ M a n
+def RootOk (M : ActId → String → Prop) (p : Place) : Prop :=
+  ∀ a n, p.root = .binding a n → Readable a n ∧ M a n
 
 def Only (M : ActId → String → Prop) (h : Held) : Prop := ∀ p ∈ h.places, RootOk M p
 
@@ -141,17 +143,19 @@ theorem Only.meets {C : Prop} {h : Held} (only : Only (fun a n => R a n ∨ ¬ C
 
 /-- A row that writes and passes on only values `R` admits, whatever such
 values its reads give. It reads no private argument, unless what it does next
-is the same for each value (`any`). It writes no place under an opened state's
-name, and ends in no control that makes one (`Control.Unopened`). -/
-inductive Forms (Y : P → Prop) (R : ActId → String → Prop) : Row P → Prop where
-  | outside (why : String) : Forms Y R (.outside why)
-  | read {p : Place} {k : Held → Row P} : RootFree p → (∀ h : Held, Only R h → Forms Y R (k h)) →
-      Forms Y R (.read p k)
-  | any {p : Place} {k : Held → Row P} : (∀ h : Held, Forms Y R (k h)) → Forms Y R (.read p k)
+is the same for each value (`any`). It writes only places `W` admits, none of
+them under an opened state's name, and ends in no control that makes one
+(`Control.Unopened`). -/
+inductive Forms (Y : P → Prop) (R : ActId → String → Prop) (W : Place → Prop) : Row P → Prop where
+  | outside (why : String) : Forms Y R W (.outside why)
+  | read {p : Place} {k : Held → Row P} : RootFree p → (∀ h : Held, Only R h → Forms Y R W (k h)) →
+      Forms Y R W (.read p k)
+  | any {p : Place} {k : Held → Row P} : (∀ h : Held, Forms Y R W (k h)) → Forms Y R W (.read p k)
   | consume {p : Place} {mark : Bool} {k : Held → Row P} : RootFree p →
-      (∀ h : Held, Only R h → Forms Y R (k h)) → Forms Y R (.consume p k mark)
-  | write {p : Place} {v : Held} {n : Row P} : p.Unopened → Only R v → Forms Y R n → Forms Y R (.write p v n)
-  | finish {c : Control P} : c.Unopened Y → (∀ v ∈ c.passes, Only R v) → Forms Y R (.finish c)
+      (∀ h : Held, Only R h → Forms Y R W (k h)) → Forms Y R W (.consume p k mark)
+  | write {p : Place} {v : Held} {n : Row P} : p.Unopened → W p → Only R v → Forms Y R W n →
+      Forms Y R W (.write p v n)
+  | finish {c : Control P} : c.Unopened Y → (∀ v ∈ c.passes, Only R v) → Forms Y R W (.finish c)
 
 /-- Every slot but a private argument's holds a value `R` admits. -/
 def StoreOnly (R : ActId → String → Prop) (s : Store) : Prop :=
@@ -177,16 +181,20 @@ theorem StoreOnly.put {s t : Store} (h : StoreOnly R s) {p : Place} {w : Option 
     cases hp
   · exact (quiet.refs r x found none_).elim (fun old => h r x old free) id
 
-theorem Forms.run {r : StrandReach} {row : Row P} (straight : r.redirect = []) (made : Forms Y R row) :
+theorem Forms.run {r : StrandReach} {row : Row P} (straight : r.redirect = []) (made : Forms Y R W row) :
     ∀ (s : Store) (acc : List RowEvent) (t : Store) (es : List RowEvent) (ctl : Control P), StoreOnly R s →
       execRow r row s acc = .ok t es ctl → StoreOnly R t ∧ (∀ v ∈ ctl.passes, Only R v) ∧ ctl.Unopened Y ∧
-        ∀ X, SlotsUnopened X s → SlotsUnopened X t := by
+        (∀ X, SlotsUnopened X s → SlotsUnopened X t) ∧
+        ∀ q ts b, RowEvent.refBind q ts b ∈ es → RowEvent.refBind q ts b ∈ acc ∨ W ⟨q, []⟩ := by
   have seen : ∀ {p : Place}, RootFree p → RootFree (p.redirectBy r.redirect) := fun free => by
     rw [straight]
     exact free
   have kept : ∀ {p : Place}, p.Unopened → (p.redirectBy r.redirect).Unopened := fun ok => by
     rw [straight]
     exact ok
+  have older : ∀ {acc : List RowEvent} {a : Access} {w : Option Held} {q : Root} {ts : List Place} {b : RefSupport},
+      RowEvent.refBind q ts b ∈ acc ++ [.access a w] → RowEvent.refBind q ts b ∈ acc := fun mem =>
+    (List.mem_append.mp mem).resolve_right fun new => nomatch List.mem_singleton.mp new
   induction made with
   | outside why =>
     intro s acc t es ctl _ ran
@@ -196,7 +204,9 @@ theorem Forms.run {r : StrandReach} {row : Row P} (straight : r.redirect = []) (
     simp only [execRow]
     split
     · rename_i v _ got
-      exact ih v (hs.get (seen free) got) _ _ _ _ _ hs
+      intro ran
+      obtain ⟨only, values, good, slots, binds⟩ := ih v (hs.get (seen free) got) _ _ _ _ _ hs ran
+      exact ⟨only, values, good, slots, fun q ts b mem => (binds q ts b mem).imp_left older⟩
     · intro no
       cases no
   | any _ ih =>
@@ -204,7 +214,9 @@ theorem Forms.run {r : StrandReach} {row : Row P} (straight : r.redirect = []) (
     simp only [execRow]
     split
     · rename_i v _ _
-      exact ih v _ _ _ _ _ hs
+      intro ran
+      obtain ⟨only, values, good, slots, binds⟩ := ih v _ _ _ _ _ hs ran
+      exact ⟨only, values, good, slots, fun q ts b mem => (binds q ts b mem).imp_left older⟩
     · intro no
       cases no
   | consume free _ ih =>
@@ -213,25 +225,43 @@ theorem Forms.run {r : StrandReach} {row : Row P} (straight : r.redirect = []) (
     split
     · rename_i v u _ got put
       intro ran
-      obtain ⟨only, values, good, slots⟩ := ih v (hs.get (seen free) got) _ _ _ _ _
+      obtain ⟨only, values, good, slots, binds⟩ := ih v (hs.get (seen free) got) _ _ _ _ _
         (hs.put put (by intro _ e; cases e)) ran
-      exact ⟨only, values, good, fun X hx => slots X (hx.put put fun no => absurd rfl no)⟩
+      exact ⟨only, values, good, fun X hx => slots X (hx.put put fun no => absurd rfl no),
+        fun q ts b mem => (binds q ts b mem).imp_left older⟩
     · intro no
       cases no
-  | @write p v n named val _ ih =>
+  | @write p v n named admits val _ ih =>
     intro s acc t es ctl hs
     simp only [execRow]
     split
     · rename_i u _ put
       intro ran
-      obtain ⟨only, values, good, slots⟩ := ih _ _ _ _ _ (hs.put put (by intro _ e; cases e; exact val)) ran
-      exact ⟨only, values, good, fun X hx => slots X (hx.put put fun _ => kept named)⟩
+      obtain ⟨only, values, good, slots, binds⟩ := ih _ _ _ _ _ (hs.put put (by intro _ e; cases e; exact val)) ran
+      refine ⟨only, values, good, fun X hx => slots X (hx.put put fun _ => kept named), fun q ts b mem => ?_⟩
+      refine (binds q ts b mem).elim (fun mem => ?_) .inr
+      rcases List.mem_append.mp mem with old | new
+      · exact .inl old
+      right
+      obtain ⟨root, path⟩ := p
+      rw [straight] at new
+      change _ ∈ RowEvent.ofWrite _ ⟨root, path⟩ v at new
+      unfold RowEvent.ofWrite at new
+      split at new
+      · rename_i whole _
+        have whole : path = [] := whole
+        subst whole
+        rcases List.mem_cons.mp new with no | new
+        · cases no
+        · cases List.mem_singleton.mp new
+          exact admits
+      · cases List.mem_singleton.mp new
     · intro no
       cases no
   | finish good passes =>
     intro s acc t es ctl hs ran
     cases ran
-    exact ⟨hs, passes, good, fun _ hx => hx⟩
+    exact ⟨hs, passes, good, fun _ hx => hx, fun _ _ _ => .inl⟩
 
 /-! ## What a borrow owes -/
 
@@ -369,15 +399,15 @@ theorem AtomOk.borrow {a w p : Tree} (ok : AtomOk prm src scope N a) (kids : a.k
 
 /-! ## The walk over operands -/
 
-theorem fromResult_forms {r : Except String Owned} {k : Held → Row P} (hk : ∀ v, Forms Y R (k (.owned v))) :
-    Forms Y R (fromResult r k) := by
+theorem fromResult_forms {r : Except String Owned} {k : Held → Row P} (hk : ∀ v, Forms Y R W (k (.owned v))) :
+    Forms Y R W (fromResult r k) := by
   cases r with
   | ok v => exact hk v
   | error why => exact .outside why
 
 theorem run_only {sub? : Option Subscript} {base lo hi : Held} {k : Held → Row P}
-    (hb : Only M base) (hk : ∀ h : Held, Only M h → Forms Y R (k h)) :
-    Forms Y R (withRun sub? base lo hi k) := by
+    (hb : Only M base) (hk : ∀ h : Held, Only M h → Forms Y R W (k h)) :
+    Forms Y R W (withRun sub? base lo hi k) := by
   cases base with
   | owned v =>
     simp only [withRun]
@@ -398,15 +428,15 @@ theorem run_only {sub? : Option Subscript} {base lo hi : Held} {k : Held → Row
       | (refine .any ?_; intro _)
       | split
 
-theorem count_forms {k : Held → Row P} (hk : ∀ v, Forms Y R (k (.owned v))) (h : Held) :
-    Forms Y R (withCount k h) := by
+theorem count_forms {k : Held → Row P} (hk : ∀ v, Forms Y R W (k (.owned v))) (h : Held) :
+    Forms Y R W (withCount k h) := by
   simp only [withCount]
   split
   · exact hk _
   · exact .outside _
 
-theorem length_forms {k : Place → List Place → Row P} (hk : ∀ q ks, Only R (.ref q ks) → Forms Y R (k q ks))
-    {h : Held} (hh : Only R h) : Forms Y R (withEntriesLength k h) := by
+theorem length_forms {k : Place → List Place → Row P} (hk : ∀ q ks, Only R (.ref q ks) → Forms Y R W (k q ks))
+    {h : Held} (hh : Only R h) : Forms Y R W (withEntriesLength k h) := by
   cases h with
   | owned v => exact .outside _
   | ref q ks => exact .outside _
@@ -418,8 +448,8 @@ theorem length_forms {k : Place → List Place → Row P} (hk : ∀ q ks, Only R
       refine hk _ _ (ref_only (RootOk.of_root (p := m) rfl (hh m (range_places.mpr (.inr (.inl rfl))))) ?_)
       exact fun p hp => hh p (range_places.mpr (.inr (.inr hp)))
 
-theorem keyBytes_forms {ps : List Place} {k : Prelude.MapKey → Row P} (hk : ∀ key, Forms Y R (k key)) :
-    Forms Y R (Row.readKeyBytes ps k) := by
+theorem keyBytes_forms {ps : List Place} {k : Prelude.MapKey → Row P} (hk : ∀ key, Forms Y R W (k key)) :
+    Forms Y R W (Row.readKeyBytes ps k) := by
   induction ps generalizing k with
   | nil => exact hk []
   | cons p ps ih =>
@@ -433,8 +463,8 @@ theorem keyBytes_forms {ps : List Place} {k : Prelude.MapKey → Row P} (hk : �
     | ref | range => exact .outside _
 
 theorem entries_forms {p q : KeyedPlace} {k : Held → Row P} (hp : Only M p.borrowed) (hq : Only M q.borrowed)
-    (hk : ∀ h : Held, Only M h → Forms Y R (k h)) :
-    Forms Y R (Row.mapEntries p.borrowed q.borrowed k) := by
+    (hk : ∀ h : Held, Only M h → Forms Y R W (k h)) :
+    Forms Y R W (Row.mapEntries p.borrowed q.borrowed k) := by
   refine .any fun h => ?_
   cases h with
   | owned v =>
@@ -472,30 +502,31 @@ private theorem skipped {s : Tree} {rest : List Tree} {C : Prop} (plain : isRefe
 private theorem operands (prm : RowParams) (src : Source) (act : ActId) {scope : List (String × String)}
     (free : ScopeFree scope) (R : ActId → String → Prop) (fuel : Nat) :
     (∀ a (k : Held → Row P),
-      (∀ h : Held, Only (fun b n => R b n ∨ ¬ AtomOk prm src scope (R act) a) h → Forms Y R (k h)) →
-      Forms Y R (withAtom prm src act scope fuel a k)) ∧
+      (∀ h : Held, Only (fun b n => R b n ∨ ¬ AtomOk prm src scope (R act) a) h → Forms Y R W (k h)) →
+      Forms Y R W (withAtom prm src act scope fuel a k)) ∧
     (∀ p (k : KeyedPlace → Row P),
-      (∀ q : KeyedPlace, Only (fun b n => R b n ∨ (b = act ∧ Base scope p n)) q.borrowed → Forms Y R (k q)) →
-      Forms Y R (withPlace prm src act scope fuel p k)) ∧
+      (∀ q : KeyedPlace, Only (fun b n => R b n ∨ (b = act ∧ Base scope p n)) q.borrowed →
+        Forms Y R W (k q)) →
+      Forms Y R W (withPlace prm src act scope fuel p k)) ∧
     (∀ (M : ActId → String → Prop), (∀ b n, R b n → M b n) →
       ∀ (p : KeyedPlace) ss (k : KeyedPlace → Row P),
       Only M p.borrowed →
       (∀ q : KeyedPlace, Only M q.borrowed → (ss.any isReferentStep = true → Only R q.borrowed) →
-        Forms Y R (k q)) →
-      Forms Y R (withSteps prm src act scope fuel p ss k)) ∧
+        Forms Y R W (k q)) →
+      Forms Y R W (withSteps prm src act scope fuel p ss k)) ∧
     (∀ r (k : Held → Row P),
-      (∀ h : Held, Only (fun b n => R b n ∨ ¬ RunOk scope (R act) r) h → Forms Y R (k h)) →
-      Forms Y R (withRunOf prm src act scope fuel r k)) ∧
+      (∀ h : Held, Only (fun b n => R b n ∨ ¬ RunOk scope (R act) r) h → Forms Y R W (k h)) →
+      Forms Y R W (withRunOf prm src act scope fuel r k)) ∧
     (∀ (M : ActId → String → Prop), (∀ b n, R b n → M b n) →
       ∀ (h : Held) s ss (k : KeyedPlace → Row P), Only M h →
       (∀ q : KeyedPlace, Only M q.borrowed → (ss.any isReferentStep = true → Only R q.borrowed) →
-        Forms Y R (k q)) →
-      Forms Y R (withRangeStep prm src act scope fuel h s ss k)) ∧
+        Forms Y R W (k q)) →
+      Forms Y R W (withRangeStep prm src act scope fuel h s ss k)) ∧
     (∀ (M : ActId → String → Prop), (∀ b n, R b n → M b n) →
       ∀ (h : Held) ss (k : KeyedPlace → Row P), Only M h →
       (∀ q : KeyedPlace, Only M q.borrowed → (ss.any isReferentStep = true → Only R q.borrowed) →
-        Forms Y R (k q)) →
-      Forms Y R (withElement prm src act scope fuel h ss k)) := by
+        Forms Y R W (k q)) →
+      Forms Y R W (withElement prm src act scope fuel h ss k)) := by
   induction fuel with
   | zero =>
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intros <;>
@@ -504,7 +535,7 @@ private theorem operands (prm : RowParams) (src : Source) (act : ActId) {scope :
     obtain ⟨atom, place, steps, runOf, range, element⟩ := ih
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro a k hk
-      have up : ∀ h : Held, Only R h → Forms Y R (k h) := fun h hh => hk h (hh.mono fun _ _ => .inl)
+      have up : ∀ h : Held, Only R h → Forms Y R W (k h) := fun h hh => hk h (hh.mono fun _ _ => .inl)
       rw [withAtom]
       split
       · split
@@ -544,7 +575,7 @@ private theorem operands (prm : RowParams) (src : Source) (act : ActId) {scope :
                 dsimp only at borrow ⊢
                 refine place _ _ fun q hq => ?_
                 have from_ := hq.based borrow
-                have next (i : Held) : Forms Y R (withDescriptor d q i k) := by
+                have next (i : Held) : Forms Y R W (withDescriptor d q i k) := by
                   unfold withDescriptor
                   repeat' first
                     | exact .outside _
@@ -607,7 +638,7 @@ private theorem operands (prm : RowParams) (src : Source) (act : ActId) {scope :
       rw [withRunOf]
       refine place _ _ fun q hq => ?_
       have go : ∀ base : Held, Only (fun b n => R b n ∨ ¬ RunOk scope (R act) r) base →
-          Forms Y R (withAtom prm src act scope fuel r.lo fun lo => withAtom prm src act scope fuel r.hi fun hi =>
+          Forms Y R W (withAtom prm src act scope fuel r.lo fun lo => withAtom prm src act scope fuel r.hi fun hi =>
             withRun (prm.subscript src r.step) base lo hi k) :=
         fun base hb => atom _ _ fun _ _ => atom _ _ fun _ _ => run_only hb hk
       unfold withRunBase
@@ -673,40 +704,58 @@ theorem cons_values {h : Held} {vs : List Held} (one : Only R h) (more : ∀ v �
   · exact one
   · exact more v hv
 
-theorem exchange_forms {a b : Place} {ka kb : List Place} {next : Row P}
-    (both : ∀ v ∈ [Held.ref a ka, Held.ref b kb], Only R v) (hn : Forms Y R next) :
-    Forms Y R (Row.exchange a b next) := by
+theorem exchange_forms (reached : ∀ p, RootOk R p → W p) {a b : Place} {ka kb : List Place} {next : Row P}
+    (both : ∀ v ∈ [Held.ref a ka, Held.ref b kb], Only R v) (hn : Forms Y R W next) :
+    Forms Y R W (Row.exchange a b next) := by
   unfold Row.exchange
-  have one := (Only.place (both _ List.mem_cons_self)).free
-  have two := (Only.place (both _ (List.mem_cons_of_mem _ List.mem_cons_self))).free
-  exact .read one fun _ hx => .read two fun _ hy => .write one.unopened hy (.write two.unopened hx hn)
+  have one := Only.place (both _ List.mem_cons_self)
+  have two := Only.place (both _ (List.mem_cons_of_mem _ List.mem_cons_self))
+  exact .read one.free fun _ hx => .read two.free fun _ hy =>
+    .write one.free.unopened (reached _ one) hy (.write two.free.unopened (reached _ two) hx hn)
 
 variable {fuel : Nat} (free : ScopeFree scope)
 include free
 
 theorem atom_forms {a : Tree} {k : Held → Row P} (ok : AtomOk prm src scope (R act) a)
-    (hk : ∀ h : Held, Only R h → Forms Y R (k h)) : Forms Y R (withAtom prm src act scope fuel a k) :=
+    (hk : ∀ h : Held, Only R h → Forms Y R W (k h)) : Forms Y R W (withAtom prm src act scope fuel a k) :=
   (operands prm src act free R fuel).1 a k fun h hh => hk h (hh.meets ok)
 
 /-- An atom whose value goes nowhere as a reference. -/
-theorem atom_any {a : Tree} {k : Held → Row P} (hk : ∀ h : Held, Forms Y R (k h)) :
-    Forms Y R (withAtom prm src act scope fuel a k) :=
+theorem atom_any {a : Tree} {k : Held → Row P} (hk : ∀ h : Held, Forms Y R W (k h)) :
+    Forms Y R W (withAtom prm src act scope fuel a k) :=
   (operands prm src act free R fuel).1 a k fun h _ => hk h
 
 theorem place_forms {p : Tree} {k : KeyedPlace → Row P} (ok : PlaceOk scope (R act) p)
-    (hk : ∀ q : KeyedPlace, Only R q.borrowed → Forms Y R (k q)) :
-    Forms Y R (withPlace prm src act scope fuel p k) :=
+    (hk : ∀ q : KeyedPlace, Only R q.borrowed → Forms Y R W (k q)) :
+    Forms Y R W (withPlace prm src act scope fuel p k) :=
   (operands prm src act free R fuel).2.1 p k fun q hq => hk q (hq.mono fun _ n o => o.elim id fun ⟨same, base⟩ => by
     rw [same]
     exact ok n base)
 
 /-- A place that is read, taken or written, and not borrowed. -/
-theorem place_any {p : Tree} {k : KeyedPlace → Row P} (hk : ∀ q : KeyedPlace, RootFree q.place → Forms Y R (k q)) :
-    Forms Y R (withPlace prm src act scope fuel p k) :=
+theorem place_any {p : Tree} {k : KeyedPlace → Row P}
+    (hk : ∀ q : KeyedPlace, RootFree q.place → Forms Y R W (k q)) :
+    Forms Y R W (withPlace prm src act scope fuel p k) :=
   (operands prm src act free R fuel).2.1 p k fun q hq => hk q (Only.place hq).free
 
-theorem handles_forms {ps : List Tree} {k : List ObjId → Row P} (hk : ∀ os, Forms Y R (k os)) :
-    Forms Y R (withHandles prm src act scope fuel ps k) := by
+/-- A place that is written: what is known of the binding it starts at, and that
+it lies below it where its steps lead there. -/
+theorem place_set {p : Tree} {k : KeyedPlace → Row P}
+    (hk : ∀ q : KeyedPlace, Only (fun b n => R b n ∨ (b = act ∧ Base scope p n)) q.borrowed →
+      PlacePaths.Below p q.place → Forms Y R W (k q)) :
+    Forms Y R W (withPlace prm src act scope fuel p k) := by
+  classical
+  let l : KeyedPlace → Row P := fun q => if PlacePaths.Below p q.place then k q else .outside ""
+  rw [PlacePaths.place_congr (l := l) fun q hq => (ite_eq_left hq).symm]
+  refine (operands prm src act free R fuel).2.1 p l fun q hq => ?_
+  by_cases below : PlacePaths.Below p q.place
+  · rw [show l q = k q from ite_eq_left below]
+    exact hk q hq below
+  · rw [show l q = .outside "" from ite_eq_right below]
+    exact .outside _
+
+theorem handles_forms {ps : List Tree} {k : List ObjId → Row P} (hk : ∀ os, Forms Y R W (k os)) :
+    Forms Y R W (withHandles prm src act scope fuel ps k) := by
   induction ps generalizing k with
   | nil =>
     rw [withHandles]
@@ -719,8 +768,8 @@ theorem handles_forms {ps : List Tree} {k : List ObjId → Row P} (hk : ∀ os, 
     · exact .outside _
 
 theorem atoms_forms {ns : List Tree} {k : List Held → Row P} (ok : ∀ a ∈ ns, AtomOk prm src scope (R act) a)
-    (hk : ∀ vs : List Held, (∀ v ∈ vs, Only R v) → Forms Y R (k vs)) :
-    Forms Y R (withAtoms prm src act scope fuel ns k) := by
+    (hk : ∀ vs : List Held, (∀ v ∈ vs, Only R v) → Forms Y R W (k vs)) :
+    Forms Y R W (withAtoms prm src act scope fuel ns k) := by
   induction ns generalizing k with
   | nil =>
     rw [withAtoms]
@@ -732,8 +781,8 @@ theorem atoms_forms {ns : List Tree} {k : List Held → Row P} (ok : ∀ a ∈ n
 
 theorem args_forms {as : List (String × Tree)} {k : List (String × Held) → Row P}
     (ok : KnownReferents.Arguments (AtomOk prm src scope (R act)) as) (names : ∀ a ∈ as, namesOpened a.1 = false)
-    (hk : ∀ args, ArgsOnly R args → ArgsNamed args → Forms Y R (k args)) :
-    Forms Y R (withArgs prm src act scope fuel as k) := by
+    (hk : ∀ args, ArgsOnly R args → ArgsNamed args → Forms Y R W (k args)) :
+    Forms Y R W (withArgs prm src act scope fuel as k) := by
   unfold withArgs
   refine atoms_forms free (fun a ha => ?_) fun vs hvs => hk _ (fun a ha => hvs _ (List.of_mem_zip ha).2) fun a ha => by
     obtain ⟨x, hx, eq⟩ := List.mem_map.mp (List.of_mem_zip ha).1
@@ -742,31 +791,32 @@ theorem args_forms {as : List (String × Tree)} {k : List (String × Held) → R
   obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ha
   exact ok x hx
 
-theorem expr_forms {e : Tree} {k : Held → Row P} (ok : KnownReferents.Args (AtomOk prm src scope (R act)) e)
-    (hk : ∀ h : Held, Only R h → Forms Y R (k h)) : Forms Y R (withExpr prm src act scope fuel e k) := by
+theorem expr_forms (reached : ∀ p, RootOk R p → W p) {e : Tree} {k : Held → Row P}
+    (ok : KnownReferents.Args (AtomOk prm src scope (R act)) e)
+    (hk : ∀ h : Held, Only R h → Forms Y R W (k h)) : Forms Y R W (withExpr prm src act scope fuel e k) := by
   simp only [withExpr]
   repeat' first
     | exact .outside _
     | exact hk _ (owned_only _)
     | exact atom_forms free (atom_args (by assumption) ok) hk
     | exact fromResult_forms fun _ => hk _ (owned_only _)
-    | exact exchange_forms (by assumption) (hk _ (owned_only _))
+    | exact exchange_forms reached (by assumption) (hk _ (owned_only _))
     | (refine atoms_forms free (infix_args (by assumption) ok) ?_; intro _ _)
     | (refine atoms_forms free (truth_args (by assumption) ok) ?_; intro _ _)
     | (refine atoms_forms free (call_atoms (by assumption) ok) ?_; intro _ _)
     | split
 
-theorem exprs_forms {es : List Tree} {k : List Held → Row P}
+theorem exprs_forms (reached : ∀ p, RootOk R p → W p) {es : List Tree} {k : List Held → Row P}
     (ok : ∀ e ∈ es, KnownReferents.Args (AtomOk prm src scope (R act)) e)
-    (hk : ∀ vs : List Held, (∀ v ∈ vs, Only R v) → Forms Y R (k vs)) :
-    Forms Y R (withExprs prm src act scope fuel es k) := by
+    (hk : ∀ vs : List Held, (∀ v ∈ vs, Only R v) → Forms Y R W (k vs)) :
+    Forms Y R W (withExprs prm src act scope fuel es k) := by
   induction es generalizing k with
   | nil =>
     rw [withExprs]
     exact hk [] no_values
   | cons e es ih =>
     rw [withExprs]
-    exact expr_forms free (ok e List.mem_cons_self) fun h hh =>
+    exact expr_forms free reached (ok e List.mem_cons_self) fun h hh =>
       ih (fun e he => ok e (List.mem_cons_of_mem _ he)) fun vs hvs => hk (h :: vs) (cons_values hh hvs)
 
 #print axioms Forms.run

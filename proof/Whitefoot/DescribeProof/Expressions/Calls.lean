@@ -100,7 +100,7 @@ theorem calls_take (borrows : HostArgumentBorrowsPresent) (matchHost : HostRefer
 
 end CallTaken
 
-/-- The call clause under the premises of expression evaluation. #2259 closes
+/-- The call clause under the premises of expression evaluation. #2471 closes
 the place step for the induction on the argument expressions (from #2200's
 conditional step), the formation of references (from `references_form_of`) and
 that of the length of selected entries. #2231 gives the targets of the direct

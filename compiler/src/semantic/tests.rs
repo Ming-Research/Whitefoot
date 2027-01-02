@@ -665,9 +665,9 @@ fn function_control_is_checked_and_main_has_an_ordinary_signature() {
         SemanticRule::Fn11,
         SemanticIssueKind::UnreachableStatement,
     );
-    // v0.58 FN-7 leaves launcher selection outside source acceptance.
+    // Ordinary functions keep their own parameter and result types.
     with_semantics(
-        b"fn main(value: i32) -> result: unit pure {\n  return unit;\n}\n",
+        b"fn work(value: i32) -> result: unit pure {\n  return unit;\n}\n",
         |outcome| {
             assert!(
                 matches!(outcome, SemanticOutcome::Complete(_)),

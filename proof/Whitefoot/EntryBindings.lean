@@ -143,7 +143,7 @@ variable {T U : Type} [DecidableEq T] {ps : List (String × U × Bool)} {b : Bod
   {tc : TypeCells T} {s : EntryStart} {ct : String → T} {ot : Nat → T}
   {constants : List (String × T × Owned)}
 
-/-- A nullary entry or one receiving an owned input. -/
+/-- The only two parameter lists of [PROG-3], after resolving Inputs. -/
 def processParams (inputs : T) (params : List (String × T × BindMode)) : Prop :=
   params = [] ∨ ∃ x, params = [(x, inputs, .own)]
 

@@ -54,9 +54,10 @@ theorem Here.returning_step {s : StrandId} {f : Frame SourcePt} {strand : Strand
   rcases returning_row h.caller h.fn_ h.stands group with
     ⟨pi, rd, fuel, written, read, statement, first⟩ | ⟨x, stage, first, simple⟩ | ⟨move, none_, moves, at_, opening⟩
   · have kinds := read.group.trans group
-    rw [h.named] at kinds
+    rw [h.named] at kinds statement
     rcases returning_phase kinds with ⟨zero, opening⟩ | (four | nine | fourteen | packing) | ⟨joined, kind⟩ | ⟨one, kind⟩
-    · rcases (returning_opening opening).2 with ret | passes
+    · have statement := statement.resolve_right fun active => active.1 zero
+      rcases (returning_opening opening).2 with ret | passes
       · by_cases single : (pi.stmt.kids.filter (·.prod == "expr")).length = 1
         · obtain ⟨e, only⟩ := List.length_eq_one_iff.1 single
           cases self : tailArgs (R.params src) (R.source src) fn e
@@ -88,7 +89,8 @@ theorem Here.returning_step {s : StrandId} {f : Frame SourcePt} {strand : Strand
         have here := h.fn_
         rw [h.named] at here
         exact here
-      exact h.listed_step premises free so now expressions writes read statement packing rfl
+      exact h.listed_step premises free so now expressions writes read
+        (statement.imp_right fun active => ⟨packing, active.2⟩) packing rfl
         (ListStage.arrivals_of_items premises covered free parts known h.stands ret rfl items) jumps
     · exact h.past_step premises read joined kind jumps
     · exact h.resumed_step premises free ex others expressions writes read statement one kind jumps

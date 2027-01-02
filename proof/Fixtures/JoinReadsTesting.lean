@@ -1,4 +1,5 @@
 import Fixtures.StateJudgments
+import Whitefoot.DescribeProof.SelectedVersions
 
 /-!
 # Joins and invariants met between two statements [STATE-4, STATE-5, REL-3]
@@ -425,5 +426,252 @@ fn main() -> status: std::process::ExitStatus pure {
   altered "bool three differ" boolThree
     "    } else {\n      set x = i;"
     "    } else {\n      set x = b;")
+
+/-- The name p is reassigned, but saved continues to select its original
+referent at a local invariant and on both visits through the loop body. -/
+private def savedAlias := "fn probe(p: &u64) -> result: u64 reads(p) {
+  let saved = &p^;
+  let one = 1_u64;
+  set p = &one;
+  invariant kept: saved^ == saved^;
+  for (
+    i in 0_u64..2_u64,
+    invariant again: saved^ == saved^
+  ) {
+    let seen = saved^;
+  }
+  return saved^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let five = 5_u64;
+  let answer = probe(p: &five);
+  return std::process::exit_status(code: 0_u8);
+}
+"
+
+/-- Check the guards of ClauseSelections and SelectsRoot on the state
+before the clause is read, including the intermediate header state. -/
+private def aliasRead {σ : StateSetting} (s : State σ) (names : List String) (uses : List ReadUse) :
+    List String := Id.run do
+  let m := (s.valuesFor names (fun _ => none) (some uses)).2
+  unless uses.any (fun u => u.root == "saved" && u.selection == some false &&
+      (u.mapped m).isSome && (m.length u.root).isNone) do
+    return ["no mapped selection of saved without a length"]
+  let some holder := s.names.lookup "saved" | return ["no saved binding"]
+  let some ver := s.rootVer holder | return ["no saved version"]
+  let [t] := s.targetsOf s.nodes.length ver | return ["saved has no unique target"]
+  unless t.path.isEmpty && t.root == referentName "p" do return ["saved lost its original target"]
+  let some d := s.formal? t.root | return ["no formal"]
+  unless d.parameter == "p" && d.mode.isNone && d.writes.isEmpty do return ["wrong formal or writes"]
+  unless (s.rootVer t.root).isSome && s.rootVer "p" != some (entryVerName "p") do
+    return ["missing referent or unchanged parameter"]
+  return []
+
+private def aliasChecks (text : String) : List String := Id.run do
+  let some tree := treeOf text | return ["no alias tree"]
+  let some f := (readSource tree).fns.find? (·.name == "probe") | return ["no probe"]
+  unless rebindsRoot f (fnPositions f) "p" do return ["no reassignment"]
+  let c := symOf tree
+  let states := Kernel.statesOf c srcDerives
+  let mut found := []
+  let mut bad := []
+  for q in SymCode.order c do
+    if q.fn != f.name then continue
+    match SymCode.into c q with
+    | .invariant p acts inv _ =>
+      let some st := states.lookup p | return ["no invariant predecessor"]
+      let a := st.applyAll acts
+      let some r := a.names.lookup "saved" | return ["no alias at invariant"]
+      unless (referentAt f q.pos r).isNone && (referentAt f q.pos "p").isNone do
+        return ["source follows a rebound parameter"]
+      found := "local" :: found
+      bad := bad ++ (aliasRead a (Stated.rel inv.rel).names (Stated.rel inv.rel).readUses).map ("local " ++ ·)
+    | .header p acts h =>
+      let some st := states.lookup p | return ["no header predecessor"]
+      if (SymCode.nextInputs c q).isEmpty then return ["no back edge"]
+      let a := headerValues _ srcDerives (st.applyAll acts) h
+      found := "header" :: found
+      bad := bad ++ (aliasRead a (h.stated.flatMap Stated.names).eraseDups
+        (h.stated.flatMap Stated.readUses)).map ("header " ++ ·)
+    | _ => pure ()
+  unless found.contains "local" && found.contains "header" do return ["missing clause"]
+  let visits := (machines { source := readSource tree, params := DeclaredPlaces.params }).filter fun m =>
+    m.strands.any fun strand => strand.frames.head?.any fun frame =>
+      frame.point.fn == f.name && frame.point.pos == [4, 0, 0]
+  unless visits.length == 2 do return [s!"loop body visited {visits.length} times"]
+  return bad
+
+#eval report (judged "saved alias" savedAlias {} ++ problems "saved alias" savedAlias ++
+  aliasChecks savedAlias ++ if endHolds savedAlias "answer" [1] 5 then [] else ["saved did not return five"])
+
+/-- The reassigned parameter ends with the block of its new referent. The
+invariant still reads the original referent through saved. -/
+private def endedParameter := "fn probe(p: &u64, a: u64) -> result: u64 reads(p) {
+  let saved = &p^;
+  if a == 1_u64 {
+    let one = 1_u64;
+    set p = &one;
+  }
+  invariant kept: saved^ == saved^;
+  return saved^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let five = 5_u64;
+  let answer = probe(p: &five, a: 1_u64);
+  return std::process::exit_status(code: 0_u8);
+}
+"
+
+/-- At the statement after the invariant the parameter names no valid
+referent, and saved does. -/
+private def endedChecks (text : String) : List String := Id.run do
+  let some tree := treeOf text | return ["no tree"]
+  let c := symOf tree
+  let states := Kernel.statesOf c srcDerives
+  let mut found := false
+  let mut bad := []
+  for q in SymCode.order c do
+    if q.fn != "probe" then continue
+    match SymCode.into c q with
+    | .invariant p acts inv _ =>
+      let some st := states.lookup p | return ["no invariant predecessor"]
+      found := true
+      bad := bad ++ aliasRead (st.applyAll acts) (Stated.rel inv.rel).names (Stated.rel inv.rel).readUses
+    | _ => pure ()
+  unless found do return ["no invariant"]
+  let after := (machines { source := readSource tree, params := DeclaredPlaces.params }).filterMap fun m =>
+    m.strands.findSome? fun strand => strand.frames.head?.bind fun frame =>
+      if frame.point.fn == "probe" && frame.point.pos == [3] then
+        some (refValid m.trace (.binding frame.act "p"), refValid m.trace (.binding frame.act (binderName "saved" [0])))
+      else none
+  unless after.head? == some (false, true) do return [s!"validity after the block: {repr after}"]
+  return bad
+
+#eval report (judged "ended parameter" endedParameter {} ++ problems "ended parameter" endedParameter ++
+  endedChecks endedParameter ++
+  if endHolds endedParameter "answer" [1] 5 then [] else ["saved did not return five after p ended"])
+
+/-! ## The type of a version a selection reuses
+
+`SelectionTyped` and `HeaderSelection` ask of each selected parameter that its
+contents are followed (`Tracked`), or that its version has the entry contents.
+The checks below evaluate both at the arrivals of the runs above. -/
+
+/-- A parameter that the row does not write is followed only while it is valid
+and not rebound, as `FormalTracking.live` says. -/
+example {row : List RowEntry} {alive : String → Prop} {r : String} {d : FormalReads}
+    (dead : ¬ alive r) (unwritten : ¬ ReferentVersions.WrittenByRow row d) : ¬ ReferentVersions.Tracked row alive r d :=
+  fun tracked => tracked.elim dead unwritten
+
+/-- At each arrival of `probe` at a statement, whether the binding of `p` is
+still valid, and the valuation that covers the arrival. -/
+private def visitsAt (tree : Tree) (pos : SPos) : List (Bool × SValuation) :=
+  let src := readSource tree
+  let code : SourceCode := { source := src, params := DeclaredPlaces.params }
+  let F : FactsSpec (sourceStateSettingOf (typeDeclsOf tree)) :=
+    { src, sym := symOf tree, derives := srcDerives, hist := fun _ => (), referent := referentBinding }
+  match machines code with
+  | [] => []
+  | m :: rest =>
+    (rest.foldl (init := (factsStart F m, ([] : List (Bool × SValuation)))) fun (k, found) next =>
+      let arrivals := stepArrivals k.prev next
+      let after := factsFrom F k.records (withReturns code F.sym k arrivals) k.problems arrivals next
+      (after, found ++ arrivals.filterMap fun sa => do
+        guard (sa.frame.point.fn == "probe" && sa.frame.point.pos == pos && sa.frame.point.phase == 0)
+        let wit ← after.wits.lookup sa.frame.act
+        let a := arrivalRead (sourceStateSettingOf (typeDeclsOf tree)) F.hist F.referent (some after.records)
+          sa.strand sa.frame next
+        return (refValid next.trace (.binding sa.frame.act "p"),
+          witnessValuation src a sa.frame.act sa.frame.point wit))).2
+
+/-- The parameter root whose version the selection `saved^` reuses. -/
+private def savedRoot {σ : StateSetting} (s : State σ) : Option String := do
+  let holder ← s.names.lookup "saved"
+  let ver ← s.rootVer holder
+  let [t] := s.targetsOf s.nodes.length ver | none
+  return t.root
+
+/-- `EntryVersion`, where the version has contents. -/
+private def entryVersion {σ : StateSetting} (s : State σ) (v : SValuation) (r : String) : Bool :=
+  (s.rootVer r).any fun ver =>
+    let now := contentValue (evalAll σ v s) ver
+    now.isSome && decide (now = contentValue (evalAll σ v s) (entryVerName r))
+
+/-- Of each arrival: whether `Tracked` holds of the selected parameter, and
+whether the version has its entry contents, which a header that overlays the
+version refuses. `after` is the statement the clause stands before. -/
+private def alternatives (text : String) (after : SPos) (header : Bool) : Option (List (Bool × Bool)) := do
+  let tree ← treeOf text
+  let f ← (readSource tree).fns.find? (·.name == "probe")
+  let c := symOf tree
+  let states := Kernel.statesOf c srcDerives
+  let (s, r, overlaid) ← (SymCode.order c).findSome? fun q => do
+    guard (q.fn == "probe")
+    match SymCode.into c q, header with
+    | .invariant p acts _ _, false =>
+      let s := (← states.lookup p).applyAll acts
+      return (s, ← savedRoot s, false)
+    | .header p acts h, true =>
+      let s := (← states.lookup p).applyAll acts
+      let r ← savedRoot (headerValues _ srcDerives s h)
+      return (s, r, h.overlayRoots.contains r)
+    | _, _ => none
+  let d ← s.formal? r
+  guard (d.parameter == "p" && d.mode.isNone)
+  return (visitsAt tree after).map fun (valid, v) =>
+    ((valid && !rebindsRoot f (fnPositions f) "p") || !d.writes.isEmpty, !overlaid && entryVersion s v r)
+
+-- The invariant after the parameter ended: no evidence of `Tracked` exists, and
+-- the entry contents give the type.
+#guard alternatives endedParameter [3] false == some [(false, true)]
+-- The header on entering the loop and on the edge back, and the invariant before it.
+#guard alternatives savedAlias [4, 0, 0] true == some [(false, true), (false, true)]
+#guard alternatives savedAlias [4] false == some [(false, true)]
+
+/-- The loop writes through the saved reference, so its header gives the
+parameter's referent a version of its own. -/
+private def overlaidAlias := "fn probe(p: &u64) -> result: u64 reads(p), writes(p) {
+  let saved = &p^;
+  let one = 1_u64;
+  set p = &one;
+  for (
+    i in 0_u64..2_u64,
+    invariant again: saved^ == saved^
+  ) {
+    set saved^ = 7_u64;
+  }
+  return saved^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let five = 5_u64;
+  let answer = probe(p: &five);
+  return std::process::exit_status(code: 0_u8);
+}
+"
+
+/-- At the header of `overlaidAlias`, whether the header's own version has the
+entry contents on each visit. -/
+private def overlaidVersions : Option (List Bool) := do
+  let tree ← treeOf overlaidAlias
+  let c := symOf tree
+  let states := Kernel.statesOf c srcDerives
+  let (s, r) ← (SymCode.order c).findSome? fun q => do
+    guard (q.fn == "probe")
+    let .header p acts h := SymCode.into c q | none
+    let s := headerValues _ srcDerives ((← states.lookup p).applyAll acts) h
+    return (s, ← savedRoot s)
+  return (visitsAt tree [3, 0, 0]).map fun (_, v) => entryVersion s v r
+
+#eval report (judged "overlaid alias" overlaidAlias {} ++ problems "overlaid alias" overlaidAlias ++
+  if endHolds overlaidAlias "answer" [1] 7 then [] else ["the loop did not write through saved"])
+
+-- The contents alternative is refused, and on the second visit the header's
+-- version indeed no longer has the entry contents. The row's write entry is the
+-- evidence that remains.
+#guard alternatives overlaidAlias [3, 0, 0] true == some [(true, false), (true, false)]
+#guard overlaidVersions == some [true, false]
 
 end JoinReadsTesting

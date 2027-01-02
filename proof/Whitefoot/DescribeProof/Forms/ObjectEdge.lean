@@ -359,15 +359,20 @@ theorem late_stands (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
   have second : ¬ pt.phase = afterPartMove := by
     show ¬ pt.phase = 11
     omega
-  cases moved : partMove? (scopeAt fn pt.pos) s0.stmt with
+  have named : pt.fn = fn.name := (by simpa using List.find?_some fn_ : fn.name = pt.fn).symm
+  cases moved : statementMove? prm src fn.name (scopeAt fn pt.pos) s0.stmt with
   | none =>
+    have srcMove := moved
+    rw [← named] at srcMove
     refine ⟨pi, actReads prm sp src fn pt, s0.stmt.tokens.length * 4 + 8, fun _ => stmt, ?_, fun act => ?_⟩
     · unfold symEdgesOf
       simp only [stands, listed, moved, stmt]
       rfl
     · unfold sourceRowOf sourceRowWith
-      simp only [caller, fn_, info, stmt, scope, listed, moved]
+      simp only [caller, fn_, info, stmt, scope, listed, srcMove]
   | some mv =>
+    have srcMove := moved
+    rw [← named] at srcMove
     have zero : (pt.phase == 0) = false := beq_eq_false_iff_ne.2 first
     have after : (pt.phase == afterPartMove) = false := beq_eq_false_iff_ne.2 second
     refine ⟨{ pi with stmt := mv.stmt, scope := mv.names pt.pos ++ pi.scope },
@@ -375,13 +380,13 @@ theorem late_stands (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
         names := mv.names pt.pos ++ scopeAt fn pt.pos
         exprTy := fun e => sp.exprTy fn pt.pos (mv.written e) },
       s0.stmt.tokens.length * 4 + 8, fun atomic => ?_, ?_, fun act => ?_⟩
-    · rw [Opening.whole_atomic atomic] at moved
+    · rw [statementMove_none (Opening.whole_atomic atomic)] at moved
       cases moved
     · unfold symEdgesOf
       simp only [stands, listed, moved, zero, after, Bool.false_eq_true, ↓reduceIte]
       rfl
     · unfold sourceRowOf sourceRowWith
-      simp only [caller, fn_, info, stmt, scope, listed, moved, first, second, ↓reduceIte]
+      simp only [caller, fn_, info, stmt, scope, listed, srcMove, first, second, ↓reduceIte]
       have plain : ({ fn := pt.fn, pos := pt.pos, phase := pt.phase } : SourcePt) = pt := by
         cases pt with
         | mk name pos phase from_ =>

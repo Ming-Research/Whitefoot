@@ -28,7 +28,7 @@ The facts are of the activation a frame runs, not of the one it is read in. The
 proof covers no member of an overlap site and nothing a member calls: the facts of
 chapter 7 it takes (`ExitHistory.frame_ids`, `ExitFacts.accessible`,
 `StateHeld.row_leaves`, the stack of atomic statements) are stated of executions
-that began no member. #2253 restates them; a call gives a member's callee its
+that began no member. #2482 restates them; a call gives a member's callee its
 references as it gives any other activation.
 
 Nothing here formalizes a sentence of the specification: it is proof machinery

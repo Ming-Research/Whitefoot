@@ -38,7 +38,7 @@ private theorem concrete : verdict 64 firstReport = .accept := by
   have names : namedEntries typedProgram = [entry] := rfl
   have initial := ownModules
   unfold moduleReports at initial
-  simp only [front, initial]
+  simp only [front, entrySignatures, List.nil_append, initial]
   rewrite [names]
   change composeEntries moduleParams 64 firstReport (chapter6Judgments moduleParams types)
     instances supplied typedProgram heapUnit [entry] = _

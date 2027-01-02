@@ -660,7 +660,7 @@ fn a_moved_clause_reads_no_private_field_in_the_other_places() {
             ("below a definition", clause(format!("  define q = p;\n  requires q.{field} <= table[1_u64];\n"))),
             ("member's postcondition", format!("interface Scan {{\n  fn run(p: Pair) -> r: u64 pure contract {{\n    ensures p.{field} <= table[1_u64] + r + p.{field};\n  }};\n}}\n")),
             ("type invariant", format!("struct Own {{\n  p: Pair;\n  invariant low(v): v.p.{field} <= table[1_u64];\n}}\n")),
-            ("range type invariant", format!("struct Own {{\n  p: Pair;\n  invariant(v): forall low(j in 0_u64..4_u64): v^.p.{field} <= table[j];\n}}\n")),
+            ("range type invariant", format!("struct Own {{\n  p: Pair;\n  invariant(v): forall low(j in 0_u64..4_u64): v.p.{field} <= table[j];\n}}\n")),
         ] {
             let verdict = beside(interface, &format!("{head}{TABLE}{items}"));
             if !right(&verdict, &expected) {
@@ -910,7 +910,7 @@ fn a_constant_owes_invariants_wherever_its_value_constructs() {
     let sized =
         "struct Upto<const n: u64> {\n  value: u64;\n  invariant low(v): v.value < n;\n}\n\n";
     let same = "enum Level {\n  Low();\n  High(by: u8);\n}\n\nstruct Twice {\n  one: Level;\n  two: Level;\n  invariant same(v): v.one == v.two;\n}\n\n";
-    let capped = "struct Capped {\n  cells: Array<i32, 3>;\n  invariant(s): forall cap(a in 0_u64..3_u64): s^.cells[a] <= 4_i32;\n}\n\n";
+    let capped = "struct Capped {\n  cells: Array<i32, 3>;\n  invariant(s): forall cap(a in 0_u64..3_u64): s.cells[a] <= 4_i32;\n}\n\n";
     let masked = "struct Masked {\n  one: u64;\n  two: u64;\n  invariant same(v): iand(v.one, 12_u64) == iand(v.two, 12_u64);\n}\n\n";
     let named = "const six: u64 = 6_u64;\n\n";
     let of = |items: &str, ty: &str, value: &str| {

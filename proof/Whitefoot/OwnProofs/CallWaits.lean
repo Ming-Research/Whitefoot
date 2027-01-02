@@ -2373,6 +2373,11 @@ theorem CheckedCall.argumentPlaced {G : TargetMap}
       rw [RowOperands.typed_congr same, RowOperands.placed_congr same]
       exact placedNow
 
+/-- At a store the row passes, `z` is a run with fewer elements than a word
+counts, or with no more than one a reference variable held there. -/
+def RowDone.RunPassed (d : RowDone C P Ty) (z : Sel) : Prop :=
+  ∃ k u, k ≤ (RowEvent.accesses d.events).length ∧ d.snapshot k = some u ∧ RunWithin d.b u d.f.act z
+
 /-- The references are checked without binding an activation. A body
 call additionally uses the entry bindings to type the complete list. -/
 def RowDone.OperandFacts (d : RowDone C P Ty) (e : Ev Ty) (cb : Body Ty)
@@ -2381,7 +2386,8 @@ def RowDone.OperandFacts (d : RowDone C P Ty) (e : Ev Ty) (cb : Body Ty)
       cb.params[i + callOffset e]? = some (name, t, BindMode.ref) →
       TypedArgument d.context t p → SelectedArgument d.context (d.R.val d.m d.f) d.store d.f.act
         (stateBeforeLast d.context d.input d.node.evs) p v →
-      ReferenceAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) t v) ∧
+      ReferenceAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) t v ∧
+        ∀ z, v.sel? = some z → d.RunPassed z) ∧
   ∀ fresh, EntryBindings cb d.store fresh args →
     ArgumentValues d.R.tc d.store (d.R.rootTy d.st.frames d.store) cb args
 
@@ -2405,15 +2411,17 @@ theorem CheckedCall.operandsAtCall {G : TargetMap}
       cb.params[i + callOffset e]? = some (name, t, BindMode.ref) →
       TypedArgument d.context t p → SelectedArgument d.context (d.R.val d.m d.f) d.store d.f.act
         (stateBeforeLast d.context d.input d.node.evs) p v →
-      ReferenceAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) t v by
+      ReferenceAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) t v ∧
+        ∀ z, v.sel? = some z → d.RunPassed z by
     refine ⟨refs, ?_⟩
     intro fresh bind
-    refine h.values bind refs ?_ (fun i p t v actual typed arg =>
+    refine h.values bind (fun i name p t v actual param typed arg => (refs i name p t v actual param typed arg).1) ?_
+      (fun i p t v actual typed arg =>
       h.argumentKeysLive (d := d) last callee body cut (fun g hg hv => by
         obtain ⟨w, sel, _, _, live⟩ := (selectedAt C P Ty d _ _ _ cut).2 g hg hv
         exact ⟨w, sel, live⟩) good actual typed arg)
     intro i name p t q ks actual param written typed arg
-    rcases refs i name p t _ actual param typed arg with part | word
+    rcases (refs i name p t _ actual param typed arg).1 with part | word
     · exact part
     by_cases const : ∃ c, q.root = .constant c
     · obtain ⟨c, root⟩ := const
@@ -2429,7 +2437,7 @@ theorem CheckedCall.operandsAtCall {G : TargetMap}
   obtain ⟨formed, path, lengths⟩ := h.argumentBefore (d := d) last callee body cut actual param typed arg
   obtain ⟨_, before_, _⟩ := cut.2.2
   have bound := before_.boundAt (d.running.1.1.inv).bound
-  have ref := h.reference facts.cells roots
+  obtain ⟨ref, run⟩ := h.reference facts.cells roots
     (RowDone.constantsBefore (d := d) cut (List.mem_of_getElem? d.body)) actual actual typed arg path
     (LengthsPlaced.of_held (d := d) bound lengths)
   obtain ⟨nd, valid⟩ := (h.origin actual typed arg).ready good
@@ -2438,10 +2446,11 @@ theorem CheckedCall.operandsAtCall {G : TargetMap}
   obtain ⟨start, limit⟩ := CallAccess.bounds (r := d.toRowRun) (split_last last) callee 0
   obtain ⟨_, _, _, finish, _⟩ := d.finalBoundary
   have first := (d.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1
-  exact ref.advance (r := d) (i := (d.captures d.node.evs.dropLast).accesses)
-    (j := (RowEvent.accesses d.events).length) hx
-    ⟨first, finish.storeBefore, Nat.le_trans start (Nat.le_trans (Nat.le_add_right _ _) limit), Nat.le_refl _⟩
-    (h.argumentEdits (d := d) last callee cut good shared facts (List.mem_of_getElem? actual) hl right)
+  have early := Nat.le_trans start (Nat.le_trans (Nat.le_add_right _ _) limit)
+  exact ⟨ref.advance (r := d) (i := (d.captures d.node.evs.dropLast).accesses)
+    (j := (RowEvent.accesses d.events).length) hx ⟨first, finish.storeBefore, early, Nat.le_refl _⟩
+    (h.argumentEdits (d := d) last callee cut good shared facts (List.mem_of_getElem? actual) hl right),
+    fun z hz => ⟨_, before, early, first, run z hz⟩⟩
 
 theorem CheckedCall.rowBefore
     (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act

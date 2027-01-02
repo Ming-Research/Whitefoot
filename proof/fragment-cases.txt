@@ -190,6 +190,7 @@ op5-pos-redundant-join-unknown
 op5-pos-redundant-no-origin
 op5-pos-redundant-uninhabited
 prog1-pos-closed-unit
+prog3-pos-nullary
 reject-form1-daemon-leading-construct
 reject-form1-embedded-leading-construct
 reject-form1-service-leading-construct

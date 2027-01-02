@@ -14,25 +14,34 @@ namespace Kernel.DescribeProof.Loop
 variable {w : MemberAt} {own : ActId} {r : StrandReach} {t u : Store}
   {acc evs : List RowEvent} {ctl : Control SourcePt}
 
-theorem read_ok {p : Place} {k : Held → Row SourcePt}
+private theorem readTrace {p : Place} {k : Held → Row SourcePt}
     (h : execRow r (.read p k) t acc = .ok u evs ctl) :
-    ∃ v more, t.get? (p.redirectBy r.redirect) = some v ∧ execRow r (k v) t more = .ok u evs ctl := by
+    ∃ v more, t.get? (p.redirectBy r.redirect) = some v ∧
+      more = acc ++ [.access { kind := .read, place := p.redirectBy r.redirect } none] ∧
+      execRow r (k v) t more = .ok u evs ctl := by
   simp only [execRow] at h
   split at h
   · rename_i v _ get
-    exact ⟨v, _, get, h⟩
+    exact ⟨v, _, get, rfl, h⟩
   · cases h
+
+theorem read_ok {p : Place} {k : Held → Row SourcePt}
+    (h : execRow r (.read p k) t acc = .ok u evs ctl) :
+    ∃ v more, t.get? (p.redirectBy r.redirect) = some v ∧ execRow r (k v) t more = .ok u evs ctl := by
+  obtain ⟨v, more, get, _, next⟩ := readTrace h
+  exact ⟨v, more, get, next⟩
 
 private theorem write_ok {a : ActId} {n : String} {v : Held} {next : Row SourcePt}
     (plain : r.redirect = [])
     (h : execRow r (.write (Place.binding a n) v next) t acc = .ok u evs ctl) :
-    ∃ more, execRow r next (t.setRoot (.binding a n) (some v)) more = .ok u evs ctl := by
+    ∃ more, more = acc ++ RowEvent.ofWrite { kind := .write, place := Place.binding a n }
+      (Place.binding a n) v ∧ execRow r next (t.setRoot (.binding a n) (some v)) more = .ok u evs ctl := by
   simp only [execRow, plain] at h
   split at h
   · rename_i store _ put
     change some (t.setRoot (.binding a n) (some v)) = some store at put
     cases put
-    exact ⟨_, h⟩
+    exact ⟨_, rfl, h⟩
   · cases h
 
 abbrev departing := HandBack.departing
@@ -55,19 +64,105 @@ theorem Handed.keeps {ns : List String} (h : Handed w own ns t u) (x : Root)
     rw [ih (fun n hn => other n (List.mem_cons_of_mem _ hn))]
     exact Store.root?_setRoot_other _ _ (other _ List.mem_cons_self)
 
+/-- The events for one requested hand-back, read from the private
+slot before any writes. A departing target is read but not copied. -/
+def handEvents (w : MemberAt) (a : ActId) (s : Store) (n : String) : List RowEvent :=
+  let read := RowEvent.access { kind := .read, place := Place.binding a n } none
+  let dst := Place.binding (w.owner a n) n
+  match s.root? (.binding a n) with
+  | none => []
+  | some v => if departing a v then [read]
+    else read :: RowEvent.ofWrite { kind := .write, place := dst } dst v
+
+/-- A write to the same private slot would write exactly the value
+just read. In particular repeated names use the same pre-row value. -/
+private theorem privateSlots {a : ActId} {n : String} {v : Held}
+    (get : t.root? (.binding own n) = some v) (x : String) :
+    (t.setRoot (.binding a n) (some v)).root? (.binding own x) =
+      t.root? (.binding own x) := by
+  by_cases eq : Root.binding own x = .binding a n
+  · obtain ⟨rfl, rfl⟩ := Root.binding.inj eq
+    exact (Store.root?_setRoot_self _ _ _).trans get.symm
+  · exact Store.root?_setRoot_other _ _ eq
+
+theorem handBackTrace (plain : r.redirect = [])
+    (h : execRow r (w.handBack own) t acc = .ok u evs ctl) :
+    let names := w.bound.filter fun n => (Place.binding own n).outsideCopies
+    ctl = .ret [] ∧ Handed w own names t u ∧ evs = acc ++ names.flatMap (handEvents w own t) := by
+  suffices ∀ ns (s : Store) before, (∀ x, s.root? (.binding own x) = t.root? (.binding own x)) →
+      execRow r (Row.handBackEach own (w.owner own) ns) s before = .ok u evs ctl →
+      ctl = .ret [] ∧ Handed w own ns s u ∧ evs = before ++ ns.flatMap (handEvents w own t)
+    from this _ t acc (fun _ => rfl) h
+  intro ns
+  induction ns with
+  | nil =>
+    intro s before _ run
+    simp only [Row.handBackEach, execRow] at run
+    cases run
+    exact ⟨rfl, .done _, by simp⟩
+  | cons n ns ih =>
+    intro s before same run
+    rw [Row.handBackEach] at run
+    obtain ⟨v, more, get, added, row⟩ := readTrace run
+    rw [plain] at get added
+    change s.root? (.binding own n) = some v at get
+    have initial := (same n).symm.trans get
+    split at row
+    · rename_i skip
+      change departing own v = true at skip
+      obtain ⟨ret, rest, events⟩ := ih _ _ same row
+      refine ⟨ret, .skip get skip rest, ?_⟩
+      rw [events, added, List.flatMap_cons, List.append_assoc]
+      simp [handEvents, initial, skip, Place.redirectBy]
+    · rename_i put
+      have keep : departing own v = false := Bool.eq_false_iff.mpr put
+      obtain ⟨_, written, next⟩ := write_ok plain row
+      obtain ⟨ret, rest, events⟩ := ih _ _ (fun x => (privateSlots get x).trans (same x)) next
+      refine ⟨ret, .put get keep rest, ?_⟩
+      rw [events, written, added, List.flatMap_cons]
+      simp [handEvents, initial, keep, Place.redirectBy]
+
+/-- This characterization includes a rebind to the very same value.
+The event records both the selected targets and their support. -/
+theorem handBinding {root : Root} {ts : List Place} {support : RefSupport}
+    (plain : r.redirect = []) (h : execRow r (w.handBack own) t [] = .ok u evs ctl) :
+    RowEvent.refBind root ts support ∈ evs ↔
+    ∃ n ∈ w.bound, (Place.binding own n).outsideCopies = true ∧
+      ∃ v, t.root? (.binding own n) = some v ∧ departing own v = false ∧
+      root = .binding (w.owner own n) n ∧ v.targets = some ts ∧ v.support = support := by
+  obtain ⟨_, _, events⟩ := handBackTrace plain h
+  rw [events, List.nil_append, List.mem_flatMap]
+  constructor
+  · rintro ⟨n, mem, hit⟩
+    obtain ⟨bound, outside⟩ := List.mem_filter.mp mem
+    refine ⟨n, bound, outside, ?_⟩
+    unfold handEvents at hit
+    cases get : t.root? (.binding own n) with
+    | none => simp [get] at hit
+    | some v =>
+      refine ⟨v, rfl, ?_⟩
+      cases keep : departing own v with
+      | true => simp [get, keep] at hit
+      | false =>
+        cases targets : v.targets <;> simp [get, keep, targets, RowEvent.ofWrite, Place.binding] at hit
+        obtain ⟨rfl, rfl, rfl⟩ := hit
+        exact ⟨rfl, rfl, rfl, rfl⟩
+  · rintro ⟨n, bound, outside, v, get, keep, rfl, targets, rfl⟩
+    exact ⟨n, List.mem_filter.mpr ⟨bound, outside⟩, by
+      simp [handEvents, get, keep, targets, RowEvent.ofWrite, Place.binding]⟩
+
+theorem handBack (plain : r.redirect = [])
+    (h : execRow r (w.handBack own) t acc = .ok u evs ctl) :
+    ctl = .ret [] ∧ Handed w own (w.bound.filter fun n => (Place.binding own n).outsideCopies) t u := by
+  obtain ⟨ret, writes, _⟩ := handBackTrace plain h
+  exact ⟨ret, writes⟩
+
 theorem handedOfSteps {ns : List String}
     (steps : HandBack.Steps own (w.owner own) r ns t acc u evs) : Handed w own ns t u := by
   induction steps with
   | done => exact .done _
   | skip _ get skip _ ih => exact .skip get skip ih
   | put _ get keep _ _ ih => exact .put get keep ih
-
-theorem handBack (plain : r.redirect = [])
-    (h : execRow r (w.handBack own) t acc = .ok u evs ctl) :
-    ctl = .ret [] ∧ Handed w own (w.bound.filter fun n => (Place.binding own n).outsideCopies) t u := by
-  obtain ⟨ret, steps⟩ := HandBack.stepsOfRun plain (ns := w.bound.filter fun n =>
-    (Place.binding own n).outsideCopies) (owner := w.owner own) (own := own) h
-  exact ⟨ret, handedOfSteps steps⟩
 
 /-- A member end cannot be a launch. Its own source point determines
 the complete row, including continuations for values not read in this run. -/
@@ -90,6 +185,63 @@ theorem returnedSteps {c : SiteCode} {pt : SourcePt} (role : pt.caller = some (.
       (w.bound.filter fun n => (Place.binding own n).outsideCopies) t acc u evs := by
   rw [returnRow role placed phase] at run
   exact HandBack.stepsOfRun plain run
+
+private theorem bindingExists (s : Store) (a : ActId) (n : String) :
+    s.placeExists (.binding a n) = s.acts.contains a := by
+  simp [Store.placeExists, Place.binding, Store.rootExists]
+
+/-- The store on entry suffices. No hypothesis about successful execution
+or about any later store is needed. An enclosing owner cannot overwrite a
+private copy needed for a subsequent read. -/
+theorem copiesReady {ns : List String} (live : t.acts.contains own = true)
+    (owners : ∀ n ∈ ns, w.owner own n ≠ own ∧ t.acts.contains (w.owner own n) = true)
+    (copies : ∀ n ∈ ns, ∃ v, t.root? (.binding own n) = some v)
+    (reach : StrandReach) (prior : List RowEvent) :
+    ∃ last events, HandBack.Steps own (w.owner own) reach ns t prior last events := by
+  induction ns generalizing t prior with
+  | nil => exact ⟨_, _, .done _ _⟩
+  | cons n ns ih =>
+    obtain ⟨other, active⟩ := owners n List.mem_cons_self
+    obtain ⟨v, got⟩ := copies n List.mem_cons_self
+    have get : t.get? (.binding own n) = some v := got
+    have read : (HandBack.read own n).defined t reach.holding = true := by
+      simp only [HandBack.read, Access.defined, bindingExists, live, Store.holds, get]
+      rfl
+    have rest := fun x (hx : x ∈ ns) => owners x (List.mem_cons_of_mem _ hx)
+    let more := prior ++ [RowEvent.access (HandBack.read own n) none]
+    cases skip : HandBack.departing own v with
+    | true =>
+      obtain ⟨_, _, steps⟩ := ih (prior := more) live rest (fun x hx => copies x (List.mem_cons_of_mem _ hx))
+      exact ⟨_, _, .skip read get skip steps⟩
+    | false =>
+      have write : (HandBack.write (w.owner own n) n).defined t reach.writeHolding = true := by
+        simp only [HandBack.write, Access.defined, bindingExists, active]
+        rfl
+      let next := t.setRoot (.binding (w.owner own n) n) (some v)
+      have kept : ∀ x ∈ ns, ∃ h, next.root? (.binding own x) = some h := by
+        intro x hx
+        have ne : Root.binding own x ≠ .binding (w.owner own n) n :=
+          fun eq => other (Root.binding.inj eq).1.symm
+        unfold next
+        rw [Store.root?_setRoot_other _ _ ne]
+        exact copies x (List.mem_cons_of_mem _ hx)
+      obtain ⟨_, _, steps⟩ := ih (t := next) (prior := more ++
+        RowEvent.ofWrite (HandBack.write (w.owner own n) n) (Place.binding (w.owner own n) n) v) live rest kept
+      exact ⟨_, _, .put read get skip write steps⟩
+
+theorem returnReady {c : SiteCode} {pt : SourcePt} (role : pt.caller = some (.member w))
+    (placed : c.hasMember w = true) (phase : pt.phase = memberReturnPhase) (plain : r.redirect = [])
+    (live : t.acts.contains own = true)
+    (owners : ∀ n ∈ w.bound, w.owner own n ≠ own ∧ t.acts.contains (w.owner own n) = true)
+    (copies : ∀ n ∈ w.bound, ∃ v, t.root? (.binding own n) = some v) :
+    ∃ last events, execRow r (Code.rowAt c pt own) t acc = .ok last events (.ret []) ∧
+      ∀ x : Root, (∀ n ∈ w.bound, x ≠ .binding (w.owner own n) n) → last.root? x = t.root? x := by
+  rw [returnRow role placed phase]
+  obtain ⟨last, events, steps⟩ := copiesReady (w := w)
+    (ns := w.bound.filter fun n => (Place.binding own n).outsideCopies) live
+    (fun n hn => owners n (List.mem_filter.mp hn).1) (fun n hn => copies n (List.mem_filter.mp hn).1) r acc
+  exact ⟨last, events, steps.run plain, fun x hx =>
+    (handedOfSteps steps).keeps x fun n hn => hx n (List.mem_filter.mp hn).1⟩
 
 theorem outer_owner {inside : Option MemberAt} {a : ActId} {names : List String} {n : String}
     (outer : w.outer = outerNames inside a names) (mem : n ∈ names) :
@@ -195,7 +347,7 @@ theorem prepared {names : List String} {home : String → ActId}
     exact ⟨rfl, args, rfl, by simp, fun _ hx => .inl hx⟩
   | cons n ns ih =>
     rw [readRefs] at h
-    obtain ⟨v, _, get, next⟩ := read_ok h
+    obtain ⟨v, _, get, _, next⟩ := readTrace h
     obtain ⟨same, refs, go, eq, reads⟩ := ih next
     refine ⟨same, refs, go, by simpa using eq, fun x hx => ?_⟩
     rcases reads x hx with added | found
@@ -252,9 +404,9 @@ theorem guardRow (info : posInfo fn pt.pos = some pi)
       (lo < hi ∧ ∃ refs, ctl = .goto (backTo inside { fn := pt.fn, pos := pt.pos, phase := loopLaunchPhase, caller := some (.launch (some (lo, hi)) refs none) }) ∧ refs.map Prod.fst = usedRefs fn [pt.pos] ∧
         ∀ x ∈ refs, t.get? ((Place.binding (homeIn inside own x.1) x.1).redirectBy r.redirect) = some x.2)) := by
   simp only [loopHeaderRow, info, readIn] at h
-  obtain ⟨_, _, read, row⟩ := read_ok h
+  obtain ⟨_, _, read, _, row⟩ := readTrace h
   cases binder.symm.trans read
-  obtain ⟨_, _, read', row'⟩ := read_ok row
+  obtain ⟨_, _, read', _, row'⟩ := readTrace row
   cases upper.symm.trans read'
   simp only at row'
   split at row'
@@ -274,13 +426,16 @@ theorem endRow (info : posInfo fn pt.pos = some pi) (plain : r.redirect = [])
     u = t.setRoot (.binding (homeIn inside own (loopBinder pi.stmt pt.pos)) (loopBinder pi.stmt pt.pos)) (some (.owned (.int 64 false hi))) ∧
     ctl = .goto (backTo inside { pt with phase := 2 }) := by
   simp only [loopEndRow, info, readIn] at h
-  obtain ⟨_, _, read, row⟩ := read_ok h
+  obtain ⟨_, _, read, _, row⟩ := readTrace h
   rw [plain] at read
   cases upper.symm.trans read
   simp only [writeIn] at row
-  obtain ⟨_, next⟩ := write_ok plain row
+  obtain ⟨_, _, next⟩ := write_ok plain row
   simp only [execRow] at next
   cases next
   exact ⟨rfl, rfl⟩
 
 end Kernel.DescribeProof.Loop
+
+#print axioms Kernel.DescribeProof.Loop.handBackTrace
+#print axioms Kernel.DescribeProof.Loop.handBinding

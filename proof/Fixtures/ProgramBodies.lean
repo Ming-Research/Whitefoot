@@ -30,8 +30,8 @@ function writes, so its declaration withholds the program's verdict. -/
 #guard probes.map (fun p => (R p).readable p) == [true,false,true]
 #guard probes.all fun p =>
   ((R p).functions p).all fun f => ((R p).declaration p f.name).all fun (s,_,_) => s.formed
-#guard probes.map (fun p => checksPass (R p) p) == [false,false,true]
-#guard probes.map (fun p => checksPass (packageOnly p) p) == [true,false,true]
+#guard probes.map (fun p => functionChecks (R p) p) == [false,false,true]
+#guard probes.map (fun p => functionChecks (packageOnly p) p) == [true,false,true]
 #guard probes.map selectsHost == [false,true,false]
 
 end ProgramReader

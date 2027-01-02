@@ -7,8 +7,8 @@ import Whitefoot.BorrowRoots
 `BorrowsStorage` decided on whole programs, function by function. A borrow of a
 field through a reference satisfies it, and the same borrow without the
 referent step does not, whether the reference is bound once or assigned again.
-The condition on a reference that is assigned again is no part of
-`ReferencesRead`. The last pairs vary the offset of a borrowed subscript: a
+The condition on a reference that is assigned again is a part of
+`ReferencesRead` of its own (`stored`). The last pairs vary the offset of a borrowed subscript: a
 bare reference variable stands there as a key's bytes, not as a key set.
 -/
 

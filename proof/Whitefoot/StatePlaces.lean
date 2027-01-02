@@ -240,8 +240,8 @@ def heldMoves (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phas
   | none => []
   | some s =>
     match listStage? prm src f.name s.stmt phase with
-    | some (es, i, _) => (es[i]?.bind fun e => partMove? (scopeAt f pos) (.node "return_stmt" [e])).toList
-    | none => (partMove? (scopeAt f pos) s.stmt).toList
+    | some (es, i, _) => (es[i]?.bind fun e => (listedItem (scopeAt f pos) i e).move?).toList
+    | none => (statementMove? prm src f.name (scopeAt f pos) s.stmt).toList
 
 /-- Whole statements have one rewrite, also used by their continuations.
 A staged return instead rewrites each expression separately. Pair each such
@@ -256,8 +256,9 @@ def heldRows (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) :
     | none => (partMove? scope s.stmt).toList.map (none, ·)
     | some (es, _, _) => (List.range es.length).filterMap fun i => do
         let e ← es[i]?
-        let m ← partMove? scope (.node "return_stmt" [e])
-        return (some (21 + 2 * i), m)
+        let item := listedItem scope i e
+        let m ← item.move?
+        return (some item.produces, m)
 
 /-- The executable places of the generated row, including nested subscripts.
 Use full suffixes, so an invented mixture of held and written endpoints

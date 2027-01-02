@@ -36,12 +36,17 @@ theorem row_after_join {pi : PosInfo} {names : List (String × String)} {fuel : 
       ∀ act, sourceRowOf prm src posInfo p act = stmtRow (fun q _ => q) prm src posInfo p act fn actual := by
   unfold statementRead at reading
   simp only [info, Option.bind_eq_bind, Option.bind_some, stage] at reading
+  split at reading
+  · cases reading
+  rename_i ordinary
+  have chosen : statementMove? prm src p.fn pi.scope pi.stmt = partMove? pi.scope pi.stmt :=
+    by rw [statementMove?, ite_eq_right ordinary]
   cases move : partMove? pi.scope pi.stmt with
   | none =>
     simp only [move, Option.pure_def, Option.some.injEq, Prod.mk.injEq] at reading
     refine ⟨pi, reading.1, reading.2.1, reading.2.2, fun act => ?_⟩
     unfold sourceRowOf sourceRowWith
-    simp only [caller, found, info, stage, move]
+    simp only [caller, found, info, stage, chosen, move]
   | some m =>
     simp only [move, Option.pure_def, Option.some.injEq, Prod.mk.injEq] at reading
     refine ⟨{ pi with stmt := m.stmt, scope := m.names p.pos ++ pi.scope },
@@ -49,7 +54,7 @@ theorem row_after_join {pi : PosInfo} {names : List (String × String)} {fuel : 
     have nz : p.phase ≠ 0 := by rw [phase]; decide
     have moved : p.phase ≠ afterPartMove := by rw [phase]; decide
     unfold sourceRowOf sourceRowWith
-    simp only [caller, found, info, stage, move, ite_eq_right nz, ite_eq_right moved]
+    simp only [caller, found, info, stage, chosen, move, ite_eq_right nz, ite_eq_right moved]
     obtain ⟨n, pos, ph, c⟩ := p
     cases (show c = none from caller)
     rfl
@@ -78,7 +83,7 @@ variable {prm : RowParams} {src : Source} {f : SourceFn} {p : SourcePt} {s0 : Tr
 /-- No stage of a result list is past the join. -/
 theorem stage_joined {caller : String} {s : Tree} {ph : Nat} (joined : ph = 16) :
     listStage? prm src caller s ph = none := by
-  unfold listStage?
+  rw [listStage_eq]
   dsimp only
   repeat' first
     | with_reducible rfl
@@ -86,10 +91,40 @@ theorem stage_joined {caller : String} {s : Tree} {ph : Nat} (joined : ph = 16) 
        omega)
     | split
 
+/-- Rewriting a single return can change operands but cannot create
+a result list. -/
+theorem Rewritten.single {s e : Tree} (h : Rewritten f p s0 s)
+    (sole : s.kids.filter (·.prod == "expr") = [e]) (prm : RowParams) (src : Source) (caller : String) :
+    stagedList? prm src caller s0.stmt = none := by
+  unfold stagedList?
+  split
+  · rename_i ret
+    rcases h with ⟨_, rfl⟩ | ⟨m, moved, rfl⟩
+    · rw [sole] <;> rfl
+    · obtain ⟨_, _, one, _⟩ := SourceStarts.moved_return moved (eq_of_beq ret) sole
+      rw [one] <;> rfl
+  · rfl
+
+/-- A staged statement starts at its own first item. It never runs
+the ordinary second row of a partial move. -/
+theorem ordinary_at_row {σ : StateSetting} {sp : SourceStateParams σ} {s : Tree}
+    (stands : stmtAt f.body p.pos = some s0)
+    (stage : listStage? prm src f.name s0.stmt p.phase = none)
+    (row : Rowed f p s0 s) (edges : symEdgesOf prm sp src f p ≠ []) :
+    stagedList? prm src f.name s0.stmt = none := by
+  cases hs : stagedList? prm src f.name s0.stmt with
+  | none => rfl
+  | some es =>
+    rcases row with ⟨zero, _⟩ | ⟨eleven, _⟩
+    · simp [listStage?, hs, zero] at stage
+    · simp only [symEdgesOf, stands, stage, statementMove?, hs, Option.isSome_some, ↓reduceIte] at edges
+      have later := stmtEdges_later edges
+      simp [eleven, afterPartMove, laterAt] at later
+
 /-- Past the join the row reads the statement as rewritten, by the names of
 the rewrite. -/
-theorem rewritten_read {s : Tree} (rewritten : Rewritten f p s0 s) (stands : stmtAt f.body p.pos = some s0)
-    (joined : p.phase = 16) : ∃ pi, posInfo f p.pos = some pi ∧
+theorem rewritten_read {s e : Tree} (rewritten : Rewritten f p s0 s) (stands : stmtAt f.body p.pos = some s0)
+    (joined : p.phase = 16) (sole : s.kids.filter (·.prod == "expr") = [e]) : ∃ pi, posInfo f p.pos = some pi ∧
       listStage? prm src p.fn pi.stmt p.phase = none ∧
       statementRead prm src f p = some (s, rowNames f p.pos s0, pi.fuel) := by
   obtain ⟨pi, info, st, sc⟩ : ∃ pi, posInfo f p.pos = some pi ∧ pi.stmt = s0.stmt ∧ pi.scope = scopeAt f p.pos := by
@@ -99,7 +134,8 @@ theorem rewritten_read {s : Tree} (rewritten : Rewritten f p s0 s) (stands : stm
   have stage : ∀ s : Tree, listStage? prm src p.fn s p.phase = none := fun _ => stage_joined joined
   refine ⟨pi, info, stage _, ?_⟩
   unfold statementRead
-  simp only [info, Option.bind_eq_bind, Option.bind_some, stage, st, sc]
+  simp only [info, Option.bind_eq_bind, Option.bind_some, stage, st, sc, rewritten.single sole prm src p.fn,
+    Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
   rcases rewritten with ⟨none_, rfl⟩ | ⟨m, some_, rfl⟩
   · simp only [none_, rowNames_whole none_, Option.pure_def]
   · simp only [some_, rowNames_moved some_, Option.pure_def]
@@ -110,7 +146,7 @@ theorem TransferAt.row (h : TransferAt prm src f p s0) (caller : p.caller = none
       tailArgs prm src f e = some as ∧ sourceRowOf prm src posInfo p act =
         tailRow (fun q _ => q) prm src posInfo p act (rowNames f p.pos s0) fuel f as := by
   obtain ⟨joined, outside, _, s, e, as, rewritten, kind, sole, args⟩ := h
-  obtain ⟨pi, info, stage, reading⟩ := rewritten_read (prm := prm) (src := src) rewritten stands joined
+  obtain ⟨pi, info, stage, reading⟩ := rewritten_read (prm := prm) (src := src) rewritten stands joined sole
   exact ⟨pi.fuel, s, e, as, rewritten, kind, sole, args,
     CallPoints.tail_after_join caller fn_ info joined stage reading kind sole args outside act⟩
 
@@ -155,7 +191,7 @@ theorem symEdges_ended {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (jo
   intro ed h
   unfold symEdgesOf at h
   simp only [stands, stage_joined joined] at h
-  cases moved : partMove? (scopeAt f pt.pos) s0.stmt with
+  cases moved : statementMove? prm src f.name (scopeAt f pt.pos) s0.stmt with
   | none =>
     simp only [moved] at h
     exact stmtEdges_ended joined ed h

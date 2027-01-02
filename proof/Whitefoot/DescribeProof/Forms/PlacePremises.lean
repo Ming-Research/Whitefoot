@@ -11,7 +11,7 @@ or form references to its parts. That these acts are taken, and what they name, 
 the evaluation of places once more (`PlaceReads`, `PlaceForms`). The two
 statements here say it at every machine an execution reaches, for every place its
 row has found (`Found`), from what has run so far. The groups of `FormsReachEdges`
-are proved from them, so they take none of it. Their proofs belong to #2259.
+are proved from them, so they take none of it. Their proofs belong to #2471.
 -/
 
 @[expose] public section

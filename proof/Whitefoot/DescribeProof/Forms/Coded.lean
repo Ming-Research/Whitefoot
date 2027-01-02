@@ -228,12 +228,12 @@ theorem loop_edge (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (
   | some s0 =>
     simp only [at', Option.map_some, Option.some.injEq] at kind
     have listed : listStage? prm src f.name s0.stmt 0 = none := by
-      rcases kind with kind | kind <;> simp [listStage?, kind]
+      rcases kind with kind | kind <;> simp [listStage_eq, kind]
     have moved : partMove? (scopeAt f pos) s0.stmt = none := by
       rcases kind with kind | kind <;> simp [partMove?, endedOwners, rowExprs, kind]
     have test : testKind? s0.stmt = none := by
       rcases kind with kind | kind <;> simp [testKind?, valueForm?, kind]
-    simp only [listed, moved]
+    simp only [listed, statementMove_none moved]
     rcases kind with kind | kind
     · simp only [stmtEdges, early0, test, kind, Option.getD_none, ↓reduceIte]
       exact mkEdge_short ..

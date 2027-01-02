@@ -50,8 +50,6 @@ fn1-pos-inner-break-only: arrivals 4
 
 fn1-pos-signature-driven-call: arrivals 5; contents by entry 2; contents by call 3; facts from a value's type 28; facts from a branch's condition 2
 
-fn7-neg-missing-command-marker: arrivals 1
-
 fn7-pos-single-main: arrivals 1
 
 fn8-pos-affine-requirement-images: arrivals 6; contents by entry 9; contents by binding 3; contents by call 2; facts from a value's type 57; facts from an application of an operation table row 3; facts from a branch's condition 1; facts from a function's entry 9
@@ -171,6 +169,8 @@ op5-pos-redundant-no-origin: arrivals 1
 op5-pos-redundant-uninhabited: arrivals 1
 
 prog1-pos-closed-unit: arrivals 6; contents by entry 1; contents by binding 4; contents by call 3; facts from a value's type 30; facts from a branch's condition 2
+
+prog3-pos-nullary: arrivals 1
 
 run-sysexit-code-0: arrivals 1
 

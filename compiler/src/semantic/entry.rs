@@ -1,9 +1,9 @@
-//! A module program entry's composition judgment [MOD-8, MOD-9, STOR-8].
+//! A module program entry's composition judgment [MOD-8, STOR-8].
 //!
 //! Semantic checking accepts each module on its own; an entry composes only
-//! when every interface declaration of its program has a definition, its name
-//! selects an ordinary function of its module, public for a named entry, and a
+//! when every interface declaration of its program has a definition and a
 //! `no_heap` entry's execution closure introduces no heap requirement. The
+//! resolver has already judged the function its name selects [MOD-9]. The
 //! driver locates and renders a rejection; the judgment is made here.
 
 use std::collections::{HashMap, HashSet};
@@ -18,10 +18,21 @@ use super::{
 pub(crate) struct EntryRequest<'a> {
     pub(crate) module: crate::ModuleId,
     pub(crate) name: &'a str,
-    /// A named entry, which must select a public function [MOD-9].
-    pub(crate) public: bool,
+    pub(crate) source: EntrySource<'a>,
     /// The entry states the no-heap requirement [STOR-8].
     pub(crate) no_heap: bool,
+}
+
+/// What makes a function an entry.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum EntrySource<'a> {
+    /// A source bundle's `main`, which the bundle may leave out [PROG-3].
+    Bundle,
+    /// A named entry of the graph, at its place there; it must select a
+    /// public nongeneric function [MOD-9].
+    Graph(Option<&'a crate::Place>),
+    /// The build's selection of an unnamed entry [BUILD-1].
+    Build,
 }
 
 /// Why a checked module program does not compose one entry.
@@ -30,10 +41,9 @@ pub(crate) enum EntryRejection<'resolved> {
     /// An interface declares this function and no implementation record of
     /// its module defines it yet [MOD-8].
     PendingDeclaration(&'resolved crate::DeclarationRecord),
-    /// The entry names no ordinary nongeneric function of its module [MOD-9].
-    FunctionMissing,
-    /// A named entry selects a function private to its module [MOD-9].
-    FunctionPrivate,
+    /// The program holds no checked function for the one the resolver found:
+    /// a compiler failure, and no rejection of the source.
+    Unchecked,
     /// The entry states `no_heap`, and its execution closure requires the
     /// heap along this call path from the entry; the last function, declared
     /// by `introducer`, introduces the requirement [STOR-8].
@@ -41,17 +51,6 @@ pub(crate) enum EntryRejection<'resolved> {
         path: Vec<FunctionId>,
         introducer: Option<&'resolved crate::DeclarationRecord>,
     },
-}
-
-impl EntryRejection<'_> {
-    /// The rule the rejection applies.
-    pub(crate) fn rule(&self) -> &'static str {
-        match self {
-            Self::PendingDeclaration(_) => "MOD-8",
-            Self::FunctionMissing | Self::FunctionPrivate => "MOD-9",
-            Self::HeapInClosure { .. } => "MOD-17",
-        }
-    }
 }
 
 impl CheckedProgram {
@@ -75,10 +74,9 @@ impl CheckedProgram {
         })
     }
 
-    /// [MOD-8, MOD-9, STOR-8] a module program's entry composes when no
-    /// interface declaration is pending, it selects one ordinary function of
-    /// its module, public for a named entry, and a no-heap entry's execution
-    /// closure introduces no heap requirement. `resolved` is the unit this
+    /// [MOD-8, STOR-8] a module program's entry composes when no interface
+    /// declaration is pending and a no-heap entry's execution closure
+    /// introduces no heap requirement. `resolved` is the unit this
     /// program was checked over.
     pub(crate) fn admit_entry<'resolved>(
         &self,
@@ -107,12 +105,8 @@ impl CheckedProgram {
             return Err(EntryRejection::PendingDeclaration(pending));
         }
         let Some(function) = self.selected_function(resolved, request.module, request.name) else {
-            return Err(EntryRejection::FunctionMissing);
+            return Err(EntryRejection::Unchecked);
         };
-        let declaration = resolved.declaration(function.declaration);
-        if request.public && !declaration.is_some_and(crate::DeclarationRecord::is_public) {
-            return Err(EntryRejection::FunctionPrivate);
-        }
         if request.no_heap
             && let Some(path) = self.heap_introducer(function.id)
         {

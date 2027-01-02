@@ -188,14 +188,14 @@ theorem Here.second_call (h : Here R src m prior s f strand fn s0 st0 inputs) (a
     · next none_ => exact absurd none_ (whole.1 ed0 mem0)
   rcases form with ⟨kind, one⟩ | passed
   · refine h.call_step accepts reads (e := e) (by rw [← same, kind]; decide) ?_ stops
-    rw [h.second_edges none_ moves second]
+    rw [h.second_edges accepts reads none_ moves second]
     exact all (expression_calls rfl
       (.inl ⟨kind, one, ((returning_opening opening).1 e (by simp [rowExprs, kind, one])).1, no_transfer calls⟩) calls)
   · obtain ⟨k, x, o, rhs, tree, _, _, form, noValue, _⟩ :=
       propagation_shape reads h.mem h.stands (rowStmt_some moves) passed
     have kind : move.stmt.prod = "let_stmt" := by rw [tree]; rfl
     refine h.call_step accepts reads (e := e) (by rw [← same, kind]; decide) ?_ stops
-    rw [h.second_edges none_ moves second]
+    rw [h.second_edges accepts reads none_ moves second]
     exact all (expression_calls rfl (.inr ⟨kind, form, noValue, passed⟩) calls)
 
 end Kernel.FormsProof

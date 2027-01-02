@@ -37,6 +37,18 @@ pub(in crate::semantic::check) fn referent(base: &str) -> String {
     }
 }
 
+/// [TYPE-7] `^` stands after `before`, which is no reference, and before the
+/// steps `after`; `cell` says whether `before` is a `Box`.
+pub(in crate::semantic::check) fn caret_on_value(before: &str, after: &str, cell: bool) -> String {
+    if cell {
+        format!(
+            "write `{before}.inner{after}`: a Box's content is its field inner [TYPE-9], and `^` applies only to a reference"
+        )
+    } else {
+        format!("delete the `^` and write `{before}{after}`: `^` applies only to a reference")
+    }
+}
+
 /// [TYPE-7] a relation reads the run `run` whole.
 pub(in crate::semantic::check) fn run_in_relation(run: &str) -> String {
     format!("read one element of the run, such as `{run}[i]`, or its length `{run}.len`")

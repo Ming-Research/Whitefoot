@@ -753,7 +753,7 @@ fn a_domain_query_stands_in_every_place_of_a_clause() {
             "struct Row {{
   cells: Array<u64, 2>;
   high: u64;
-  invariant(row): forall fits(k in 0_u64..2_u64): row^.cells[k] +defined row^.high;
+  invariant(row): forall fits(k in 0_u64..2_u64): row.cells[k] +defined row.high;
 }}
 
 fn probe(row: &Row) -> r: u64 reads(row) {{

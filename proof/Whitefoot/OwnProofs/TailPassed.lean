@@ -316,15 +316,17 @@ theorem RowDone.tailAway (d : RowDone C P Ty) {entry : P} {bindings : List (Stri
     obtain rfl : Sel.elems b es = z := Option.some.inj picked
     exact outside_root (List.all_eq_true.mp (outside es rfl).2 b.toPlace List.mem_cons_self)
 
-/-- What each parameter of a self-tail transfer receives, where the row ends:
-an owned value of its type's shape, or a reference that selects what the
-parameter may receive, holding a fitting value, with its key sets live. -/
-theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected) {entry : P}
+/-- What each reference parameter of a self-tail transfer receives, where the
+row ends: a reference that selects what the parameter may receive, holding a
+fitting value, and a run that is counted (`RunPassed`). -/
+theorem RowDone.tailReferences (d : RowDone C P Ty) (selected : RowBoundarySelected) {entry : P}
     {bindings : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
     (ctl : d.ctl = .tail entry bindings rel) :
-    ArgumentValues d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b bindings ∧
-      ∀ x t, (x, t, BindMode.ref) ∈ d.b.params → ∀ v, (x, v) ∈ bindings → ∃ z, v.sel? = some z ∧
-        argPlaced d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b x t z = true := by
+    ∀ x t, (x, t, BindMode.ref) ∈ d.b.params → ∀ v, (x, v) ∈ bindings →
+      ReferenceAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) t v ∧
+      (v.base.isNone || (d.R.tc.rangeElem? t).isSome) = true ∧
+      (∃ z, v.sel? = some z ∧ argPlaced d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b x t z = true) ∧
+      ∀ z, v.sel? = some z → d.RunPassed z := by
   obtain ⟨pre, post, ws, dest, eargs, events, exits, ⟨_, bind⟩, call, _⟩ := d.checkedTail ctl
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
   obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨_, events.symm⟩
@@ -336,128 +338,136 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
   have sources : argumentSources d.context (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames) d.f.act
       d.snapshot (d.captures pre) (d.captures pre).accesses (paramTys d.R.prog d.fn) eargs = true :=
     d.event_source_checks events
-  have known : ∀ x t, (x, t, BindMode.ref) ∈ d.b.params → ∀ v, (x, v) ∈ bindings →
-      ReferenceAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) t v ∧
-      (v.base.isNone || (d.R.tc.rangeElem? t).isSome) = true ∧ ∃ z, v.sel? = some z ∧
-        argPlaced d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b x t z = true := by
-    intro x t param v hv
-    obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp param
-    obtain ⟨w, hw, i, p, eq, actual, typed, arg, kind⟩ := call.atParam bind hk
-    obtain rfl := Option.some.inj ((bind.lookup hw).symm.trans (bind.lookup hv))
-    obtain rfl : k = i := eq
-    obtain ⟨z, picked, _⟩ := arg.walk.concrete
-    have away := d.tailAway ctl hw picked
-    have formed := arg.formed.trans picked
-    have outer := (call.origin actual typed arg).outer formed away
-    -- the argument's own check
-    have tyAt : (paramTys d.R.prog d.fn)[k]? = some t := by simp [paramTys, d.body, hk]
-    obtain ⟨now, atNow, typedNow⟩ :=
-      any_witness (RowOperands.argument_at eargs _ _ k p t sources actual tyAt)
-    replace atNow : d.snapshot ((d.captures pre).accesses +
-        ((eargs.take k).flatMap (RowOperands.argAccesses d.widths d.context (d.captures pre).input)).length) =
-          some now := atNow
-    have takeLe := RowOperands.flatMap_take_le (RowOperands.argAccesses d.widths d.context (d.captures pre).input) eargs k
-    have limit : (d.captures pre).accesses +
-        ((eargs.take k).flatMap (RowOperands.argAccesses d.widths d.context (d.captures pre).input)).length ≤
-          (RowEvent.accesses d.events).length := by
-      rw [total, RowOperands.call_accesses]
-      exact Nat.add_le_add_left takeLe _
-    have first := RowOperands.agree_between d.toRowContext.toInput events total (Nat.le_refl _) (Nat.le_add_right _ _) limit
-      start atNow
-    have late := RowOperands.agree_between d.toRowContext.toInput events total (Nat.le_add_right _ _) limit (Nat.le_refl _)
-      atNow final
-    obtain ⟨y, fresh, source⟩ := any_witness typedNow
-    have placed := placed_of_source source
-    obtain ⟨rfl, checked⟩ := outer.checkedAt cut early late fresh formed away
-    -- the reference it forms, in that store
-    obtain ⟨u, taken, row, count, path, _⟩ := d.toRowRun.cut _ limit
-    obtain rfl : u = now := by
-      have here := path.storeBefore (point := d.f.point)
-      rw [count] at here
-      exact Option.some.inj (here.symm.trans atNow)
-    have bounded := d.running.1.1.inv
-    have bound := path.boundAt bounded.bound
-    obtain ⟨_, whole, _⟩ := d.finalBoundary.2.2
-    have boundEnd := whole.boundAt bounded.bound
-    have typesNow := RowOperands.rootTy_agree d.toRowContext.toInput first
-    have typesEnd := RowOperands.rootTy_agree d.toRowContext.toInput late
-    have roots : ArgumentRoots d.context u (d.R.rootTy d.st.frames u) d.f.act (d.captures pre).input
-        [.ref p] := by
-      have only {j : Nat} {q : RPlace Ty} (h : [Arg.ref p][j]? = some (.ref q)) : p = q := by
-        cases j with
-        | zero => exact Arg.ref.inj (Option.some.inj h)
-        | succ => cases h
-      constructor
-      · intro j n _ xs here _ _ nd
-        obtain rfl := only here
-        cases outer with
-        | holder => exact absurd List.mem_cons_self nd
-      · intro j g u' xs here decl gm valid nd
-        obtain rfl := only here
-        obtain ⟨held, sel, atEnd, pick, _, under⟩ := holderStart decl nd formed
-        obtain ⟨held', sel', t', atCut, pick', decl', ready⟩ :=
-          d.heldPlaced selected cut (by simp [ctl, Control.waitingBinder]) (by simp [ctl, Control.pendingDest])
-            early gm valid
-        have kept : ∀ {a b : Store}, RowOperands.Agree d.b d.f.act a b →
-            a.root? (.binding d.f.act g.name) = b.root? (.binding d.f.act g.name) :=
-          fun agree => agree _ fun y written eq => RowOperands.ref_not_written decl (by
-            obtain ⟨_, rfl⟩ := Root.binding.inj eq
-            exact written)
-        obtain rfl : held' = held := Option.some.inj (atCut.symm.trans ((kept early).trans atEnd))
-        obtain rfl : sel' = sel := Option.some.inj (pick'.symm.trans pick)
-        obtain rfl : t' = u' := congrArg Prod.fst (Option.some.inj (decl'.symm.trans decl))
-        refine ⟨held', sel', (kept late).trans atEnd, pick, ?_⟩
-        have before := ready fun q hq => outsideAct_of_free fun y => by
-          rw [RowOperands.under_places under hq]
-          exact away y
-        rw [← typesNow]
-        exact before.sameRoot under bound (first _ fun y _ => away y).symm
-    have constants : constantsHeld d.R.tc [d.b] u = true :=
-      constantsHeld_same (fun n => (first _ fun _ _ no => by cases no).symm)
-        (RowDone.constantsBefore (d := d) cut (List.mem_of_getElem? d.body))
-    have ref := call.reference law roots constants (j := 0) actual rfl typed arg
-      (ArgumentWalk.of_checked checked picked) (LengthsPlaced.of_held (d := d) bound checked.lengths)
-    have ref : ReferenceAt d.R.tc u (d.R.rootTy d.st.frames u) t w := ref
-    have under : RowOperands.under (RowOperands.anchor y).root y := by
+  intro x t param v hv
+  obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp param
+  obtain ⟨w, hw, i, p, eq, actual, typed, arg, kind⟩ := call.atParam bind hk
+  obtain rfl := Option.some.inj ((bind.lookup hw).symm.trans (bind.lookup hv))
+  obtain rfl : k = i := eq
+  obtain ⟨z, picked, _⟩ := arg.walk.concrete
+  have away := d.tailAway ctl hw picked
+  have formed := arg.formed.trans picked
+  have outer := (call.origin actual typed arg).outer formed away
+  -- the argument's own check
+  have tyAt : (paramTys d.R.prog d.fn)[k]? = some t := by simp [paramTys, d.body, hk]
+  obtain ⟨now, atNow, typedNow⟩ :=
+    any_witness (RowOperands.argument_at eargs _ _ k p t sources actual tyAt)
+  replace atNow : d.snapshot ((d.captures pre).accesses +
+      ((eargs.take k).flatMap (RowOperands.argAccesses d.widths d.context (d.captures pre).input)).length) =
+        some now := atNow
+  have takeLe := RowOperands.flatMap_take_le (RowOperands.argAccesses d.widths d.context (d.captures pre).input) eargs k
+  have limit : (d.captures pre).accesses +
+      ((eargs.take k).flatMap (RowOperands.argAccesses d.widths d.context (d.captures pre).input)).length ≤
+        (RowEvent.accesses d.events).length := by
+    rw [total, RowOperands.call_accesses]
+    exact Nat.add_le_add_left takeLe _
+  have first := RowOperands.agree_between d.toRowContext.toInput events total (Nat.le_refl _) (Nat.le_add_right _ _) limit
+    start atNow
+  have late := RowOperands.agree_between d.toRowContext.toInput events total (Nat.le_add_right _ _) limit (Nat.le_refl _)
+    atNow final
+  obtain ⟨y, fresh, source⟩ := any_witness typedNow
+  have placed := placed_of_source source
+  obtain ⟨rfl, checked⟩ := outer.checkedAt cut early late fresh formed away
+  -- the reference it forms, in that store
+  obtain ⟨u, taken, row, count, path, _⟩ := d.toRowRun.cut _ limit
+  obtain rfl : u = now := by
+    have here := path.storeBefore (point := d.f.point)
+    rw [count] at here
+    exact Option.some.inj (here.symm.trans atNow)
+  have bounded := d.running.1.1.inv
+  have bound := path.boundAt bounded.bound
+  obtain ⟨_, whole, _⟩ := d.finalBoundary.2.2
+  have boundEnd := whole.boundAt bounded.bound
+  have typesNow := RowOperands.rootTy_agree d.toRowContext.toInput first
+  have typesEnd := RowOperands.rootTy_agree d.toRowContext.toInput late
+  have roots : ArgumentRoots d.context u (d.R.rootTy d.st.frames u) d.f.act (d.captures pre).input
+      [.ref p] := by
+    have only {j : Nat} {q : RPlace Ty} (h : [Arg.ref p][j]? = some (.ref q)) : p = q := by
+      cases j with
+      | zero => exact Arg.ref.inj (Option.some.inj h)
+      | succ => cases h
+    constructor
+    · intro j n _ xs here _ _ nd
+      obtain rfl := only here
+      cases outer with
+      | holder => exact absurd List.mem_cons_self nd
+    · intro j g u' xs here decl gm valid nd
+      obtain rfl := only here
+      obtain ⟨held, sel, atEnd, pick, _, under⟩ := holderStart decl nd formed
+      obtain ⟨held', sel', t', atCut, pick', decl', ready⟩ :=
+        d.heldPlaced selected cut (by simp [ctl, Control.waitingBinder]) (by simp [ctl, Control.pendingDest])
+          early gm valid
+      have kept : ∀ {a b : Store}, RowOperands.Agree d.b d.f.act a b →
+          a.root? (.binding d.f.act g.name) = b.root? (.binding d.f.act g.name) :=
+        fun agree => agree _ fun y written eq => RowOperands.ref_not_written decl (by
+          obtain ⟨_, rfl⟩ := Root.binding.inj eq
+          exact written)
+      obtain rfl : held' = held := Option.some.inj (atCut.symm.trans ((kept early).trans atEnd))
+      obtain rfl : sel' = sel := Option.some.inj (pick'.symm.trans pick)
+      obtain rfl : t' = u' := congrArg Prod.fst (Option.some.inj (decl'.symm.trans decl))
+      refine ⟨held', sel', (kept late).trans atEnd, pick, ?_⟩
+      have before := ready fun q hq => outsideAct_of_free fun y => by
+        rw [RowOperands.under_places under hq]
+        exact away y
+      rw [← typesNow]
+      exact before.sameRoot under bound (first _ fun y _ => away y).symm
+  have constants : constantsHeld d.R.tc [d.b] u = true :=
+    constantsHeld_same (fun n => (first _ fun _ _ no => by cases no).symm)
+      (RowDone.constantsBefore (d := d) cut (List.mem_of_getElem? d.body))
+  obtain ⟨ref, run⟩ := call.reference law roots constants (j := 0) actual rfl typed arg
+    (ArgumentWalk.of_checked checked picked) (LengthsPlaced.of_held (d := d) bound checked.lengths)
+  have ref : ReferenceAt d.R.tc u (d.R.rootTy d.st.frames u) t w := ref
+  have under : RowOperands.under (RowOperands.anchor y).root y := by
+    cases y with
+    | one => exact rfl
+    | elems b es =>
+      refine ⟨rfl, fun e he => ?_⟩
+      cases w with
+      | range b' es' =>
+        have whole := ref
+        unfold ReferenceAt at whole
+        obtain ⟨rfl, rfl⟩ := Sel.elems.inj (Option.some.inj picked)
+        obtain ⟨n, rfl⟩ := (ov_range_ok whole.1).1 e he
+        rfl
+      | _ => simp [Held.sel?] at picked
+  refine ⟨?_, kind, ⟨y, picked, ?_⟩, fun z hz => ⟨_, u, limit, atNow, run z hz⟩⟩
+  · rw [← typesEnd]
+    exact ref.sameRoot picked under boundEnd (late _ fun n _ => away n).symm
+  -- a written parameter receives no descriptor word
+  have atNow' : argPlaced d.R.tc u (d.R.rootTy d.st.frames u) d.b x t y = true := by
+    cases written : d.b.writesParam x with
+    | false => exact Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨by simp [written], placed⟩))
+    | true =>
+      refine Bool.or_eq_true_iff.mpr (.inl ?_)
       cases y with
-      | one => exact rfl
-      | elems b es =>
-        refine ⟨rfl, fun e he => ?_⟩
-        cases w with
-        | range b' es' =>
-          have whole := ref
-          unfold ReferenceAt at whole
-          obtain ⟨rfl, rfl⟩ := Sel.elems.inj (Option.some.inj picked)
-          obtain ⟨n, rfl⟩ := (ov_range_ok whole.1).1 e he
-          rfl
-        | _ => simp [Held.sel?] at picked
-    refine ⟨?_, kind, y, picked, ?_⟩
-    · rw [← typesEnd]
-      exact ref.sameRoot picked under boundEnd (late _ fun n _ => away n).symm
-    -- a written parameter receives no descriptor word
-    have atNow' : argPlaced d.R.tc u (d.R.rootTy d.st.frames u) d.b x t y = true := by
-      cases written : d.b.writesParam x with
-      | false => exact Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨by simp [written], placed⟩))
-      | true =>
-        refine Bool.or_eq_true_iff.mpr (.inl ?_)
-        cases y with
-        | elems b es => rwa [selectionPlaced_elems] at placed
-        | one q =>
-          rcases selectionPlaced_one.mp placed with addr | ⟨_, word⟩
-          · exact beq_iff_eq.mpr addr
-          exfalso
-          have strict := d.argument_strict events (.inl ⟨d.fn, ws, dest, true, rfl, rfl, d.body⟩) actual hk
-            written cut (RowOperands.holder_valid d.toRowContext.toInput events (List.mem_of_getElem? actual)) limit atNow
-            fresh (outer.formedAt early formed away) fun word => by
-              rw [typesNow]
-              exact (wordPos_root (show s.root? q.root = u.root? q.root from first _ fun n _ => away n)).trans word
-          cases strict.symm.trans word
-    have same := late _ fun n _ => away n
-    unfold argPlaced at atNow' ⊢
-    rw [← typesEnd, ← RowOperands.typed_congr same, ← RowOperands.placed_congr same]
-    exact atNow'
+      | elems b es => rwa [selectionPlaced_elems] at placed
+      | one q =>
+        rcases selectionPlaced_one.mp placed with addr | ⟨_, word⟩
+        · exact beq_iff_eq.mpr addr
+        exfalso
+        have strict := d.argument_strict events (.inl ⟨d.fn, ws, dest, true, rfl, rfl, d.body⟩) actual hk
+          written cut (RowOperands.holder_valid d.toRowContext.toInput events (List.mem_of_getElem? actual)) limit atNow
+          fresh (outer.formedAt early formed away) fun word => by
+            rw [typesNow]
+            exact (wordPos_root (show s.root? q.root = u.root? q.root from first _ fun n _ => away n)).trans word
+        cases strict.symm.trans word
+  have same := late _ fun n _ => away n
+  unfold argPlaced at atNow' ⊢
+  rw [← typesEnd, ← RowOperands.typed_congr same, ← RowOperands.placed_congr same]
+  exact atNow'
+
+/-- What each parameter of a self-tail transfer receives, where the row ends:
+an owned value of its type's shape, or a reference that selects what the
+parameter may receive, holding a fitting value, with its key sets live. -/
+theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected) {entry : P}
+    {bindings : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
+    (ctl : d.ctl = .tail entry bindings rel) :
+    ArgumentValues d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b bindings ∧
+      ∀ x t, (x, t, BindMode.ref) ∈ d.b.params → ∀ v, (x, v) ∈ bindings → ∃ z, v.sel? = some z ∧
+        argPlaced d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b x t z = true := by
+  obtain ⟨_, _, _, _, _, _, _, ⟨_, bind⟩, call, _⟩ := d.checkedTail ctl
+  have known := d.tailReferences selected ctl
   refine ⟨⟨?_, fun x t param v hv => ⟨(known x t param v hv).1, (known x t param v hv).2.1⟩, ?_, ?_⟩,
-    fun x t param v hv => (known x t param v hv).2.2⟩
+    fun x t param v hv => (known x t param v hv).2.2.1⟩
   · intro x t param
     obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp param
     obtain ⟨_, hw, w, rfl, fits⟩ := call.atParam bind hk
@@ -467,7 +477,7 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
     obtain ⟨w, sel, _, _, live⟩ := (selected C P Ty d _ _ _ cut).2 g hg valid
     exact ⟨w, sel, live⟩
   · intro x t param written q ks hv
-    obtain ⟨ref, _, z, picked, placed⟩ := known x t param _ hv
+    obtain ⟨ref, _, ⟨z, picked, placed⟩, _⟩ := known x t param _ hv
     rcases ref with part | word
     · exact part
     by_cases const : ∃ c, q.root = .constant c
@@ -477,5 +487,14 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
     have none := RowEdit.wordPos_untyped
       (RowHeldFit.wordPos_of_typed (fun c root => const ⟨c, root⟩) word.word)
     simp [argPlaced, written, RowEdit.selectionTyped, none] at placed
+
+/-- Each run a self-tail transfer passes is counted, in an entry copy too. -/
+theorem RowDone.tailRuns (d : RowDone C P Ty) (selected : RowBoundarySelected) {entry : P}
+    {bindings : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
+    (ctl : d.ctl = .tail entry bindings rel) :
+    ∀ n v, (n, v) ∈ bindings → ∀ z, v.sel? = some z → d.RunPassed z := by
+  obtain ⟨_, _, _, _, _, _, _, ⟨_, bind⟩, call, _⟩ := d.checkedTail ctl
+  exact call.passed bind (Q := fun v => ∀ z, v.sel? = some z → d.RunPassed z) (fun _ _ no => by cases no)
+    fun _ x _ v t mem _ param _ _ => (d.tailReferences selected ctl x t (List.mem_of_getElem? param) v mem).2.2.2
 
 end Kernel

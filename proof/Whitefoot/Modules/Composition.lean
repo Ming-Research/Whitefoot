@@ -513,6 +513,57 @@ def entryFunctionFailure (p : Program) (e : EntryDecl) : Option Rejection :=
       else if d.generic then some (rej "MOD-9" e.site [e.name, s!"{name} is generic"])
       else none
 
+/-- Compare the resolved declaration, including the package, after resolving
+any alias in the record that wrote the parameter. -/
+def processValue (pr : Params) (p : Program) (m : ModId) (f : FileId) (x : Param) (name : String) : Bool :=
+  x.kind == "" && match x.ty with
+    | [.name q 0] =>
+      match resolvePath pr p m f .typeName q with
+      | some (.decl r _) => r == .decl ⟨p.stdRoot, ["process"]⟩ name
+      | _ => false
+    | _ => false
+
+-- spec PROG-3 74a7ce85170f6135
+def processSignature (pr : Params) (p : Program) (m : ModId) (f : FileId) (d : DeclView) : Bool :=
+  let inputs := match d.header.params with
+    | [] => true
+    | [x] => processValue pr p m f x "Inputs"
+    | _ => false
+  let status := match d.header.results with
+    | [x] => processValue pr p m f x "ExitStatus"
+    | _ => false
+  !d.generic && inputs && status
+
+/-- Public entries are judged at the interface. Private selections and
+bundle functions have their signatures in the defining record. -/
+def entryDeclaration (p : Program) (r : DeclRef) : Option (ModId × FileId × DeclView) :=
+  match r with
+  | .prel _ => none
+  | .decl m name =>
+    let files := if p.isBundleModule m then p.implRecords m else m.interfaceFile :: p.implRecords m
+    files.findSome? fun f =>
+      ((p.view f).decls.find? fun d => d.name == name && d.kind == .func).map fun d => (m, f, d)
+
+-- spec PROG-3 88a4dc39539bc670
+def entrySignatureFailure (pr : Params) (p : Program) (r : DeclRef) : Option Rejection := do
+  let (m, f, d) ← entryDeclaration p r
+  if processSignature pr p m f d then none
+  else some (rej "PROG-3" (d.functionNameSite.getD d.site)
+    [reprStr d.header, "nongeneric () or (std::process::Inputs) -> std::process::ExitStatus"])
+
+-- spec MOD-9 69d9567d98f11870
+-- spec PROG-3 c624ba8f1c30bcfc
+/-- The graph's own entries and any additional selection. A bundle
+without a main has no declaration to judge. -/
+def entryCandidates (p : Program) (selected : Option DeclRef) : List DeclRef :=
+  let named := (namedEntries p).map (entryFunction p.ownRoot)
+  match p.main with
+  | .bundle _ => named
+  | .graph _ => named ++ selected.toList.filter fun r => !named.contains r
+
+def entrySignatureReports (pr : Params) (p : Program) (selected : Option DeclRef) : List (Stage × Rejection) :=
+  ((entryCandidates p selected).filterMap (entrySignatureFailure pr p)).map fun r => (.signatureClosure, r)
+
 -- spec MOD-8 6f3444dc38591fc2
 -- spec MOD-8 377c4c0540b0763e
 -- spec MOD-10 6db2d13ac92f9d0f
@@ -663,7 +714,8 @@ def composes {α : Type} (pr : Params) (fuel : Nat) (sel : Select) (others : Lis
 /-- A program's check: graph formation; then the verdict of every module of
 its own package and of every package it binds, in the bound unit's module
 order (`unitVerdicts`), each named entry's function judged with them in the
-resolution stage; then each named entry's composition. The selected
+resolution stage and every entry signature in signature closure, followed
+by each named entry's composition. The selected
 modules' verdicts are the same in every entry's composition, so they are
 judged once, a standard library module's with the library; the choice among
 the entries' own conditions, rejections of the semantic stage at distinct
@@ -671,27 +723,26 @@ nodes, is DIAG-4's. The entries' conditions are judged only when every
 walk they read ended within the fuel (`entryWalksEnd`); otherwise the check
 gives no verdict. -/
 def check {α : Type} (pr : Params) (fuel : Nat) (sel : Select) (others : List ModuleJudgment)
-    (instanceCheck : InstanceChecks α) (supplied : DeclRef → Bool) (p : Program) : Verdict :=
+    (instanceCheck : InstanceChecks α) (supplied : DeclRef → Bool) (p : Program)
+    (selected : Option DeclRef := none) : Verdict :=
   match boundUnit p with
   | .input why => .input why
   | .reject r => .reject r
   | .ok u =>
     let front := ((namedEntries p).filterMap (entryFunctionFailure p)).map (fun r => (Stage.resolution, r))
-    match unitVerdicts pr sel others p u.own front with
+    match unitVerdicts pr sel others p u.own (front ++ entrySignatureReports pr p selected) with
     | some r => .reject r
     | none =>
       match namedEntries p with
       | [] => .accept
       | es => composeEntries pr fuel sel others instanceCheck supplied p u es
 
--- spec PROG-3 646d7783975bd649
--- spec PROG-3 a5e0cfd39fa5f289
+-- spec PROG-3 eb76e4bcff30a476
 /-- Execution starts by an ordinary call of the build-selected function, a
 source bundle's `main` or a module program's entry (`entryFunction`): the
 machine of chapter 2 starts at its code's entry point, where a program's
 code makes that call with arguments of the function's ordinary signature.
-The selection places no condition on which admitted signature the function
-has, and nothing in a call spells the heap. -/
+The signature is checked before composition. Nothing in a call spells the heap. -/
 def startCall {C P : Type} [Code C P] (c : C) : P := Code.entry c
 
 end Kernel.Modules

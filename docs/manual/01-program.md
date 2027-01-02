@@ -147,13 +147,29 @@ fn keep(total: u64) -> total: u64 pure {
 
 ## `main` 是普通函数，退出码是它返回的状态
 
-`main` 可以没有参数，也可以收一个 `inputs: Inputs`。收 `Inputs` 时，里面的目录句柄不能丢，每条路上都要亲手关掉。
+源码包可以没有 `main`。有的话，`main` 不能带泛型参数，只能无参或按值接收一个 `std::process::Inputs`，必须返回一个 `std::process::ExitStatus`。参数名和结果名自己定。收 `Inputs` 时，里面的目录句柄不能丢，每条路上都要亲手关掉。
 
 能过：返回状态 7。
 
 ```whitefoot run exit=7
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 7_u8);
+}
+```
+
+被拒：入口不能借用 `Inputs`。
+
+```whitefoot reject PROG-3
+fn main(inputs: &std::process::Inputs) -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 7_u8);
+}
+```
+
+被拒：返回 `unit` 没有给出退出状态。要报告成功，显式返回 `std::process::exit_status(code: 0_u8)`。
+
+```whitefoot reject PROG-3
+fn main() -> status: unit pure {
+  return unit;
 }
 ```
 

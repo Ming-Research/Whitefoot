@@ -516,16 +516,21 @@ structure RunsKnown (R : Reader) (src : SourceProgram) : Prop where
   covered : ∀ p a inputs, R.Run src p a inputs → ∃ st v, R.stateAt src p = some st ∧ inputs v ∧
     CoversUnder (R.setting src) st a v
 
+theorem runsKnown_of_rules (covered : RunsCovered) (formed : AcceptedCodeFormed)
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (sound : DerivesSound (R.setting src) (R.derives src)) : RunsKnown R src where
+  laws := laws
+  reads := reads
+  formed := formed R src accepts reads
+  states := Formed.accepted_wellFormed R src accepts reads laws
+  covered := fun p a inputs run => by
+    obtain ⟨st, v, state, holds, covers, _⟩ := covered R src accepts reads laws sound p a inputs run
+    exact ⟨st, v, state, holds, covers⟩
+
 theorem runsKnown (covered : RunsCovered) (formed : AcceptedCodeFormed) {w : Witness R} {permits : HostPermits}
     {env : Env} {start : EntryStart} {received : start.Formed}
-    (h : StaticPremises w permits src env start received) : RunsKnown R src where
-  laws := h.laws
-  reads := h.reads
-  formed := formed R src h.accepts h.reads
-  states := Formed.accepted_wellFormed R src h.accepts h.reads h.laws
-  covered := fun p a inputs run => by
-    obtain ⟨st, v, state, holds, covers, _⟩ := covered R src h.accepts h.reads h.laws h.sound p a inputs run
-    exact ⟨st, v, state, holds, covers⟩
+    (h : StaticPremises w permits src env start received) : RunsKnown R src :=
+  runsKnown_of_rules covered formed h.accepts h.reads h.laws h.sound
 
 theorem traced_apart (know : RunsKnown R src) {s : StrandId} {act : ActId} {ms : List (Machine SourcePt)} {p : SPt}
     {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} (traced : R.Traced src s act ms p a inputs) :

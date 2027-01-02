@@ -253,7 +253,7 @@ the expression moves a part. -/
 def listedValues {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String)
     (pos : SPos) (scope : List (String × String)) (es : List Tree) : List String :=
   es.zipIdx.map fun (e, i) =>
-    let phase := if (partMove? scope (.node "return_stmt" [e])).isSome then 20 + 2 * i + 1 else if i = 0 then 0 else 20 + 2 * i
+    let phase := (listedItem scope i e).produces
     let made := if (declaredCall? prm sp src caller e).isSome then "result"
       else if (objectOf prm src e).isSome then "object" else "value"
     s!"{pos}.{phase} {made}"
@@ -715,7 +715,9 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
       | none => []
     | _ => []
   | "return_stmt", 17 =>
-    -- The values of a result list that had an edge each, as one value.
+    -- The values of a result list that had an edge each, as one value. The
+    -- operands its items saved are roots until the activation ends, as its
+    -- bindings are: a return's edges end no scope.
     let values := ((stmtAt f.body pt.pos).map fun s =>
       listedValues prm sp src f.name pt.pos (scopeAt f pt.pos) (s.stmt.kids.filter (·.prod == "expr"))).getD []
     returning 0 (resultTy.toList.map fun ty =>
@@ -831,39 +833,39 @@ then the value over the values that edge held [WIN-3]. -/
 def listEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (pt : SourcePt) (rd : ActReads σ) (fuel : Nat) (es : List Tree) (i : Nat) (second : Bool) : List (SymEdge σ) :=
   let nm := fun (tag : String) => s!"{pt.pos}.{pt.phase} {tag}"
-  let value := fun (rd : ActReads σ) (e : Tree) (leaves : List (Act σ)) =>
-    let edge := fun (acts : List (Act σ)) (owns : List (String × String)) =>
-      mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) (acts ++ leaves) none owns
+  let value := fun (rd : ActReads σ) (e : Tree) =>
     match declaredCall? prm sp src f.name e, objectOf prm src e with
     | some dc, _ =>
       match callInfoOf rd fuel dc nm (nm "result") (nm "call") with
       | some (acts, info) =>
         mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) acts
-          (some { info, after := leaves, applies := dc.applies }) []
+          (some { info, after := [], applies := dc.applies }) []
       | none => []
     | none, some (_, [a]) =>
       match atomActs rd (nm "argument") fuel a, rd.exprTy e with
       | some (acts, v), some ty =>
-        (edge (acts ++ [.own (nm "object") ty]) [(nm "object", s!"#list{i}")]).map ({ · with object := some (acts, v) })
+        (mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) (acts ++ [.own (nm "object") ty])
+          none [(nm "object", s!"#list{i}")]).map ({ · with object := some (acts, v) })
       | _, _ => []
     | none, some _ => []
     | none, none =>
       match exprActs prm sp src rd σ.truth fuel (nm "value") e with
-      | some (acts, _) => edge acts []
+      | some (acts, _) => mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) acts none []
       | none => []
   match es[i]? with
   | none => []
   | some e =>
-    match partMove? rd.names (.node "return_stmt" [e]) with
-    | none => value rd e []
+    let item := listedItem rd.names i e
+    match item.move? with
+    | none => value rd e
     | some m =>
-      let held := m.names pt.pos
+      let held := item.names pt.pos m
       if second then
         value { rd with names := held ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) }
-          ((rowExprs m.stmt).headD e) (held.map fun (_, r) => .leave r)
+          (item.evaluated m)
       else
-        match prm.remaining pt ([], 0) m.ended, partMoveActs rd fuel pt.pos m nm with
-        | some _, some acts => mkEdge f pt [] 0 (some ((pt.pos, 20 + 2 * i + 1), [])) acts none []
+        match prm.remaining pt ([], 0) m.ended, partMoveActs rd fuel pt.pos (item.saving m) nm with
+        | some _, some acts => mkEdge f pt [] 0 (some ((pt.pos, item.resume), [])) acts none []
         | _, _ => []
 
 /-- The edges of a point's row, as `sourceRowWith` makes its steps. A
@@ -888,7 +890,7 @@ def symEdgesOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
     if let some (es, i, second) := listStage? prm src f.name s pt.phase then
       listEdges prm sp src f pt rd fuel es i second
     else
-    match partMove? scope s with
+    match statementMove? prm src f.name scope s with
     | none => stmtEdges prm sp src f pt s rd fuel
     | some m =>
       let held := m.names pt.pos

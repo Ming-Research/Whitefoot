@@ -135,8 +135,8 @@ theorem found_handles {prm : RowParams} {src : Source} {fn : SourceFn} {pt : Sou
       ∀ a ∈ RowEvent.accesses events ++ [{ kind := .read, place := place.place }],
         a.kind = .read ∧ a ∈ RowEvent.accesses evs := by
   obtain ⟨pi, info, stmt, scope, fuels, _⟩ := position_info stands
-  have stage : listStage? prm src pt.fn s0.stmt pt.phase = none := by simp [listStage?, kind]
-  simp only [sourceRowOf, sourceRowWith, caller, fn_, info, stmt, scope, stage, Opening.whole_atomic kind] at ran
+  have stage : listStage? prm src pt.fn s0.stmt pt.phase = none := by simp [listStage_eq, kind]
+  simp only [sourceRowOf, sourceRowWith, caller, fn_, info, stmt, scope, stage, statementMove_none (Opening.whole_atomic kind)] at ran
   simp only [stmtRow, first, Formed.early0, stmt, kind, scope, fuels, ↓reduceIte] at ran
   split at ran
   · cases ran

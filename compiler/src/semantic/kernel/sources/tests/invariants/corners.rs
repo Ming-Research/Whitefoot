@@ -97,7 +97,7 @@ fn two_formations_in_one_statement_have_keys_of_their_own() {
 /// the plain ones alone.
 #[test]
 fn a_plain_invariant_after_a_range_one_keeps_its_place() {
-    let items = "struct Mixed {\n  v: u64;\n  cells: Array<u64, 4>;\n  invariant(m): forall low(k in 0_u64..m^.cells.len): m^.cells[k] <= 9_u64;\n  invariant small(m): m.v <= 9_u64;\n}\n\nstruct Holder {\n  mixed: Mixed;\n}\n\nfn need(mixed: Mixed, holder: Holder) -> r: unit pure {\n  return unit;\n}\n\nfn caller(mixed: Mixed, holder: Holder) -> r: unit pure {\n  need(mixed: mixed, holder: holder);\n  return unit;\n}\n";
+    let items = "struct Mixed {\n  v: u64;\n  cells: Array<u64, 4>;\n  invariant(m): forall low(k in 0_u64..m.cells.len): m.cells[k] <= 9_u64;\n  invariant small(m): m.v <= 9_u64;\n}\n\nstruct Holder {\n  mixed: Mixed;\n}\n\nfn need(mixed: Mixed, holder: Holder) -> r: unit pure {\n  return unit;\n}\n\nfn caller(mixed: Mixed, holder: Holder) -> r: unit pure {\n  need(mixed: mixed, holder: holder);\n  return unit;\n}\n";
     with_sources_of(
         items,
         "caller",

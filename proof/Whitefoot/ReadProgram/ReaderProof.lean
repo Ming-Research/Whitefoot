@@ -307,6 +307,22 @@ theorem references_fit (h : (reader g std).Accepts p) : (project g p).references
   rw [(projected h).1] at pass
   exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp pass).2).2).1
 
+/-- The start of an execution is the first node of body zero, whichever
+entry the build selected. -/
+theorem entry_node (h : (reader g std).Accepts p) :
+    (project g p).code.nodeOf (project g p).calls.points.bodies
+      (Code.entry ((reader g std).code p) : SourcePt) = some (0, 0) := by
+  have base : (decide (p.stdRoot = std) && complete g p) = true :=
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h.read).1).1
+  have pass := (Bool.and_eq_true_iff.mp base).2
+  unfold complete at pass
+  rw [(projected h).1] at pass
+  have fit : (project g p).entryRead = true :=
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp
+      (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp pass).2).2).2).2
+  rw [actual_code]
+  exact of_decide_eq_true fit
+
 theorem members_checked (h : (reader g std).Accepts p) :
     (project g p).memberFailures = some [] := by
   have base : (decide (p.stdRoot = std) && complete g p) = true :=

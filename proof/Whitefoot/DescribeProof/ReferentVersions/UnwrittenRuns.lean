@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.Expressions.PlacePremises
 public import Whitefoot.DescribeProof.Expressions.RunSnapshots
 public import Whitefoot.DescribeProof.ReferentVersions.RunCases
 public import Whitefoot.DescribeProof.ReferentVersions.WrittenRows
+public import Whitefoot.DescribeProof.SelectedVersions
 
 /-!
 # Entry contents along the run of an activation (#2272)
@@ -24,6 +25,46 @@ cuts of a frame's edges, as the step for places takes it.
 namespace Kernel.ReferentVersions
 
 open StateProof FormsProof DescribeProof DescribeProof.FormalsApart
+
+/-- At a covered cut, a parameter the row writes nothing of has its entry version,
+since the capture of both is the same. A later reassignment of the parameter does
+not change it. -/
+theorem entry_version {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {v : SValuation}
+    {row : List RowEntry} {r : String} {d : FormalReads}
+    (laws : StateLaws σ) (cover : CoversUnder σ st a v)
+    (saved : AtFormals st v (EntryContent σ row a.entry)) (formal : st.formal? r = some d)
+    (clear : Unwritten row d) : EntryVersion st v r := by
+  intro ver root
+  obtain ⟨old, _, c, found, _, cap, holds⟩ := saved r d formal
+  obtain rfl := Option.some.inj (found.symm.trans root)
+  obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (r, _) (mem_of_lookup _ root)
+  dsimp only at agree
+  unfold RootAgreement at agree
+  rw [formal] at agree
+  obtain ⟨c', _, parts⟩ := Iterations.formalParts_of laws agree
+  have eq := Option.some.inj (parts.capture.symm.trans cap)
+  subst eq
+  exact (holds clear).trans parts.snapshot.symm
+
+/-- A parameter whose contents are not followed is one the row does not write. -/
+theorem untracked_unwritten {row : List RowEntry} {alive : String → Prop} {r : String} {d : FormalReads}
+    (none_ : ¬ Tracked row alive r d) : Unwritten row d :=
+  fun _ mem cat param => none_ (tracked_row mem cat param)
+
+/-- At a covered cut, a written parameter has its current value. For
+any other parameter, the capture identifies the version with its entry
+snapshot even if the parameter binding has since been reassigned. -/
+theorem version_of_contents {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {v : SValuation}
+    {row : List RowEntry} {alive : String → Prop} {r : String} {d : FormalReads}
+    (laws : StateLaws σ) (cover : CoversUnder σ st a v)
+    (values : AtFormals st v (ValueAt σ row alive a.store))
+    (saved : AtFormals st v (EntryContent σ row a.entry))
+    (formal : st.formal? r = some d) : SliceVersion st v r d := by
+  by_cases tracked : Tracked row alive r d
+  · exact .tracked laws cover values formal tracked
+  obtain ⟨_, _, _, root, _⟩ := saved r d formal
+  exact .of_entry laws cover formal root
+    (entry_version laws cover saved formal (untracked_unwritten tracked) _ root)
 
 /-- What is known of one arrival of a run: its entry store is `saved`, and there
 the parameters the row does not write have their contents. -/
@@ -50,21 +91,82 @@ private theorem none_last {σ : StateSetting} {known : List (String × FormalRea
     {a : ArrivalAt σ} : Lasting known used (fun _ => False) a :=
   fun _ _ no => no.elim
 
-section Runs
+section Local
 
-variable (h : DescribePremises w permits src env start received) (covered : RunsCovered)
-  (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
-  (filled : FilledAtSource R src env start received) (row : FnRow R w src g body) (hg : g ∈ (R.source src).fns)
-  (cuts : RunCuts R src s act g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior))
+variable (know : RunsKnown R src) (accepts : R.Accepts src)
+  (ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src)))
+  (entries : EntryRowsListed w src) {history : List (Machine SourcePt)}
+  (row : FnRow R w src g body) (hg : g ∈ (R.source src).fns)
+  (steps : TraceCases R src s act g.name body.row (knownOf R src g) (UsedIn R src g.name) history)
 
-include h covered free so filled row hg cuts
+include know steps
+
+/-- The state a loop was entered from has the entry contents, at values that the
+edge into the header keeps. On a back edge the run passed that arrival. -/
+theorem entering_contents {L : List (Passage (R.setting src))} {ms : List (Machine SourcePt)} {p : SPt}
+    {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} (over : TracedOver R src s act L ms p a inputs)
+    (within : ms <:+ history) (name : p.fn = g.name) {entry : Store}
+    (all : ∀ x ∈ L, KeptEntry R src body.row entry x) {st : State (R.setting src)}
+    (state : R.stateAt src p = some st) {acts : List (Act (R.setting src))} {mid : ArrivalAt (R.setting src)}
+    {out : SValuation → Prop} (taken : ActsTaken (R.setting src) st acts a mid inputs out)
+    {q e : SPt} {eacts : List (Act (R.setting src))} {hd : HeaderInfo} {est : State (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .header e eacts hd) (enter : R.stateAt src e = some est)
+    (edge : (e, eacts) = (p, acts) ∨ (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q)
+    {u : SValuation} (given : out u) (cover : CoversUnder (R.setting src) (st.applyAll acts) mid u) :
+    ∃ c z, c.entry = entry ∧ CoversUnder (R.setting src) (est.applyAll eacts) c z ∧
+      KeepsInputs (est.applyAll eacts) z u ∧
+      AtFormals (est.applyAll eacts) z (EntryContent (R.setting src) body.row entry) := by
+  have here := all _ over.newest
+  rcases edge with eq | next
+  · cases eq
+    cases enter.symm.trans state
+    obtain ⟨formed, support, _⟩ := steps.acts _ _ _ _ within over.traced name st state acts mid out taken
+      ⟨u, given⟩ q _ _ (.headerEnter hd into)
+    exact ⟨mid, u, (unplaced_kept taken ⟨u, given⟩).2.1.trans here.entry, cover, fun _ _ => rfl,
+      support.unwritten know.laws (know.states _ _ state) formed taken (here.values st state) u given cover⟩
+  · obtain ⟨_, _, _, b, _, z, passed, taken', given', cover', keeps, _⟩ :=
+      (steps.header _ _ _ _ _ within over name st state acts mid out taken q e eacts hd est into enter
+        (.inr next)).1 next u given cover
+    have F := steps.over know over within name _ passed
+    obtain ⟨formed, support, _⟩ := steps.acts _ _ _ _ F.within F.traced F.name est enter eacts _ _ taken'
+      ⟨_, given'⟩ q _ _ (.headerEnter hd into)
+    exact ⟨b, z, (unplaced_kept taken' ⟨_, given'⟩).2.1.trans (all _ passed).entry, cover', keeps,
+      support.unwritten know.laws (know.states _ _ enter) formed taken' ((all _ passed).values est enter) z
+        given' cover'⟩
+
+include accepts ends entries row hg
+
+omit steps in
+/-- A header gives no version to a parameter the row does not write. -/
+theorem header_clear {p q e : SPt} (name : p.fn = g.name) {acts eacts : List (Act (R.setting src))} {hd : HeaderInfo}
+    {est : State (R.setting src)} (into : SymCode.into (R.symbolic src) q = .header e eacts hd)
+    (enter : R.stateAt src e = some est)
+    (edge : (e, eacts) = (p, acts) ∨ (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q)
+    {c : ArrivalAt (R.setting src)} {z : SValuation} (cover : CoversUnder (R.setting src) (est.applyAll eacts) c z)
+    {entry : Store} (contents : AtFormals (est.applyAll eacts) z (EntryContent (R.setting src) body.row entry))
+    {r : String} {d : FormalReads} (formal : (est.applyAll eacts).formal? r = some d) (mem : r ∈ hd.overlayRoots) :
+    ¬ Unwritten body.row d := by
+  have from_ : e.fn = q.fn := ReferencesSelect.incoming_fn know.reads (by
+    rw [into]
+    exact List.mem_cons_self)
+  have nameQ : q.fn = g.name := by
+    rcases edge with eq | next
+    · cases eq
+      exact from_.symm.trans name
+    · exact (ReferencesSelect.next_fn know.reads next).symm.trans name
+  obtain ⟨_, _, _, root, _⟩ := contents r d formal
+  exact row.header_written_of_regions accepts know.reads know.laws ends entries hg into nameQ (from_.trans nameQ)
+    (goes_listed know.reads enter (Arriving.headerEnter (a' := c) (out := fun _ => True) hd into)) cover formal
+    (by rw [root]; rfl) mem
 
 /-- Every arrival a run passed has the entry contents of the unwritten parameters. -/
-theorem unwritten_over {L : List (Passage (R.setting src))} {ms : List (Machine SourcePt)} {p : SPt}
+theorem unwritten_over_on
+    (begins : ∀ ms p a inputs, ms <:+ history → R.Traced src s act ms p a inputs → p.fn = g.name →
+      ∀ st, R.stateAt src p = some st → RowStart (knownOf R src g) body act st a)
+    (cuts : RunCuts R src s act g.name body.row (knownOf R src g) (UsedIn R src g.name) history)
+    (listed : CallRowsListed R src s act g.name body.row history) {L : List (Passage (R.setting src))} {ms : List (Machine SourcePt)} {p : SPt}
     {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} (over : TracedOver R src s act L ms p a inputs) :
-    ms <:+ m :: prior → p.fn = g.name → ∃ entry, ∀ x ∈ L, KeptEntry R src body.row entry x := by
-  have know := runsKnown covered acceptedCodeFormed h.static
-  have cases_ := trace_cases h covered free so filled row hg cuts
+    ms <:+ history → p.fn = g.name → ∃ entry, ∀ x ∈ L, KeptEntry R src body.row entry x := by
   induction over with
   | entry ms p sig a into arrival at_ begins =>
     intro _ _
@@ -86,16 +188,16 @@ theorem unwritten_over {L : List (Passage (R.setting src))} {ms : List (Machine 
     obtain ⟨st, acts, mid, out, state, taken, goes⟩ := decompose_step step
     obtain ⟨_, z, _, given, _⟩ := know.covered _ _ _ run
     have some_ := arriving_given goes ⟨z, given⟩
-    obtain ⟨formed, support, _⟩ := cases_.acts _ _ _ _ sub trace before st state acts mid out taken some_ q b after goes
+    obtain ⟨formed, support, _⟩ := steps.acts _ _ _ _ sub trace before st state acts mid out taken some_ q b after goes
     have acted := support.unwritten know.laws (know.states _ _ state) formed taken (here.values st state)
-    have entries : b.entry = entry := by
+    have arrived : b.entry = entry := by
       have moved : b.entry = mid.entry := by cases goes <;> rfl
       exact moved.trans ((unplaced_kept taken some_).2.1.trans here.entry)
     refine ⟨entry, fun x mem => ?_⟩
     rcases List.mem_cons.1 mem with rfl | mem
     case inr => exact all x mem
-    refine ⟨entries, fun T dest => ?_⟩
-    have shapes := (cases_.over know (.along L ms p q a b first after earlier step run) sub name _
+    refine ⟨arrived, fun T dest => ?_⟩
+    have shapes := (steps.over know (.along L ms p q a b first after earlier step run) sub name _
       List.mem_cons_self).values _ none_last T dest
     refine formals_step (EntryContent (R.setting src) body.row entry) know.laws know.formed know.states state goes acted
       ?_ T dest
@@ -104,30 +206,12 @@ theorem unwritten_over {L : List (Passage (R.setting src))} {ms : List (Machine 
     subst eq
     have shape := shapes v (by rw [from_]; exact given) (by rw [same]; exact cover)
     obtain ⟨entering, headed⟩ := header_entered know.laws know.formed know.states dest into enter
-    have nameE : e.fn = g.name := (ReferencesSelect.incoming_fn know.reads (by
-      rw [into]
-      exact List.mem_cons_self)).trans name
     obtain ⟨u, hu, cov, keeps, _⟩ := given
-    have base : ∃ c z, CoversUnder (R.setting src) (est.applyAll eacts) c z ∧ KeepsInputs (est.applyAll eacts) z v ∧
-        AtFormals (est.applyAll eacts) z (EntryContent (R.setting src) body.row entry) := by
-      rcases edge with eq | next
-      · cases eq
-        cases enter.symm.trans state
-        exact ⟨mid, u, cov, keeps, acted u hu cov⟩
-      · obtain ⟨_, _, _, b', _, z', passed, taken', given', cover', keeps', _⟩ :=
-          (cases_.header _ _ _ _ _ sub earlier before st state acts mid out taken q e eacts hd est into enter
-            (.inr next)).1 next u hu cov
-        have F := cases_.over know earlier sub before _ passed
-        obtain ⟨formed', support', _⟩ := cases_.acts _ _ _ _ F.within F.traced F.name est enter eacts _ _ taken'
-          ⟨_, given'⟩ q _ _ (.headerEnter hd into)
-        exact ⟨b', z', cover', fun n mem => (keeps' n mem).trans (keeps n mem),
-          support'.unwritten know.laws (know.states _ _ enter) formed' taken' ((all _ passed).values est enter) z'
-            given' cover'⟩
-    obtain ⟨c, z, coverE, keepsE, contents⟩ := base
-    refine header_unwritten _ know.laws entering headed shape contents keepsE fun r d formal mem => ?_
-    obtain ⟨_, _, _, root, _⟩ := contents r d formal
-    exact row.header_written h.static hg into name nameE (goes_listed h.reads enter
-      (Arriving.headerEnter (a' := c) (out := fun _ => True) hd into)) coverE formal (by rw [root]; rfl) mem
+    obtain ⟨c, z, _, coverE, keepsE, contents⟩ := entering_contents know steps
+      earlier sub before all state taken into enter edge hu cov
+    exact header_unwritten _ know.laws entering headed shape contents
+      (fun n mem => (keepsE n mem).trans (keeps n mem)) fun r d formal mem =>
+        header_clear know accepts ends entries row hg before into enter edge coverE contents formal mem
   | returned L ms p q a b first after a1 args a2 earlier back ended ih =>
     intro sub name
     have before := (ReferencesSelect.return_fn know.reads back).trans name
@@ -143,9 +227,9 @@ theorem unwritten_over {L : List (Passage (R.setting src))} {ms : List (Machine 
     | mk _ _ pre post info st _ _ _ _ _ _ _ params result view into at_ taken ret arrives posts invs rest =>
       obtain ⟨given, moved, _⟩ := unplaced_kept rest ⟨z, some_⟩
       obtain ⟨_, ⟨v0, held, cov, _⟩, _⟩ := given
-      have entries : b.entry = entry :=
+      have arrived : b.entry = entry :=
         moved.trans ((ret v0 held cov).1.1.1.trans ((unplaced_kept taken ⟨v0, held⟩).2.1.trans here.entry))
-      refine ⟨entries, fun T state v given cover => ?_⟩
+      refine ⟨arrived, fun T state v given cover => ?_⟩
       dsimp only at state given cover
       obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.mp (FormsProof.state_made know.formed.1 state)
       obtain ⟨_, _, formed⟩ := FormsProof.formed_nexts know.formed state
@@ -157,14 +241,15 @@ theorem unwritten_over {L : List (Passage (R.setting src))} {ms : List (Machine 
       have grown := FormsProof.acts_wellFormed know.laws (know.states _ _ at_) formed.1.1
       have called := ((transfersExtend _ (R.derives src) know.laws).2.2.2.2.1 _ info grown formed.1.2).2
       have wf := FormsProof.acts_wellFormed know.laws called formed.2
-      obtain ⟨⟨support, continuation⟩, _, _⟩ := cases_.returned _ _ _ _ sub trace before _ _ _ _ ended pre post info
+      obtain ⟨⟨support, continuation⟩, _, _⟩ := steps.returned _ _ _ _ sub trace before _ _ _ _ ended pre post info
         st into at_ taken params result view ret arrives posts invs _ _ rest ⟨v, given⟩
       have values := support.apply know.laws (know.states _ _ at_) formed.1.1 taken
-        ((cases_.over know earlier sub before _ earlier.newest).values _ none_last st at_)
+        ((steps.over know earlier sub before _ earlier.newest).values _ none_last st at_)
       have contents := support.unwritten know.laws (know.states _ _ at_) formed.1.1 taken (here.values st at_)
       have back_ := call_unwritten know.laws grown formed.1.2 values contents
-        (call_cuts h covered free so row hg cuts trace sub before ended into at_ taken ret none_last values)
-        fun e he t ht d formal => row.call_written h free so hg sub before ended into at_ he ht formal
+        (call_cuts_on know accepts ends entries row hg (begins _ _ _ _ sub trace before st at_) cuts trace sub
+          before ended into at_ taken ret none_last values)
+        (listed _ _ _ _ sub trace before _ _ _ _ ended pre post info st into at_)
       exact (continuation.unwritten know.laws called formed.2 rest (fun u hu cu =>
         back_ u hu (ExitProof.covers_history called cu view)) v given
         (FormsProof.covers_down know.laws wf cover)).measures know.laws wf
@@ -186,7 +271,91 @@ theorem unwritten_over {L : List (Passage (R.setting src))} {ms : List (Machine 
     obtain ⟨_, u, found, hu, first⟩ := know.covered _ _ _ (traced_run earlier.traced)
     cases found.symm.trans state
     exact here.values st state v given (covered_before know.laws (know.states _ _ state) first cover settle.1 settle.2.1
-      took (cases_.params _ _ _ _ sub earlier.traced name st state) (settle.2.2 st state u hu first))
+      took (steps.params _ _ _ _ sub earlier.traced name st state) (settle.2.2 st state u hu first))
+
+/-- The versions a local invariant's clause selects have their types, at each
+valuation of the edge that reaches it. -/
+theorem invariant_selections
+    (begins : ∀ ms p a inputs, ms <:+ history → R.Traced src s act ms p a inputs → p.fn = g.name →
+      ∀ st, R.stateAt src p = some st → RowStart (knownOf R src g) body act st a)
+    (cuts : RunCuts R src s act g.name body.row (knownOf R src g) (UsedIn R src g.name) history)
+    (listed : CallRowsListed R src s act g.name body.row history) {ms : List (Machine SourcePt)} {p : SPt}
+    {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} (trace : R.Traced src s act ms p a inputs)
+    (within : ms <:+ history) (name : p.fn = g.name) {st : State (R.setting src)}
+    (state : R.stateAt src p = some st) {acts : List (Act (R.setting src))} {mid : ArrivalAt (R.setting src)}
+    {out : SValuation → Prop} (taken : ActsTaken (R.setting src) st acts a mid inputs out)
+    {q : SPt} {inv : LocalInvariant} {site : String}
+    (into : SymCode.into (R.symbolic src) q = .invariant p acts inv site) (alive : String → Prop)
+    {u : SValuation} (given : out u) (cover : CoversUnder (R.setting src) (st.applyAll acts) mid u) (x : String) :
+    SelectionTyped body.row alive (st.applyAll acts) u x := by
+  obtain ⟨L, over⟩ := traced_over trace
+  obtain ⟨entry, all⟩ := unwritten_over_on know accepts ends entries row hg steps begins cuts listed over within name
+  have here := all _ over.newest
+  obtain ⟨formed, support, _⟩ := steps.acts _ _ _ _ within trace name st state acts mid out taken
+    ⟨u, given⟩ q _ _ (.invariant inv site into)
+  have acted := support.unwritten know.laws (know.states _ _ state) formed taken (here.values st state) u given cover
+  have same : mid.entry = entry := (unplaced_kept taken ⟨u, given⟩).2.1.trans here.entry
+  rw [← same] at acted
+  intro r d _ formal _
+  by_cases tracked : Tracked body.row alive r d
+  · exact .inl tracked
+  · exact .inr (entry_version know.laws cover acted formal (untracked_unwritten tracked))
+
+/-- The same at either edge into a loop's header. -/
+theorem header_selections
+    (begins : ∀ ms p a inputs, ms <:+ history → R.Traced src s act ms p a inputs → p.fn = g.name →
+      ∀ st, R.stateAt src p = some st → RowStart (knownOf R src g) body act st a)
+    (cuts : RunCuts R src s act g.name body.row (knownOf R src g) (UsedIn R src g.name) history)
+    (listed : CallRowsListed R src s act g.name body.row history) {ms : List (Machine SourcePt)} {p : SPt}
+    {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} (trace : R.Traced src s act ms p a inputs)
+    (within : ms <:+ history) (name : p.fn = g.name) {st : State (R.setting src)}
+    (state : R.stateAt src p = some st) {acts : List (Act (R.setting src))} {mid : ArrivalAt (R.setting src)}
+    {out : SValuation → Prop} (taken : ActsTaken (R.setting src) st acts a mid inputs out)
+    {q e : SPt} {eacts : List (Act (R.setting src))} {hd : HeaderInfo} {est : State (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .header e eacts hd) (enter : R.stateAt src e = some est)
+    (edge : (e, eacts) = (p, acts) ∨ (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q) (alive : String → Prop)
+    (T : State (R.setting src)) {u : SValuation} (given : out u)
+    (cover : CoversUnder (R.setting src) (st.applyAll acts) mid u) (x : String) :
+    HeaderSelection body.row alive (est.applyAll eacts) T hd u x := by
+  obtain ⟨L, over⟩ := traced_over trace
+  obtain ⟨entry, all⟩ := unwritten_over_on know accepts ends entries row hg steps begins cuts listed over within name
+  obtain ⟨c, z, same, coverE, keepsE, contents⟩ := entering_contents know steps
+    over within name all state taken into enter edge given cover
+  have wf := FormsProof.acts_wellFormed know.laws (know.states _ _ enter)
+    (transfers_formed R src accepts know.reads _ _ _ (goes_listed know.reads enter
+      (Arriving.headerEnter (a' := c) (out := fun _ => True) hd into)))
+  intro r d _ formal _
+  by_cases tracked : Tracked body.row alive r d
+  · exact .inl tracked
+  have clear := untracked_unwritten tracked
+  refine .inr ⟨fun mem => header_clear know accepts ends entries row hg name into enter edge coverE contents
+    formal mem clear, ?_⟩
+  rw [← same] at contents
+  exact (entry_version know.laws coverE contents formal clear).kept wf wf (fun _ mem => mem) keepsE formal rfl
+
+end Local
+
+section Runs
+
+variable (h : DescribePremises w permits src env start received) (covered : RunsCovered)
+  (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
+  (filled : FilledAtSource R src env start received) (row : FnRow R w src g body) (hg : g ∈ (R.source src).fns)
+  (cuts : RunCuts R src s act g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior))
+
+include h covered free so filled row hg cuts
+
+/-- Every arrival a run passed has the entry contents of the unwritten parameters. -/
+theorem unwritten_over {L : List (Passage (R.setting src))} {ms : List (Machine SourcePt)} {p : SPt}
+    {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} (over : TracedOver R src s act L ms p a inputs) :
+    ms <:+ m :: prior → p.fn = g.name → ∃ entry, ∀ x ∈ L, KeptEntry R src body.row entry x := by
+  refine unwritten_over_on (runsKnown covered acceptedCodeFormed h.static) h.accepts h.ends h.entries row hg
+    (trace_cases h covered free so filled row hg cuts) ?_ cuts ?_ over
+  · intro ms p a inputs within trace name
+    obtain ⟨_, other, begins⟩ := traced_start h covered free so trace within hg name
+    obtain rfl := row.unique other
+    exact begins
+  · intro ms p a prior_ within _ name q a1 args a2 ended pre post info st into state e mem t target d formal
+    exact row.call_written h free so hg within name ended into state mem target formal
 
 /-- The same at one arrival, with its own entry store. -/
 theorem unwritten_run {ms : List (Machine SourcePt)} {p : SPt} {a : ArrivalAt (R.setting src)}
@@ -274,21 +443,9 @@ theorem slice_version {p : SPt} {st : State (R.setting src)} {a b : ArrivalAt (R
   have cases_ : OriginCases R src m prior s act p.fn body.row (knownOf R src g) (UsedIn R src g.name) := by
     rw [name]
     exact cases_for_row h covered free so filled hg row cuts
-  rcases slice_version_cases cases_ know h.accepts origin listed taken given cover formal with
-    done | ⟨untracked, x, root, differs⟩
-  · exact done
-  obtain ⟨ver, _, c, found, _, cap, holds⟩ :=
-    unwritten_cut h covered free so filled row hg cuts origin name listed taken given cover r d formal
-  have same := Option.some.inj (found.symm.trans root)
-  subst same
-  obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (r, ver) (StateProof.mem_of_lookup _ root)
-  dsimp only at agree
-  unfold RootAgreement at agree
-  rw [formal] at agree
-  obtain ⟨c', _, parts⟩ := Iterations.formalParts_of know.laws agree
-  have eq := Option.some.inj (parts.capture.symm.trans cap)
-  subst eq
-  exact absurd ((holds fun e mem cat param => untracked (tracked_row mem cat param)).trans parts.snapshot.symm) differs
+  have values := cases_.values know h.accepts origin listed taken (cases_.lasts listed b) v given cover
+  exact version_of_contents know.laws cover values
+    (unwritten_cut h covered free so filled row hg cuts origin name listed taken given cover) formal
 
 /-- So at each cut of the edges a frame of the activation is on, which is what a run formed
 below a parameter asks (`DescribeProof.VersionsHeld`). -/

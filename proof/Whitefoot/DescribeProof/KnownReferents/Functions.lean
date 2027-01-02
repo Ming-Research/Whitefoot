@@ -79,13 +79,13 @@ theorem sym_walks (fn : pt.fn = f.name) (live : pt ∈ reachable (entryOf f) (fn
         have mem : m ∈ heldMoves prm src f pt.pos pt.phase := by
           rw [RootTypes.unstaged_held hs stage, moves]
           exact List.mem_cons_self
-        have source := row_second reads hf hs moves mem
+        have source := row_second reads hf hs (statementMove_some moves) mem
         split
         · split
           · next made =>
             intro e he
             cases List.mem_singleton.1 he
-            exact ⟨partMove_walks reads hf hs mem made, (fun _ h => nomatch h), fun _ h => nomatch h⟩
+            exact ⟨partMove_walks reads hf none hs mem made, (fun _ h => nomatch h), fun _ h => nomatch h⟩
           · exact edges_nil
         · split
           · intro e he

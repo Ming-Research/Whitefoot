@@ -12,7 +12,7 @@ fn forward<U: drop>(object: &Shared<U>, fresh: U) -> result: unit reads(object) 
   return unit;
 }
 
-fn main(h: Shared<std::time::CancelState>, n: Shared<u8>, fresh: std::time::CancelState) -> result: unit pure waits {
+fn test(h: Shared<std::time::CancelState>, n: Shared<u8>, fresh: std::time::CancelState) -> result: unit pure waits {
   forward::<u8>(object: &n, fresh: 1_u8);
   forward::<std::time::CancelState>(object: &h, fresh: move fresh);
   return unit;

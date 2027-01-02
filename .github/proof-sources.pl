@@ -19,7 +19,8 @@
 #   cold PLAN [FILE...] The same for a build from nothing, or `unknown` where
 #                       no module timings are kept. With files both commands
 #                       still write the full plan for the partial record but
-#                       print only the named estimate and Lake targets.
+#                       print only the named estimate, the count of modules
+#                       to make that have no last time, and Lake targets.
 #   partial CHECK BUILD PLAN LOG
 #                       After a build that failed or was stopped, of a check that
 #                       began at CHECK and a build stage that began at BUILD
@@ -281,10 +282,10 @@ $mode eq 'share' && @ARGV >= 4 || $mode =~ /\A(?:classify|cold|report)\z/ && @AR
         . " | select CONFIG USE | split KEY MACHINES SECONDS | files | report FILE... | share KEY MACHINES SECONDS BASE [FILE...] | assign BASE SPEEDS OUT | keep LOGS CONFIG USE KEPT MATCHED | sweep [KEY COMMIT] | estimate REQUEST\n";
 
 # When a check's build is divided, by its use: at least so many estimated seconds,
-# over at most so many machines, the first number that finds room. The workflows
+# over at most so many machines. The workflows
 # name the same numbers (.github/test-proof-check.sh compares them).
 my %limits = (
-    fast => { seconds => 600, machines => [16, 8, 6, 3] },
+    fast => { seconds => 600, machines => [16, 8, 3] },
     formal => { seconds => 300, machines => [8] },
 );
 
@@ -573,8 +574,11 @@ sub classify {
     if (@files) {
         restrict_build(\%rebuilt, @files);
         my ($why, $score) = estimate(\%rebuilt, 4, %interval);
+        # The median says little of a module that no build has timed: it may run
+        # hundreds of programs.
+        my $untimed = grep { !$interval{$_} } keys %rebuilt;
         print defined $why ? '-' : sprintf('%.3f', $score / 4000);
-        print " ", join(' ', map { lake_target($_) } @files), "\n";
+        print " $untimed ", join(' ', map { lake_target($_) } @files), "\n";
         return;
     }
 

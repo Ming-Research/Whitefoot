@@ -156,11 +156,15 @@ theorem plainRow_source {c : SiteCode} {pt : SourcePt} {act : ActId} (header : (
   · rfl
   · simp only [header, after, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
-theorem resumes (accepts : R.Accepts src) (reads : R.Reads src) {act : ActId}
-    {f g : Frame SourcePt} (called : g.point.callAct? = some act) (returns : g.point.returnsMember = true)
+/-- Identify the source expression and whether the return discards
+its result, before following the edge to the next statement. -/
+theorem member_source {act : ActId} {f g : Frame SourcePt}
     (below : Below (R.code src) act g.point f) (frame : MemberFrame (R.code src) act g) :
-    Resumed R src g.point f := by
-  have names : ∀ h ∈ (R.source src).fns, FnNamesOf Unhashed h := fun h hh => reads_unhashed reads hh
+    ∃ site h s0, (R.source src).fn? g.point.fn = some h ∧
+      MemberStatement (R.params src) (R.source src) site h g.point.pos s0 ∧
+      (g.point.phase = memberReturnPhase → ∀ c rest k args, s0.stmt.kids = c :: rest →
+        callOf (R.params src) (R.source src) (.node "expr" [c]) = some (k, args) →
+          (R.params src).discarded { fn := g.point.fn, pos := g.point.pos } k = none) := by
   -- The member's statement, of a function of the source.
   obtain ⟨site, launched, fnEq, mem⟩ : ∃ s, Made (R.code src) s ∧ s.fn = g.point.fn ∧ g.point.pos ∈ s.positions := by
     cases below with
@@ -169,11 +173,6 @@ theorem resumes (accepts : R.Accepts src) (reads : R.Reads src) {act : ActId}
     | starter s _ _ launched fnEq last _ _ _ _ => exact ⟨s, launched, fnEq, List.mem_of_getLast? last⟩
   obtain ⟨h, _, _, _, fn_, made⟩ := launched g.point.pos mem
   have fn_ : (R.source src).fn? g.point.fn = some h := by rw [← fnEq]; exact fn_
-  have source : R.InSource src g.point := Option.isSome_iff_exists.2 ⟨h, fn_⟩
-  have hh : h ∈ (R.source src).fns := List.mem_of_find?_eq_some fn_
-  have named : g.point.fn = h.name := by
-    have found := List.find?_some (p := fun k : SourceFn => k.name == g.point.fn) fn_
-    exact (beq_iff_eq.1 found).symm
   obtain ⟨s0, statement⟩ := member_statement made rfl
   have kept : g.point.phase = memberReturnPhase → ∀ c rest k args, s0.stmt.kids = c :: rest →
       callOf (R.params src) (R.source src) (.node "expr" [c]) = some (k, args) →
@@ -186,6 +185,19 @@ theorem resumes (accepts : R.Accepts src) (reads : R.Reads src) {act : ActId}
     have same : (k, args) = (k', args') := Option.some.inj (call.symm.trans call')
     rw [(Prod.mk.inj same).1]
     exact none_
+  exact ⟨site, h, s0, fn_, statement, kept⟩
+
+theorem resumes (accepts : R.Accepts src) (reads : R.Reads src) {act : ActId}
+    {f g : Frame SourcePt} (called : g.point.callAct? = some act) (returns : g.point.returnsMember = true)
+    (below : Below (R.code src) act g.point f) (frame : MemberFrame (R.code src) act g) :
+    Resumed R src g.point f := by
+  have names : ∀ h ∈ (R.source src).fns, FnNamesOf Unhashed h := fun h hh => reads_unhashed reads hh
+  obtain ⟨site, h, s0, fn_, statement, kept⟩ := member_source (R := R) (src := src) below frame
+  have source : R.InSource src g.point := Option.isSome_iff_exists.2 ⟨h, fn_⟩
+  have hh : h ∈ (R.source src).fns := List.mem_of_find?_eq_some fn_
+  have named : g.point.fn = h.name := by
+    have found := List.find?_some (p := fun k : SourceFn => k.name == g.point.fn) fn_
+    exact (beq_iff_eq.1 found).symm
   have closed : (R.symbolic src).opens (PointReading.statement g.point) = [] := by
     have stands : PointReading.statement g.point =
         { g.point with phase := if g.point.phase == discardPhase then discardPhase else 0, caller := none } :=

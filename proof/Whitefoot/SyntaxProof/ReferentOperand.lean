@@ -756,10 +756,9 @@ private theorem set_row (mk : SourcePt → List Passed → P) (prm : RowParams) 
   have targetUpdate : targetUpdateOf? prm src pt.fn pi.stmt = none := by
     simp only [targetUpdateOf?, he, Option.bind_some, target]
   have stage : listStage? prm src pt.fn pi.stmt pt.phase = none := by
-    unfold listStage?
-    rw [kind]
+    rw [listStage_eq, kind]
     rfl
-  simp only [sourceRowWith, ordinary, hf, hi, stage, moves]
+  simp only [sourceRowWith, ordinary, hf, hi, stage, statementMove_none moves]
   simp only [stmtRow, phase, kind, update, targetUpdate, he, call, object, target, beq_self_eq_true, ↓reduceIte,
     show ¬ leavePhase 0 ≤ 0 from by decide, show ((0 : Nat) == 1) = false from rfl, Bool.false_eq_true]
   rfl

@@ -3,7 +3,7 @@
 What the prelude holds, which declarations belong to standard library modules, where the library's source lives and how a program reaches it.
 
 ### decision prelude-holds-only-language-declarations
-The prelude holds only the declarations a language rule names; every host declaration, ExitStatus and Inputs included, belongs to a standard library module.
+The prelude holds only language declarations. Host declarations belong to standard library modules, including the two types PROG-3 names in std::process.
 - replaced: A prelude holding the host interface was on main; the owner changed it, because no language rule names a host declaration, and injecting all of them into every check cost 36 to 62 percent of a check's instructions (data: `research/investigations/library-modules/DESIGN.md`).
 - rejected: an agent proposed keeping ExitStatus, exit_status and Inputs in the prelude to spare the conformance sources that name them; the owner rejected it, because no language rule names them, the runner can recognize the library's ExitStatus as easily as a name, and rewriting tests is no cost.
 - rejected: an agent proposed moving the storage shapes, Box or their operations into a library module; the owner rejected it, because their layout, measures and allocation facts are language meaning the checker needs in every module, so a module would remove no compiler knowledge.
