@@ -350,13 +350,20 @@ theorem Naming.covers (entry : ∀ x, g (.binding a (entryName x)) = .binding b 
     | elems => cases eq
     | one W' =>
       cases eq
-      obtain ⟨one, two⟩ := H.removed v' w x y xs ys t p cx cy ne kx ky write last W'
+      obtain ⟨one, two, three⟩ := H.removed v' w x y xs ys t p cx cy ne kx ky write last W'
         ((MemberSelections.frozenRoot N.names W').symm.trans nf) atW
-      refine ⟨fun k Z plain hZ => ?_, fun X plain hX => ?_⟩
+      refine ⟨fun k Z plain hZ => ?_, fun X plain hX => ?_, fun k lt plain hW => ?_⟩
       · obtain ⟨Z, rfl, atZ⟩ := (N.stands (root x)).mp hZ
         exact N.outside (one k Z plain atZ)
       · obtain ⟨X, rfl, atX⟩ := (N.stands (root x)).mp hX
         exact N.apart (two X plain atX)
+      · obtain ⟨Z, eq, atZ⟩ := (N.stands (root x)).mp hW
+        cases Z with
+        | elems => cases eq
+        | one Z =>
+          have same : W' = Z := MemberSelections.place_inj N.inj (Sel.one.inj eq)
+          subst same
+          exact three k lt plain atZ
   · intro e he cat u hu
     rw [root] at hu
     obtain ⟨u, was, rfl⟩ := Option.map_eq_some_iff.mp hu

@@ -216,19 +216,69 @@ theorem outside_of_depth {s t : List (StepR T)} {u z : Sel} {w : Place} (hwf : r
   have lw : w.path.length = u.pathDepth + n := lw
   exact outside_of_le (by omega)
 
+/-! ## A path that goes on from the window's storage -/
+
+theorem one_holds (w : Place) : (Sel.one w).holds w = true :=
+  ov_holds_iff.mpr ⟨w, ov_cell_one.mpr rfl, ov_covers_refl w⟩
+
+theorem clears_self {w : Place} (nf : w.root.isFrozen = false) (h : (Sel.one w).clears (.one w)) : False := by
+  have no : (Sel.one w).holds w = false := h nf
+  rw [one_holds] at no
+  cases no
+
+omit [DecidableEq T] in
+/-- A step from one place ends deeper than the place. -/
+theorem depth_snoc {a : StepR T} (ha : a ≠ .deref) : ∀ (as : List (StepR T)) (e : Bool) (m : Nat),
+    endsAtElems e as = false → suffixDepth e as = some m → ∃ c, 0 < c ∧ suffixDepth e (as ++ [a]) = some (m + c)
+  | [], e, m, single, h => by
+    have single : e = false := single
+    subst single
+    cases h
+    cases a <;> first
+      | exact absurd rfl ha
+      | exact ⟨1, Nat.one_pos, rfl⟩
+      | exact ⟨2, Nat.succ_pos 1, rfl⟩
+  | b :: as, e, m, single, h => by
+    rcases suffixDepth_cons e b with ⟨c, _, eq⟩ | none_
+    · rw [eq] at h
+      obtain ⟨n, hn, rfl⟩ := Option.map_eq_some_iff.mp h
+      obtain ⟨d, pos, deep⟩ := depth_snoc ha as b.selectsElems n single hn
+      refine ⟨d, pos, ?_⟩
+      rw [List.cons_append, eq, deep]
+      exact congrArg some (Nat.add_assoc c n d).symm
+    · rw [none_] at h
+      cases h
+
+/-- Two walks from one selection to one place: a step that goes on from the
+first ends deeper than the second. -/
+theorem crossing_deeper {s t : List (StepR T)} {a : StepR T} {u : Sel} {w : Place} (hwf : rangesWellFormed st = true)
+    (hu : SibsO (some u)) (hs : .deref ∉ s) (ht : .deref ∉ t) (ha : a ≠ .deref)
+    (hz : s.foldl (ovStep tc val st) (some u) = some (.one w))
+    (hy : t.foldl (ovStep tc val st) (some u) = some (.one w)) (nf : w.root.isFrozen = false)
+    (h : NoDeeper u.base?.isSome (s ++ [a]) t) : False := by
+  obtain ⟨_, m, hm, lz⟩ := ov_suffixDepth hwf hu hs hz nf
+  obtain ⟨_, n, hn, lw⟩ := ov_suffixDepth hwf hu ht hy nf
+  obtain ⟨c, pos, deep⟩ := depth_snoc ha s _ m (walk_kind hs hz).symm hm
+  have le := h _ n deep hn
+  have same : u.pathDepth + m = u.pathDepth + n := lz.symm.trans lw
+  omega
+
 /-! ## The rows' answers -/
 
 /-- What the rows' answer that a path is apart from one to a window's last
 elements says of a store, of a window outside frozen values, whose elements no
-step removes: a plain beginning of the path selects outside the window, and the
-whole of a plain path selects apart from it. -/
+step removes: a plain beginning of the path selects outside the window, the
+whole of a plain path selects apart from it, and no plain step of the path goes
+on from the window's storage, whatever that holds. -/
 def RowsRemoved (tc : TypeCells T) (pr : Query T → Bool) (val : Valuation) (now : Store) (act : ActId) : Prop :=
   ∀ (p q : RPlace T) (t : T) (a : WinPart) (w : Place), a.holdsLast = true →
     (pr (.apart p (q.extend [.part t a])) = true ∨ pr (.apart (q.extend [.part t a]) p) = true) →
     w.root.isFrozen = false → concretize tc val now act q = some (.one w) → Cut tc val now act q (.one w) →
     (∀ k z, PlainSteps (p.steps.take k) → concretize tc val now act (p.take k) = some z →
       Cut tc val now act (p.take k) z → z.Outside w) ∧
-    ∀ x, PlainSteps p.steps → Cut tc val now act p x → x.Apart (.one w)
+    (∀ x, PlainSteps p.steps → Cut tc val now act p x → x.Apart (.one w)) ∧
+      ∀ k, k < p.steps.length → PlainSteps (p.steps.take (k + 1)) →
+        concretize tc val now act (p.take k) = some (.one w) → ¬ Cut tc val now act (p.take k) (.one w)
 
 /-! ## Two paths -/
 
@@ -323,6 +373,47 @@ theorem outside_of_root {p q : RPlace T} {k : Nat} {z : Sel} {w : Place} (hwf : 
   rw [hu'] at sibs
   exact outside_of_depth hwf sibs (fun m => cz.facts.1 _ m rfl) (fun m => cw.facts.1 _ m rfl) wz ww nf (h _)
 
+/-- A path the judgment separates from one to a window's last elements takes no
+step from the window's storage. -/
+theorem place_crossing (facts : RowFacts tc pr val entry st act) (rows : RowsClear tc pr val st act)
+    (gone : RowsRemoved tc pr val st act) {p q : RPlace T} {k : Nat} {t : T} {a : WinPart} {w : Place}
+    (ha : a.holdsLast = true) (lt : k < p.steps.length) (nd : .deref ∉ p.steps) (plain : PlainSteps (p.steps.take (k + 1)))
+    (hj : judge tc pr p (q.extend [.part t a]) = .disjoint ∨ judge tc pr (q.extend [.part t a]) p = .disjoint)
+    (hz : concretize tc val st act (p.take k) = some (.one w)) (cz : Cut tc val st act (p.take k) (.one w))
+    (hw : concretize tc val st act q = some (.one w)) (cw : Cut tc val st act q (.one w))
+    (nf : w.root.isFrozen = false) : False := by
+  rcases part_judge ha plain hj with h | ⟨roots, _, _, h⟩ | h
+  · exact clears_self nf (facts.cut_clears rows hz cz cw h)
+  · obtain ⟨u, hu, wz⟩ := rooted_walk hz
+    obtain ⟨u', hu', ww⟩ := rooted_walk hw
+    have same : u = u' := by
+      rw [show (p.take k).root = p.root from rfl, roots] at hu
+      exact Option.some.inj (hu.symm.trans hu')
+    subst same
+    have sibs := (ov_root_sibs (act := act) facts.ranges q.root).1
+    rw [hu'] at sibs
+    have next : p.steps.take (k + 1) = p.steps.take k ++ [p.steps[k]] := List.take_succ_eq_append_getElem lt
+    have deeper := h u.base?.isSome
+    rw [next] at deeper
+    exact crossing_deeper (s := p.steps.take k) facts.ranges sibs (fun m => cz.facts.1 _ m rfl)
+      (fun m => cw.facts.1 _ m rfl) (fun e => nd (e ▸ List.getElem_mem lt)) wz ww nf deeper
+  · exact (gone p q t a w ha h nf hw cw).2.2 k lt plain hz cz
+
+/-- The whole of a plain path the judgment separates from one to a window's
+last elements selects apart from the window. -/
+theorem place_apart (facts : RowFacts tc pr val entry st act) (gone : RowsRemoved tc pr val st act) {p q : RPlace T}
+    {t : T} {a : WinPart} {x : Sel} {w : Place} (ha : a.holdsLast = true) (plain : PlainSteps p.steps)
+    (hj : judge tc pr p (q.extend [.part t a]) = .disjoint ∨ judge tc pr (q.extend [.part t a]) p = .disjoint)
+    (cx : Cut tc val st act p x) (hw : concretize tc val st act q = some (.one w)) (cw : Cut tc val st act q (.one w))
+    (nf : w.root.isFrozen = false) : x.Apart (.one w) := by
+  have plain' : PlainSteps (p.steps.take p.steps.length) := by
+    rw [List.take_length]
+    exact plain
+  rcases part_judge ha plain' hj with h | ⟨_, _, lt, _⟩ | h
+  · exact facts.either cx cw h
+  · exact absurd lt (Nat.lt_irrefl _)
+  · exact (gone p q t a w ha h nf hw cw).2.1 x plain cx
+
 /-! ## Two locations -/
 
 /-- What a location selects is outside a window, where the judgment separates
@@ -407,7 +498,7 @@ theorem removed_outside (facts : RowFacts tc pr val entry st act) (rows : RowsCl
         rcases part_judge ha plain' (.inl sep) with h | ⟨_, le, _⟩ | h
         · exact outside_of_apart nf (facts.either (cz' _) cw' h)
         · omega
-        · refine outside_of_apart nf ((gone _ q t a w ha h nf hw cw').2 z ?_ (cz' _))
+        · refine outside_of_apart nf ((gone _ q t a w ha h nf hw cw').2.1 z ?_ (cz' _))
           exact fun x hx => known x (List.mem_of_mem_take hx)
       · have n : min b.steps.length (q.steps.length + 1) = b.steps.length := Nat.min_eq_left (Nat.le_succ_of_le le)
         have short : (q.extend [.part t a]).take b.steps.length = q.take b.steps.length := by
@@ -475,13 +566,7 @@ theorem removed_apart (facts : RowFacts tc pr val entry st act)
       have cx' : Cut tc val st act p x := by
         have := cx p.steps.length
         rwa [show (Loc.path p).known.take p.steps.length = p from ViewsProof.take_whole p] at this
-      have plain' : PlainSteps (p.steps.take p.steps.length) := by
-        rw [List.take_length]
-        exact plain
-      rcases part_judge ha plain' hj with h | ⟨_, _, lt, _⟩ | h
-      · exact direct h
-      · exact absurd lt (Nat.lt_irrefl _)
-      · exact (gone _ q t a w ha h nf hw cw').2 x plain cx'
+      exact place_apart facts gone ha plain hj cx' hw cw' nf
   | cover b u s m =>
     have known : PlainSteps b.steps := fun x hx => plain x (List.mem_append_left _ hx)
     have suffix : PlainSteps s := fun x hx => plain x (List.mem_append_right _ hx)
@@ -502,13 +587,7 @@ theorem removed_apart (facts : RowFacts tc pr val entry st act)
           rw [← len]
           exact ViewsProof.take_whole _
         rw [n, whole] at sep
-        have plain' : PlainSteps ((b.take (q.steps.length + 1)).steps.take (q.steps.length + 1)) :=
-          fun x hx => known x (List.mem_of_mem_take (List.mem_of_mem_take hx))
-        rcases part_judge ha plain' (.inl sep) with h | ⟨_, le, _⟩ | h
-        · exact facts.either (cx' _) cw' h
-        · omega
-        · refine (gone _ q t a w ha h nf hw cw').2 x ?_ (cx' _)
-          exact fun x hx => known x (List.mem_of_mem_take hx)
+        exact place_apart facts gone ha (fun x hx => known x (List.mem_of_mem_take hx)) (.inl sep) (cx' _) hw cw' nf
       · have n : min b.steps.length (q.steps.length + 1) = b.steps.length := Nat.min_eq_left (Nat.le_succ_of_le le)
         have short : (q.extend [.part t a]).take b.steps.length = q.take b.steps.length := by
           simp [RPlace.extend, RPlace.take, List.take_append_of_le_length le]
@@ -531,6 +610,99 @@ theorem removed_apart (facts : RowFacts tc pr val entry st act)
         · rcases part_depth' ha _ _ _ _ s.length plain' h with h | ⟨_, lt, _⟩
           · exact .inr (by simpa [judgeLoc] using h)
           · exact absurd lt (Nat.lt_irrefl _)
+      · refine direct ?_
+        have ne : ¬ u' = u := fun e => eq e.symm
+        simpa [judgeLoc, Loc.extend, eq, ne] using hj
+
+/-- A location the judgment separates from a window's last elements takes no
+step from the window's storage. -/
+theorem removed_crossing (facts : RowFacts tc pr val entry st act) (rows : RowsClear tc pr val st act)
+    (gone : RowsRemoved tc pr val st act) {c r : Loc T} {b : StepR T} {us : List (StepR T)} {t : T} {a : WinPart}
+    (ha : a.holdsLast = true)
+    (hj : judgeLoc tc pr (c.extend (b :: us)) (r.extend [.part t a]) = .disjoint ∨
+      judgeLoc tc pr (r.extend [.part t a]) (c.extend (b :: us)) = .disjoint)
+    (plain : PlainSteps (c.allSteps ++ [b])) (nd : b ≠ .deref) (resolved : (c.extend (b :: us)).known.hasDeref = false)
+    (hc : c.heldAt tc val st act targets = true) (tc' : c.targetHeld tc val st act targets = true)
+    (hr : r.heldAt tc val st act targets = true) (tr : r.targetHeld tc val st act targets = true)
+    {w : Place} (hz : c.select tc val st act targets = some (.one w))
+    (hw : r.select tc val st act targets = some (.one w)) (nf : w.root.isFrozen = false) : False := by
+  have cz := ViewsProof.cut_of_held hc tc' hz
+  have cw := ViewsProof.cut_of_held hr tr hw
+  have cut : c.CutOf (c.extend (b :: us)) := by
+    cases c with
+    | path p => exact ⟨rfl, List.prefix_append _ _⟩
+    | cover b u s m => exact ⟨rfl, rfl, List.prefix_append _ _⟩
+  have tl : (c.extend (b :: us)).targetHeld tc val st act targets = true := by
+    cases c with
+    | path p => rfl
+    | cover b u s m => exact tc'
+  have direct : (judgeLoc tc pr (c.extend (b :: us)) r = .disjoint ∨
+      judgeLoc tc pr r (c.extend (b :: us)) = .disjoint) → False := fun h =>
+    clears_self nf (ViewsProof.cutClears facts rows h cut resolved tl hc tc' hr tr hz hw)
+  have next : ∀ ss : List (StepR T), (ss ++ b :: us).take (ss.length + 1) = ss ++ [b] := by
+    intro ss
+    rw [List.append_cons]
+    exact List.take_left' (by simp)
+  cases c with
+  | path p =>
+    cases r with
+    | cover d u s m => exact direct hj
+    | path q =>
+      have back : (p.extend (b :: us)).take p.steps.length = p := by
+        cases p
+        simp [RPlace.extend, RPlace.take]
+      have cz' : Cut tc val st act p (.one w) := by
+        have := cz p.steps.length
+        rwa [show (Loc.path p).known.take p.steps.length = p from ViewsProof.take_whole p] at this
+      have cw' : Cut tc val st act q (.one w) := by
+        have := cw q.steps.length
+        rwa [show (Loc.path q).known.take q.steps.length = q from ViewsProof.take_whole q] at this
+      refine place_crossing (k := p.steps.length) facts rows gone ha ?_ (deref_of.mp resolved) ?_ hj ?_ ?_ hw cw' nf
+      · show p.steps.length < (p.steps ++ b :: us).length
+        simp
+      · rw [show (p.extend (b :: us)).steps = p.steps ++ b :: us from rfl, next]
+        exact plain
+      · rw [back]
+        exact hz
+      · rw [back]
+        exact cz'
+  | cover d u s m =>
+    have before : PlainSteps (Loc.cover d u s m).allSteps := fun x hx => plain x (List.mem_append_left _ hx)
+    cases r with
+    | path q =>
+      exact clears_self nf (clears_of_apart
+        (removed_apart (l := .cover d u s m) (r := .path q) facts gone ha hj before hc tc' hr tr hz hw nf))
+    | cover d' u' s' m' =>
+      by_cases eq : u = u'
+      · subst eq
+        have hj : judgeSteps tc pr d (s ++ b :: us) (s' ++ [.part t a]) true = .disjoint ∨
+            judgeSteps tc pr d' (s' ++ [.part t a]) (s ++ b :: us) true = .disjoint := by
+          simpa [judgeLoc, Loc.extend] using hj
+        have plain' : PlainSteps ((s ++ b :: us).take (s.length + 1)) := by
+          rw [next]
+          intro x hx
+          rcases List.mem_append.mp hx with hx | hx
+          · exact before x (List.mem_append_right _ hx)
+          · exact plain x (List.mem_append_right _ hx)
+        have next' : (judgeSteps tc pr d (s ++ b :: us) s' true = .disjoint ∨
+              judgeSteps tc pr d' s' (s ++ b :: us) true = .disjoint) ∨ ∀ e, NoDeeper e (s ++ [b]) s' := by
+          rcases hj with h | h
+          · rcases part_depth ha _ _ _ _ (s.length + 1) plain' h with h | ⟨_, _, h⟩
+            · exact .inl (.inl h)
+            · rw [next] at h
+              exact .inr h
+          · rcases part_depth' ha _ _ _ _ (s.length + 1) plain' h with h | ⟨_, _, h⟩
+            · exact .inl (.inr h)
+            · rw [next] at h
+              exact .inr h
+        rcases next' with h | h
+        · refine direct ?_
+          simpa [judgeLoc, Loc.extend] using h
+        · obtain ⟨sel, fz⟩ := ViewsProof.fromTarget hc tc' hz
+          obtain ⟨sel', fw⟩ := ViewsProof.fromTarget hr tr hw
+          obtain rfl := Option.some.inj (fz.target.symm.trans fw.target)
+          exact crossing_deeper facts.ranges (ViewsProof.formed_sibs fz.formed).1 fz.noDeref fw.noDeref nd fz.walk
+            fw.walk nf (h _)
       · refine direct ?_
         have ne : ¬ u' = u := fun e => eq e.symm
         simpa [judgeLoc, Loc.extend, eq, ne] using hj

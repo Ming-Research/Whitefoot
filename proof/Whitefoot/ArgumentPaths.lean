@@ -240,8 +240,8 @@ parameters `ok` holds of.
   apart from what it tells the slot of the moment apart from [WIN-2].
 - `removed`: where one of the two ends in the last or filled part of a window
   outside frozen values, whose elements no step removes, what the other selects lies nowhere below the window and is no range of its
-  elements, an empty one included (`Sel.Outside`), and the whole of it is apart
-  from the window.
+  elements, an empty one included (`Sel.Outside`), the whole of it is apart
+  from the window, and it takes no step from the window's storage.
 - `constant`: a parameter the row writes refers to no named constant. -/
 structure CoversApart [DecidableEq T] [TypeSys T] [ContractReads K] (ok : String → Prop) (bnd : Boundary T K)
     (o : OverlapAt T) (val : Valuation) (now : Store) (act : ActId) : Prop where
@@ -253,7 +253,9 @@ structure CoversApart [DecidableEq T] [TypeSys T] [ContractReads K] (ok : String
   removed : ∀ v w x y xs ys t a, o.CoverAt bnd v x xs → o.CoverAt bnd w y (ys ++ [.part t a]) → x ≠ y →
     ok x → ok y → (v || w) = true → a.holdsLast = true → ∀ W, W.root.isFrozen = false → (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act (.one W) →
     (∀ k Z, PlainSteps (xs.take k) → (⟨.refParam x, xs.take k⟩ : RPlace T).Stands o.tc val now act Z → Z.Outside W) ∧
-      ∀ X, PlainSteps xs → (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val now act X → X.Apart (.one W)
+      (∀ X, PlainSteps xs → (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val now act X → X.Apart (.one W)) ∧
+        ∀ k, k < xs.length → PlainSteps (xs.take (k + 1)) →
+          ¬ (⟨.refParam x, xs.take k⟩ : RPlace T).Stands o.tc val now act (.one W)
   constant : ∀ e ∈ bnd.row, e.cat = .writes → ∀ u, rootSel now act (.refParam e.root) = some u →
     u.RootsIn fun R => ∀ k, R ≠ .constant k
 

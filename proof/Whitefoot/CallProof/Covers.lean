@@ -607,16 +607,23 @@ theorem rowsRemoved {ans : Query T → Bool} (H : CoversApart ok self o val now 
   have finish : Separate o.tc val now act ⟨rp, ps⟩ ⟨rq, qs⟩ →
       (∀ k z, PlainSteps (ps.take k) → concretize o.tc val now act ((⟨rp, ps⟩ : RPlace T).take k) = some z →
         Cut o.tc val now act ((⟨rp, ps⟩ : RPlace T).take k) z → z.Outside W) ∧
-      ∀ x, PlainSteps ps → Cut o.tc val now act ⟨rp, ps⟩ x → x.Apart (.one W) := by
+      (∀ x, PlainSteps ps → Cut o.tc val now act ⟨rp, ps⟩ x → x.Apart (.one W)) ∧
+      ∀ k, k < ps.length → PlainSteps (ps.take (k + 1)) →
+        concretize o.tc val now act ((⟨rp, ps⟩ : RPlace T).take k) = some (.one W) →
+        ¬ Cut o.tc val now act ((⟨rp, ps⟩ : RPlace T).take k) (.one W) := by
     intro sep
     obtain ⟨one, two⟩ := sep _ standsW
-    refine ⟨fun k z _ hz cz => ?_, fun x _ cx => ?_⟩
+    refine ⟨fun k z _ hz cz => ?_, fun x _ cx => ?_, fun k _ _ hz cz => ?_⟩
     · obtain ⟨u, su, _⟩ := cut_stands cz
       have same : u = z := Option.some.inj (su.2.symm.trans hz)
       subst same
       exact outside_of_clears nfW (two k u su)
     · obtain ⟨u, su, eu⟩ := cut_stands cx
       exact apart_under (one u su) eu (encloses_self (st := now) _).outside
+    · obtain ⟨u, su, _⟩ := cut_stands cz
+      have same : u = .one W := Option.some.inj (su.2.symm.trans hz)
+      subst same
+      exact clears_self nfW (two k _ su)
   have grounds : (∀ ps' qs', Separate o.tc val now act ⟨rp, ps'⟩ ⟨rq, qs'⟩) ∨
       ∃ (x y : String) (v w : Bool) (n m : Nat), rp = .refParam x ∧ rq = .refParam y ∧ x ≠ y ∧
         (v || w) = true ∧ o.CoverAt self v x (ps.take n) ∧ o.CoverAt self w y ((qs ++ [StepR.part t a]).take m) := by
@@ -633,14 +640,14 @@ theorem rowsRemoved {ans : Query T → Bool} (H : CoversApart ok self o val now 
   rcases Nat.lt_or_ge qs.length m with lt | le
   · -- The cover names the part itself.
     rw [List.take_of_length_le (by rw [List.length_append]; exact lt)] at cy
-    obtain ⟨first, whole⟩ := H.removed v w x y _ qs t a cx cy ne kept.1 kept.2 write last W nfW standsW
+    obtain ⟨first, whole, crossing⟩ := H.removed v w x y _ qs t a cx cy ne kept.1 kept.2 write last W nfW standsW
     have over : ∀ {ss : List (StepR T)} {z : Sel}, ss.take n = ps.take n → PlainSteps (ps.take n) →
         (⟨.refParam x, ss⟩ : RPlace T).Stands o.tc val now act z → z.Apart (.one W) := by
       intro ss z same plain hz
       obtain ⟨X₀, sX, eX⟩ := take_stands (n := n) hz
       rw [same] at sX
       exact apart_under (whole X₀ plain sX) eX (encloses_self (st := now) _).outside
-    refine ⟨fun k z plain hz cz => ?_, fun X plain cX => ?_⟩
+    refine ⟨fun k z plain hz cz => ?_, fun X plain cX => ?_, fun k lt plain hz cz => ?_⟩
     · obtain ⟨u, su, _⟩ := cut_stands cz
       have same : u = z := Option.some.inj (su.2.symm.trans hz)
       subst same
@@ -657,6 +664,24 @@ theorem rowsRemoved {ans : Query T → Bool} (H : CoversApart ok self o val now 
           exact fun b hb => plain b (List.mem_of_mem_take hb)) su)
     · obtain ⟨u, su, eu⟩ := cut_stands cX
       exact apart_under (over rfl (fun b hb => plain b (List.mem_of_mem_take hb)) su) eu (encloses_self (st := now) _).outside
+    · obtain ⟨u, su, _⟩ := cut_stands cz
+      have same : u = .one W := Option.some.inj (su.2.symm.trans hz)
+      subst same
+      rcases Nat.lt_or_ge k n with short | long
+      · have cut : (ps.take n).take k = ps.take k := by
+          rw [List.take_take, Nat.min_eq_left (Nat.le_of_lt short)]
+        refine crossing k (by rw [List.length_take]; exact Nat.lt_min.mpr ⟨short, lt⟩) ?_ ?_
+        · rw [List.take_take, Nat.min_eq_left short]
+          exact plain
+        · rw [cut]
+          exact su
+      · have cut : (ps.take k).take n = ps.take n := by
+          rw [List.take_take, Nat.min_eq_left long]
+        refine clears_self nfW (clears_of_apart (over cut ?_ su))
+        have sub : ps.take k = (ps.take (k + 1)).take k := by
+          rw [List.take_take, Nat.min_eq_left (Nat.le_succ k)]
+        rw [← cut, sub]
+        exact fun b hb => plain b (List.mem_of_mem_take (List.mem_of_mem_take hb))
   · -- It names the window or what the window lies in.
     rw [List.take_append_of_le_length le] at cy
     exact finish (separate_covers H cx cy (.inl rfl) (.inl rfl) ne kept write).standing
@@ -982,9 +1007,11 @@ theorem covers_transfer {ok : String → Prop} {self : Boundary T K} {o o₀ : O
       simpa using this
     have hW' := goY ys.length (.one W) (by rw [List.take_left]; exact hW)
     rw [len, List.take_left] at hW'
-    obtain ⟨first, whole⟩ := H.removed v' w x y xs' ys' t p cx' cy' ne kx ky write last W nfW hW'
+    obtain ⟨first, whole, crossing⟩ := H.removed v' w x y xs' ys' t p cx' cy' ne kx ky write last W nfW hW'
     exact ⟨fun k Z plain hZ => first k Z (plain_shapes (shapes_take shapes k) plain) (goZ k Z hZ),
-      fun X plain hX => whole X (plain_shapes shapes plain) (goX X hX)⟩
+      fun X plain hX => whole X (plain_shapes shapes plain) (goX X hX), fun k lt plain hZ =>
+        crossing k (Nat.lt_of_lt_of_eq lt (by simpa using congrArg List.length shapes))
+          (plain_shapes (shapes_take shapes (k + 1)) plain) (goZ k _ hZ)⟩
   · intro e he cat u hu
     exact H.constant e he cat u (refs _ _ e.root u (row_cover he) rfl hu).1
 
@@ -1392,6 +1419,7 @@ theorem Linked.coversApart {self : Boundary T K} {E : Store} {site : CallSite}
           (l.extend (us.take k)).heldAt og.tc vg S ga tg = true ∧
           (l.extend (us.take k)).targetHeld og.tc vg S ga tg = true ∧
           (l.extend (us.take k)).select og.tc vg S ga tg = some Z' ∧ Z.IsPrefix Z' ∧
+          (∃ many, SameFrom many xs us) ∧ .deref ∉ us ∧ PlainSteps l.allSteps ∧
           (r.extend ys').heldAt og.tc vg S ga tg = true ∧ (r.extend ys').targetHeld og.tc vg S ga tg = true ∧
           (r.extend ys').select og.tc vg S ga tg = some (.one W) := by
       intro k Z plainZ hZ
@@ -1417,26 +1445,49 @@ theorem Linked.coversApart {self : Boundary T K} {E : Store} {site : CallSite}
       obtain rfl := prefix_one pW
       rw [len, List.take_left] at heldW targetW selW
       rw [← extend_append] at judged
-      refine ⟨l, us, ys', Z', from_length shapes, ?_, extend_known held nd, judged, heldZ, targetZ, selZ, pZ, heldW,
-        targetW, selW⟩
+      refine ⟨l, us, ys', Z', from_length shapes, ?_, extend_known held nd, judged, heldZ, targetZ, selZ, pZ, ⟨_, shapes⟩, nd,
+        plain x paths l arg hl, heldW, targetW, selW⟩
       rw [extend_steps]
       intro b hb
       rcases List.mem_append.mp hb with hb | hb
       · exact plain x paths l arg hl b hb
       · exact from_plain (from_take shapes k) plainZ b hb
-    refine ⟨fun k Z plainZ hZ => ?_, fun X plainX hX => ?_⟩
-    · obtain ⟨l, us, ys', Z', _, plain', known, ⟨_, facts, rows, gone, _, judged⟩, heldZ, targetZ, selZ, pZ, heldW, targetW, selW⟩ :=
+    refine ⟨fun k Z plainZ hZ => ?_, fun X plainX hX => ?_, fun k lt plainZ hZ => ?_⟩
+    · obtain ⟨l, us, ys', Z', _, plain', known, ⟨_, facts, rows, gone, _, judged⟩, heldZ, targetZ, selZ, pZ, _, _, _, heldW, targetW, selW⟩ :=
         go k Z plainZ hZ
       have split : (l.extend (us.take k)).extend (us.drop k) = l.extend us := by
         rw [extend_append, List.take_append_drop]
       rw [← split] at judged known
       exact outside_prefix pZ (removed_outside facts rows gone last judged plain' known heldZ targetZ heldW targetW
         selZ selW nfW)
-    · obtain ⟨l, us, ys', Z', len, plain', _, ⟨_, facts, _, gone, _, judged⟩, heldZ, targetZ, selZ, pZ, heldW, targetW, selW⟩ :=
+    · obtain ⟨l, us, ys', Z', len, plain', _, ⟨_, facts, _, gone, _, judged⟩, heldZ, targetZ, selZ, pZ, _, _, _, heldW, targetW, selW⟩ :=
         go xs.length X (by rw [List.take_length]; exact plainX) (by rw [List.take_length]; exact hX)
       rw [len, List.take_length] at plain' heldZ targetZ selZ
       exact prefix_apart pZ (Sel.IsPrefix.refl _)
         (removed_apart facts gone last judged plain' heldZ targetZ heldW targetW selZ selW nfW)
+    · have early : PlainSteps (xs.take k) := by
+        intro b hb
+        have sub : xs.take k = (xs.take (k + 1)).take k := by
+          rw [List.take_take, Nat.min_eq_left (Nat.le_succ k)]
+        rw [sub] at hb
+        exact plainZ b (List.mem_of_mem_take hb)
+      obtain ⟨l, us, ys', Z', len, _, known, ⟨_, facts, rows, gone, _, judged⟩, heldZ, targetZ, selZ, pZ,
+        ⟨_, shapes⟩, nd, first, heldW, targetW, selW⟩ := go k (.one W) early hZ
+      obtain rfl := prefix_one pZ
+      have lt' : k < us.length := Nat.lt_of_lt_of_eq lt len
+      have next : us.take (k + 1) = us.take k ++ [us[k]] := List.take_succ_eq_append_getElem lt'
+      have rest : us.drop k = us[k] :: us.drop (k + 1) := List.drop_eq_getElem_cons lt'
+      have split : (l.extend (us.take k)).extend (us[k] :: us.drop (k + 1)) = l.extend us := by
+        rw [extend_append, ← rest, List.take_append_drop]
+      rw [← split] at judged known
+      have plain' : PlainSteps (us.take (k + 1)) := from_plain (from_take shapes (k + 1)) plainZ
+      refine removed_crossing facts rows gone last judged ?_ ?_ known heldZ targetZ heldW targetW selZ selW nfW
+      · rw [extend_steps, List.append_assoc, ← next]
+        intro b hb
+        rcases List.mem_append.mp hb with hb | hb
+        · exact first b hb
+        · exact plain' b hb
+      · exact fun e => nd (e ▸ List.getElem_mem lt')
   · intro e he cat u hu
     obtain ⟨⟨paths, arg⟩, _, selects⟩ := L.passed _ _ e.root u (row_cover he) rfl hu
     obtain ⟨l, u', hl, held, target, sel, pre⟩ := selects (named e he)

@@ -60,9 +60,6 @@ theorem Inside.cell {x : Sel} {w p : Place} (h : Inside x w) (hp : ovCell (some 
       simp only [Place.below, List.length_append, List.length_cons, List.length_nil] at len
       omega
 
-theorem one_holds (w : Place) : (Sel.one w).holds w = true :=
-  ov_holds_iff.mpr ⟨w, ov_cell_one.mpr rfl, ov_covers_refl w⟩
-
 theorem Inside.outsideFrozen {x : Sel} {w : Place} (h : Inside x w) : x.inFrozen = false :=
   (ov_frozen_covers h.storage).trans h.ordinary
 
